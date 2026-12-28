@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { mergeExchanges } from "../src/components/task/useProjectWorkspace";
-import { projectRows, projectInputLabel } from "../src/components/task/projectChatRows";
+import { projectRows, projectInputLabel, projectTurnNotice } from "../src/components/task/projectChatRows";
 
 const message = { id: "m", seq: 37, body: "check", state: "consumed" };
 it("keeps timeline identity on polling and updates the same tool before the answer", () => {
@@ -14,6 +14,7 @@ it("keeps timeline identity on polling and updates the same tool before the answ
   expect(done[1].toolCall?.callId).toBe(rows[1].toolCall?.callId);
   expect(done[2].seq).toBe(75);
   expect(projectRows({...message,state:"unverified"},calls)).toEqual([]);
+
 });
 it("reports measured input separately when context capacity is unavailable", () => {
   expect(projectInputLabel({token_usage:{inputTokens:311363, outputTokens:719}})).toBe("311K");
@@ -32,4 +33,14 @@ it("groups consecutive project calls within each message without hiding failures
   expect(groups.map(group => group.toolCalls.length)).toEqual([7,5]);
   expect(groups[0].toolCalls[4]).toMatchObject({title:"project_request_repair",status:"failed"});
   expect(groups[1].toolCalls.every(tool => tool.status === "running")).toBe(true);
+});
+
+it("keeps unknown tool binding outcomes uncertain and reports elapsed time for the same message", () => {
+  expect(projectTurnNotice({ ...message, phase: "unknown", failure_code: "tool_binding", started_at: "2026-01-01T00:00:00Z" }, Date.parse("2026-01-01T00:01:12Z")))
+    .toEqual({ key: "pr.phase.unknownToolBinding", elapsedSeconds: undefined });
+  expect(projectTurnNotice({ ...message, phase: "failed", failure_code: "prepare_failed", started_at: "2026-01-01T00:00:00Z" }, Date.parse("2026-01-01T00:00:11Z")))
+    .toEqual({ key: "pr.phase.failed.prepare_failed", elapsedSeconds: undefined });
+  expect(projectTurnNotice({ ...message, phase: "tool", started_at: "2026-01-01T00:00:00Z" }, Date.parse("2026-01-01T00:01:12Z")))
+    .toEqual({ key: "pr.phase.tool", elapsedSeconds: 72 });
+  expect(projectTurnNotice({ ...message, phase: "unknown", answer: "done" })).toBeUndefined();
 });

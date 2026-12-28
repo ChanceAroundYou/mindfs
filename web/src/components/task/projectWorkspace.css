@@ -459,3 +459,31 @@
 @container (max-width: 349px) {
   .pr-create span, .pr-task-count { display: none; }
 }
+
+.pr-turn-notice[data-warning="true"] { border-inline-start-color: var(--warning-color, #d18b18); }
+.pr-turn-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin: 6px 0;
+  padding: 7px 9px;
+  border-inline-start: 2px solid var(--accent-color);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.pr-turn-notice-message {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pr-turn-notice button {
+  border: 0;
+  background: transparent;
+  color: var(--accent-color);
+  font: inherit;
+  cursor: pointer;
+}

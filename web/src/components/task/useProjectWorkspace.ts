@@ -28,10 +28,16 @@ export function mergeExchanges(older: Exchange[], latest: Exchange[]) {
   let changed = false;
   for (const msg of latest) {
     const prev = entries.get(msg.id);
+    const settled = msg.phase === "unknown" || msg.phase === "failed" || !!msg.answer || msg.state === "stopped";
+    const tools = msg.tools ?? prev?.tools;
+    const calls = settled && tools?.some(call => call.status === "running")
+      ? tools.map(call => call.status === "running" ? { ...call, status: "unknown" } : call)
+      : tools;
     if (prev && prev.body === msg.body && prev.answer === msg.answer && prev.state === msg.state &&
         prev.seq === msg.seq && prev.at === msg.at && prev.answered_at === msg.answered_at &&
-        JSON.stringify(prev.tools) === JSON.stringify(msg.tools)) continue;
-    entries.set(msg.id, msg);
+        prev.phase === msg.phase && prev.started_at === msg.started_at && prev.failure_code === msg.failure_code &&
+        (prev.tools === calls || JSON.stringify(prev.tools) === JSON.stringify(calls))) continue;
+    entries.set(msg.id, calls === msg.tools ? msg : { ...msg, tools: calls });
     changed = true;
   }
   return changed ? [...entries.values()].sort((a, b) => a.seq - b.seq) : older;
@@ -49,11 +55,11 @@ function pageCursor(view: Workspace) {
 }
 
 function awaitingReply(item: Exchange) {
-  return item.state === "received" || item.state === "consumed";
+  return item.phase !== "unknown" && item.phase !== "failed" && (item.state === "received" || item.state === "consumed");
 }
 
 export async function readChatWindow(
-  read: (before?: number) => Promise<Workspace>, project: string | undefined, loaded: Exchange[], before?: number,
+  read: (before?: number) => Promise<Workspace>, project: string | undefined, loaded: Exchange[], before?: number, stoppedId?: string,
 ) {
   let view = await read(before);
   if (before && view.project_id !== project) view = await read();
@@ -62,7 +68,7 @@ export async function readChatWindow(
   let cursor = pageCursor(view);
   // A reconnect may span several pages. Revisit the oldest unanswered
   // exchange too, since its answer updates the original row in place.
-  const target = prior.find(awaitingReply) ?? prior[prior.length - 1];
+  const target = prior.find(m => m.id === stoppedId || awaitingReply(m)) ?? prior[prior.length - 1];
   while (!before && target && cursor > target.seq) {
     const page = await read(cursor);
     if (page.project_id !== view.project_id) throw new Error("project changed during history read");
@@ -107,14 +113,14 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   const onManagedTasksChangedRef = useRef(onManagedTasksChanged);
   onManagedTasksChangedRef.current = onManagedTasksChanged;
   const refresh = useCallback(
-    async (before?: number) => {
+    async (before?: number, stoppedId?: string) => {
       const seq = ++sequence.current;
       reading.current = seq;
       try {
         const result = await readChatWindow(async cursor => {
           if (seq !== sequence.current) throw new Error("superseded read");
           return fetchWorkspace(root, node, cursor);
-        }, project.current, loaded.current, before);
+        }, project.current, loaded.current, before, stoppedId);
         const next = result.view;
         if (seq !== sequence.current) return;
         setDenied(undefined);
@@ -157,7 +163,9 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   // user turn may own the viewer's waiting row, receipt and stop control.
   const target = view?.stop_message_id;
   const stopId = view?.internal_turn ? undefined : target;
-  const pending = !!sending || (target === undefined ? history.some(awaitingReply) : Boolean(target));
+  const legacyPending = target === undefined ? history.some(awaitingReply) : Boolean(target);
+  const pending = !!sending || (view?.reply_pending ?? legacyPending);
+  const occupied = pending || !!view?.internal_turn;
   useEffect(() => {
     if (open && pilotSnapshot.current) resuming.current = true;
   }, [open, root, node]);
@@ -171,13 +179,13 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
       sync();
     };
     if (!view || resuming.current) sync();
-    const timer = window.setInterval(sync, pending ? 1200 : 20000);
+    const timer = window.setInterval(sync, occupied ? 1200 : 20000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [open, pending, refresh]);
+  }, [open, occupied, refresh]);
 
   useEffect(() => () => { sequence.current++; }, []);
 
@@ -204,7 +212,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
         return true;
       }
       setError(null);
-      await refresh();
+      await refresh(undefined, action.action === "stop" ? action.message_id : undefined);
       return true;
     } catch {
       if (action.action === "message") setSending(undefined);
@@ -228,7 +236,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
       setQueued(undefined);
       return void apply(change);
     }
-    if (!pending) return void apply(change);
+    if (!pending && !view?.internal_turn) return void apply(change);
     setBasis(modelKey);
     setQueued(change);
   };
@@ -238,7 +246,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
       setQueued(undefined);
       return;
     }
-    if (pending) return;
+    if (pending || view?.internal_turn) return;
     setQueued(undefined);
     void apply(queued);
   }, [basis, queued, modelKey, busy, error, open, pending, view]);
@@ -263,6 +271,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
     width,
     setWidth,
     awaiting: !!sending || (pending && !view?.internal_turn),
+    replyPending: pending,
     stopId,
     error,
     denied,

@@ -71,6 +71,11 @@ describe("project workspace", () => {
     const answer = { ...newer, state: "processed", answer: "Yes" };
     expect(mergeExchanges([item, newer], [answer])).toEqual([item, answer]);
   });
+  it("preserves previously loaded page tools when a tail refresh omits their page", () => {
+    const old = [{ id: "m", seq: 1, body: "x", state: "processed", tools: [{ id: 1, name: "inspect", status: "complete" }] }];
+    const refreshed = mergeExchanges(old, [{ id: "m", seq: 1, body: "x", state: "processed" }]);
+    expect(refreshed[0].tools).toEqual(old[0].tools);
+  });
   it("only counts this project's open and completed tasks", () => {
     const t = { root_id: "a", status: "running", id: "a" };
     expect(
@@ -116,7 +121,7 @@ describe("project chat history", () => {
     expect(short.nextBefore).toBe(rows[35].seq);
   });
   it("joins each page's calls only to its own visible message, including tool-only updates", async () => {
-    const call = {id: 1, name: "inspect_task", status: "running"};
+    const call = {id: 1, name: "inspect_task", status: "complete"};
     const hidden = {id: 2, name: "project_inspect", status: "running"};
     const prior = [{...rows[3], state:"consumed", answer:undefined}];
     const pages = async (before?: number) => ({
@@ -126,11 +131,29 @@ describe("project chat history", () => {
     expect(first.history[3].tools).toEqual([call]);
     expect(first.history[64].tools).toEqual([call]);
     expect(first.history.flatMap(m => m.tools ?? [])).toEqual([call, call]);
-    const done = {...call, status:"complete"};
+    const done = {...call, status:"failed"};
     const updated = await readChatWindow(async () => ({...await read(), tools: {"64":[done], hidden:[hidden]}}), "p", first.history);
     expect(updated.history[64].tools).toEqual([done]);
     expect(updated.history[3]).toBe(first.history[3]);
     expect(updated.history[63].tools).toBeUndefined();
+  });
+  it("fills a reconnect gap once without revisiting an old unknown turn on every poll", async () => {
+    const fetch = vi.fn(read);
+    const old = { ...rows[0], answer: undefined, phase: "unknown" as const, state: "consumed" };
+    const burst = await readChatWindow(fetch, "p", [old,rows[1]]);
+    expect(burst.history).toEqual(rows);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    fetch.mockClear();
+    await readChatWindow(fetch, "p", [old, ...rows.slice(1)]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("reconciles a stopped orphan on an older page and retires its cached running tool", async () => {
+    const old = { ...rows[1], state: "consumed", phase: "unknown" as const, answer: undefined,
+      tools: [{ id: 2, name: "project_tasks", status: "running" }] };
+    const prior = [old, ...rows.slice(2)];
+    const result = await readChatWindow(read, "p", prior, undefined, old.id);
+    expect(result.history[1].answer).toBe(rows[1].answer);
+    expect(result.history[1].tools?.[0].status).toBe("unknown");
   });
   it("uses the old cursor only if missing and rejects a stalled read", async () => {
     const legacy = async () => ({...await read(), next_before: undefined});

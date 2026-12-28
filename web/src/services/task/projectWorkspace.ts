@@ -14,13 +14,20 @@ export function requireProjectNode(node?: string): string {
 }
 
 export type ProjectCall = { id: number; name: string; status: string };
-export type Exchange = { tools?: ProjectCall[]; id: string; seq: number; body: string; answer?: string; state: string; at?: string; answered_at?: string };
+export type ExchangePhase = "queued" | "preparing" | "waiting" | "thinking" | "generating" | "tool" | "awaiting" | "unknown" | "failed";
+export type ExchangeFailureCode = "tool_binding" | "prepare_failed" | "send_rejected";
+export type Exchange = {
+  tools?: ProjectCall[]; id: string; seq: number; body: string; answer?: string; state: string;
+  at?: string; answered_at?: string; phase?: ExchangePhase; started_at?: string; failure_code?: ExchangeFailureCode;
+};
 export type Plan = ProjectPlan;
 export type Workspace = Plan & {
   root_id: string;
   project_id?: string;
   session_key?: string;
   stop_message_id?: string;
+  /** True when a user reply is active or genuinely queued. Missing on older nodes. */
+  reply_pending?: boolean;
   internal_turn?: boolean;
   next_before?: number;
   /** Observed on the active reply only, independently of inbox delivery. */

@@ -357,3 +357,9 @@ test("项目已启用但尚无折叠时可打开普通缩减胶囊，保留实�
   assert.match(indicator, /pr\.savingHint/);
   assert.match(read("../src/i18n/locales/zh-CN-projects.ts"), /"pr\.savingReady":\s*"请求缩减 已启用"/);
 });
+
+test("缩减状态切换不会同时写入 border 简写和冲突的长属性", () => {
+  const chip = indicator.slice(indicator.indexOf('data-testid="context-saving-chip"'), indicator.indexOf('</button>', indicator.indexOf('data-testid="context-saving-chip"')));
+  assert.match(chip, /border: hygieneBand/);
+  assert.doesNotMatch(chip, /border(?:Width|Color|Style):/);
+});
