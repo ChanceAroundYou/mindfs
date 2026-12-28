@@ -2,6 +2,51 @@
 
 **本地结论**　基线把项目主对话标识和工作台账户标识当成同一种 ID，误拒了已核实的工作台负责人。两张合成卡均在首屏复现，修复后分别按顺序读完 3 页和 4 页，各自重读得到相同的 snapshot。结果供项目负责人独立复核。#300、#304 仅提供症状，实际委托、部署版本和拒绝位置仍未知。
 
+## 任务树合并版本比对
+
+复核项 `pact-a70618216f7a17e2693ebc3461894ace`。本次起始 HEAD 即任务树合并提交 `431a45d5`。它与隔离实测候选 `6a6a7182` 的 `server` 子树相同。完整差异只含本报告和逐项测试记录。排除这两个具体文件后，全仓库差异为空。本次只核对 Git 对象，沿用下节候选测试结果。
+
+以下为修改报告前在 #313 独立工作树根目录执行的命令和输出。每条命令后记录退出码。带 `--exit-code` 的比对没有输出文件名且退出 0，表示所比较的内容相同。
+
+```text
+$ git status --porcelain=v1 --branch --untracked-files=all
+## task-313-6459102b
+exit=0
+$ git rev-parse HEAD
+431a45d5f8e090189d0cb6ad59a366e47ac07ba0
+exit=0
+$ git show -s --format='%H %P' 431a45d5f8e090189d0cb6ad59a366e47ac07ba0
+431a45d5f8e090189d0cb6ad59a366e47ac07ba0 6a6a71824467201c67408c786580dc399ba2f75e 4636b091550cbc5aac15a7399630599e6047e2f7
+exit=0
+$ git rev-parse 6a6a71824467201c67408c786580dc399ba2f75e:server 431a45d5f8e090189d0cb6ad59a366e47ac07ba0:server HEAD:server
+37b0f289209c835a61b20f6fa5098dac6f669bf8
+37b0f289209c835a61b20f6fa5098dac6f669bf8
+37b0f289209c835a61b20f6fa5098dac6f669bf8
+exit=0
+$ git diff --name-status 6a6a71824467201c67408c786580dc399ba2f75e 431a45d5f8e090189d0cb6ad59a366e47ac07ba0
+A	docs/analysis/project-router-owner-evidence-verification-tests.txt
+M	docs/analysis/project-router-owner-evidence-verification.md
+exit=0
+$ git diff --exit-code --name-status 6a6a71824467201c67408c786580dc399ba2f75e 431a45d5f8e090189d0cb6ad59a366e47ac07ba0 -- . ':(exclude)docs/analysis/project-router-owner-evidence-verification.md' ':(exclude)docs/analysis/project-router-owner-evidence-verification-tests.txt'
+exit=0
+$ git diff --exit-code --name-status 431a45d5f8e090189d0cb6ad59a366e47ac07ba0 HEAD
+exit=0
+$ git diff --exit-code --name-status 6a6a71824467201c67408c786580dc399ba2f75e HEAD -- . ':(exclude)docs/analysis/project-router-owner-evidence-verification.md' ':(exclude)docs/analysis/project-router-owner-evidence-verification-tests.txt'
+exit=0
+```
+
+### 旧式负责人登记的复核路径
+
+- `server/internal/kanban/project_pilot_control.go:138–191` 和 `server/internal/kanban/project_pilot_store.go:72–98` 区分持久负责人登记与限时登记。前者的 `ownerRevision` 为正且无到期时间，旧式限时登记的 `ownerRevision` 为零且保留到期时间。
+- `server/internal/kanban/project_owner_legacy.go:24–46` 调用 `server/app/project_dialog_grant.go:302` 的 `ProjectOwnerAccess` 核实当前工作台账户。`server/internal/kanban/project_dialog_action.go:107–155` 和 `server/internal/kanban/project_pilot_preflight.go:121–136` 可据此显示旧式登记具备资格并隐藏到期时间。该显示不会改写持久登记。
+- `server/internal/kanban/project_closeout_owner_evidence.go:311–344` 在两个身份 ID 不同时仍要求 `ownerRevision > 0` 且无到期时间。因此即使预检显示 eligible，旧式限时登记也无法通过这条双身份核验。相关对照见 `server/internal/kanban/project_owner_access_test.go`、`server/internal/kanban/project_owner_policy_test.go` 和 `server/internal/kanban/project_closeout_owner_binding_test.go`。真实卡的登记类型尚未核实。
+
+### 实际恢复状态
+
+据项目负责人回执，2026-12-28 18:11–18:13（UTC+08:00）主对话按 #300、#304、#313 各自当前 Run 请求 `owner_evidence`，三卡均返回 `router read boundary unauthorized`。#300 预检为 bound、eligible、active。负责人在项目 main 的 `b0d0583b` 未见本修复中的 `ownerRevision` 检查。
+
+上述现场信息来自负责人，本节点未访问真实卡或运行服务。Git 比对仅确认任务树合并版本保留了隔离实测代码。现场拒绝原因与运行版本仍待负责人独立核实，现有证据不能确认候选已部署或读取已恢复。
+
 ## 干净候选复测
 
 实测 HEAD 为 `6a6a71824467201c67408c786580dc399ba2f75e`。2026-12-28 09:18:15 至 09:19:41 UTC，三组测试全部退出 0。按包路径和完整测试名去重，**19 个顶层测试和 91 个子测试通过，失败 0，跳过 0**。应用层缺委托测试只选取 `未授权不触发` 子项。
@@ -22,7 +67,7 @@ $ git rev-parse HEAD:server
 37b0f289209c835a61b20f6fa5098dac6f669bf8
 ```
 
-候选和实现提交的完整 tree 相同。补证提交可用 `git diff --name-status 6a6a71824467201c67408c786580dc399ba2f75e HEAD` 核对文档范围，用 `git rev-parse HEAD:server` 比对上面的服务端子树。单文件可用 `git rev-parse 6a6a71824467201c67408c786580dc399ba2f75e:文件路径` 对照附件中的 `[Git blobs]`。
+候选和实现提交的完整 tree 相同。单文件可用 `git rev-parse 6a6a71824467201c67408c786580dc399ba2f75e:文件路径` 对照附件中的 `[Git blobs]`。
 
 | 组 | 实测范围 | 退出码 | 顶层 | 子测试 | PASS 原行 | FAIL | SKIP |
 |---|---|---:|---:|---:|---:|---:|---:|
