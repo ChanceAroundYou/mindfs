@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"mindfs/server/internal/agent/types"
@@ -24,16 +25,33 @@ func (s *routerSession) startProvider(ctx context.Context, abort context.CancelC
 		return "", nil, err
 	}
 	route := "/" + rand.Text()
+	structured := types.RouterOutputSchemaFromContext(ctx) != nil
+	var sequence atomic.Int64
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != route+"/responses" {
 			http.NotFound(w, r)
 			return
 		}
+		var request int64
+		if structured {
+			request = sequence.Add(1)
+		}
 		if err := s.forwardResponses(w, r); err != nil {
 			// An app-server may wait for a retry after a rejected stream.
 			// A structured review must fail on the original protocol error.
-			if types.RouterOutputSchemaFromContext(ctx) != nil {
+			if structured {
+				if ctx.Err() != nil {
+					return
+				}
+				phase, kind := "request", "provider"
+				var stream *reviewStreamError
+				if errors.As(err, &stream) {
+					phase, kind = stream.phase, stream.kind
+				}
+				if stats := types.ReviewOutputFromContext(ctx); stats != nil {
+					stats.RecordFailure(request, phase, kind)
+				}
 				abort(err)
 				return
 			}

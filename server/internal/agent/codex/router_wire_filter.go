@@ -97,7 +97,7 @@ func newRouterWireFilter(tools []types.ToolSpec) (*routerWireFilter, error) {
 
 // Responses SSE 每个 data 行是一个 JSON 对象。先验再写，保留空行、心跳和
 // event 标签；禁止用额外 CR 或多行拼接让下游解析出不同的事件。
-func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, tools []types.ToolSpec) error {
+func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, tools []types.ToolSpec) (err error) {
 	filter, err := newRouterWireFilter(tools)
 	if err != nil {
 		return err
@@ -107,8 +107,21 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 	scanner.Buffer(make([]byte, 8192), 8<<20)
 	structured := types.RouterOutputSchemaFromContext(ctx) != nil
 	review := reviewResponse{stats: types.ReviewOutputFromContext(ctx)}
-	var event string
-	var dataSeen, terminal bool
+	var event, completion string
+	var dataSeen, terminal, delimited, doneSeen bool
+	phase, kind := "stream", "protocol"
+	if structured {
+		defer func() {
+			if err != nil {
+				if errors.Is(err, io.ErrUnexpectedEOF) {
+					kind = "truncated"
+				} else if errors.Is(err, context.Canceled) {
+					kind = "disconnect"
+				}
+				err = &reviewStreamError{err, phase, kind}
+			}
+		}()
+	}
 	for scanner.Scan() {
 		line := scanner.Text()
 		if strings.ContainsRune(line, '\r') || !utf8.ValidString(line) {
@@ -118,9 +131,15 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 		value = strings.TrimPrefix(value, " ")
 		switch {
 		case line == "":
+			if completion != "" {
+				delimited = true
+			}
 			event, dataSeen = "", false
 		case strings.HasPrefix(line, ":"), field == "id", field == "retry":
 		case field == "event" && !dataSeen && event == "":
+			if completion != "" {
+				return errors.New("unexpected event after router stream ended")
+			}
 			if !routerWireEventType(value) {
 				return errors.New("unsupported router SSE event")
 			}
@@ -135,6 +154,10 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 				if !terminal {
 					return errors.New("router stream ended before a terminal event")
 				}
+				if structured && doneSeen {
+					return errors.New("duplicate router stream end marker")
+				}
+				doneSeen = true
 			} else {
 				if terminal {
 					return errors.New("unexpected event after router stream ended")
@@ -150,8 +173,12 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 					if err := review.observe(w, payload); err != nil {
 						return err
 					}
-					if event == "response.completed" {
-						line = "event: response.completed\n" + line
+					if payload["type"] == "response.completed" {
+						if event == "response.completed" {
+							line = "event: response.completed\n" + line
+						}
+						completion = line
+						phase = "tail"
 					}
 				}
 				switch payload["type"] {
@@ -162,18 +189,34 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 		default:
 			return errors.New("invalid router SSE field")
 		}
+		// Codex closes this HTTP request as soon as it sees response.completed.
+		// Keep only that frame until clean EOF. Validate the entire trailer above,
+		// including events after [DONE], without buffering arbitrary heartbeats.
+		if completion != "" {
+			continue
+		}
 		if _, err := io.WriteString(w, line+"\n"); err != nil {
+			kind = "write"
 			return err
 		}
 		if err := controller.Flush(); err != nil {
+			kind = "write"
 			return err
 		}
 	}
 	if err := scanner.Err(); err != nil {
+		kind = "read"
 		return err
 	}
-	if !terminal {
+	if !terminal || completion != "" && !delimited {
 		return io.ErrUnexpectedEOF
+	}
+	if completion != "" {
+		phase, kind = "completion", "write"
+		if _, err := io.WriteString(w, completion+"\n\n"); err != nil {
+			return err
+		}
+		return controller.Flush()
 	}
 	return nil
 }

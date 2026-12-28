@@ -123,3 +123,12 @@ func (r *reviewResponse) observe(w io.Writer, event map[string]any) error {
 	}
 	return nil
 }
+
+// Only the fixed phase and kind labels enter the review diagnostic.
+type reviewStreamError struct {
+	err         error
+	phase, kind string
+}
+
+func (e *reviewStreamError) Error() string { return e.err.Error() }
+func (e *reviewStreamError) Unwrap() error { return e.err }

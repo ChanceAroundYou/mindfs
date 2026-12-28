@@ -381,7 +381,9 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	}
 	sendErr := sendWithAttachedUpdates(sess, prompt)
 	recordRuntime(sendErr == nil && !compactSeen.Load() && !in.hygieneCompact && !runtimeCompactCommand(in.Content))
-	if sendErr != nil && !isCanceledTurnError(sendErr) {
+	// A structured review is one shot. Never append a recovery turn to its output.
+	review := current.Type == session.TypeRouter && agenttypes.RouterOutputSchemaFromContext(turnCtx) != nil
+	if sendErr != nil && !review && !isCanceledTurnError(sendErr) {
 		sess, sendErr = s.applySendFailure(sendFailureContext{
 			Err:                sendErr,
 			TurnCtx:            turnCtx,
@@ -489,6 +491,9 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	// 于是在每个正常回合都被重复注入（日志实测 12 小时 140 次），而不是只在真切换时出现。
 	if err := manager.UpdateAgentState(persistCtx, current, in.Agent, linesBeforeThisTurn+2, sess.SessionID()); err != nil {
 		return err
+	}
+	if review && isCanceledTurnError(sendErr) {
+		return sendErr // An interrupted review has no receipt to parse.
 	}
 	return s.finishSendTurn(in, current, sendErr, lastContextWindow)
 }

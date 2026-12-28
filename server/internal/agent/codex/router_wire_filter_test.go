@@ -1,11 +1,15 @@
 package codex
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"mindfs/server/internal/agent/types"
 )
@@ -193,6 +197,48 @@ func TestReviewTerminalMessage(t *testing.T) {
 			}
 			if !tc.reject && !strings.HasSuffix(body, tc.input) {
 				t.Fatalf("original terminal frame changed: %s", body)
+			}
+		})
+	}
+}
+
+func TestReviewStreamTail(t *testing.T) {
+	ctx := types.WithRouterOutputSchema(t.Context(), json.RawMessage(`{"type":"object"}`))
+	const tool = `data: {"type":"response.output_item.done","item":` + wireDoneItem + "}\n\n"
+	const end = "event: response.completed\n" + `data: {"type":"response.completed","response":{"status":"completed","output":[` + wireDoneItem + "]}}\n\n"
+	const done = "data: [DONE]\n\n"
+	for _, tc := range []struct {
+		name, body, phase, kind string
+		readErr                 error
+	}{
+		{"clean", tool + end + ": keepalive\n\n" + done, "", "", nil},
+		{"no-delimiter", tool + strings.TrimSuffix(end, "\n"), "tail", "truncated", io.ErrUnexpectedEOF},
+		{"early-disconnect", tool, "stream", "disconnect", context.Canceled},
+		{"tail-disconnect", tool + end, "tail", "disconnect", context.Canceled},
+		{"tail-read", tool + end + done, "tail", "read", errors.New("private-test")},
+		{"extra-label", tool + end + done + "event: response.created\n\n", "tail", "protocol", nil},
+		{"duplicate-done", tool + end + done + done, "tail", "protocol", nil},
+		{"extra-item", tool + end + done + tool, "tail", "protocol", nil},
+		{"duplicate-terminal", tool + end + end, "tail", "protocol", nil},
+		{"bad-field", tool + end + "invalid: private-test\n", "tail", "protocol", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var src io.Reader = strings.NewReader(tc.body)
+			if tc.readErr != nil && tc.readErr != io.ErrUnexpectedEOF {
+				src = io.MultiReader(src, iotest.ErrReader(tc.readErr))
+			}
+			w := httptest.NewRecorder()
+			err := copyRouterEvents(ctx, w, src, routerWireTestSpecs())
+			if tc.kind == "" {
+				if err != nil || w.Body.String() != tool+end {
+					t.Fatalf("bad success frame: %v", err)
+				}
+				return
+			}
+			var failure *reviewStreamError
+			if !errors.As(err, &failure) || failure.phase != tc.phase || failure.kind != tc.kind ||
+				tc.readErr != nil && !errors.Is(err, tc.readErr) || w.Body.String() != tool {
+				t.Fatalf("wrong failure or premature completion: %v", err)
 			}
 		})
 	}

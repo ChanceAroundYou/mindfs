@@ -118,8 +118,15 @@ func (s *routerSession) SendMessage(parent context.Context, content string) erro
 		}
 	}
 	err = s.exchange(ctx, output, input, content)
-	if stats := types.ReviewOutputFromContext(ctx); stats != nil && err == nil {
-		stats.TurnDone.Add(1)
+	if stats := types.ReviewOutputFromContext(ctx); stats != nil {
+		switch {
+		case ctx.Err() == context.DeadlineExceeded:
+			stats.RecordFailure(stats.Requests.Load(), "turn", "deadline")
+		case ctx.Err() != nil:
+			stats.RecordFailure(stats.Requests.Load(), "turn", "canceled")
+		case err == nil:
+			stats.TurnDone.Add(1)
+		}
 	}
 	if ctx.Err() != nil {
 		if parent.Err() != nil {

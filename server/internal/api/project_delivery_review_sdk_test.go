@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/kanban"
 )
 
@@ -33,6 +34,10 @@ func TestProjectDeliveryReviewCodexSDK(t *testing.T) {
 	const valid = `{"verdict":"pass","findings":["result.txt contains sdk-review-evidence"],"missing":[]}`
 	for _, tc := range []struct{ name, output, wantErr string }{
 		{"valid", valid, ""},
+		{"delayed-tool", valid, ""},
+		{"cancel", valid, "context canceled"},
+		{"broken-tail", valid, "unexpected EOF"},
+		{"delayed-invalid", valid, "unexpected event after router stream ended"},
 		{"terminal-only", valid, ""},
 		{"terminal-absent", "", "expected one JSON object"},
 		{"terminal-extra", "prefix " + valid, "expected one JSON object"},
@@ -117,6 +122,12 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 	if strings.HasPrefix(scenario, "terminal-") {
 		selection.Model, selection.Effort = "gpt-6-luna", "high"
 	}
+	wantRequests := int32(2)
+	if scenario == "delayed-tool" {
+		wantRequests = 4
+	}
+	digest := sha256.Sum256([]byte("approved-sdk-action"))
+	key := fmt.Sprintf("project-review-%x", digest[:16])
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
@@ -172,9 +183,12 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 		if scenario == "partial" {
 			args = `{"path":"result.txt","max_bytes":3}`
 		}
-		item := fmt.Sprintf(`{"type":"function_call","name":"router_read_file","id":"fc_1","arguments":%q,"call_id":"call_a"}`, args)
+		item := fmt.Sprintf(`{"type":"function_call","name":"router_read_file","id":"fc_%d","arguments":%q,"call_id":"call_%d"}`, n, args, n)
 		items := []string{item}
-		if n == 2 {
+		if n > 1 && scenario == "delayed-tool" && strings.Count(string(body), "sdk-review-evidence") != int(n-1) {
+			t.Error("missing previous read result")
+		}
+		if n == wantRequests {
 			if scenario == "partial" {
 				if !strings.Contains(string(body), `\"truncated\":true`) || strings.Contains(string(body), "sdk-review-evidence") {
 					t.Error("expected a truncated tool response")
@@ -193,13 +207,21 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 				items = []string{message(1, output[:10]), message(2, output[10:])}
 			}
 		}
-		if n > 2 {
+		if n > wantRequests {
 			t.Error("unexpected extra model turn")
 			w.WriteHeader(400)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, `data: {"type":"response.created","response":{"id":"r1"}}`+"\n\n")
+		if n == 2 && scenario == "cancel" {
+			w.(http.Flusher).Flush()
+			uc := usecase.Service{Registry: app}
+			if err := uc.CancelSessionTurn(ctx, usecase.CancelSessionTurnInput{RootID: rootID, Key: key}); err != nil {
+				t.Error(err)
+			}
+			return
+		}
 		if n == 2 && scenario == "truncated" {
 			fmt.Fprint(w, `data: {"type":"response.output_text.delta","delta":"private-test"}`+"\n\n")
 			return
@@ -216,6 +238,24 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 			fmt.Fprint(w, "event: response.completed\n")
 		}
 		fmt.Fprintf(w, "data: %s\n\n", `{"type":"response.completed","response":{"id":"r1","status":"completed","output":[`+strings.Join(items, ",")+`],"usage":{"input_tokens":20,"output_tokens":10,"total_tokens":30}}}`)
+		if scenario == "broken-tail" && n == 2 {
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		if scenario == "delayed-tool" && n == 3 || scenario == "delayed-invalid" && n == 2 {
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				t.Error("upstream request canceled during delayed tail")
+				return
+			case <-time.After(300 * time.Millisecond):
+			}
+			if scenario == "delayed-invalid" {
+				fmt.Fprint(w, `data: {"type":"response.created","response":{"id":"private-test"}}`+"\n\n")
+			} else {
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			}
+		}
 	}))
 	defer mock.Close()
 	home := t.TempDir()
@@ -266,16 +306,14 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 		t.Fatal(err)
 	}
 	replay, err := svc.ProjectDeliveryReviewStatus(ctx, rootID, task.ID, run.ID)
-	if err != nil || !reflect.DeepEqual(status, replay) || calls.Load() != 2 {
+	if err != nil || !reflect.DeepEqual(status, replay) || calls.Load() != wantRequests {
 		t.Fatalf("replay=%+v err=%v provider requests=%d", replay, err, calls.Load())
 	}
-	records.check(t, scenario)
+	records.check(t, scenario, wantRequests)
 	manager, err := app.GetSessionManager(rootID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest := sha256.Sum256([]byte("approved-sdk-action"))
-	key := fmt.Sprintf("project-review-%x", digest[:16])
 	sess, err := manager.GetMeta(ctx, key)
 	if err != nil || sess.TaskID != task.ID || sess.Key != key || sess.Model != selection.Model || sess.WorkDir != "" {
 		t.Fatalf("review session=%+v err=%v", sess, err)
@@ -297,7 +335,7 @@ func (l *reviewLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (l *reviewLog) check(t *testing.T, scenario string) {
+func (l *reviewLog) check(t *testing.T, scenario string, requests int32) {
 	t.Helper()
 	l.Lock()
 	defer l.Unlock()
@@ -305,13 +343,17 @@ func (l *reviewLog) check(t *testing.T, scenario string) {
 		t.Fatalf("diagnostic count=%d", len(l.lines))
 	}
 	line := l.lines[0]
-	for _, secret := range []string{"private-test", "approved-sdk-action", "sdk-review-evidence", "result.txt", "prefix", "verdict", "missing", "findings"} {
+	for _, secret := range []string{"private-test", "approved-sdk-action", "sdk-review-evidence", "result.txt", "prefix", "verdict", "missing", "findings", "context canceled", "unexpected EOF", "unexpected event", "multiple Codex"} {
 		if strings.Contains(line, secret) {
 			t.Fatal("diagnostic contains payload or identity")
 		}
 	}
 	want := map[string][]string{
-		"truncated":         {"completed=1", "stream_errors=1", "truncated=1", "deltas=1/12", "turn_done=0", "shape=unavailable", "stage=turn_error"},
+		"delayed-tool":      {"completed=4", "stream_errors=0", "turn_done=1", "rpc=1/86", "chunks=1/86", "stage=parsed"},
+		"cancel":            {"error_request=2", "error_phase=turn", "error_kind=canceled", "stage=turn_error", "shape=unavailable"},
+		"broken-tail":       {"error_request=2", "error_phase=tail", "error_kind=truncated", "truncated=1", "stage=turn_error"},
+		"delayed-invalid":   {"error_request=2", "error_phase=tail", "error_kind=protocol", "stream_errors=1", "stage=turn_error", "shape=unavailable"},
+		"truncated":         {"error_request=2", "error_phase=stream", "error_kind=truncated", "completed=1", "stream_errors=1", "truncated=1", "deltas=1/12", "turn_done=0", "shape=unavailable", "stage=turn_error"},
 		"valid":             {"done=1/86", "terminal=1/86", "restored=0", "rpc=1/86", "chunks=1/86", "turn_done=1", "shape=object"},
 		"terminal-only":     {"done=0/0", "terminal=1/86", "restored=1", "rpc=1/86", "chunks=1/86", "bytes=86", "shape=object"},
 		"terminal-absent":   {"terminal=0/0", "restored=0", "rpc=0/0", "chunks=0/0", "shape=empty"},
@@ -319,10 +361,10 @@ func (l *reviewLog) check(t *testing.T, scenario string) {
 		"terminal-extra":    {"shape=invalid"},
 		"terminal-multiple": {"shape=multiple_objects"},
 		"terminal-missing":  {"shape=object", "stage=parse_error"},
-		"split-items":       {"done=2/86", "stage=turn_error", "shape=unavailable", "stream_errors=1"},
+		"split-items":       {"error_request=2", "error_phase=stream", "error_kind=protocol", "done=2/86", "stage=turn_error", "shape=unavailable", "stream_errors=1"},
 		"commentary":        {"rpc=0/0", "shape=empty", "commentary=1"},
 	}
-	for _, field := range append(want[scenario], "requests=2", "strict=2") {
+	for _, field := range append(want[scenario], fmt.Sprintf("requests=%d", requests), fmt.Sprintf("strict=%d", requests)) {
 		if !strings.Contains(" "+strings.TrimSpace(line)+" ", " "+field+" ") {
 			t.Errorf("diagnostic missing %s", field)
 		}
