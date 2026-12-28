@@ -1,0 +1,212 @@
+#313  干净候选复测  UTC
+HEAD 6a6a71824467201c67408c786580dc399ba2f75e
+tree 1e0225718d54435990a06165d3af29019d667b33
+server 37b0f289209c835a61b20f6fa5098dac6f669bf8
+go version go1.26.5 linux/amd64
+
+[Git blobs]
+f91d4918ba07f64c201e5905dec28f2ebd2b4217 server/app/project_dialog_capability.go
+60f1612d10963fc15e353d1c0d03842fd145fb24 server/app/project_dialog_grant.go
+dc054f1743493cac85f2d42924490029a56f7639 server/app/project_dialog_grant_test.go
+a2eac7f067cf1a3e822fc25044407ed4364e864a server/app/project_owner_evidence_test.go
+e8b100df2a3f0df58aeff28a29d8f37469d7bde7 server/app/project_read_mandate_test.go
+fc60ea2efe4ff30b11f70d1ad3b986baa2aab882 server/app/workspace_build.go
+3574c8f276c61c112e6b259c6df7753f3f283931 server/internal/api/http_project_pilot_control.go
+ee127cb868b49bd721331ecd5db9600bf77a458c server/internal/api/http_project_workspace.go
+f1738c7ec472fd4ebfe93e0fa327f94c5c9c286b server/internal/kanban/project_closeout_evidence.go
+93c0d8855c8593717159148e6bd6c7e47e398f4f server/internal/kanban/project_closeout_owner_audit_test.go
+a55daf11aba628489b491b0e23451873c51d5b15 server/internal/kanban/project_closeout_owner_binding_test.go
+7f643fc840cdb736f5a3ac5f36071e0b71b9c168 server/internal/kanban/project_closeout_owner_decision.go
+a4efe3f89103f3a082bdb1bd94bd7cbf3d6705da server/internal/kanban/project_closeout_owner_decision_test.go
+721a88dceedcfe7206a20b403da733530e387701 server/internal/kanban/project_closeout_owner_evidence.go
+baada6dc497b1a77338f1078fc2bd3b72487b371 server/internal/kanban/project_closeout_test.go
+916c42ce62dcc9942b6d734ddb45860ea555f16e server/internal/kanban/project_context_turns.go
+a009340a301609c335c0e9f2914b2dbf2508f891 server/internal/kanban/project_dialog_action.go
+48cd38e36707cfd9e2d55146412677879dfea1f2 server/internal/kanban/project_dialog_action_fixture_test.go
+d98e2aa06243e48b33dfa06613e6fb3c76bc5dd9 server/internal/kanban/project_dialog_read.go
+c1917d7ea89ec3debccc416d8e90b8e5130b0f71 server/internal/kanban/project_dialog_read_turn_test.go
+156aabd4b20a9c295b97230716c75ff88914625e server/internal/kanban/project_multi.go
+4b09ce1009f7fe7fdc87c1b9866de07540073473 server/internal/kanban/project_observation.go
+0a020fc44dad3f87a3ebb4fe25513c05d749009e server/internal/kanban/project_observation_policy_test.go
+805421954ded06555689145f32bcab9d5d06f73a server/internal/kanban/project_owner_access_test.go
+0f76b2c5371592a2d516aeeb53cc8b1216cda69f server/internal/kanban/project_owner_legacy.go
+4bad311a137a5c8d3357e0e0221a533b9d95531d server/internal/kanban/project_pilot_control.go
+16e750391686301a9de89c6239940a9285a80a4d server/internal/kanban/project_pilot_store.go
+f5791d5ee5e2a26e67610bd4429ac299d2959469 server/internal/kanban/project_read_scope.go
+e9ad7f16c4e7df98d79a8189959c0506f3a51dd6 server/internal/kanban/router_read_boundary.go
+
+[Commands]
+d=$(mktemp -d "$HOME/.cache/mindfs-313.XXXXXXXX")
+isolated_go() {
+  env -i PATH="$PATH" HOME="$d" TMPDIR="$d" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPROXY=off GIT_CONFIG_NOSYSTEM=1 go "$@"
+}
+set -o pipefail
+date -u '+%Y-%m-%dT%H:%M:%SZ'
+echo '[A]'
+isolated_go test -count=1 -v ./server/app ./server/internal/kanban -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$' 2>&1 | awk '/^[[:space:]]*--- (PASS|FAIL|SKIP): |^project_owner_evidence_test.go:|^[[:space:]]+project_owner_evidence_test.go:[0-9]+: (read actor=|router_git_inspect |task-)|^(PASS$|FAIL|ok[[:space:]])/ {print}'
+rc=$?; echo "exit=$rc"; if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+echo '[B]'
+isolated_go test -count=1 -v ./server/app -run '^TestLCProjectDialogGrantLifecycle$/^未授权不触发$' 2>&1 | awk '/^[[:space:]]*--- (PASS|FAIL|SKIP): |^project_owner_evidence_test.go:|^[[:space:]]+project_owner_evidence_test.go:[0-9]+: (read actor=|router_git_inspect |task-)|^(PASS$|FAIL|ok[[:space:]])/ {print}'
+rc=$?; echo "exit=$rc"; if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+echo '[C]'
+isolated_go test -count=1 -v ./server/internal/kanban -run '^Test(ProjectOwner(Decision.*|EffectiveAccess|EvidenceReadBinding)|Audit(Unknown.*|MergedToolFailureOwnerDecision)|LCDialogReadTurn|ProjectCapabilitiesMixedOwnerAndDelegation)$' 2>&1 | awk '/^[[:space:]]*--- (PASS|FAIL|SKIP): |^project_owner_evidence_test.go:|^[[:space:]]+project_owner_evidence_test.go:[0-9]+: (read actor=|router_git_inspect |task-)|^(PASS$|FAIL|ok[[:space:]])/ {print}'
+rc=$?; echo "exit=$rc"; if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+date -u '+%Y-%m-%dT%H:%M:%SZ'
+git rev-parse HEAD
+git status --porcelain=v1 --branch --untracked-files=all
+
+[Results]
+2026-12-28T09:18:15Z
+[A]
+    project_owner_evidence_test.go:156: read actor=project-main, pilot actor=workspace account, distinct=true, owner verified=true
+    project_owner_evidence_test.go:210: router_git_inspect branch=main clean=true head_matches=true
+    project_owner_evidence_test.go:210: router_git_inspect branch=task-amber clean=true head_matches=true
+    project_owner_evidence_test.go:235: task-amber active eligible explicit_pilot generation=2
+    project_owner_evidence_test.go:210: router_git_inspect branch=task-violet clean=true head_matches=true
+    project_owner_evidence_test.go:235: task-violet active eligible explicit_pilot generation=2
+    project_owner_evidence_test.go:243: task-amber pages=3 bytes=35590 snapshot=d9fa53456b2576da0c3293e112ecb2e3baadeb182941f692b9bb2e18b4c9c84d
+    project_owner_evidence_test.go:243: task-violet pages=4 bytes=37190 snapshot=5f194dabedda6c75e01ace50b4647cbac7c152218de87ff18c268d203fda2e4a
+    project_owner_evidence_test.go:247: task-amber pages=3 bytes=35590 snapshot=d9fa53456b2576da0c3293e112ecb2e3baadeb182941f692b9bb2e18b4c9c84d
+    project_owner_evidence_test.go:247: task-violet pages=4 bytes=37190 snapshot=5f194dabedda6c75e01ace50b4647cbac7c152218de87ff18c268d203fda2e4a
+--- PASS: TestProjectOwnerEvidenceWorkspace (3.10s)
+PASS
+ok  	mindfs/server/app	3.596s
+--- PASS: TestProjectOwnerEvidenceReadBinding (6.19s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/workspace (0.43s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/wrong_account (0.40s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/wrong_owner (0.36s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/no_owner_proof (0.42s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/static_claim (0.46s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/timed_registration (0.36s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/delegated (0.47s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/delegated_mismatch (0.43s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/expired (0.41s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/revoked (0.44s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/unavailable (0.46s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/reissued (0.40s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/decision_changed (0.30s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/root_rebound (0.41s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/capability_lost (0.43s)
+PASS
+ok  	mindfs/server/internal/kanban	6.688s
+exit=0
+[B]
+--- PASS: TestLCProjectDialogGrantLifecycle (0.30s)
+    --- PASS: TestLCProjectDialogGrantLifecycle/未授权不触发 (0.30s)
+PASS
+ok  	mindfs/server/app	0.637s
+exit=0
+[C]
+--- PASS: TestAuditUnknownThenPass (4.48s)
+    --- PASS: TestAuditUnknownThenPass/supplement=false (1.43s)
+    --- PASS: TestAuditUnknownThenPass/supplement=true (3.05s)
+--- PASS: TestAuditUnknownReplacementGuards (8.17s)
+    --- PASS: TestAuditUnknownReplacementGuards/active (1.43s)
+    --- PASS: TestAuditUnknownReplacementGuards/current_active (0.99s)
+    --- PASS: TestAuditUnknownReplacementGuards/findings (0.99s)
+    --- PASS: TestAuditUnknownReplacementGuards/running (0.97s)
+    --- PASS: TestAuditUnknownReplacementGuards/current_unknown (0.88s)
+    --- PASS: TestAuditUnknownReplacementGuards/scope (0.98s)
+    --- PASS: TestAuditUnknownReplacementGuards/reads (1.04s)
+    --- PASS: TestAuditUnknownReplacementGuards/stale (0.90s)
+--- PASS: TestAuditMergedToolFailureOwnerDecision (13.30s)
+    --- PASS: TestAuditMergedToolFailureOwnerDecision/valid (2.14s)
+    --- PASS: TestAuditMergedToolFailureOwnerDecision/active_review (1.46s)
+    --- PASS: TestAuditMergedToolFailureOwnerDecision/active_workspace (1.25s)
+    --- PASS: TestAuditMergedToolFailureOwnerDecision/wrong_merge (1.08s)
+    --- PASS: TestAuditMergedToolFailureOwnerDecision/findings (1.14s)
+    --- PASS: TestAuditMergedToolFailureOwnerDecision/stale (1.23s)
+    --- PASS: TestAuditMergedToolFailureOwnerDecision/risk (1.82s)
+    --- PASS: TestAuditMergedToolFailureOwnerDecision/required_review (1.73s)
+    --- PASS: TestAuditMergedToolFailureOwnerDecision/missing_report (1.44s)
+--- PASS: TestProjectOwnerEvidenceReadBinding (4.34s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/workspace (0.34s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/wrong_account (0.29s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/wrong_owner (0.40s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/no_owner_proof (0.26s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/static_claim (0.28s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/timed_registration (0.24s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/delegated (0.35s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/delegated_mismatch (0.25s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/expired (0.23s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/revoked (0.26s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/unavailable (0.24s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/reissued (0.25s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/decision_changed (0.26s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/root_rebound (0.25s)
+    --- PASS: TestProjectOwnerEvidenceReadBinding/capability_lost (0.43s)
+--- PASS: TestProjectOwnerDecisionReproduction (1.68s)
+    --- PASS: TestProjectOwnerDecisionReproduction/context_deadline_exceeded (0.88s)
+    --- PASS: TestProjectOwnerDecisionReproduction/project_review:_expected_one_JSON_object (0.42s)
+    --- PASS: TestProjectOwnerDecisionReproduction/#00 (0.38s)
+--- PASS: TestProjectOwnerDecisionOutcomes (4.99s)
+    --- PASS: TestProjectOwnerDecisionOutcomes/complete (1.18s)
+    --- PASS: TestProjectOwnerDecisionOutcomes/complete#01 (1.09s)
+    --- PASS: TestProjectOwnerDecisionOutcomes/supplement (0.65s)
+    --- PASS: TestProjectOwnerDecisionOutcomes/repair (1.36s)
+    --- PASS: TestProjectOwnerDecisionOutcomes/block (0.70s)
+--- PASS: TestProjectOwnerDecisionGuards (5.18s)
+    --- PASS: TestProjectOwnerDecisionGuards/risk (0.38s)
+    --- PASS: TestProjectOwnerDecisionGuards/explicit_cn (0.39s)
+    --- PASS: TestProjectOwnerDecisionGuards/explicit_en (0.38s)
+    --- PASS: TestProjectOwnerDecisionGuards/unknown (0.40s)
+    --- PASS: TestProjectOwnerDecisionGuards/missing (0.40s)
+    --- PASS: TestProjectOwnerDecisionGuards/findings (0.41s)
+    --- PASS: TestProjectOwnerDecisionGuards/missing_check (0.40s)
+    --- PASS: TestProjectOwnerDecisionGuards/unresolved (0.38s)
+    --- PASS: TestProjectOwnerDecisionGuards/wrong_report (0.42s)
+    --- PASS: TestProjectOwnerDecisionGuards/no_code (0.46s)
+    --- PASS: TestProjectOwnerDecisionGuards/cross_run (0.46s)
+    --- PASS: TestProjectOwnerDecisionGuards/stale_snapshot (0.35s)
+    --- PASS: TestProjectOwnerDecisionGuards/incomplete_review (0.35s)
+--- PASS: TestProjectOwnerDecisionRecheck (5.39s)
+    --- PASS: TestProjectOwnerDecisionRecheck/revoked (0.44s)
+    --- PASS: TestProjectOwnerDecisionRecheck/read_revoked (0.43s)
+    --- PASS: TestProjectOwnerDecisionRecheck/revision (0.50s)
+    --- PASS: TestProjectOwnerDecisionRecheck/run (0.55s)
+    --- PASS: TestProjectOwnerDecisionRecheck/git (0.50s)
+    --- PASS: TestProjectOwnerDecisionRecheck/original (0.54s)
+    --- PASS: TestProjectOwnerDecisionRecheck/approval_actor (0.40s)
+    --- PASS: TestProjectOwnerDecisionRecheck/evidence (0.45s)
+    --- PASS: TestProjectOwnerDecisionRecheck/prior_decision (0.88s)
+    --- PASS: TestProjectOwnerDecisionRecheck/late_review (0.70s)
+--- PASS: TestProjectOwnerDecisionConcurrentLateReceipt (1.40s)
+    --- PASS: TestProjectOwnerDecisionConcurrentLateReceipt/complete (0.94s)
+    --- PASS: TestProjectOwnerDecisionConcurrentLateReceipt/repair (0.46s)
+--- PASS: TestProjectOwnerDecisionEvidencePages (0.38s)
+--- PASS: TestProjectOwnerDecisionClassifiesEvidence (0.74s)
+--- PASS: TestProjectOwnerDecisionAfterRegistration (3.63s)
+    --- PASS: TestProjectOwnerDecisionAfterRegistration/commit (0.83s)
+    --- PASS: TestProjectOwnerDecisionAfterRegistration/items (1.43s)
+    --- PASS: TestProjectOwnerDecisionAfterRegistration/review (0.76s)
+    --- PASS: TestProjectOwnerDecisionAfterRegistration/revoked (0.60s)
+--- PASS: TestProjectOwnerDecisionMergedNode (2.89s)
+    --- PASS: TestProjectOwnerDecisionMergedNode/supplement=false (0.98s)
+    --- PASS: TestProjectOwnerDecisionMergedNode/supplement=true (1.90s)
+--- PASS: TestProjectOwnerDecisionMergedNodeGuards (12.04s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/active (1.11s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/not_closed (1.14s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/wrong_node (1.06s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/wrong_branch (0.97s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/wrong_path (0.92s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/unknown (0.91s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/wrong_target (1.13s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/incomplete_reads (1.26s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/stale_commit (0.96s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/not_integrated (1.10s)
+    --- PASS: TestProjectOwnerDecisionMergedNodeGuards/changed_after_approval (1.47s)
+--- PASS: TestLCDialogReadTurn (0.37s)
+    --- PASS: TestLCDialogReadTurn/authorized_read_file (0.11s)
+    --- PASS: TestLCDialogReadTurn/default_closed_without_grant (0.10s)
+    --- PASS: TestLCDialogReadTurn/reject_expired_wrong_project_old_callback (0.08s)
+    --- PASS: TestLCDialogReadTurn/reject_wrong_root_instance_or_unverified_capability (0.07s)
+--- PASS: TestProjectCapabilitiesMixedOwnerAndDelegation (0.23s)
+--- PASS: TestProjectOwnerEffectiveAccess (0.47s)
+    --- PASS: TestProjectOwnerEffectiveAccess/owner (0.26s)
+    --- PASS: TestProjectOwnerEffectiveAccess/delegated (0.21s)
+PASS
+ok  	mindfs/server/internal/kanban	70.085s
+exit=0
+2026-12-28T09:19:41Z
+6a6a71824467201c67408c786580dc399ba2f75e
+## task-313-6459102b
