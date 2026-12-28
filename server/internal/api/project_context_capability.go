@@ -199,6 +199,8 @@ func checkProjectPolicy(p *types.ToolPolicy) error {
 	return nil
 }
 
+var errProjectToolBinding = errors.New("project tool binding rejected")
+
 func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectContextTurn, req kanban.RouterAgentRequest, in *usecase.SendMessageInput) error {
 	if req.Agent != in.Agent || !in.TurnScopedTools || turn.RootID != in.RootID {
 		return errors.New("project adapter, root or turn binding changed")
@@ -225,7 +227,7 @@ func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectC
 		if !projectWriteTool(tool.Name) {
 			continue
 		}
-		if tool.Name == "project_create_task" || tool.Name == "project_peer_create_task" || tool.Name == "project_peer_select" {
+		if tool.Name == "project_session_review" || tool.Name == "project_create_task" || tool.Name == "project_peer_create_task" || tool.Name == "project_peer_select" {
 			if !turn.CanCreateProjectTask() {
 				return errors.New("project task creation unavailable")
 			}
@@ -242,7 +244,7 @@ func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectC
 		}
 	}
 	if err := checkProjectTools(req.Tools, in.Tools); err != nil {
-		return err
+		return errors.Join(errProjectToolBinding, err)
 	}
 	// 默认策略允许整个 Router 前缀；当轮只放行实际绑定的精确工具名。
 	in.ToolPolicy.AllowedTools = nil

@@ -141,9 +141,15 @@ func (e *routerToolEnv) projectSessionReviewStatus(turn *ProjectContextTurn) Rou
 			if err := service.ValidateProjectSessionReviewSource(ctx, turn, "project_session_review_status"); err != nil {
 				return "", err
 			}
+			if _, err := e.routerReadTargetForTurn(); err != nil {
+				return "", err
+			}
 			status, err := service.ProjectSessionReviewStatus(ctx, turn.Ref.RootID, trimmed)
 			if err != nil {
 				return "", err
+			}
+			if status.RootID != turn.Ref.RootID || status.NodeID != turn.Ref.NodeID || status.ProjectID != turn.Ref.ProjectID {
+				return "", ErrProjectSessionReviewNotFound
 			}
 			out, err := json.Marshal(status)
 			if err != nil {
