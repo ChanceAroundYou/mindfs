@@ -289,7 +289,7 @@ func projectExplicitReviewDemand(input string) bool {
 		"独立", "复核", "复审", "评审", "审查", "审计", "交叉验证", "另一个模型", "第三方审", "第三方批准",
 		"安全", "高风险", "部署", "上线", "发版", "权限", "密钥", "停服", "数据迁移", "删除数据",
 		"security", "audit", "independent", "secondreview", "peerreview", "manualreview", "reviewrequired",
-		"requirereview", "requiresreview", "mustbereviewed", "reviewbefore", "thirdpartyreview", "thirdpartyapproval",
+		"requirereview", "requiresreview", "reviewisrequired", "pleasereview", "mustreview", "mustbereviewed", "reviewbefore", "thirdpartyreview", "thirdpartyapproval",
 		"highrisk", "deploy", "production", "permission", "credentials",
 	} {
 		if strings.Contains(text, term) {
