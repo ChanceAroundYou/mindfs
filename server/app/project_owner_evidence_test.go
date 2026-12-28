@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -110,6 +112,16 @@ func (turn evidenceTurn) readAll(t *testing.T, c, other evidenceCard) string {
 }
 
 func TestProjectOwnerEvidenceWorkspace(t *testing.T) {
+	runOwnerEvidenceWorkspace(t, false)
+}
+
+func TestProjectOwnerEvidenceMigrated(t *testing.T) {
+	runOwnerEvidenceWorkspace(t, true)
+}
+
+func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
+	dbDir := t.TempDir()
+	t.Setenv(kanban.TestTaskDBDirEnv, dbDir)
 	useLCGrantCapabilityProvider(t)
 	f := newLCGrantFixture(t)
 	ctx := prmNewCtx(t)
@@ -173,6 +185,24 @@ func TestProjectOwnerEvidenceWorkspace(t *testing.T) {
 		must(v.Store.CreateRunflowAndSetEngine(ctx, run))
 		cards = append(cards, evidenceCard{id, run.ID, git(path, "rev-parse", "HEAD"), marker})
 	}
+	// Recreate the previous route input only in this fixture's private database.
+	key := sha256.Sum256([]byte(dir))
+	db, err := sql.Open("sqlite", filepath.Join(dbDir, fmt.Sprintf("task-kanban-%x", key[:8]), "task-kanban.db")+"?mode=rw")
+	must(err)
+	defer db.Close()
+	if migrated {
+		_, err = db.ExecContext(ctx, `CREATE TABLE project_task_cutover AS SELECT root_id,task_id,project_id,context_key,owner_id,node_id,root_instance,binding_revision,binding_task_id,session_key,owner_side,phase,7 AS generation,created_at,updated_at FROM project_task_routes;
+ CREATE TABLE project_pilot_registration AS SELECT root_id,task_id,project_id,root_instance,binding_revision,generation,'previous-account' AS actor_id,? AS expires_ns,0 AS owner_revision,0 AS revoked FROM project_task_cutover;
+ DROP VIEW project_task_routes`, time.Now().Add(time.Hour).UnixNano())
+		must(err)
+		for _, card := range cards {
+			route, err := svc.ProjectTaskRoute(ctx, root.ID, card.task)
+			must(err)
+			if route.Generation != 7 || !route.Eligible {
+				t.Fatal("missing active migrated route")
+			}
+		}
+	}
 	agent := &evidenceAgent{make(chan evidenceTurn), make(chan struct{})}
 	svc.SetRouterAgent(agent)
 	msg := lcPostDialog(t, svc, root.ID, main.Ref, main.ContextKey, "read-only", "inspect deliveries")
@@ -230,6 +260,64 @@ func TestProjectOwnerEvidenceWorkspace(t *testing.T) {
 		t.Fatal("snapshots not distinct and reproducible")
 	}
 
+	// Each change starts from a fresh, readable first page. Restore the
+	// fixture and verify the same delivery remains readable between cases.
+	account := svc.ApprovalUser()
+	for _, tc := range []struct {
+		name, query string
+		original    string
+	}{
+		{"account", "", account},
+		{"owner", "UPDATE project_owners SET owner_id=? WHERE project_id=?", main.OwnerID},
+		{"unbound", "UPDATE project_contexts SET context_key=? WHERE task_id=?", kanban.ProjectTaskContextKey(a.task)},
+		{"project", "UPDATE project_contexts SET project_id=? WHERE task_id=?", main.ProjectID},
+		{"root", "UPDATE project_contexts SET root_instance=? WHERE task_id=?", main.Ref.RootInstance},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := turn.page(a, 0)
+			var page struct {
+				Next    int `json:"next_offset"`
+				Content string
+			}
+			if err != nil || json.Unmarshal([]byte(raw), &page) != nil || page.Next <= 0 || page.Content == "" {
+				t.Fatal("missing first page")
+			}
+			change := func(value string) {
+				if tc.query == "" {
+					svc.SetApprovalUserProvider(func() string { return value })
+					return
+				}
+				id := a.task
+				if tc.name == "owner" {
+					id = main.ProjectID
+				}
+				result, err := db.ExecContext(ctx, tc.query, value, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n, err := result.RowsAffected(); err != nil || n != 1 {
+					t.Fatal("fixture binding unchanged")
+				}
+			}
+			change("different")
+			defer change(tc.original)
+			out, err := turn.page(a, page.Next)
+			if tc.name == "owner" || tc.name == "account" {
+				if err == nil || out != "" {
+					t.Errorf("expected identity rejection, bytes=%d err=%v", len(out), err)
+				}
+				return
+			}
+			// project_inspect hides tasks outside the main scope with a metadata-only response.
+			var reply map[string]any
+			if err != nil || json.Unmarshal([]byte(out), &reply) != nil || len(reply) != 5 || reply["state"] != "not_found" || reply["view"] != "owner_evidence" || reply["project_id"] != main.ProjectID || reply["root_id"] != root.ID || reply["as_of"] == nil {
+				t.Errorf("expected not_found metadata only, bytes=%d err=%v", len(out), err)
+			}
+		})
+		if turn.readAll(t, a, b) != first {
+			t.Fatal("restored snapshot changed")
+		}
+	}
 	raw, err := turn.page(a, 0)
 	must(err)
 	var cursor struct {

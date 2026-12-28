@@ -25248,6 +25248,10 @@ groups:
       - server/internal/kanban/project_closeout_acceptance.go
       # #310 对照原要求核读完整交付，保留有据裁决，防止工具超时卡死或迟到通过覆盖返修。
       - docs/project-owner-decision-verification.md
+      # #313 负责人证据读取授权与分页验证，以及 #317 集成发布核验记录。
+      - docs/analysis/project-router-owner-evidence-verification.md
+      - docs/analysis/project-router-owner-evidence-verification-tests.txt
+      - docs/analysis/owner-evidence-317-release.md
       - server/internal/kanban/project_closeout_owner_evidence.go
       - server/internal/kanban/project_closeout_owner_decision.go
       - server/internal/kanban/project_closeout_tiered_test.go
@@ -28867,12 +28871,14 @@ groups:
     tests:
       - web/tests/fixtures/scroll-gesture.tsx
       - web/tests/scroll-gesture-browser.py
+      - web/tests/session-scroll-intent-checks.ts
       - web/tests/session-virtualization.tsx
       - web/tests/reading-browser.py
       - web/tests/session-window.test.mjs
       - web/tests/project-chat-progress.test.ts
     anchors:
       - 'web/src/components/session/useTargetSeqScroll.ts:  const jumpToCurrentTurn = () => {'
+      - 'web/tests/session-scroll-intent-checks.ts:export async function runScrollIntentChecks() {'
   - id: G-WUX
     title: "会话标题展开、空白会话项目导航和工作树开关"
     kind: feature

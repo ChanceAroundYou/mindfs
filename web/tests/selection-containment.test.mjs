@@ -205,10 +205,11 @@ test("会话正文、面板正文与文件正文都挂上了选区钳制，标�
   assert.match(fileViewer, /const selectionRootRef = usesMarkdownViewer \? contentRootRef : codeContentRef/);
   assert.match(fileViewer, /useSelectionContainment\(selectionRootRef\)/);
 
-  // 标题栏里**一处** user-select:none 都不能有：只要拖选路径上有不可选区域，
+  // 标题栏拖选路径里不能出现 user-select:none：只要有不可选区域，
   // Chromium 在「向上拖选 + 自动滚动」时会静默清空整个选区（实测 582 字 → 0，
-  // 且不发 selectionchange）。越界选区只靠抬手时的钳制兜底。
-  assert.doesNotMatch(header, /userSelect/);
+  // 且不发 selectionchange）。展开后的标题全文浮层允许选择文字。
+  assert.doesNotMatch(header, /userSelect:\s*"none"/);
+  assert.match(header, /userSelect:\s*"text"/);
   assert.doesNotMatch(panel, /userSelect: "none"/);
 
   // 监听挂在 document 的 selectionchange 上，卸载时摘掉。
