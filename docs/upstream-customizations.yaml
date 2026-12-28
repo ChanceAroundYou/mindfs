@@ -28083,6 +28083,8 @@ groups:
     why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。普通聊天需要隔离子事件和已结束的工具。Codex 仅在原生回合匹配时确认追加，历史按队列 ID 幂等，未知结果与自动续跑隔离。Claude 通过同轮根工具批次回调携带用户补充，避免异步输入串轮，SDK 交接不冒充模型确认。缩减标签深色降亮。队列版本随真实连接重置，确认块按用户行身份与队列 ID 合并。移动端排队操作独立成行。排队说明收进操作区感叹号，AGY 和 antigravity 共用回合等待说明。"
     files:
       - server/internal/agent/acp/process_client.go
+      - docs/design/agent-interaction.md
+      - docs/plans/2026-12-28-agy-scheduled-dialogue.md
       - server/internal/agent/acp/session.go
       - server/internal/agent/acp/session_event.go
       - server/internal/agent/acp/session_schedule.go
@@ -28757,6 +28759,8 @@ groups:
       - web/src/layout/AppShell.tsx
       - web/src/layout/ProjectNavigation.tsx
       - web/src/layout/ProjectChatBadge.tsx
+      - docs/design/frontend-design-principles.md
+      - docs/design/frontend-visual-guidelines.md
       - web/src/styles/themeMeadow.css
       - web/src/styles/themeMoss.css
       - web/src/layout/ViewHeader.tsx

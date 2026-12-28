@@ -21,4 +21,6 @@
 
 通用规则见 `../common/commit-and-customization.md`（提交 + fork 定制三件套）。
 
+产品交互与视觉参考见 [前端设计原则](../../../design/frontend-design-principles.md) 和 [前端视觉指南](../../../design/frontend-visual-guidelines.md)。
+
 执行节奏：新代码和存量都遵守同一规则；拆分工作按小批完成，每批运行相关检查。
