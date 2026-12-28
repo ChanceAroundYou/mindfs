@@ -9,8 +9,26 @@ import (
 )
 
 // Use the same evidence gate for display and submission. The projection must
-// not re-read a newer review, settle an orphan or materialize task badges.
-func checkProjectAcceptance(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, kind string, a projectCloseoutArgs, review ProjectDeliveryReview) (stamp string, register bool, err error) {
+// not settle an orphan or materialize task badges.
+func checkProjectAcceptance(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, kind string, a projectCloseoutArgs, review ProjectDeliveryReview) (string, bool, error) {
+	if run == nil {
+		if a.OwnerDecision != nil {
+			return "", false, ErrProjectActionSubmitInvalid
+		}
+		return checkMachineAcceptance(ctx, svc, store, task, run, kind, a, review)
+	}
+	prior, err := lastOwnerReceipt(ctx, store, task.ID, run.ID)
+	if err != nil {
+		return "", false, err
+	}
+	if prior.decision == nil && a.OwnerDecision == nil {
+		return checkMachineAcceptance(ctx, svc, store, task, run, kind, a, review)
+	}
+	stamp, err := ownerAcceptance(ctx, svc, store, task, run, kind, a, prior, review)
+	return stamp, false, err
+}
+
+func checkMachineAcceptance(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, kind string, a projectCloseoutArgs, review ProjectDeliveryReview) (stamp string, register bool, err error) {
 	fail := func(err error) (string, bool, error) { return "", false, err }
 	direct := run == nil
 	if !direct {

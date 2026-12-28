@@ -25211,7 +25211,12 @@ groups:
       - server/internal/kanban/project_router_peer_validation_test.go
       # 交付版本、完整变更范围和原复核结论共同约束验收，防止重复复核或错用过期登记。
       - server/internal/kanban/project_closeout_acceptance.go
+      # #310 对照原要求核读完整交付，保留有据裁决，防止工具超时卡死或迟到通过覆盖返修。
+      - docs/project-owner-decision-verification.md
+      - server/internal/kanban/project_closeout_owner_evidence.go
+      - server/internal/kanban/project_closeout_owner_decision.go
       - server/internal/kanban/project_closeout_tiered_test.go
+      - server/internal/kanban/project_closeout_owner_decision_test.go
       - server/internal/kanban/project_closeout_tiered_range_test.go
       - server/internal/kanban/project_closeout_integration_test.go
       - server/internal/kanban/project_router_multitask_test.go
@@ -26129,6 +26134,7 @@ groups:
       - server/internal/kanban/project_pending_worker_test.go
       - server/internal/kanban/project_router_peer_validation_test.go
       - server/internal/kanban/project_closeout_tiered_test.go
+      - server/internal/kanban/project_closeout_owner_decision_test.go
       - server/internal/kanban/project_closeout_tiered_range_test.go
       - server/internal/kanban/project_closeout_integration_test.go
       - server/internal/kanban/project_router_multitask_test.go
@@ -27099,6 +27105,10 @@ groups:
       # 登记、工作台与执行须用同一证据门。归档不能消耗邻卡、其他根或未处理的认领。
       - 'server/internal/kanban/project_closeout_acceptance.go:func checkProjectAcceptance('
       - 'server/internal/kanban/project_closeout_tiered_test.go:func TestProjectCloseoutTieredRoutineDocsClose('
+      - 'server/internal/kanban/project_closeout_owner_decision_test.go:func TestProjectOwnerDecisionOutcomes('
+      - 'server/internal/kanban/project_closeout_owner_decision_test.go:func TestProjectOwnerDecisionConcurrentLateReceipt('
+      - 'server/internal/kanban/project_closeout_owner_evidence.go:func readOwnerEvidence('
+      - 'server/internal/kanban/project_closeout_owner_decision.go:func ownerAcceptance('
       - 'server/internal/kanban/project_closeout_tiered_range_test.go:func TestProjectCloseoutTieredActualRangeMixed('
       - 'server/internal/kanban/project_closeout_integration_test.go:func TestProjectRoutineRecoveryAndVersion('
       - 'server/internal/kanban/project_router_multitask_test.go:func TestProjectRouterMultitaskArchiveInFlight('

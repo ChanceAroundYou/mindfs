@@ -76,6 +76,26 @@ func (s *Service) acceptanceRecovery(ctx context.Context, store *TaskStore, task
 	case task.Status == StatusSuccess:
 		v.State = "completed"
 	default:
+		if run != nil {
+			prior, err := lastOwnerReceipt(ctx, store, task.ID, run.ID)
+			if err != nil {
+				v.State = "unavailable"
+				return v, err
+			}
+			if d := prior.decision; d != nil {
+				v.ActionID = prior.action
+				if d.Outcome != "complete" {
+					v.State = "owner_" + d.Outcome
+					return v, nil
+				}
+				_, err = ownerAcceptance(ctx, s, store, task, run, "complete_task", projectCloseoutArgs{TaskID: task.ID, RunID: run.ID}, prior, review)
+				v.State = "ready"
+				if err != nil {
+					v.State = acceptanceGapState(err)
+				}
+				return v, err
+			}
+		}
 		v.ActionID = review.ActionID
 		v.State = reviewDisplayState(task.RootID, review)
 		if review.Status == "not_requested" {
@@ -184,7 +204,9 @@ func reviewDisplayState(root string, r ProjectDeliveryReview) string {
 	case "failed":
 		reason := strings.ToLower(strings.TrimSpace(r.Error))
 		switch {
-		case reason == "review did not pass":
+		case reason == "review lacks file evidence" || reason == "project review: pass requires findings":
+			return "evidence_missing"
+		case reason == "review did not pass" || reason == "project review: pass with missing evidence" || len(r.Findings) > 0:
 			return "review_not_passed"
 		case reason == "project review: expected one json object", reason == "project review: findings must be a string array", reason == "project review: missing must be a string array", strings.HasPrefix(reason, "复核输出不是 json"), strings.Contains(reason, "cannot unmarshal") && strings.Contains(reason, "findings"):
 			return "review_invalid_output"
@@ -210,7 +232,7 @@ func (s *TaskStore) ProjectReviewSummaries(ctx context.Context, ids []string) ma
 	if err != nil {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id,r.run_id,r.action_id,r.status,r.error
+	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id,r.run_id,r.action_id,r.status,r.error,r.findings_json
  FROM project_delivery_reviews r JOIN (
  SELECT d.task_id,MAX(d.rowid) latest FROM project_delivery_reviews d
  JOIN tasks t ON t.id=d.task_id AND t.root_id=?
@@ -225,12 +247,35 @@ func (s *TaskStore) ProjectReviewSummaries(ctx context.Context, ids []string) ma
 	out := make(map[string]*ProjectReviewSummary)
 	for rows.Next() {
 		var r ProjectDeliveryReview
-		if rows.Scan(&r.TaskID, &r.RunID, &r.ActionID, &r.Status, &r.Error) != nil {
+		var findings string
+		if rows.Scan(&r.TaskID, &r.RunID, &r.ActionID, &r.Status, &r.Error, &findings) != nil || json.Unmarshal([]byte(findings), &r.Findings) != nil {
 			return nil
 		}
 		out[r.TaskID] = &ProjectReviewSummary{RunID: r.RunID, State: reviewDisplayState(s.root.ID, r)}
 	}
 	if rows.Err() != nil {
+		return nil
+	}
+	// Show the last applied decision even after a late review. The list never
+	// claims precheck readiness. Opening recovery revalidates the full tree.
+	decisions, err := s.db.QueryContext(ctx, `SELECT t.id,e.runflow_id,json_extract(v.payload_json,'$.owner_outcome')
+ FROM tasks t JOIN task_execution_engines e ON e.task_id=t.id
+ JOIN task_events v ON v.rowid=(SELECT MAX(x.rowid) FROM task_events x
+ WHERE x.task_id=t.id AND x.type='project_effect' AND json_extract(x.payload_json,'$.run_id')=e.runflow_id
+ AND json_extract(x.payload_json,'$.owner_outcome') IS NOT NULL)
+ WHERE t.root_id=? AND t.id IN (SELECT value FROM json_each(?)) AND e.engine='workflow'`, s.root.ID, string(raw))
+	if err != nil {
+		return nil
+	}
+	defer decisions.Close()
+	for decisions.Next() {
+		var id, run, outcome string
+		if decisions.Scan(&id, &run, &outcome) != nil {
+			return nil
+		}
+		out[id] = &ProjectReviewSummary{RunID: run, State: "owner_" + outcome}
+	}
+	if decisions.Err() != nil {
 		return nil
 	}
 	return out
