@@ -1,8 +1,13 @@
+import { getRootNodeId } from "../../services/net/rootNode";
 import React, { useState } from "react";
 import { isDirectImageSrc, resolveMarkdownHref } from "../common/markdownUtils";
 import { useProtectedBlobUrl } from "../../hooks/useProtectedBlobUrl";
 import { ImageZoomOverlay } from "../common/ImageZoomOverlay";
 import { useI18n } from "../../i18n/index";
+
+// Virtual rows can remount before the protected URL is ready. Keep dimensions,
+// never blob URLs or image bytes, so the previous layout survives that gap.
+const imageSizes = new Map<string, { width: number; height: number }>();
 
 export function MarkdownImage({
   src = "",
@@ -37,13 +42,21 @@ export function MarkdownImage({
         ? protectedSrc
         : "";
 
+  const key = resolvedPath ? JSON.stringify([getRootNodeId(root || ""), root, resolvedPath]) : "";
+  const size = key && imageSizes.get(key);
+  const reserved: React.CSSProperties = size ? {
+    width: width ?? size.width, maxWidth: "100%", aspectRatio: `auto ${size.width}/${size.height}`,
+  } : {};
+
   if (!resolvedSrc) {
     return (
       <span
         style={{
-          display: "inline-block",
+          ...reserved,
+          display: size ? "block" : "inline-block",
+          ...(size ? { margin: "1em 0", overflow: "hidden" } : {}),
           color: "var(--text-secondary)",
-          fontSize: "13px",
+          fontSize: size ? "inherit" : "13px",
         }}
       >
         {alt || title || src}
@@ -57,8 +70,15 @@ export function MarkdownImage({
         src={resolvedSrc}
         alt={alt}
         title={title || t("imageViewer.expand")}
-        width={width}
-        style={{ cursor: "zoom-in" }}
+        width={width ?? (size ? size.width : undefined)}
+        style={{ aspectRatio: reserved.aspectRatio, cursor: "zoom-in" }}
+        height={size ? size.height : undefined}
+        onLoad={({ currentTarget: img }) => {
+          if (!key || !img.naturalWidth || !img.naturalHeight) return;
+          imageSizes.delete(key);
+          imageSizes.set(key, { width: img.naturalWidth, height: img.naturalHeight });
+          if (imageSizes.size > 256) imageSizes.delete(imageSizes.keys().next().value!);
+        }}
         onClick={(event) => {
           // 图片可能被包在链接里（[![img](a)](b)）：点图是「我要看大图」，
           // 不该顺带跳走，所以把这次点击从链接上摘下来。

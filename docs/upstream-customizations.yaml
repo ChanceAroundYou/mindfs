@@ -7042,13 +7042,16 @@ groups:
     title: 虚拟化阈值 48 与反向滚动测量护栏
     kind: perf
     symptom: "中等会话（3–6 轮繁忙回合，约 48–120 条目）上翻卡顿：虚拟化阈值 120 让它们走全量渲染；上翻时虚拟行首次测量的 estimate→actual 修正不看方向，每挂载一行推一次 scrollTop，与手势叠加。"
-    why: "48 条约等于 2–3 屏以上，配合 G-KC 分片缓存后小列表测量开销可控。overscan 8 提为 TIMELINE_OVERSCAN 常量；shouldAdjustScrollPositionOnItemSizeChange 在反向滚动期间跳过修正，手势优先（库官方逃生口，不 fork）。"
+    why: "48 条约等于 2–3 屏以上，配合 G-KC 分片缓存后小列表测量开销可控。overscan 8 提为 TIMELINE_OVERSCAN 常量；在实例设置 shouldAdjustScrollPositionOnItemSizeChange，仅补偿视口上方整行的高度变化。长回复内图片重挂时按上次尺寸占位。"
     boundary: "低于 48 仍全量渲染（契约保留）；未答 ask 卡仍由 rangeExtractor 常驻；data-index + measureElement 测量链不动。"
     files:
       - web/src/components/session/useSessionTimelineVirtualizer.ts
+      - web/src/components/common/MarkdownImage.tsx
     tests:
       - web/tests/session-timeline-virtualization.test.mjs
       - web/tests/session-timeline-incremental-id.test.mjs
+      - web/tests/fixtures/timeline-resize.tsx
+      - web/tests/timeline_resize_browser.py
     anchors:
       - 'web/src/components/session/useSessionTimelineVirtualizer.ts:export const TIMELINE_VIRTUALIZE_MIN_ITEMS = 48'
       - 'web/src/components/session/useSessionTimelineVirtualizer.ts:export const TIMELINE_OVERSCAN'

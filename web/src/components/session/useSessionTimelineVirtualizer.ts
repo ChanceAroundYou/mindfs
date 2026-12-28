@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from "react";
 import type { RefObject } from "react";
-import { defaultRangeExtractor, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import type { TimelineItem } from "../../hooks/useSessionStream";
 import type { SessionViewerTimelineVirtual } from "./SessionViewerTimeline";
 
@@ -106,13 +106,17 @@ export function useSessionTimelineVirtualizer({
     getItemKey: (i: number) => `${sessionKey || ""}:${timeline[i]?.id || i}`,
     estimateSize: (i: number) => estimateSize(timeline[i]),
     overscan: TIMELINE_OVERSCAN,
-    shouldAdjustScrollPositionOnItemSizeChange: (_item: any, _delta: any, instance: any) =>
-      instance.scrollDirection !== "backward",
-    rangeExtractor: (range: any) =>
+    rangeExtractor: (range) =>
       Array.from(new Set([...defaultRangeExtractor(range), ...seqToIndex.pendingAsk])).sort(
         (a, b) => a - b,
       ),
-  } as any);
+  });
+
+  // TanStack reads this hook on the instance. A delayed image in a row above
+  // the viewport must move the offset with it, even during an upward gesture.
+  // A tall reply spanning the top edge must not pull the reader down as it grows.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, _delta, instance) =>
+    row.end <= (instance.scrollOffset ?? 0) + instance.scrollAdjustments;
 
   const currentUserIndex = useCallback(() => {
     if (!virtualized) return 0;
