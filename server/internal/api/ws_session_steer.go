@@ -72,6 +72,22 @@ func (h *WSHandler) handleSessionQueueSteer(clientID string, req WSRequest) {
 	defer cancel()
 	hub.BindSessionClient(key, clientID)
 	hub.BroadcastSessionQueueUpdated(root, key, nil)
+	h.deliverClaimedChatSteerWithContext(root, key, q, ctx)
+}
+
+func (h *WSHandler) deliverClaimedChatSteer(root, key string, q QueuedUserMessage) {
+	ctx, cancel := q.steer.ctx, q.steer.cancel
+	if ctx == nil {
+		ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+	}
+	defer cancel()
+	h.deliverClaimedChatSteerWithContext(root, key, q, ctx)
+}
+
+func (h *WSHandler) deliverClaimedChatSteerWithContext(root, key string, q QueuedUserMessage, ctx context.Context) {
+	hub := h.AppContext.GetSessionStreamHub()
+	id := q.ID
+	result := WSResponse{Type: "session.queue.steer_result", Payload: map[string]any{"root_id": root, "session_key": key, "queue_id": id, "status": "stale"}}
 	// Delivery outlives a disconnected tab. The adapter bounds both pipe writes
 	// and response waits and rejects a target that has already ended.
 	status := deliverChatSteer(ctx, q.steer.send, q.Content, q.SteerMode)
@@ -89,6 +105,13 @@ func (h *WSHandler) handleSessionQueueSteer(clientID string, req WSRequest) {
 	result.Payload["status"] = status
 	for _, cid := range hub.GetSessionClientIDs(key, false) {
 		hub.SendToClient(cid, result)
+	}
+	if status == "confirmed" || status == "sent" {
+		if next, ok := hub.claimNextAutoSteer(root, key); ok {
+			hub.BroadcastSessionQueueUpdated(root, key, nil)
+			go h.deliverClaimedChatSteer(root, key, next)
+			return
+		}
 	}
 	hub.BroadcastSessionQueueUpdated(root, key, nil)
 	h.startNextQueuedSessionMessage(root, key)

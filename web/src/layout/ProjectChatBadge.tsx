@@ -2,6 +2,7 @@ import React from "react";
 import { useI18n } from "../i18n";
 import { rootBadgeButtonStyle } from "../shared/rootBadgeStyle";
 import { ProjectNavigation } from "./ProjectNavigation";
+import { ModeIcon } from "../components/agent/ModeIcon";
 
 export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, onRootClick, maxWidth = "100%" }: {
   rootId: string;
@@ -30,13 +31,7 @@ export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, o
       }}
     >
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rootDisplayName || rootId}</span>
-      {projects && (
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" style={{ flexShrink: 0 }}>
-          <path d="M6 3h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-8l-6 4v-5a4 4 0 0 1-2-3V7a4 4 0 0 1 4-4Z" />
-          <path d="M12 7v3m-5 4v-4h10v4" />
-        </svg>
-      )}
+      {projects && <ModeIcon type="chat" size={14} color={String(rootColor || "").trim() || "var(--text-primary)"} style={{ flexShrink: 0 }} />}
     </button>
   );
 }

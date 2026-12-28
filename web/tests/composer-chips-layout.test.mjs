@@ -11,14 +11,14 @@ const codexIndicator = read("../src/components/agent/CodexRateLimitIndicator.tsx
 const useAgentMemory = read("../src/components/agent/useAgentMemory.ts");
 const agentMemoryService = read("../src/services/agent/agentMemory.ts");
 
-test("徽标带是流内一行：排在排队列表之前，不再是输入框上的浮层", () => {
+test("待发送消息、徽标带和输入框依次排列，徽标带保持流内布局", () => {
   const chipsIndex = actionBar.indexOf("<ComposerTopChips");
   const queuedIndex = actionBar.indexOf("<QueuedMessagesList");
   const inputIndex = actionBar.indexOf("data-composer-input");
 
   assert.ok(chipsIndex >= 0, "ActionBar must render ComposerTopChips");
   assert.ok(queuedIndex >= 0, "ActionBar must render QueuedMessagesList");
-  assert.ok(chipsIndex < queuedIndex, "徽标带必须排在排队列表之前，才能被排队消息顶起来");
+  assert.ok(queuedIndex < chipsIndex, "待发送列表应位于徽标带上方");
   assert.ok(chipsIndex < inputIndex, "徽标带必须离开输入框内部");
   assert.doesNotMatch(chips, /position:\s*"absolute"/);
   assert.doesNotMatch(chips, /bottom:\s*"calc\(100%/);

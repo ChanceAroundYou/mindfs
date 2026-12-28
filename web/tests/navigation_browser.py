@@ -44,7 +44,19 @@ def run(page, script, width):
     check("pc/board/")
     assert page.locator("output").inner_text() == "chat"
     picker = page.locator("[aria-haspopup=dialog]")
+    assert picker.inner_text() == "AIS"
+    assert picker.locator("svg").count() == 1
     picker.click()
+    dialog = page.get_by_role("dialog")
+    box = dialog.bounding_box()
+    assert box["x"] >= 8 and box["x"] + box["width"] <= width - 8
+    if width < 480:
+        assert abs(box["x"] - (width - box["x"] - box["width"])) <= 1
+    search = dialog.locator("input[type=search]").bounding_box()
+    assert search["x"] >= box["x"] and search["x"] + search["width"] <= box["x"] + box["width"]
+    current = dialog.locator('button[aria-current="true"]')
+    assert current.inner_text() == "AIS" and current.locator("svg").count() == 1
+    assert int(current.evaluate("e=>getComputedStyle(e).fontWeight")) >= 600
     for theme in ("light", "dark", "meadow", "moss"):
         page.evaluate("t=>document.documentElement.dataset.theme=t", theme)
         assert page.get_by_role("dialog").evaluate("e=>getComputedStyle(e).backgroundColor.startsWith('rgb(')"), theme

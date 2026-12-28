@@ -246,11 +246,14 @@ func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 		streamHub.RegisterTurn(job.RootID, job.Key, job.RequestID, job.SessionType != session.TypeCommand)
 	}
 	if job.SessionType != session.TypeCommand {
-		queue, queued := streamHub.reserveOrQueueSessionMessage(job.RootID, job.Key, job.SessionName, QueuedUserMessage{
+		queue, queued, claimed := streamHub.reserveOrQueueSessionMessageAuto(job.RootID, job.Key, job.SessionName, QueuedUserMessage{
 			webChat: job.webChat, steer: h.chatSteerTarget(job), ID: job.RequestID, PendingUserMessage: job.User, ClientCtx: job.ClientCtx,
-		})
+		}, job.webChat)
 		if queued {
 			streamHub.BroadcastSessionQueueUpdated(job.RootID, job.Key, queue)
+			if claimed != nil {
+				go h.deliverClaimedChatSteer(job.RootID, job.Key, *claimed)
+			}
 			return true
 		}
 	}

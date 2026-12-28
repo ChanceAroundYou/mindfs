@@ -84,8 +84,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
         gap: "3px",
         // 移动端曾内缩 31px 给 ActionBar 里的侧栏切换按钮让位。那些按钮已搬进
         // 各视图的 ViewHeader，这里再内缩就只是让队列比输入框窄 31px —— 对齐输入框。
-        // 排队卡底与输入框顶的间隙：28px 按钮整颗露出需要 ≥8px（按钮半高 14px
-        // 让出 + 视觉间隙），4px 时 ✎ 下沿掉进输入条上沿被埋。maxHeight 分支不动。
+        // 操作按钮位于流内，底部留白与下方徽标带分开。
         padding: "0 0 8px",
         maxHeight: isMobile ? "116px" : "144px",
         overflowY: "auto",
@@ -200,7 +199,18 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
             ) : (
               <>
                 <QueueHint item={item} unavailable={index === 0 && unavailable} sessionAgent={props.sessionAgent} />
-                {item.steer_token && !item.steer_state ? <button data-testid="queued-message-steer" type="button" disabled={hasSending} title={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")} onClick={() => void onSteer(item.id, item.steer_token!)} style={{ minHeight: "28px", padding: "0 7px", border: `1px solid color-mix(in srgb, ${accentColorRaw} 40%, transparent)`, borderRadius: "7px", background: "transparent", color: accentColorRaw, fontSize: "11px", whiteSpace: "nowrap", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>{t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}</button> : null}
+                {item.steer_token && !item.steer_state ? (
+                  <button data-testid="queued-message-steer" type="button" disabled={hasSending}
+                    title={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}
+                    aria-label={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}
+                    onClick={() => void onSteer(item.id, item.steer_token!)}
+                    style={{ width: 28, height: 28, padding: 0, border: 0, borderRadius: 7, background: "transparent", color: accentColorRaw,
+                      display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 5h10a4 4 0 0 1 4 4v2M14 8l4 4 4-4M4 11h6M4 16h8" />
+                    </svg>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   disabled={item.steer_state === "sending"}

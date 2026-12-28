@@ -1,0 +1,28 @@
+"""Exercise the icon-only queue action at phone and desktop widths."""
+from pathlib import Path
+import subprocess
+from playwright.sync_api import sync_playwright
+
+bundle = Path('node_modules/.cache/queued-steer-browser.js')
+subprocess.run(['node_modules/.bin/esbuild', 'tests/fixtures/chat-steer.tsx', '--bundle',
+                '--define:import.meta.env={}', f'--outfile={bundle}', '--log-level=error'], check=True)
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch()
+    for width in (320, 390, 1024):
+        page = browser.new_page(viewport={'width': width, 'height': 800}, locale='zh-CN')
+        page.set_content('<div id="root"></div>')
+        page.add_script_tag(path=str(bundle))
+        button = page.get_by_test_id('queued-message-steer')
+        assert button.get_attribute('aria-label') == '本轮追加'
+        assert button.inner_text() == '' and button.locator('svg').count() == 1
+        box = button.bounding_box()
+        assert box['width'] == 28 and box['height'] == 28
+        button.click()
+        assert page.get_by_test_id('queued-message-steer').count() == 0
+        page.locator('#batch').click()
+        assert button.get_attribute('aria-label') == '工具结束时引导'
+        button.press('Enter')
+        assert page.get_by_test_id('queued-message-steer').count() == 0
+        page.close()
+        print(width, 'passed')
+    browser.close()

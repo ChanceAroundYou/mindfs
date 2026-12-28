@@ -173,6 +173,18 @@ export function ActionBar(props: ActionBarProps) {
   return (
     <div style={{ width: "100%", minWidth: 0, padding: isMobile ? "0 8px var(--mindfs-actionbar-bottom-padding, calc(env(safe-area-inset-bottom, 0px) + 2px))" : "0 16px 12px", display: "flex", justifyContent: "center", boxSizing: "border-box", background: "var(--content-bg)" }}>
       <div style={{ position: "relative", width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: 0 }}>
+        {queuedMessages.length > 0 ? (
+          <QueuedMessagesList
+            sessionAgent={currentSession?.agent}
+            queuedMessages={queuedMessages}
+            accentColorRaw={accentColorRaw}
+            isMobile={isMobile}
+            onRemove={(id) => onRemoveQueuedMessage?.(id)}
+            onUpdate={(id, content) => onUpdateQueuedMessage?.(id, content)}
+            onSteer={(id, token) => onSteerQueuedMessage?.(id, token)}
+            onSendNow={(id) => onSendQueuedMessageNow?.(id)}
+          />
+        ) : null}
         <ComposerTopChips
           planModeActive={planModeActive}
           planSessionKey={planSessionKey}
@@ -204,18 +216,6 @@ export function ActionBar(props: ActionBarProps) {
             setWorktreeBranch(branch);
           }}
         />
-        {queuedMessages.length > 0 ? (
-          <QueuedMessagesList
-            sessionAgent={currentSession?.agent}
-            queuedMessages={queuedMessages}
-            accentColorRaw={accentColorRaw}
-            isMobile={isMobile}
-            onRemove={(id) => onRemoveQueuedMessage?.(id)}
-            onUpdate={(id, content) => onUpdateQueuedMessage?.(id, content)}
-            onSteer={(id, token) => onSteerQueuedMessage?.(id, token)}
-            onSendNow={(id) => onSendQueuedMessageNow?.(id)}
-          />
-        ) : null}
         <div style={{ display: "grid", gridTemplateColumns: "1fr", alignItems: "center", gap: 0, padding: 0, minWidth: 0, maxWidth: "100%" }}>
           <div
             style={{

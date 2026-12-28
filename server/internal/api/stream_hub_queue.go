@@ -48,16 +48,37 @@ func (h *StreamHub) HasQueuedSessionMessage(sessionKey string) bool {
 // Reserve a turn before starting its goroutine so concurrent HTTP and WS
 // submissions queue behind the same active conversation.
 func (h *StreamHub) reserveOrQueueSessionMessage(rootID, key, title string, item QueuedUserMessage) ([]QueuedUserMessage, bool) {
+	queue, queued, _ := h.reserveOrQueueSessionMessageAuto(rootID, key, title, item, false)
+	return queue, queued
+}
+
+// Claim a newly submitted eligible chat message while holding the queue lock.
+// Older queue entries and ineligible messages retain their FIFO behavior.
+func (h *StreamHub) reserveOrQueueSessionMessageAuto(rootID, key, title string, item QueuedUserMessage, auto bool) ([]QueuedUserMessage, bool, *QueuedUserMessage) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.ensurePendingSessionLocked(key)
 	if state.steering() || state.Active || state.queueCancelInFlight || state.queuePinnedID != "" {
-		return h.enqueueSessionMessageLocked(rootID, key, title, item), true
+		deferSteer := auto && state.steering() && item.steer != nil
+		target := item.steer
+		queue := h.enqueueSessionMessageLocked(rootID, key, title, item)
+		if deferSteer {
+			state.Queue[len(state.Queue)-1].steer = target
+			state.Queue[len(state.Queue)-1].autoSteer = true
+			queue = cloneQueue(state.Queue)
+		}
+		if auto && len(queue) == 1 && queue[0].SteerToken != "" {
+			q, ok := h.claimChatSteerLocked(rootID, key, queue[0].ID, queue[0].SteerToken, queue[0].SteerMode)
+			if ok {
+				return state.visibleQueue(), true, &q
+			}
+		}
+		return queue, true, nil
 	}
 	state.RootID, state.SessionTitle, state.Active = rootID, title, true
 	h.reserveExecutionLocked(state)
 	state.UpdatedAt = time.Now().UTC()
-	return nil, false
+	return nil, false, nil
 }
 
 func (h *StreamHub) enqueueSessionMessageLocked(rootID, sessionKey, sessionTitle string, item QueuedUserMessage) []QueuedUserMessage {
