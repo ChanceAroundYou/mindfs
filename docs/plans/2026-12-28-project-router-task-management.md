@@ -31,6 +31,12 @@
 3. `f1f6a808` 允许已阻塞节点接续，但走的是返修。已有 `MaxRepairs` 属于完成契约；`project_repair.go` 检查可执行性，`project_closeout.go` 绑定当前代次，`task_store_node_reopen.go` 防同代重复写。它们没有共同判断上一次交付是否还存在同一个已证实缺陷。换一个动作号、改写指令或换代后仍可再次重排。提示词已有“禁止循环返修”，约束需落在执行层。
 4. #315 于 19:16:43 留下 Worker 的 task.complete 审计，说明中明确整卡仍受阻。19:18:41 发生第三代 resume，节点随后因 `stop scope: terminal:<task>` 取消。审计表明申请通过策略检查，不能证明完成已提交。完成路径先封终态再写状态，重新运行只解除非终态停止范围。要用故障注入确认具体交错，不能据时间先后直接解除终态保护。
 
+## Astra 独立复核后的修订
+
+- 第一次创建任务、并发占用和补位使用同一项目归属。替换 project_exec_gate.go 与 task_execution_engine_projection.go 里旧表判断，验证空库、迁移库上并发上限为 1，新任务与返修争位，重启只补位一次。核实唯一任务上下文及当前 owner、节点、目录实例、版本。歧义不得靠 LIMIT 1 选取。
+- router_coordinate_cutover.go 的 pendingScopedEvents、projectSettlementReceived 和 prepareScheduledCutoverEvent 必须同时切换。普通、scheduled 和 run_settled 事件分别按原号消费一次，保留 inbox 和执行回执的关联。旧归档触发器与主动撤销同写 revoked，按可信记录区分，不能借迁移复活撤销。
+- 返修防重覆盖控制节点的 send、resume 和重新派发。按原始要求、受影响对象和反证来源识别问题。新审阅编号、Run、节点代次、工具名和后续报告编号不能单独证明新事实。
+
 ## 实施顺序与验收
 
 首轮并行做 A、B、C 的只读复现及 D 的事件样例。A 可先适配现网只读摘要，C 确定新接口后删兼容字段。B、D 共用重排事务，由同一人串行合入。E 负责迁移、集成和验收。每项先跑失败用例，再改实现、重跑并单独提交。未满足 E 前不把局部 UI 改动作为完整退役发布。
