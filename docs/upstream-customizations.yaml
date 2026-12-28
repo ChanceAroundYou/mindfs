@@ -16907,7 +16907,7 @@ groups:
       - web/tests/task-card-router-marks.test.mjs
     tests:
       # Go：router_ask 真值是仍开着的 Router 提问待办（pending_asks，source=router），worker/session ask 不进这个徽章；最新提醒由 last_error 与 runflow 失败事件派生；
-      # 列表与单任务一致。API：overview 投影与卡片字段对齐。
+      # 列表与单任务一致。API：overview 投影保留 pending_approval 与 router_alert，跨项目筛选与卡片字段对齐。
       # Web：两种 ask 的 key/文案/图标不同，三档 severity 着色与 info 回退。
       - server/internal/kanban/task_card_prompts_test.go
       - server/internal/api/http_tasks_overview_card_parity_test.go

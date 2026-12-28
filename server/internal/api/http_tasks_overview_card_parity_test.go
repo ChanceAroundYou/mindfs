@@ -94,11 +94,13 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 		WorkflowRetryable: true,
 		CreatedAt:         time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
 		UpdatedAt:         time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), CreateWorktree: true,
-		CompletedAt:   "2026-10-03T00:00:00Z",
-		ArchivedAt:    "2026-11-18T00:00:00Z",
-		WorktreeBuilt: true,
-		WorktreePath:  "/tmp/worktree/task_parity",
-		RouterAsk:     &kanban.TaskRouterAsk{Count: 1, Since: "2026-11-25T10:00:00Z", Question: "走哪个？"},
+		CompletedAt:     "2026-10-03T00:00:00Z",
+		ArchivedAt:      "2026-11-18T00:00:00Z",
+		WorktreeBuilt:   true,
+		WorktreePath:    "/tmp/worktree/task_parity",
+		RouterAsk:       &kanban.TaskRouterAsk{Count: 1, Since: "2026-11-25T10:00:00Z", Question: "走哪个？"},
+		PendingApproval: &kanban.TaskPendingApproval{Kind: "gate", ActivityID: "gate-1", NodeName: "发布"},
+		RouterAlert:     &kanban.TaskRouterAlert{Kind: "turn_stalled", Count: 2, Since: "2026-11-25T10:00:00Z"},
 		LatestAttention: &kanban.TaskLatestAttention{
 			Body: "复核不可用，先把结果交回给你", Severity: "warning", CreatedAt: "2026-11-25T11:00:00Z",
 		},
@@ -122,6 +124,11 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 	}
 	if len(missing) > 0 {
 		t.Fatalf("投影缺了共享卡片读取的字段 %v —— 卡片会静默降级（徽标空、按钮不给），而别的测试全绿。投影：%s", missing, raw)
+	}
+	var card kanban.Task
+	if err := json.Unmarshal(raw, &card); err != nil || card.PendingApproval == nil || *card.PendingApproval != *task.PendingApproval ||
+		card.RouterAlert == nil || *card.RouterAlert != *task.RouterAlert {
+		t.Fatalf("审批或告警未完整投影: %s (%v)", raw, err)
 	}
 	if got["started_at"] != task.StartedAt {
 		t.Fatalf("started_at 丢了值（pending 分列会失效）：%v", got["started_at"])

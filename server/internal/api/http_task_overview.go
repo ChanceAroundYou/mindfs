@@ -56,6 +56,10 @@ type overviewTaskProjection struct {
 	WorktreePath    string `json:"worktree_path,omitempty"`
 	WorktreeBuilt   bool   `json:"worktree_built,omitempty"`
 	WorktreeMissing bool   `json:"worktree_missing,omitempty"`
+	// 跨项目看板的待处理筛选与卡片使用同一份审批和告警摘要。
+	PendingApproval *kanban.TaskPendingApproval `json:"pending_approval,omitempty"`
+	RouterAlert     *kanban.TaskRouterAlert     `json:"router_alert,omitempty"`
+
 	// RouterAsk / LatestAttention 是卡片上的两类 Router 来源标记：
 	// Router 自己派发的提问（worker ask 走 PendingAsks，G-WTQ 前的 aux_flags 已退役）
 	// 和最新一条分级提醒。派生自 activity 行，随列表一起下发，否则工作台卡片会少标记。
@@ -101,6 +105,8 @@ func projectOverviewTask(task kanban.Task) overviewTaskProjection {
 		WorktreePath:     task.WorktreePath,
 		WorktreeBuilt:    task.WorktreeBuilt,
 		WorktreeMissing:  task.WorktreeMissingNow(),
+		PendingApproval:  task.PendingApproval,
+		RouterAlert:      task.RouterAlert,
 		RouterAsk:        projectOverviewRouterAsk(task.RouterAsk),
 		LatestAttention:  projectOverviewLatestAttention(task.LatestAttention),
 	}
