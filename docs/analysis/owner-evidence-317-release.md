@@ -895,3 +895,38 @@ vcs.modified=false
 1a5c96a78857175b9c94ebd53b6e968279db35973b8ec4eb64c6325196569f7e  ./mindfs
 cbe68525e1cc763882915caf71d82852c9de99dc4bdc30dfa55f7dfbaa604038  web/dist/ui-manifest.json
 ```
+
+## 2026-12-29 复测主干最新增量
+
+按最新已提交 main `b8f2fc9fe63fdf48817cc454c36bffbae67ec36f`（tree `39cfb455cd6cab8932a4ce45c2a0096fbaec4030`）把新增两个测试对象及清单登记合入候选。合并候选 `c1fa7c043a2e9aece0d0bb30f860128d439f16b0` 的 tree 为 `2673c6fe64caae74c98d6a72cce46691cc872d4b`，父提交为修复候选 `6daf9181ff5cd78e61a13e698cbddbaf278eb21b` 和 main `b8f2fc9fe63fdf48817cc454c36bffbae67ec36f`。
+
+相对最新 main 的差异包含已登记的 owner-evidence 测试、项目修复和 Web 滚动测试；main 本轮新增的 `server/internal/kanban/project_attachment_test.go` 与 `server/internal/kanban/project_intake_split_recovery_test.go` 均保留。相对修复候选新增路径仅为 main 带来的上述 split recovery 测试、附件测试和清单两行。`web` tree 与上一轮全量 Web 通过的对象完全一致。
+
+固定 c1fa7c04 的 Go 全量在不覆盖系统 TMPDIR 的配置下通过：
+
+```text
+GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./...  # exit 0
+server/app: pass, 38.717s
+server/internal/agent/claude: pass, 2.853s
+server/internal/kanban: pass, 334.681s
+JSON package events: 56 pass, 11 no-test-files
+JSON test events: 8610 pass, 18 skip, 0 fail
+```
+
+在 c1fa7c04 上的 clean build 也通过：
+
+```text
+GIT_DIR="$(git rev-parse --absolute-git-dir)" GIT_WORK_TREE="$PWD" GOMAXPROCS=2 make build
+✓ built in 57.16s
+ui-manifest: web/dist/ui-manifest.json files=289 build=v0.5.7-6000-1180-gc1fa7c04 min_server=v0.5.7-6000-1180-gc1fa7c04
+vcs.revision=c1fa7c043a2e9aece0d0bb30f860128d439f16b0
+vcs.modified=false
+6aac2eb8f50b817343ab6801148bc237a85209815439bc21e29b76274f1d3dc3  ./mindfs
+5c67d4940d5ed159167cb1332f348b7d247604853c03f306e0e1b6e3e5ffc2b5  web/dist/ui-manifest.json
+```
+
+在 c1fa7c04 上 `go run ./scripts/check-upstream` exit 0，覆盖 5014 个 delta 文件、669 组。修复后 Web 的 1663 pass / 6 skip、类型和三项浏览器脚本结果来自相同 Web tree。平台环境重启前复查仍为用户单元 active、MainPID 21732、enabled，系统单元 inactive、MainPID 0、disabled。
+
+本次直接查询 task 的复核决议被 MindFS CLI 以 exit 13 拒绝，原行 `denied: actor must be resolved by the server from a managed identity` 和 `code=actor_unresolved`。本报告未收到独立复核通过回执。部署脚本默认枚举 pc-wsl、hasee-wsl、fn、pc、hasee、home；hasee-wsl 在 node-roles.md 中标为待登记并标注重启需授权，部署记录中没有本任务已批准的精确节点表。当前用户消息要求合并并准备部署，未明确触发正式分发。此节验证了主干基线和候选；复核通道及本次精确部署节点仍是正式分发前缺项。
+
+c1fa7c04 为本轮唯一受测代码候选。其后报告单独提交，并在 main 合并前核对主干、树与差异。
