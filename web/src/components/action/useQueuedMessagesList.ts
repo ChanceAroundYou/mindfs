@@ -4,6 +4,7 @@ import { type QueuedMessageInfo } from "./actionTypes";
 
 export type QueuedMessagesListProps = {
   queuedMessages: QueuedMessageInfo[];
+  sessionAgent?: string;
   accentColorRaw: string;
   isMobile: boolean;
   onRemove: (id: string) => void | Promise<void>;

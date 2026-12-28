@@ -1,4 +1,5 @@
 import React from "react";
+import type { QueuedMessageInfo } from "./actionTypes";
 import { renderToolIcon } from "../stream/toolCallIcons";
 import { useI18n } from "../../i18n";
 import { useQueuedMessagesList, type QueuedMessagesListProps } from "./useQueuedMessagesList";
@@ -7,10 +8,63 @@ export async function confirmQueuedSend(queueId: string, confirm: () => Promise<
   if (await confirm()) await send(queueId);
 }
 
+function QueueHint({ item, unavailable, sessionAgent }: {
+  item: QueuedMessageInfo;
+  unavailable: boolean;
+  sessionAgent?: string;
+}) {
+  const { t } = useI18n();
+  const id = React.useId();
+  const popover = React.useRef<HTMLDivElement>(null);
+  const state = item.steer_state;
+  if (!state && !unavailable) return null;
+  const agy = /^(agy|antigravity)$/i.test(item.agent || sessionAgent || "");
+  const message = state ? t(({
+    sending: item.steer_mode === "tool_batch" ? "action.queueSteerBatchWaiting" : "action.queueSteerSending",
+    sent: "action.queueSteerSent",
+    unknown: "action.queueSteerUnknown",
+    record_failed: "action.queueSteerRecordFailed",
+    rejected: "action.queueSteerRejected",
+  } as const)[state]) : t(agy ? "action.queueSteerAgyUnavailable" : "action.queueSteerUnavailable");
+  const warning = state === "unknown" || state === "record_failed" || state === "rejected";
+  return (
+    <>
+      <button type="button" data-testid="queued-message-hint" aria-label={message} title={message}
+        popoverTarget={id}
+        onClick={(event) => {
+          const panel = popover.current;
+          if (!panel) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          panel.style.left = `clamp(8px, ${rect.right - 268}px, 100vw - 288px)`;
+          const above = rect.top > window.innerHeight / 2;
+          panel.style.top = above ? "auto" : rect.bottom + 4 + "px";
+          panel.style.bottom = above ? window.innerHeight - rect.top + 4 + "px" : "auto";
+        }}
+        style={{ display: "grid", placeItems: "center", width: 28, height: 28, padding: 0, border: 0,
+          background: "transparent", cursor: "pointer", color: warning ? "var(--status-warn)" : "var(--text-secondary)" }}>
+        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <circle cx="10" cy="10" r="8" />
+          <path d="M10 5.8v5" strokeLinecap="round" />
+          <circle cx="10" cy="14" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      </button>
+      <div ref={popover} id={id} popover="auto" role="status"
+        style={{ position: "fixed", inset: "auto", margin: 0, width: "min(280px, 100vw - 16px)",
+          maxHeight: "calc(50dvh - 10px)", overflowY: "auto",
+          boxSizing: "border-box", padding: "8px 12px", background: "var(--menu-solid-bg, var(--menu-bg))",
+          border: "1px solid var(--border-color)", borderRadius: 8, boxShadow: "0 4px 16px #0002",
+          color: "var(--text-color)", fontSize: 12, lineHeight: 1.55, whiteSpace: "normal" }}>
+        {message}
+      </div>
+    </>
+  );
+}
+
 /** 编辑态是本组件私有的：向父层只暴露保存/取消/删除/立即发送四个动作。 */
 export function QueuedMessagesList(props: QueuedMessagesListProps) {
   const { queuedMessages, accentColorRaw, isMobile, onRemove, onSendNow, onSteer } = props;
   const { t } = useI18n();
+  const unavailable = !queuedMessages.some(item => item.steer_token);
   const hasSending = queuedMessages.some(item => item.steer_state === "sending");
   const {
     askToSend,
@@ -102,7 +156,6 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
               }}
             >
               {item.content}
-              <div style={{ whiteSpace: "normal" }}>{item.steer_state ? t(({ sending: item.steer_mode === "tool_batch" ? "action.queueSteerBatchWaiting" : "action.queueSteerSending", sent: "action.queueSteerSent", unknown: "action.queueSteerUnknown", record_failed: "action.queueSteerRecordFailed", rejected: "action.queueSteerRejected" } as const)[item.steer_state]) : index === 0 && !queuedMessages.some(row => row.steer_token) ? t(item.agent?.toLowerCase() === "agy" ? "action.queueSteerAgyUnavailable" : "action.queueSteerUnavailable") : null}</div>
             </div>
           )}
           <div
@@ -146,6 +199,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
               </>
             ) : (
               <>
+                <QueueHint item={item} unavailable={index === 0 && unavailable} sessionAgent={props.sessionAgent} />
                 {item.steer_token && !item.steer_state ? <button data-testid="queued-message-steer" type="button" disabled={hasSending} title={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")} onClick={() => void onSteer(item.id, item.steer_token!)} style={{ minHeight: "28px", padding: "0 7px", border: `1px solid color-mix(in srgb, ${accentColorRaw} 40%, transparent)`, borderRadius: "7px", background: "transparent", color: accentColorRaw, fontSize: "11px", whiteSpace: "nowrap", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>{t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}</button> : null}
                 <button
                   type="button"

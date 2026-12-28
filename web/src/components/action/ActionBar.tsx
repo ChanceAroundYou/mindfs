@@ -206,6 +206,7 @@ export function ActionBar(props: ActionBarProps) {
         />
         {queuedMessages.length > 0 ? (
           <QueuedMessagesList
+            sessionAgent={currentSession?.agent}
             queuedMessages={queuedMessages}
             accentColorRaw={accentColorRaw}
             isMobile={isMobile}

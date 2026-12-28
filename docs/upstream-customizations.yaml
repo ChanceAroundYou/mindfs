@@ -28065,7 +28065,7 @@ groups:
     title: "会话活动、定时等待、排队中断保护与本轮追加"
     kind: feature
     symptom: "工具定时等待期间一直显示生成中，立即发送可能取消后续回合，失败时消息从队列消失。"
-    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。普通聊天需要隔离子事件和已结束的工具。Codex 仅在原生回合匹配时确认追加，历史按队列 ID 幂等，未知结果与自动续跑隔离。Claude 通过同轮根工具批次回调携带用户补充，避免异步输入串轮，SDK 交接不冒充模型确认。缩减标签深色降亮。队列版本随真实连接重置，确认块按用户行身份与队列 ID 合并。移动端排队操作独立成行。"
+    why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。普通聊天需要隔离子事件和已结束的工具。Codex 仅在原生回合匹配时确认追加，历史按队列 ID 幂等，未知结果与自动续跑隔离。Claude 通过同轮根工具批次回调携带用户补充，避免异步输入串轮，SDK 交接不冒充模型确认。缩减标签深色降亮。队列版本随真实连接重置，确认块按用户行身份与队列 ID 合并。移动端排队操作独立成行。排队说明收进操作区感叹号，AGY 和 antigravity 共用回合等待说明。"
     files:
       - server/internal/agent/acp/process_client.go
       - server/internal/agent/acp/session.go
@@ -28203,6 +28203,7 @@ groups:
       - 'server/internal/api/stream_hub_queue.go:func (h *StreamHub) finishQueueSendNow'
       - 'web/src/shared/sessionActivity.ts:export function setNodeSessionActivities'
       - 'web/src/components/action/QueuedMessagesList.tsx:confirmQueuedSend'
+      - 'web/src/components/action/QueuedMessagesList.tsx:data-testid="queued-message-hint"'
       - 'web/src/components/action/useQueuedMessagesList.ts:await confirmDialog('
       - 'server/internal/api/stream_hub_steer.go:func (h *StreamHub) claimChatSteer'
       - 'server/internal/agent/codex/session_chat_steer.go:expectedTurnId'
