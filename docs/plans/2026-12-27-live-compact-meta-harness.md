@@ -269,3 +269,21 @@ home 旧版单节点快照覆盖 2026-12-27 北京时间 17:26:04–21:01:26。�
 - **B2 · Terra**　现场有约 10 KiB 的规则文档因命令带测试字样而被误精简。先用合成混合文档经 `fold.Engine.Fold` 复现实际指针，复现后才收紧 `server/internal/agent/fold/first_forward.go` 及同包测试。以结构可识别的测试输出为正例，保留原文、错误保护和旧指针重放，不扩充分类，不解包任意 JSON。仅分类命中则留证停止。
 
 **执行与验收**　Codex 子代理独立上下文，Astra（gpt-6.3-astra）先只读交叉审阅，主线修订后，Terra（gpt-6.1-terra）和 Luna（gpt-6-luna）在持久分树并行，均 high。A、B、B2 分别在 .worktree/lc87-a、lc87-b、lc87-b2，单任务单写。先失败用例再修复，B2 运行 `go test -count=1 ./server/internal/agent/fold/...`，A、B 分别 `go test -count=1 ./server/internal/agent/proxy`、`go test -count=1 ./server/internal/api/usecase`。主线只写计划和 G-WUL 清单，核对红绿、范围和提交，依次验基线、仅 A、A+B+B2，复跑 `go test -count=1 ./server/internal/agent/fold/... ./server/internal/agent/proxy ./server/cmd/live-compact-report ./server/internal/api/usecase`、`make check-upstream`。离线检查覆盖路径、字段完整性、输入等价和成本，不由建议文本或字节差推断线上增长率。部署后才按同类任务统计实际上下文增量、原生压缩间隔、缓存读取和回读。此轮只做本地实现与验收。
+
+### 8.7　本地验收
+
+Astra 建议阻断“旧总量加新读数”的重建估算，限制读取建议的会话范围，并把 B2 改成复现误折后再收紧。主线采纳这三项。Terra 分别完成 A 和 B2，Luna 完成 B，主线独立在修改前复现三处失败，并核对集成树中各自的包与提交内容一致。
+
+| 对照 | Messages 缺写、正读 | 首次精简中的测试构建类（次数） | 普通 Codex 开发者指令 |
+|---|---|---:|---|
+| 基线 `07a64467` | 可信值从 1,000 被覆盖为 900 | 56 | 原有指令 |
+| 仅 A | 保持 1,000，本次快照总量未知 | 56 | 原有指令 |
+| A+B+B2 | 保持 1,000，本次快照总量未知 | 6 | 新开或恢复传入时多 124 字节 |
+
+**校准。** 上表使用完整样本后接缺写样本。部分样本仍能证明缓存热，刷新最近活动时间。完整计数恢复后正常采纳。既有账本继续保留上游给出的 fresh input 和 observed 字段，缺写时不归因为已知写入成本。诊断关闭、缺读、显式零、重置首轮以及 Responses 和 Chat 的包含式总量分别验证。
+
+**回放。** 基线和仅 A 的 fold 代码一致。固定上述 45 份记录，按单次调用重构，正文合计至少 4 KiB 且有配对调用和用户消息的 2,224 条中，有 2,121 条配对后所选单段达到 4 KiB。按代理启动时的默认配置运行 Responses 的 Fold 预览，最低节省 1 KiB，使用固定长度的模拟归档路径。规则文档实样 10,208 字节及独立合成的 11,152 字节反例均由生成指针变为保留原文。部分真实构建输出含标题或围栏时也会多保留。所有分类合计，预览的正文节省量由 566,184 降到 45,308 字节，固定输入下多保留 520,876 字节。该差值不含模型行为改变、回读、缓存和后续历史折叠，不能推断实际成本。
+
+**定向读取。** 基线选取 cacheFields、looksLikeSourceCode、policyForWindow、UserAgentDeveloperInstructions、cacheDataReliable 五个函数。在已知文件和函数名的条件下，逐个比较整文件读取与先用 `rg -n` 找定义、再用 `sed` 读至顶格右花括号。目标函数逐字相同，命令由 5 增至 10，标准输出由 52,687 降至 2,447 字节。新建议仅进入有运行时前导的普通 Codex 开发者指令。现有会话复用时不重新传入，外部编辑器和独立 CLI 不受影响。人工操作对照无法证明模型会采纳建议。上线观察需同时看同类任务的工具调用量、上下文净增、原生压缩间隔及原文回读，核实节省能否抵消保留更多原文的代价。
+
+**检查。** 上述七个 Go 包的组合回归通过，`GOMAXPROCS=2 go test -race -p 1 -count=1 ./server/internal/agent/proxy -run '^TestLC87'`、`git diff --check` 和 `make check-upstream` 通过。生产文件最大 415 行。后续若继续扩展，测试日志识别、采样可信度和运行时指令拼接各按职责独立拆分。本地分支 `fix/lc87`，线上效果待验。
