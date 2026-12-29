@@ -13,6 +13,53 @@ type routerTerminalResponse struct {
 	messageDone, tool   bool
 	doneIDs             map[string]bool
 	blankID, blankFrame string
+	part                routerCompletedText
+}
+
+// Some providers finish the text part but omit both the item-done event
+// and the response output. Trust only one explicitly final message with
+// matching item and indices. A partial delta can never be the answer.
+type routerCompletedText struct {
+	id, text string
+	index    json.Number
+	invalid  bool
+}
+
+func (p *routerCompletedText) observe(event, item map[string]any) {
+	switch event["type"] {
+	case "response.output_item.added":
+		if item["type"] != "message" {
+			return
+		}
+		if p.id != "" {
+			p.invalid = true
+		}
+		if item["phase"] != "final_answer" || item["role"] != "assistant" || item["status"] != "in_progress" {
+			return
+		}
+		p.id, _ = item["id"].(string)
+		p.index, _ = event["output_index"].(json.Number)
+		n, err := p.index.Int64()
+		if p.id == "" || err != nil || n < 0 {
+			p.invalid = true
+		}
+	case "response.output_text.done", "response.output_text.delta":
+		if p.id == "" {
+			return
+		}
+		if p.text != "" || event["item_id"] != p.id || event["output_index"] != p.index || event["content_index"] != json.Number("0") {
+			p.invalid = true
+			return
+		}
+		if event["type"] == "response.output_text.done" {
+			p.text, _ = event["text"].(string)
+			if strings.TrimSpace(p.text) == "" {
+				p.invalid = true
+			}
+		}
+	case "response.refusal.done", "response.refusal.delta":
+		p.invalid = true
+	}
 }
 
 // Hold one empty final until the next event. Preserve the original frame if
@@ -47,6 +94,7 @@ func (r *routerTerminalResponse) observe(w io.Writer, event map[string]any, line
 		return false, err
 	}
 	item, _ := event["item"].(map[string]any)
+	r.part.observe(event, item)
 	if item["type"] == "function_call" {
 		r.tool = true
 	}
@@ -91,7 +139,14 @@ func (r *routerTerminalResponse) complete(w io.Writer, response map[string]any) 
 		final, index = item, i
 	}
 	if final == nil {
-		return r.flushBlank(w)
+		p := r.part
+		if len(outputs) != 0 || p.invalid || p.text == "" || r.doneIDs[p.id] || r.blankID != "" {
+			return r.flushBlank(w)
+		}
+		i, _ := p.index.Int64()
+		index = int(i)
+		final = map[string]any{"id": p.id, "type": "message", "role": "assistant", "status": "completed", "phase": "final_answer",
+			"content": []any{map[string]any{"type": "output_text", "text": p.text, "annotations": []any{}}}}
 	}
 	data, err := json.Marshal(map[string]any{"type": "response.output_item.done", "output_index": index, "item": final})
 	if err != nil {

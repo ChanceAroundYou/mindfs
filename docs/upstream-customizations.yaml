@@ -26595,6 +26595,7 @@ groups:
       - 'server/internal/agent/codex/router_terminal_response.go:func routerFinalPart('
       - 'server/internal/agent/codex/router_rpc_test.go:func TestRouterBlankFinalRPC('
       - 'server/internal/agent/codex/router_wire_filter_test.go:func TestRouterBlankFinalSSE('
+      - 'server/internal/agent/codex/router_wire_filter_test.go:func TestRouterCompletedTextWithoutItemDone('
       - 'server/internal/api/project_compact_test.go:func TestProjectTerminalSDK('
       - server/internal/api/project_context_capability_binding_test.go:TestProjectDialogActualBindingsAdmission
       - server/internal/kanban/project_dispatch_status.go:rejectDialogBeforeSend

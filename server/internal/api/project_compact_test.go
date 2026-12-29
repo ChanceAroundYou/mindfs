@@ -76,13 +76,18 @@ func checkProjectCompactSDK(t *testing.T, name string, terminalOnly bool) {
 			return
 		}
 		id := n.Add(1)
-		if terminalOnly && id >= 3 && id <= 5 {
+		if terminalOnly && id >= 3 && id <= 6 {
 			w.Header().Set("Content-Type", "text/event-stream")
 			output := fmt.Sprintf(`{"type":"message","id":"msg_%d","role":"assistant","status":"completed","phase":"final_answer","content":[{"type":"output_text","text":"received"}]}`, id)
 			if id == 4 {
 				output = ""
 			}
 			fmt.Fprint(w, `data: {"type":"response.created","response":{"id":"rt"}}`+"\n\n")
+			if id == 6 {
+				fmt.Fprint(w, `data: {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"m","role":"assistant","phase":"final_answer","status":"in_progress","content":[]}}`+"\n\n"+
+					`data: {"type":"response.output_text.done","output_index":0,"item_id":"m","content_index":0,"text":"received"}`+"\n\n")
+				output = ""
+			}
 			if id == 5 {
 				// Same message ID, but the intermediate done frame had only whitespace.
 				fmt.Fprintf(w, "event: response.output_item.done\ndata: %s\n\n",
@@ -190,7 +195,7 @@ func checkProjectCompactSDK(t *testing.T, name string, terminalOnly bool) {
 		t.Fatalf("wrong response: %d requests", n.Load())
 	}
 	if terminalOnly {
-		for i, body := range []string{"只返回空终态", "下一次独立查询"} {
+		for i, body := range []string{"只返回空终态", "下一次独立查询", "只有正文完成事件"} {
 			next, _, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: body, Origin: kanban.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: fmt.Sprintf("next-%d", i)})
 			if err != nil {
 				t.Fatal(err)
@@ -200,7 +205,7 @@ func checkProjectCompactSDK(t *testing.T, name string, terminalOnly bool) {
 			if err != nil || len(page.Messages) != i+2 || page.ReplyPending || page.StopMessageID != "" || n.Load() != int32(i+4) {
 				t.Fatalf("turn %d: page=%+v requests=%d err=%v turnErr=%v", i, page, n.Load(), err, runErr)
 			}
-			if page.Messages[0].Answer != "received" || page.Messages[1].State != "failed" || page.Messages[1].FailureCode != "empty_reply" || page.Messages[1].Answer != "" || (i == 0) != (runErr != nil) || i == 1 && page.Messages[2].Answer != "received" {
+			if page.Messages[0].Answer != "received" || page.Messages[1].State != "failed" || page.Messages[1].FailureCode != "empty_reply" || page.Messages[1].Answer != "" || (i == 0) != (runErr != nil) || i > 0 && page.Messages[i+1].Answer != "received" {
 				t.Fatalf("turn %d: page=%+v turnErr=%v", i, page, runErr)
 			}
 		}

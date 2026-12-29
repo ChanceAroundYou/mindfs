@@ -317,3 +317,36 @@ func TestRouterBlankFinalSSE(t *testing.T) {
 		})
 	}
 }
+
+func TestRouterCompletedTextWithoutItemDone(t *testing.T) {
+	const added = `data: {"type":"response.output_item.added","output_index":1,"item":{"type":"message","id":"m","role":"assistant","phase":"final_answer","status":"in_progress","content":[]}}` + "\n\n"
+	const text = `data: {"type":"response.output_text.done","item_id":"m","output_index":1,"content_index":0,"text":"final text"}` + "\n\n"
+	const complete = `data: {"type":"response.completed","response":{"status":"completed","output":[]}}` + "\n\n"
+	const delta = `data: {"type":"response.output_text.delta","item_id":"m","output_index":1,"content_index":0,"delta":"part"}` + "\n\n"
+	for name, prefix := range map[string]string{
+		"one":         added + text,
+		"part":        added + delta,
+		"commentary":  strings.Replace(added, "final_answer", "commentary", 1) + text,
+		"missing":     text,
+		"ambiguous":   added + text + text,
+		"wrong-id":    added + strings.Replace(text, `"m"`, `"x"`, 1),
+		"wrong-index": added + strings.Replace(text, `"output_index":1`, `"output_index":2`, 1),
+		"late-delta":  added + text + delta,
+		"tool":        added + text + `data: {"type":"response.output_item.done","item":` + wireDoneItem + "}\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			if err := copyRouterEvents(t.Context(), w, strings.NewReader(prefix+complete), routerWireTestSpecs()); err != nil {
+				t.Fatal(err)
+			}
+			body := w.Body.String()
+			if name == "one" {
+				if strings.Count(body, `"text":"final text"`) != 2 || strings.Count(body, `"type":"response.output_item.done"`) != 1 || !strings.HasSuffix(body, complete) {
+					t.Fatalf("missing final %q", body)
+				}
+			} else if body != prefix+complete {
+				t.Fatalf("changed incomplete response %q", body)
+			}
+		})
+	}
+}
