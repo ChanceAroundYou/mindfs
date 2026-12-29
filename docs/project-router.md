@@ -293,6 +293,17 @@ MindFS 自动提供当前委托、执行绑定、工作区与未提交变更、�
 
 [项目负责人实际工具与验收矩阵](analysis/2026-12-27-project-router-tools.md) 记录当轮工具、自查原因和实测范围。先用 `router_capabilities` 查看实际绑定和 `approval_policy`。用 `project_inspect` 区分审批、调度、唤醒与节点执行收据，用 `router_search_code` 和 `router_git_inspect` 检查源码与交付。可通过任务登记选择已授权工作树。提交工作流前可用 `router_validate_runflow` 做结构预检。
 
+项目负责人主对话可用 `router_readonly_shell` 免审批运行单条只读命令，返回结构化结果。例如 `{"argv":["tail","-n","30","docs/report.md"],"task_id":"task_…"}`。省略任务时读取项目根，选择节点树须同时传完整 `task_id` 和 `worktree_id`。自动建树任务只传任务 ID 即可定位主树。
+
+| 命令 | 结果 |
+|---|---|
+| `ls [目录]`、`cat 文件`、`rg 字面量 [路径]` | 可见目录项、首段文本、带行号的字面量匹配。后续分页使用原读取或搜索工具 |
+| `head -n N 文件`、`tail -n N 文件`、`wc -l 文件` | 前后 1 至 200 行或换行符数，限 2 MiB 内的文本，输出片段最多 16 KiB |
+| `git status`、`git log`、`git show 提交哈希`、`git diff 文件` | 变更统计、近期提交、提交文件清单或指定文件差异 |
+
+命令使用参数数组和固定只读处理器。禁止脚本、管道、重定向、任意 Git 参数及根外读取。每次调用重新校验项目身份，仍执行原有高风险审批。已合入的任务仅在能唯一确认合并父提交时恢复原交付差异。`owner_evidence` 返回 `no_distinct_delivery` 时须核对原提交和节点回执，该状态不提供完成快照。
+
+
 项目主对话按原消息和顺序查阅用户上传的附件，Claude 和 Codex 可以用 `router_view_image` 查看授权范围内的截图，图片统一解码并转换为 JPEG。独立复核可读取授权工作树内的报告、截图和 Playwright 录制包。录制证据只反映录制时的页面。候选接口不再通过 `project_inspect` 的 `preflight` 视图做逐卡接管检查；状态从任务详情、运行记录及现有查证视图读取。
 
 ### 直接在项目主对话委派

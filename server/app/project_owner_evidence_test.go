@@ -267,6 +267,25 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 
 	}
 	a, b := cards[0], cards[1]
+	shell := func(argv []string, taskID string) (string, error) {
+		args := map[string]any{"argv": argv}
+		if taskID != "" {
+			args["task_id"] = taskID
+		}
+		return turn.call("router_readonly_shell", args)
+	}
+	if got, err := shell([]string{"git", "status"}, a.task); err != nil || !strings.Contains(got, a.head) {
+		t.Fatalf("shell missed task tree: %v", err)
+	}
+	if got, err := shell([]string{"cat", "main.go"}, b.task); err != nil || !strings.Contains(got, b.marker) || strings.Contains(got, a.marker) {
+		t.Fatalf("shell selected wrong checkout: %v", err)
+	}
+	if got, err := shell([]string{"cat", ".worktree/" + b.task + "/main.go"}, ""); err == nil || got != "" {
+		t.Fatal("shell read nested checkout without binding")
+	}
+	if got, err := shell([]string{"git", "status"}, "task-foreign"); err == nil || got != "" {
+		t.Fatal("shell accepted unknown task")
+	}
 	wrong := a
 	wrong.run = b.run
 	if out, err := turn.page(wrong, 0); out != "" || !errors.Is(err, kanban.ErrProjectCutoverTargetMismatch) {
@@ -374,6 +393,9 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 		t.Fatalf("branch mismatch: %v", err)
 	}
 	svc.SetApprovalUserProvider(func() string { return "different-account" })
+	if got, err := shell([]string{"cat", "main.go"}, a.task); err == nil || got != "" {
+		t.Fatal("shell survived changed account")
+	}
 	if out, err := turn.page(a, 0); out != "" || err == nil {
 		t.Fatalf("changed account read evidence: %v", err)
 	}

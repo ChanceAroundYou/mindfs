@@ -274,6 +274,9 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 		for i := range tools {
 			tools[i] = scopeProjectRead(tools[i], turn, env)
 		}
+		if owner {
+			tools = append(tools, scopeReadTarget(env.projectReadOnlyShell(), turn, env, (*routerToolEnv).projectReadOnlyShell))
+		}
 		tools = append(tools, env.projectListAttachments(turn, msg), env.projectMediaTool(turn, msg, "router_read_attachment"), scopeProjectMedia(env, turn, msg, "router_read_resource"), scopeProjectMedia(env, turn, msg, "router_browser_inspect"))
 		if target.adapter == "codex" || target.adapter == "claude" {
 			tools = append(tools, scopeProjectMedia(env, turn, msg, "router_view_image"))
