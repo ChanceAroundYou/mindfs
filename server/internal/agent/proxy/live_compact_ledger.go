@@ -66,7 +66,7 @@ func (s *Server) cacheSnapshot(token string) foldCacheSnapshot {
 	if !ok {
 		return foldCacheSnapshot{missingReason: fold.UsageMissingNotObserved}
 	}
-	if st.live.cacheUnknown {
+	if st.live.cacheUnknown || (st.live.lastCacheFields != cacheFieldsNone && st.live.lastCacheContext == 0) {
 		reason := st.live.cacheMissingReason
 		if reason == "" {
 			reason = fold.UsageMissingNotObserved

@@ -81,6 +81,9 @@ func (s *Server) foldSessionFor(token string, owner *sessionState) *fold.Session
 		owner.live.expectCacheRebuild = false
 	}
 	snapshotContext := owner.live.lastContext
+	if owner.live.lastCacheFields != cacheFieldsNone && owner.live.lastCacheContext == 0 {
+		snapshotContext = 0
+	}
 	snapshotCacheUnknown := owner.live.cacheUnknown
 	if owner.live.lastCacheContext > 0 && !snapshotCacheUnknown {
 		snapshotContext = owner.live.lastCacheContext
