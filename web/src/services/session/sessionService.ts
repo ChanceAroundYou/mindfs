@@ -1,3 +1,4 @@
+import type { SteerMode } from "../../shared/sessionTypes";
 import type { CachedSessionListRecord, CachedSessionRecord } from "./sessionCacheTypes";
 import { appURL, wsURL } from "../net/base";
 import { getRootNodeId } from "../net/rootNode";
@@ -239,7 +240,7 @@ class SessionService {
     return this.connection.updateQueuedMessage(rootId, sessionKey, queueId, content);
   }
 
-  async steerQueuedMessage(rootId: string, sessionKey: string, queueId: string, token: string, steerMode?: "tool_batch"): Promise<boolean> {
+  async steerQueuedMessage(rootId: string, sessionKey: string, queueId: string, token: string, steerMode?: SteerMode): Promise<boolean> {
     return this.connection.steerQueuedMessage(rootId, sessionKey, queueId, token, steerMode);
   }
 

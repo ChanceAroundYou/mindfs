@@ -1,7 +1,8 @@
+import type { SteerStatus } from "../../shared/sessionTypes";
 import { currentUser } from "../net/authGate";
 import type { SessionBlock } from "../../shared/sessionTypes";
 
-export type ConfirmedSteer = { rootId: string; sessionKey: string; nodeId?: string; queueId: string; userSeq: number; mindfsId: string; content: string; anchorTool?: string; anchorKind?: "assistant_text" | "thought"; anchorOffset?: number; timestamp?: string; status?: "confirmed" | "sent" };
+export type ConfirmedSteer = { rootId: string; sessionKey: string; nodeId?: string; queueId: string; userSeq: number; mindfsId: string; content: string; anchorTool?: string; anchorKind?: "assistant_text" | "thought"; anchorOffset?: number; timestamp?: string; status?: SteerStatus };
 const listeners = new Set<(event: ConfirmedSteer) => void>();
 export function notifyConfirmedSteer(event: ConfirmedSteer) { listeners.forEach(listener => listener(event)); }
 export function subscribeConfirmedSteer(listener: (event: ConfirmedSteer) => void) {

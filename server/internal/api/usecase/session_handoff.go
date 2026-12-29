@@ -221,6 +221,8 @@ func (s *Service) buildHandoffPacket(ctx context.Context, in handoffBuildInput) 
 		provenance := "history"
 		if block.SteerStatus == "sent" {
 			provenance = "history delivery=handed_to_claude_sdk_unconfirmed"
+		} else if block.SteerStatus == "agy_sent" {
+			provenance = "history delivery=handed_to_agy_unconfirmed"
 		}
 		packet.Facts = append(packet.Facts, HandoffFactLine{
 			Kind: "constraint",
@@ -236,6 +238,8 @@ func (s *Service) buildHandoffPacket(ctx context.Context, in handoffBuildInput) 
 		if block.SteerQueueID != "" {
 			if block.SteerStatus == "sent" {
 				text = "[handed to Claude SDK; delivery unconfirmed] " + text
+			} else if block.SteerStatus == "agy_sent" {
+				text = "[handed to AGY; delivery unconfirmed] " + text
 			} else {
 				text = "[confirmed in-turn addition] " + text
 			}

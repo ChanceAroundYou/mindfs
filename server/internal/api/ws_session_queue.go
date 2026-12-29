@@ -19,7 +19,11 @@ func (h *WSHandler) handleSessionQueueRemove(_ context.Context, conn *websocket.
 		return
 	}
 	streamHub := h.AppContext.GetSessionStreamHub()
-	queue := streamHub.RemoveQueuedSessionMessage(key, queueID)
+	queue, err := h.removeQueuedWithJournal(rootID, key, queueID)
+	if err != nil {
+		h.sendWSError(conn, clientID, req.ID, "session.queue.remove_failed", err.Error())
+		return
+	}
 	streamHub.BroadcastSessionQueueUpdated(rootID, key, queue)
 	if req.ID != "" {
 		h.sendWSAccepted(conn, clientID, req.ID, rootID, key)

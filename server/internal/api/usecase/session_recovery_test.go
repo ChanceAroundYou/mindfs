@@ -189,6 +189,7 @@ func TestPlanSendFailure(t *testing.T) {
 		reason      string
 	}{
 		{"nil", nil, true, false, false, "none"},
+		{"joined AGY disconnect never replays", agenttypes.ErrJoinedTurnInterrupted, true, false, false, "joined_turn_interrupted"},
 		{"non-recoverable wins and recycles", errors.New("429 Too Many Requests"), true, true, false, "non_recoverable"},
 		{"terminal with output does not retry", terminal, true, false, false, "terminal_turn"},
 		{"terminal without output does not retry", terminal, false, false, false, "terminal_turn"},

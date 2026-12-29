@@ -196,6 +196,8 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
                   </svg>
                 </button>
               </>
+            ) : item.steer_state === "sent" && item.steer_mode === "agy_prompt" ? (
+              <span style={{ fontSize: 11, whiteSpace: "nowrap", color: "var(--text-secondary)" }}>{t("session.steerAgySent")}</span>
             ) : (
               <>
                 <QueueHint item={item} unavailable={index === 0 && unavailable} sessionAgent={props.sessionAgent} />

@@ -120,6 +120,10 @@ func openSessionMetaDB(dbFile string) (db *sql.DB, err error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec(chatSteerJournalSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec(sessionDeliveryTableSchema); err != nil {
 		db.Close()
 		return nil, err

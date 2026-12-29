@@ -14,6 +14,12 @@ describe("in-turn queued messages", () => {
     expect(buildQueueSteerMessage("r", "s", "q", "", "id")).toBeNull();
     expect(buildQueueSteerMessage("r", "s", "q", "token", "id")).toEqual({ id: "id", type: "session.queue.steer", payload: { root_id: "r", session_key: "s", queue_id: "q", steer_token: "token" } });
   });
+  it("preserves AGY submission semantics in the ticket and replay", () => {
+    expect(buildQueueSteerMessage("r", "s", "q", "token", "id", "agy_prompt")?.payload).toMatchObject({ steer_mode: "agy_prompt" });
+    const blocks = mergeConfirmedSteer({}, rows, { ...event, status: "agy_sent" });
+    expect(buildBaseTimeline(rows, {}, blocks).at(-1)).toMatchObject({ type: "user_text", content: "add", steerStatus: "agy_sent" });
+    expect(hasQueuedContinuation([{ id: "q", timestamp: "", content: "add", steer_mode: "agy_prompt", steer_state: "sent" }], false)).toBe(false);
+  });
   it("adds tool_batch only when explicitly requested", () => {
     const normal = buildQueueSteerMessage("r", "s", "q", "token", "id");
     expect(normal?.payload).not.toHaveProperty("steer_mode");

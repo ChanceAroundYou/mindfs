@@ -14,15 +14,17 @@ import (
 )
 
 type StreamHub struct {
-	revision        uint64
-	queueRevision   uint64
-	mu              sync.RWMutex
-	clients         map[string]*websocket.Conn
-	connLocks       map[*websocket.Conn]*sync.Mutex
-	clientNodes     map[string]string
-	sessionClients  map[string]map[string]struct{}
-	pendingSessions map[string]*SessionPendingState
-	replayStates    map[string]*ClientReplayState
+	steerJournalMu   sync.Mutex
+	loadSteerNotices func(root, key string) ([]session.ChatSteerJournalRecord, error)
+	revision         uint64
+	queueRevision    uint64
+	mu               sync.RWMutex
+	clients          map[string]*websocket.Conn
+	connLocks        map[*websocket.Conn]*sync.Mutex
+	clientNodes      map[string]string
+	sessionClients   map[string]map[string]struct{}
+	pendingSessions  map[string]*SessionPendingState
+	replayStates     map[string]*ClientReplayState
 	// completions 是完成补发账本（见 stream_hub_completions.go）。它不参与 pending 状态，
 	// 只是「已经跑完的会话」的短历史，用来给长时间离线的客户端补提醒。
 	completions *completionRing
@@ -280,6 +282,7 @@ func (h *StreamHub) clearPendingLocked(sessionKey string, state *SessionPendingS
 	state.activityTimers = nil
 	state.activityRunning = nil
 	state.activitySubagents = nil
+	state.activityAGYDispatches = nil
 	// 有未回答的提问 ⇒ 降级保留，不删：回合是结束了（灯不能再是实心），但 agent 在
 	// 等用户，这条会话远没到"全闲"。删掉就等于把"等你回答"和"任务做完"画成同一个样子，
 	// 那正是 C 要修的观感。

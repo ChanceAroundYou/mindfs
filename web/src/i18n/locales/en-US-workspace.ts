@@ -333,7 +333,7 @@ export const enUSWorkspace = {
   "settings.sessionAutoAppendDescription": "When on, eligible ordinary chat messages try to join the current turn; unsupported messages still follow the queue order. When off, ordinary chat messages wait in the queue until the current turn ends.",
   "action.queueSteerUnavailable": "Queued. This message will be sent when the current turn ends.",
   "action.queueSteerToolEnd": "Guide at tool end",
-  "action.queueSteerAgyUnavailable": "AGY keeps the turn active during scheduled waits. Your message will be sent when the turn ends. Send now interrupts the turn.",
+  "action.queueSteerAgyUnavailable": "Queued for delivery when the current AGY turn ends.",
   "action.queueSteerClaudeConfirm": "Wait up to 2 minutes to attach this message when the current tool batch ends. If it is not handed to the SDK, it stays queued. After handoff, model receipt cannot be confirmed.",
   "action.queueSteerBatchWaiting": "Waiting for tools to finish, up to 2 minutes.",
   "action.queueSteerSent": "Handed to the Claude SDK; model receipt is not confirmed.",

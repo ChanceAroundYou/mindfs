@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { scopeSessionKey, sessionKeyNodeId } from "./scope";
 
-export type SessionActivity = { kind: "thinking" | "generating" | "tool" | "subagent" | "scheduled_wait" | "waiting"; wake_at_ms?: number };
+export type SessionActivity = { kind: "thinking" | "generating" | "tool" | "subagent" | "subagent_dispatched" | "scheduled_wait" | "waiting"; wake_at_ms?: number; subagent_dispatched?: boolean };
 type Stamp = { epoch?: unknown; revision?: unknown };
 const values = new Map<string, SessionActivity>();
 const stamps = new Map<string, { epoch: string; revision: number }>();
@@ -84,9 +84,9 @@ const emit = () => listeners.forEach(fn => fn());
 export function parseSessionActivity(value: unknown): SessionActivity | undefined {
   if (!value || typeof value !== "object") return undefined;
   const v = value as Record<string, unknown>;
-  if (!["thinking", "generating", "tool", "subagent", "scheduled_wait", "waiting"].includes(String(v.kind))) return undefined;
+  if (!["thinking", "generating", "tool", "subagent", "subagent_dispatched", "scheduled_wait", "waiting"].includes(String(v.kind))) return undefined;
   const wake = v.wake_at_ms;
-  return { kind: v.kind as SessionActivity["kind"], ...(typeof wake === "number" && Number.isSafeInteger(wake) && wake > 0 ? { wake_at_ms: wake } : {}) };
+  return { kind: v.kind as SessionActivity["kind"], ...(typeof wake === "number" && Number.isSafeInteger(wake) && wake > 0 ? { wake_at_ms: wake } : {}), ...(v.subagent_dispatched === true ? { subagent_dispatched: true } : {}) };
 }
 
 function acceptStamp(key: string, stamp: Stamp, live: boolean) {
@@ -115,7 +115,7 @@ export function setSessionActivity(key: string, value: unknown, stamp: Stamp = {
   if (!acceptStamp(key, stamp, live)) return false;
   const next = parseSessionActivity(value);
   const old = values.get(key);
-  if (old?.kind === next?.kind && old?.wake_at_ms === next?.wake_at_ms) return true;
+  if (old?.kind === next?.kind && old?.wake_at_ms === next?.wake_at_ms && old?.subagent_dispatched === next?.subagent_dispatched) return true;
   if (next) values.set(key, next); else values.delete(key);
   emit();
   return true;

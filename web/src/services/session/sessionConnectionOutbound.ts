@@ -1,3 +1,4 @@
+import type { SteerMode } from "../../shared/sessionTypes";
 import { estimateCommandTerminalCols } from "./sessionTerminalLayout";
 import { createRequestId } from "./sessionIdentifiers";
 import {
@@ -168,7 +169,7 @@ export class SessionConnectionOutbound {
     return msg ? this.send(msg) : false;
   }
 
-  async steerQueuedMessage(rootId: string, sessionKey: string, queueId: string, token: string, steerMode?: "tool_batch"): Promise<boolean> {
+  async steerQueuedMessage(rootId: string, sessionKey: string, queueId: string, token: string, steerMode?: SteerMode): Promise<boolean> {
     const msg = buildQueueSteerMessage(rootId, sessionKey, queueId, token, createRequestId(), steerMode);
     return msg ? this.send(msg) : false;
   }

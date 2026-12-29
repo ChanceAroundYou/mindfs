@@ -12,8 +12,9 @@ import (
 
 // SessionActivity is a projection of the current execution, independent of replay retention.
 type SessionActivity struct {
-	Kind     string `json:"kind"`
-	WakeAtMS int64  `json:"wake_at_ms,omitempty"`
+	Kind               string `json:"kind"`
+	WakeAtMS           int64  `json:"wake_at_ms,omitempty"`
+	SubagentDispatched bool   `json:"subagent_dispatched,omitempty"`
 }
 
 const maxScheduledWait = 24 * time.Hour
@@ -42,28 +43,40 @@ func wakeAtMillis(v any) int64 {
 // Timers remain live across text and other tools until their own terminal update.
 func (s *SessionPendingState) currentActivity() SessionActivity {
 	activity := s.Activity
+	for _, dispatched := range s.activityAGYDispatches {
+		if dispatched {
+			activity.SubagentDispatched = true
+			break
+		}
+	}
+	// Foreground tools take precedence, while timers remain tracked for the watchdog.
+	foreground := false
+	for id, running := range s.activityRunning {
+		if running && s.activityTimers[id] == 0 {
+			foreground = true
+			activity.Kind = "tool"
+			if s.activitySubagents[id] {
+				activity.Kind = "subagent"
+				return activity
+			}
+		}
+	}
+	if foreground {
+		return activity
+	}
 	for _, wake := range s.activityTimers {
 		if s.activityUpdatedAt.After(time.UnixMilli(wake)) {
 			continue
 		}
 		if activity.Kind != "scheduled_wait" || wake < activity.WakeAtMS {
-			activity = SessionActivity{Kind: "scheduled_wait", WakeAtMS: wake}
+			activity.Kind, activity.WakeAtMS = "scheduled_wait", wake
 		}
 	}
 	if activity.Kind == "scheduled_wait" {
 		return activity
 	}
-	for id, running := range s.activityRunning {
-		// Timers were resolved above. Once new activity follows the wake time,
-		// a late terminal update must not make the timer look like a normal tool.
-		if !running || s.activityTimers[id] != 0 {
-			continue
-		}
-		activity.Kind = "tool"
-		if s.activitySubagents[id] {
-			activity.Kind = "subagent"
-			break
-		}
+	if activity.Kind == "waiting" && activity.SubagentDispatched {
+		activity.Kind = "subagent_dispatched"
 	}
 	return activity
 }
@@ -161,6 +174,14 @@ func (s *SessionPendingState) observeActivity(event StreamEvent) {
 			}
 			wasRunning := s.activityRunning[id]
 			s.activityRunning[id] = true
+			if dispatch, _ := call.Meta["agy_subagent_dispatch"].(bool); dispatch && s.User != nil && s.User.Agent == "antigravity" {
+				if s.activityAGYDispatches == nil {
+					s.activityAGYDispatches = make(map[string]bool)
+				}
+				if _, exists := s.activityAGYDispatches[id]; !exists {
+					s.activityAGYDispatches[id] = false
+				}
+			}
 			if s.activitySubagents == nil {
 				s.activitySubagents = make(map[string]bool)
 			}
@@ -171,6 +192,12 @@ func (s *SessionPendingState) observeActivity(event StreamEvent) {
 			s.activityUpdatedAt = time.Now()
 			s.Activity = SessionActivity{Kind: "tool"}
 		} else if status == "complete" || status == "completed" || status == "failed" || status == "cancelled" || status == "canceled" {
+			if _, candidate := s.activityAGYDispatches[id]; candidate && s.activityRunning[id] && (status == "complete" || status == "completed") {
+				s.activityAGYDispatches[id] = true
+			}
+			if status == "failed" || status == "cancelled" || status == "canceled" {
+				delete(s.activityAGYDispatches, id)
+			}
 			if s.activityRunning == nil {
 				s.activityRunning = make(map[string]bool)
 			}

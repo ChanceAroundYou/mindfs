@@ -44,6 +44,29 @@ describe("server activity", () => {
     expect(formatRemaining(90_061_000)).toBe("25:01:01");
     vi.useRealTimers();
   });
+  it("preserves dispatch across replay, live updates, and snapshots until terminal", () => {
+    const d = make();
+    const dispatched = { kind: "subagent_dispatched", subagent_dispatched: true };
+    const generating = { kind: "generating", subagent_dispatched: true };
+    send(d, "session.stream", { revision: 6, execution_id: "three", reset: true, events: [], activity: dispatched });
+    expect(getSessionActivity(key)).toEqual(dispatched);
+    send(d, "session.stream", { revision: 7, execution_id: "three", event: { type: "message_chunk" }, activity: generating });
+    expect(getSessionActivity(key)).toEqual(generating);
+    setNodeSessionActivities("activity-test", [{ rootId: "root", sessionKey: "session", active: true, activity: dispatched }], { epoch: "epoch", revision: 8 });
+    expect(getSessionActivity(key)).toEqual(dispatched);
+    send(d, "session.done", { revision: 9, execution_id: "three" });
+    expect(getSessionActivity(key)).toBeUndefined();
+  });
+  it("shows dispatch once alongside current foreground activity", () => {
+    const show = (activity: any) => renderToStaticMarkup(React.createElement(SessionViewerWaitingIndicator, { isAwaiting: true, isStreaming: true, activity, t: (k: string) => k }));
+    const idle = show({ kind: "subagent_dispatched", subagent_dispatched: true });
+    expect(idle.match(/session\.activity\.subagent_dispatched/g)).toHaveLength(1);
+    const foreground = show({ kind: "tool", subagent_dispatched: true });
+    expect(foreground).toContain("session.activity.tool");
+    expect(foreground).toContain("session.activity.subagent_dispatched");
+    expect(show({ kind: "generating", subagent_dispatched: true })).toContain("session.activity.subagent_dispatched");
+    expect(show({ kind: "generating" })).not.toContain("session.activity.subagent_dispatched");
+  });
 });
 
 it("requires confirmation before interrupting a queued message", async () => {

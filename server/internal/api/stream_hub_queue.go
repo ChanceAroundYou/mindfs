@@ -117,7 +117,7 @@ func (h *StreamHub) RemoveQueuedSessionMessage(sessionKey, queueID string) []Que
 		return nil
 	}
 	for i, n := range state.steerNotices {
-		if n.ID == queueID {
+		if n.ID == queueID && n.SteerState != "sent" {
 			state.steerNotices = append(state.steerNotices[:i], state.steerNotices[i+1:]...)
 			return state.visibleQueue()
 		}

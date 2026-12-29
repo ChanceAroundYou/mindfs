@@ -249,6 +249,10 @@ func planSendFailure(err error, sawAssistantChunk bool) sendFailurePlan {
 	if err == nil {
 		return sendFailurePlan{Reason: "none"}
 	}
+	if errors.Is(err, agenttypes.ErrJoinedTurnInterrupted) {
+		// Never re-send an accepted prompt or terminate sibling sessions sharing this process.
+		return sendFailurePlan{Reason: "joined_turn_interrupted"}
+	}
 	if isNonRecoverableAgentError(err) {
 		return sendFailurePlan{RecycleRuntime: true, Reason: "non_recoverable"}
 	}
@@ -297,6 +301,9 @@ func (s *Service) recoverAgentTurn(ctx context.Context, in SendRecoveryInput) (a
 		log.Printf("[session/recovery] send.start root=%s session=%s agent=%s attempt=%d/%d action=%s", in.RootID, in.SessionKey, in.AgentName, attempt, sessionRecoveryAttempts, recoveryAction)
 		if err := in.SendWithAttachment(sess, recoveryMessage); err != nil {
 			if isCanceledTurnError(err) || ctx.Err() != nil {
+				return nil, err
+			}
+			if errors.Is(err, agenttypes.ErrJoinedTurnInterrupted) {
 				return nil, err
 			}
 			if isNonRecoverableAgentError(err) {

@@ -9,6 +9,9 @@
 
 export type SessionType = "chat" | "plugin" | "command";
 
+export type SteerMode = "tool_batch" | "agy_prompt";
+export type SteerStatus = "confirmed" | "sent" | "agy_sent";
+
 export type QueuedUserMessage = {
   id: string;
   agent?: string;
@@ -18,7 +21,7 @@ export type QueuedUserMessage = {
   fast_service?: string;
   content: string;
   steer_token?: string;
-  steer_mode?: "tool_batch";
+  steer_mode?: SteerMode;
   steer_state?: "sending" | "sent" | "unknown" | "record_failed" | "rejected";
   timestamp: string;
 };
@@ -94,7 +97,7 @@ export type SessionBlock = {
   revision?: number;
   steer_queue_id?: string;
   steer_anchor_tool?: string;
-  steer_status?: "confirmed" | "sent";
+  steer_status?: SteerStatus;
   steer_anchor_kind?: "assistant_text" | "thought";
   steer_anchor_offset?: number;
   steer_timestamp?: string;

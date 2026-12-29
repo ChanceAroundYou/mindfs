@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,9 +11,10 @@ import (
 )
 
 const batchSteerMode = "tool_batch"
+const agySteerMode = "agy_prompt"
 
 func chatSteerAgent(agent string) bool {
-	return agent == "codex" || agent == "claude"
+	return agent == "codex" || agent == "claude" || agent == "antigravity"
 }
 
 // Native identities stay inside the adapter closure. A ticket cannot be used
@@ -44,7 +46,7 @@ func (s *SessionPendingState) steering() bool {
 // The Claude hook can be withdrawn up to its atomic claim. Never cancel an
 // already dispatched Codex RPC just because the original turn is finishing.
 func (s *SessionPendingState) withdrawBatchSteer() {
-	if len(s.Queue) == 0 || s.Queue[0].SteerMode != batchSteerMode {
+	if len(s.Queue) == 0 || (s.Queue[0].SteerMode != batchSteerMode && s.Queue[0].SteerMode != agySteerMode) {
 		return
 	}
 	q := &s.Queue[0]
@@ -98,8 +100,11 @@ func (s *SessionPendingState) issueSteerTicketWithAhead(q *QueuedUserMessage, ah
 	target.seq = s.BaseExchangeSeq
 	q.steer = target
 	q.SteerToken = rand.Text()
-	if q.Agent == "claude" {
+	switch q.Agent {
+	case "claude":
 		q.SteerMode = batchSteerMode
+	case "antigravity":
+		q.SteerMode = agySteerMode
 	}
 }
 
@@ -107,7 +112,7 @@ func (h *StreamHub) claimNextAutoSteer(root, key string) (QueuedUserMessage, boo
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.pendingSessions[key]
-	if s == nil || s.RootID != root || len(s.Queue) == 0 || !s.Queue[0].autoSteer {
+	if s == nil || s.RootID != root || s.steering() || len(s.Queue) == 0 || !s.Queue[0].autoSteer {
 		return QueuedUserMessage{}, false
 	}
 	q := &s.Queue[0]
@@ -134,46 +139,105 @@ func (h *StreamHub) claimChatSteerLocked(root, key, id, token, mode string) (Que
 	}
 	if mode == batchSteerMode {
 		t.ctx, t.cancel = context.WithTimeout(context.Background(), 2*time.Minute)
+	} else if mode == agySteerMode {
+		t.ctx, t.cancel = context.WithTimeout(context.Background(), 10*time.Second)
 	}
 	t.anchorTimestamp = time.Now().UTC().Format(time.RFC3339Nano)
 	t.anchorTool, t.anchorKind, t.anchorOffset = "", "", 0
 	if s.steerAnchorTurn == s.MindFSID {
 		t.anchorTool, t.anchorKind, t.anchorOffset = s.steerLastTool, s.steerAnchorKind, s.steerAnchorOffset
 	}
+	s.steerSerial++
+	q.steerOrder = s.steerSerial
 	q.SteerState = "sending"
 	q.SteerToken = ""
 	return *q, true
 }
 
-func (h *StreamHub) finishChatSteer(root, key string, q QueuedUserMessage, status string) {
+// AGY responds to a prompt only when the next prompt takes over or the
+// conversation goes idle. Keep the submitted text read-only outside the FIFO.
+func (h *StreamHub) markAGYSubmitted(root, key string, q QueuedUserMessage) bool {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	s := h.pendingSessions[key]
-	if s == nil || !s.steering() || s.Queue[0].steer != q.steer {
-		h.mu.Unlock()
-		return
+	if s == nil || s.RootID != root || q.SteerMode != agySteerMode || !s.steering() || s.Queue[0].steer != q.steer {
+		return false
 	}
-	if status == "rejected" {
-		s.Queue[0].SteerState = status
-		s.Queue[0].steer = nil
-		h.mu.Unlock()
-		return
-	}
+	q.SteerState = "sent"
+	s.steerNotices = append(s.steerNotices, q)
+	s.advanceSteerQueue()
+	return true
+}
+
+func (s *SessionPendingState) advanceSteerQueue() {
 	s.Queue[0] = QueuedUserMessage{}
 	s.Queue = s.Queue[1:]
+	if len(s.Queue) > 0 && !s.Queue[0].autoSteer {
+		s.issueSteerTicketWithAhead(&s.Queue[0], 0)
+	}
+}
+
+func (s *SessionPendingState) restoreRejectedSteer(q QueuedUserMessage) {
+	q.steer = nil
+	q.autoSteer = false
+	q.SteerState = "rejected"
+	// Replies can come back in either order. A still-writing head stays
+	// pinned until its own result arrives, then joins the same ordering.
+	at := 0
+	if s.steering() {
+		at++
+	}
+	for at < len(s.Queue) && s.Queue[at].steerOrder > 0 && s.Queue[at].steerOrder < q.steerOrder {
+		at++
+	}
+	s.Queue = slices.Insert(s.Queue, at, q)
+}
+
+func (h *StreamHub) finishChatSteer(root, key string, q QueuedUserMessage, status string) string {
+	h.mu.Lock()
+	s := h.pendingSessions[key]
+	if s == nil || s.RootID != root || q.steer == nil {
+		h.mu.Unlock()
+		return "unknown"
+	}
+	if s.steering() && s.Queue[0].steer == q.steer {
+		if status == "rejected" {
+			s.Queue = slices.Delete(s.Queue, 0, 1)
+			s.restoreRejectedSteer(q)
+			h.mu.Unlock()
+			return status
+		}
+		s.advanceSteerQueue()
+	} else {
+		idx := slices.IndexFunc(s.steerNotices, func(item QueuedUserMessage) bool {
+			return item.steer == q.steer && item.ID == q.ID && item.SteerState == "sent"
+		})
+		if idx < 0 {
+			h.mu.Unlock()
+			return "unknown"
+		}
+		s.steerNotices = slices.Delete(s.steerNotices, idx, idx+1)
+		if status == "rejected" {
+			if s.ExecutionID == q.steer.execution && s.MindFSID == q.steer.turn {
+				s.restoreRejectedSteer(q)
+				h.mu.Unlock()
+				return status
+			}
+			status = "unknown"
+		}
+	}
 	outcome := TurnWaitOutcome{Status: TurnWaitCompleted, ExchangeSeq: q.steer.seq}
-	if status != "confirmed" && status != "sent" {
+	if status != "confirmed" && status != "sent" && status != "agy_sent" {
 		q.steer = nil
 		q.SteerState = status
 		s.steerNotices = append(s.steerNotices, q)
 		outcome = TurnWaitOutcome{Status: TurnWaitFailed, Error: "chat steer: " + status}
-	} else if status == "sent" {
+	} else if status == "sent" || status == "agy_sent" {
 		outcome = TurnWaitOutcome{Status: TurnWaitSent}
-	}
-	if status != "rejected" && len(s.Queue) > 0 && !s.Queue[0].autoSteer {
-		s.issueSteerTicketWithAhead(&s.Queue[0], 0)
 	}
 	h.mu.Unlock()
 	h.FinishTurn(root, key, q.ID, outcome)
+	return status
 }
 
 func (s *SessionPendingState) visibleQueue() []QueuedUserMessage {
@@ -186,6 +250,9 @@ func (s *SessionPendingState) visibleQueue() []QueuedUserMessage {
 
 // Take the queue, freeze flag and revision together, including on reconnect.
 func (h *StreamHub) queueResponse(root, key string) WSResponse {
+	h.steerJournalMu.Lock()
+	defer h.steerJournalMu.Unlock()
+	records := h.readSteerNotices(root, key)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var queue []QueuedUserMessage
@@ -199,6 +266,7 @@ func (h *StreamHub) queueResponse(root, key string) WSResponse {
 			frozen = s.QueueFrozen
 		}
 	}
+	queue = mergeSteerNotices(queue, records)
 	resp := buildSessionQueueUpdatedResponse(root, key, queue, frozen)
 	h.queueRevision++
 	resp.Payload["queue_revision"] = h.queueRevision

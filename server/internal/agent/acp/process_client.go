@@ -41,6 +41,8 @@ func (c *mindfsClient) RequestPermission(ctx context.Context, params acp.Request
 	// Emit a synthetic tool_call update for permission-gated operations so upper
 	// layers can track tool execution and associate file paths immediately.
 	if session := c.proc.getSessionByID(string(params.SessionId)); session != nil {
+		session.agy.permission(true)
+		defer session.agy.permission(false)
 		if handler := session.getOnUpdate(); handler != nil {
 			toolCall := &acp.SessionUpdateToolCall{
 				Content:    params.ToolCall.Content,

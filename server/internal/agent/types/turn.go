@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -77,4 +78,22 @@ func WithRouterOutputSchema(ctx context.Context, schema json.RawMessage) context
 func RouterOutputSchemaFromContext(ctx context.Context) json.RawMessage {
 	schema, _ := ctx.Value(routerOutputSchemaKey{}).(json.RawMessage)
 	return schema
+}
+
+// ErrJoinedTurnInterrupted prevents automatic replay after a transport failure
+// in a conversation that may already have received additional user input.
+var ErrJoinedTurnInterrupted = errors.New("AGY interrupted during prompt handoff")
+
+type steerSubmittedKey struct{}
+
+// WithSteerSubmitted lets a joined prompt free the FIFO head on transport
+// handoff while the final receipt is still outstanding.
+func WithSteerSubmitted(ctx context.Context, submitted func()) context.Context {
+	return context.WithValue(ctx, steerSubmittedKey{}, submitted)
+}
+
+func NotifySteerSubmitted(ctx context.Context) {
+	if submitted, ok := ctx.Value(steerSubmittedKey{}).(func()); ok {
+		submitted()
+	}
 }

@@ -23,6 +23,7 @@ func (h *StreamHub) reserveExecutionLocked(s *SessionPendingState) {
 	s.activityTimers = nil
 	s.activityRunning = nil
 	s.activitySubagents = nil
+	s.activityAGYDispatches = nil
 	s.activityUpdatedAt = time.Time{}
 	s.Summary = ""
 	s.UpdatedAt = time.Now().UTC()

@@ -141,6 +141,7 @@ func (s *AppContext) GetSessionStreamHub() *StreamHub {
 	defer s.mu.Unlock()
 	if s.streamHub == nil {
 		s.streamHub = NewStreamHub()
+		s.streamHub.loadSteerNotices = s.loadChatSteerNotices
 	}
 	return s.streamHub
 }

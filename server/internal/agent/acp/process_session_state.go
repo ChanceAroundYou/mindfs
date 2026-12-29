@@ -27,6 +27,7 @@ type stderrHintState struct {
 }
 
 type sessionState struct {
+	agy                    agyState
 	ID                     acp.SessionId
 	models                 *acp.SessionModelState
 	modes                  *acp.SessionModeState
@@ -38,6 +39,7 @@ type sessionState struct {
 	contextUsageUpdateSeen bool
 	lastUsage              cumulativeTokenUsage
 	onUpdate               func(SessionUpdate)
+	agyHandler             func(SessionUpdate)
 	workerLease            *types.WorkerLease
 	mu                     sync.RWMutex
 }
@@ -65,6 +67,9 @@ func (s *sessionState) setOnUpdate(onUpdate func(SessionUpdate)) {
 func (s *sessionState) getOnUpdate() func(SessionUpdate) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.agyHandler != nil {
+		return s.agyHandler
+	}
 	return s.onUpdate
 }
 

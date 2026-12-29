@@ -141,6 +141,12 @@ func convertEvent(update SessionUpdate, onAskUser func(callID string, questions 
 			if askUserKind, askUserMeta, questions := acpAskUserToolCall(raw.ToolCall.RawInput); askUserKind != "" {
 				kind, meta, askUserQuestions = askUserKind, askUserMeta, questions
 			}
+			if raw.ToolCall.Title == "Run invoke_subagent" && raw.ToolCall.Kind == acpsdk.ToolKindOther {
+				if meta == nil {
+					meta = make(map[string]any)
+				}
+				meta["agy_subagent_dispatch"] = true
+			}
 			ev.Data = types.ToolCall{
 				CallID:    string(raw.ToolCall.ToolCallId),
 				Title:     raw.ToolCall.Title,
@@ -183,6 +189,12 @@ func convertEvent(update SessionUpdate, onAskUser func(callID string, questions 
 			// mergeBufferedToolCall 会用 kind=other 把 ask_user 覆盖掉。
 			if askUserKind, askUserMeta, questions := acpAskUserToolCall(raw.ToolCallUpdate.RawInput); askUserKind != "" {
 				kind, meta, askUserQuestions = askUserKind, askUserMeta, questions
+			}
+			if name == "Run invoke_subagent" && rawKind == "other" {
+				if meta == nil {
+					meta = make(map[string]any)
+				}
+				meta["agy_subagent_dispatch"] = true
 			}
 			locations := make([]types.ToolCallLocation, 0, len(raw.ToolCallUpdate.Locations))
 			for _, loc := range raw.ToolCallUpdate.Locations {

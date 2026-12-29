@@ -46,6 +46,9 @@ test("排队说明只出现在操作区的感叹号中，兼容 AGY 的正式名
     assert.match(html, /data-testid="queued-message-content"[^>]*>用户正文<\/div>/);
     assert.match(html, /queued-message-actions.*queued-message-hint.*AGY.*popover="auto"/);
   }
+  const submitted = render({ agent: "antigravity", steer_mode: "agy_prompt", steer_state: "sent" });
+  assert.match(submitted, /AGY/);
+  assert.doesNotMatch(submitted, /Claude|queued-message-steer/);
   assert.doesNotMatch(render({ steer_token: "ok" }), /queued-message-hint/);
   for (const steer_state of ["sending", "unknown", "sent", "record_failed", "rejected"]) {
     assert.match(render({ steer_state }), /queued-message-hint/);

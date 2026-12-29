@@ -94,6 +94,7 @@ export function SessionViewerWaitingIndicator({
         }
       />
       {label}
+      {!hollow && !sending && activity?.subagent_dispatched && activity.kind !== "subagent_dispatched" ? <span> · {t("session.activity.subagent_dispatched")}</span> : null}
       {isAwaitingAnswer && !awaitingAnswer ? <span> · {t("session.awaitingAnswer")}</span> : null}
       {activity?.kind === "scheduled_wait" && activity.wake_at_ms ? (
         <span>{activity.wake_at_ms <= now ? t("session.activity.confirming") : `${formatRemaining(activity.wake_at_ms - now)} · ${t("session.activity.estimatedWake")} ${new Date(activity.wake_at_ms).toLocaleTimeString()}`}</span>

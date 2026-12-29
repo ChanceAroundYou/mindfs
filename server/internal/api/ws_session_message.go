@@ -414,7 +414,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 				return
 			}
 			turnID = streamHub.broadcastUserRequest(requestID, rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued, job.Sender)
-			if job.webChat {
+			if steerEligibleOrigin(job, start) {
 				streamHub.allowChatSteer(key, turnID, job.User)
 			}
 			h.AppContext.SetSessionTurnOrigin(rootID, key, turnID)

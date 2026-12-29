@@ -306,6 +306,8 @@ func exchangeText(ex session.Exchange, blocks []session.Block) string {
 		}
 		if block.SteerStatus == "sent" {
 			b.WriteString("[handed to Claude SDK; delivery unconfirmed] ")
+		} else if block.SteerStatus == "agy_sent" {
+			b.WriteString("[handed to AGY; delivery unconfirmed] ")
 		} else {
 			b.WriteString("[in-turn addition] ")
 		}

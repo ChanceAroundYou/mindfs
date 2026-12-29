@@ -27,7 +27,7 @@ func (h *StreamHub) ClearStreamActivePending(sessionKey string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.pendingSessions[sessionKey]
-	if state == nil || state.Active || state.AwaitingAnswer || len(state.Queue) > 0 {
+	if state == nil || state.Active || state.AwaitingAnswer || len(state.Queue) > 0 || len(state.steerNotices) > 0 {
 		return false
 	}
 	delete(h.pendingSessions, sessionKey)

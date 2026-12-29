@@ -2,10 +2,23 @@ package api
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"mindfs/server/internal/agent/types"
+	"mindfs/server/internal/api/usecase"
+	"mindfs/server/internal/session"
 )
+
+func steerEligibleOrigin(job sessionMessageJob, start usecase.MessageStart) bool {
+	if !job.webChat || job.User.Agent != "antigravity" {
+		return job.webChat
+	}
+	u := job.User
+	return job.ClientCtx.Selection == nil && !strings.Contains(u.Content, "[file:") && !strings.Contains(u.Content, ".mindfs/upload/") &&
+		(u.Model == "" || u.Model == start.Model) && (u.Mode == "" || u.Mode == start.Mode) && (u.Effort == "" || u.Effort == start.Effort)
+}
 
 func (h *WSHandler) chatSteerTarget(job sessionMessageJob) *chatSteerTarget {
 	if !job.webChat || job.RequestID == "" || !chatSteerAgent(job.User.Agent) || job.Sender != nil || job.DirectInterventionKind != "" {
@@ -41,8 +54,11 @@ func deliverChatSteer(ctx context.Context, send func(context.Context, string) (t
 	if receipt == types.SteerReceiptRejected {
 		return "rejected"
 	}
-	if mode == batchSteerMode {
+	if mode == batchSteerMode || mode == agySteerMode {
 		if receipt == types.SteerReceiptSent && err == nil {
+			if mode == agySteerMode {
+				return "agy_sent"
+			}
 			return "sent"
 		}
 		return "unknown"
@@ -90,8 +106,22 @@ func (h *WSHandler) deliverClaimedChatSteerWithContext(root, key string, q Queue
 	result := WSResponse{Type: "session.queue.steer_result", Payload: map[string]any{"root_id": root, "session_key": key, "queue_id": id, "status": "stale"}}
 	// Delivery outlives a disconnected tab. The adapter bounds both pipe writes
 	// and response waits and rejects a target that has already ended.
-	status := deliverChatSteer(ctx, q.steer.send, q.Content, q.SteerMode)
-	if status == "confirmed" || status == "sent" {
+	finish, err := h.startSteerJournal(root, key, q)
+	status := "unknown"
+	if err == nil {
+		if q.SteerMode == agySteerMode {
+			ctx = types.WithSteerSubmitted(ctx, func() {
+				if hub.markAGYSubmitted(root, key, q) {
+					h.resumeAfterSteer(root, key)
+				}
+			})
+		}
+		status = deliverChatSteer(ctx, q.steer.send, q.Content, q.SteerMode)
+	} else if !errors.Is(err, session.ErrChatSteerConflict) {
+		// No transport attempted. Keep the original input for ordinary delivery.
+		status = "rejected"
+	}
+	if status == "confirmed" || status == "sent" || status == "agy_sent" {
 		manager, err := h.AppContext.GetSessionManager(root)
 		if err != nil || manager == nil || manager.AppendChatSteerAt(key, q.steer.seq, q.steer.turn, id, q.Content, q.steer.anchorTool, status, q.steer.anchorKind, q.steer.anchorOffset, q.steer.anchorTimestamp) != nil {
 			status = "record_failed"
@@ -105,18 +135,29 @@ func (h *WSHandler) deliverClaimedChatSteerWithContext(root, key string, q Queue
 			result.Payload["steer_timestamp"] = q.steer.anchorTimestamp
 		}
 	}
-	hub.finishChatSteer(root, key, q, status)
+	status = hub.finishChatSteer(root, key, q, status)
+	if finish != nil {
+		finish(status)
+	}
 	result.Payload["status"] = status
 	for _, cid := range hub.GetSessionClientIDs(key, false) {
 		hub.SendToClient(cid, result)
 	}
-	if status == "confirmed" || status == "sent" {
-		if next, ok := hub.claimNextAutoSteer(root, key); ok {
-			hub.BroadcastSessionQueueUpdated(root, key, nil)
-			go h.deliverClaimedChatSteer(root, key, next)
-			return
-		}
+	if status == "confirmed" || status == "sent" || status == "agy_sent" {
+		h.resumeAfterSteer(root, key)
+		return
 	}
 	hub.BroadcastSessionQueueUpdated(root, key, nil)
+	h.startNextQueuedSessionMessage(root, key)
+}
+
+func (h *WSHandler) resumeAfterSteer(root, key string) {
+	hub := h.AppContext.GetSessionStreamHub()
+	next, ok := hub.claimNextAutoSteer(root, key)
+	hub.BroadcastSessionQueueUpdated(root, key, nil)
+	if ok {
+		go h.deliverClaimedChatSteer(root, key, next)
+		return
+	}
 	h.startNextQueuedSessionMessage(root, key)
 }

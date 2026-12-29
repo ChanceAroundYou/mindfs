@@ -333,7 +333,7 @@ export const zhCNWorkspace = {
   "settings.sessionAutoAppendDescription": "开启后，支持的普通聊天消息会尝试追加到本轮；不支持时仍按队列顺序发送。关闭后，普通聊天消息进入队列，等当前回合结束后发送。",
   "action.queueSteerUnavailable": "已排队，当前回合结束后自动发送。",
   "action.queueSteerToolEnd": "工具结束时引导",
-  "action.queueSteerAgyUnavailable": "AGY 定时等待时仍占用当前回合。消息已排队，回合结束后自动发送。立即发送会打断本轮。",
+  "action.queueSteerAgyUnavailable": "这条消息已排队，AGY 当前回合结束后自动发送。",
   "action.queueSteerClaudeConfirm": "最多等 2 分钟，在当前工具批次结束时附上这条消息。若未交给 SDK，消息继续排队。交付后无法确认模型是否收到。",
   "action.queueSteerBatchWaiting": "等待工具结束，最多 2 分钟。",
   "action.queueSteerSent": "已交给 Claude SDK，模型是否收到尚未确认。",

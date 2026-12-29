@@ -26,7 +26,7 @@ export function SessionViewerUserMessage(props: any) {
 >
   {/* CUSTOM(G-WN)：跨节点 agent 留言的来源徽标；人类消息无 sender，不渲染。 */}
   {item?.sender ? <AgentSenderBadge sender={item.sender} /> : null}
-  {item?.steerStatus ? <SessionMessageBadge testId="steer-badge">{t(item.steerStatus === "sent" ? "session.steerSent" : "session.steerConfirmed")}</SessionMessageBadge> : null}
+  {item?.steerStatus ? <SessionMessageBadge testId="steer-badge">{t(item.steerStatus === "agy_sent" ? "session.steerAgySent" : item.steerStatus === "sent" ? "session.steerSent" : "session.steerConfirmed")}</SessionMessageBadge> : null}
   {hasRichUserAttachments ? (
     <div
       style={{

@@ -79,7 +79,11 @@ func Start(ctx context.Context, agentName, command string, args []string, cwd st
 		close(waitCh)
 	}()
 
-	proc.conn = acp.NewClientSideConnection(proc.client, stdin, stdout)
+	var writer io.Writer = stdin
+	if agentName == "antigravity" {
+		writer = agyWriter{proc, stdin}
+	}
+	proc.conn = acp.NewClientSideConnection(proc.client, writer, stdout)
 
 	return proc, nil
 }
@@ -127,6 +131,8 @@ func (p *Process) Initialize(ctx context.Context) error {
 		log.Printf("[agent/acp] initialize.resp.raw agent=%s resp=%s", p.agentLabel(), string(raw))
 	}
 	p.mu.Lock()
+	// Only versions verified against the isolated prompt handoff fixture.
+	p.agyJoin = p.agentName == "antigravity" && resp.AgentInfo != nil && resp.AgentInfo.Name == "Antigravity ACP Server" && resp.AgentInfo.Version == "1.6.5"
 	p.capability = CapabilitySnapshot{
 		PromptSupportsAudio:   resp.AgentCapabilities.PromptCapabilities.Audio,
 		PromptSupportsImage:   resp.AgentCapabilities.PromptCapabilities.Image,
@@ -243,12 +249,13 @@ func (p *Process) SendMessage(ctx context.Context, sessionKey, content string) e
 	log.Printf("[agent/acp] send.begin agent=%s session_key=%s bytes=%d", p.agentLabel(), sessionKey, len(content))
 
 	promptCtx, promptCancel := context.WithCancel(ctx)
-	promptID := time.Now().UnixNano()
-	p.setActivePrompt(promptID, promptCancel)
-	defer func() {
-		p.clearActivePrompt(promptID)
-		promptCancel()
-	}()
+	defer promptCancel()
+	join := p.agyJoin && sess.getWorkerLease() == nil
+	if !join {
+		promptID := time.Now().UnixNano()
+		p.setActivePrompt(promptID, promptCancel)
+		defer p.clearActivePrompt(promptID)
+	}
 
 	req := acp.PromptRequest{
 		SessionId: sess.ID,
@@ -271,8 +278,21 @@ func (p *Process) SendMessage(ctx context.Context, sessionKey, content string) e
 		messageID := turnID
 		req.MessageId = &messageID
 	}
-	resp, err := p.conn.Prompt(promptCtx, req)
+	sess.mu.RLock()
+	onUpdate := sess.onUpdate
+	sess.mu.RUnlock()
+	var resp acp.PromptResponse
+	var err error
+	if join {
+		resp, err = p.joinedPrompt(promptCtx, sess, req, onUpdate)
+	} else {
+		resp, err = p.conn.Prompt(promptCtx, req)
+		onUpdate = sess.getOnUpdate()
+	}
 	if err != nil {
+		if join && (errors.Is(err, context.Canceled) || errors.Is(err, types.ErrJoinedTurnInterrupted)) {
+			return err
+		}
 		return p.wrapPromptError(sessionKey, string(sess.ID), err)
 	}
 	// 回显核对（方案 D10：对不上就**记日志，绝不猜**）。
@@ -310,7 +330,7 @@ func (p *Process) SendMessage(ctx context.Context, sessionKey, content string) e
 	// 且本轮成功结束时，按跨 harness 的 CompactEventContract 补发归一化事件，让
 	// UI/会话卫生与 claude/codex 走同一条路径。必须排在 MessageDone 之前。
 	if isCompactSlashCommand(content) && sess.advertisesCommand("compact") {
-		if onUpdate := sess.getOnUpdate(); onUpdate != nil {
+		if onUpdate != nil {
 			onUpdate(SessionUpdate{
 				Type:      UpdateTypeCompact,
 				SessionID: string(sess.ID),
@@ -323,7 +343,7 @@ func (p *Process) SendMessage(ctx context.Context, sessionKey, content string) e
 	}
 
 	// Signal completion
-	if onUpdate := sess.getOnUpdate(); onUpdate != nil {
+	if onUpdate != nil {
 		onUpdate(SessionUpdate{
 			Type:       UpdateTypeMessageDone,
 			SessionID:  string(sess.ID),
@@ -349,11 +369,18 @@ func isCompactSlashCommand(content string) bool {
 }
 
 func (p *Process) CancelCurrentTurn(sessionKey string) error {
-	p.cancelPendingAskUser(sessionKey)
 	sess := p.getSessionByKey(sessionKey)
 	if sess == nil {
 		return nil
 	}
+	if p.agyJoin && sess.getWorkerLease() == nil {
+		sess.agy.mu.Lock()
+		target := sess.agy.turn
+		sess.agy.mu.Unlock()
+		p.cancelPendingAskUser(sessionKey)
+		return p.cancelAGYPrompt(sess, target)
+	}
+	p.cancelPendingAskUser(sessionKey)
 	// CUSTOM(G-G): Cancel 是跨进程 RPC，对端卡住时会永久挂起（与 claude 后端的
 	// Interrupt 同形态，见 AGENTS.md「Interrupt 可能永久阻塞」）。上游此处是裸
 	// context.Background()，合上游时会被整体覆盖回去 —— 必须保留这个超时包装，

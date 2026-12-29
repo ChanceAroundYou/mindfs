@@ -1,3 +1,4 @@
+import type { SteerStatus } from "../shared/sessionTypes";
 // 会话正文块 → 时间线（CUSTOM(G-BH)，方案 §3.2 / §7）。
 //
 // 为什么单独成模块：这里的判定（块序、类型映射、context_window 归属）是独立行为，
@@ -53,7 +54,7 @@ export type TimelineItem =
       timestamp?: string;
       agent?: string;
       pendingAck?: boolean;
-      steerStatus?: "confirmed" | "sent";
+      steerStatus?: SteerStatus;
       seq?: number;
       turnMeta?: TurnMeta;
       // CUSTOM(G-WN)：跨节点 agent 留言的来源信封；人类消息为 undefined。

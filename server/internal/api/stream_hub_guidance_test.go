@@ -110,14 +110,14 @@ func TestChatSteerBatchSocketHandoff(t *testing.T) {
 	if row["steer_state"] != "sending" || row["steer_token"] != nil {
 		t.Fatal(row)
 	}
-	// No session manager is configured; delivery must not be retried after a record failure.
+	// A missing journal must fail closed before touching the SDK. The unsent message stays in FIFO.
 	row = after["queue"].([]any)[0].(map[string]any)
-	if row["steer_state"] != "record_failed" || result["status"] != "record_failed" {
+	if row["steer_state"] != "rejected" || result["status"] != "rejected" {
 		t.Fatal(row, result)
 	}
 
 	h.handleSessionQueueSteer("test-client", req)
-	if readBroadcast(t, conn, "session.queue.steer_result").Payload["status"] != "stale" || calls != 1 {
+	if readBroadcast(t, conn, "session.queue.steer_result").Payload["status"] != "stale" || calls != 0 {
 		t.Fatal("duplicate injection")
 	}
 }

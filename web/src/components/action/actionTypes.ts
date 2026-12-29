@@ -1,3 +1,4 @@
+import type { SteerMode } from "../../shared/sessionTypes";
 import type { ReceiptCallback } from "../../app/composerReceipts";
 import type { PendingAttachment, SessionMode, TokenEditorHandle, WSStatus } from "../../shared/actionBarTypes";
 import { type MessageKey } from "../../i18n";
@@ -47,7 +48,7 @@ export type QueuedMessageInfo = {
   agent?: string;
   created_at?: string;
   steer_token?: string;
-  steer_mode?: "tool_batch";
+  steer_mode?: SteerMode;
   steer_state?: "sending" | "sent" | "unknown" | "record_failed" | "rejected";
 };
 

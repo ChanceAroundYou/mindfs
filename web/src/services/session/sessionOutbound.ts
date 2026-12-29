@@ -1,3 +1,4 @@
+import type { SteerMode } from "../../shared/sessionTypes";
 import type { SessionType } from "./sessionTypes";
 import { loadChatAutoAppendPreference } from "../../shared/chatQueuePreference";
 
@@ -203,7 +204,7 @@ export function buildQueueSendNowMessage(
   };
 }
 
-export function buildQueueSteerMessage(rootId: string, sessionKey: string, queueId: string, token: string, requestId: string, steerMode?: "tool_batch"): Record<string, unknown> | null {
+export function buildQueueSteerMessage(rootId: string, sessionKey: string, queueId: string, token: string, requestId: string, steerMode?: SteerMode): Record<string, unknown> | null {
   if (!rootId || !sessionKey || !queueId || !token) return null;
   return { id: requestId, type: "session.queue.steer", payload: { root_id: rootId, session_key: sessionKey, queue_id: queueId, steer_token: token, ...(steerMode ? { steer_mode: steerMode } : {}) } };
 }

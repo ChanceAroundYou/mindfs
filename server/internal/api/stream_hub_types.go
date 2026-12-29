@@ -24,6 +24,7 @@ type PendingUserMessage struct {
 }
 
 type QueuedUserMessage struct {
+	steerOrder uint64
 	SteerMode  string `json:"steer_mode,omitempty"`
 	SteerToken string `json:"steer_token,omitempty"`
 	SteerState string `json:"steer_state,omitempty"`
@@ -36,6 +37,7 @@ type QueuedUserMessage struct {
 }
 
 type SessionPendingState struct {
+	steerSerial           uint64
 	steerUser             *PendingUserMessage
 	steerNotices          []QueuedUserMessage
 	runningCommands       map[string]struct{}
@@ -44,6 +46,7 @@ type SessionPendingState struct {
 	activityTimers        map[string]int64
 	activityRunning       map[string]bool
 	activitySubagents     map[string]bool
+	activityAGYDispatches map[string]bool
 	activityUpdatedAt     time.Time
 	ExecutionID           string
 	Starting, Finishing   bool

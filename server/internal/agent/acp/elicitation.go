@@ -117,7 +117,7 @@ func (p *Process) registerPendingAskUser(callID, sessionKey string, questions []
 // 否则 handler 会一直阻塞到连接关闭。
 func (p *Process) reapPendingAskUser(callID, status string) {
 	switch status {
-	case "completed", "failed":
+	case "complete", "completed", "cancelled", "canceled", "failed":
 	default:
 		return
 	}
@@ -219,6 +219,7 @@ func (p *Process) waitPermissionAskUser(ctx context.Context, callID string, opti
 		p.elicitationMu.Unlock()
 		return cancelled
 	}
+	entry.bound = true
 	entry.permissionOptions = options
 	entry.permissionCtxDone = ctx.Done()
 	closeOnce := make(chan struct{})
