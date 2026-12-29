@@ -1,3 +1,4 @@
+import { BoardIcon } from "../common/ActionIcons";
 import React from "react";
 import type { ProjectOption } from "../../layout/ProjectNavigation";
 import { ProjectChatBadge } from "../../layout/ProjectChatBadge";
@@ -25,14 +26,14 @@ export function WorkspaceProjectRow({ group, onOpen, selected, onSelect, option 
       <input type="checkbox" data-testid="workspace-project-summary" title={group.rootName} checked={selected} onChange={onSelect}
         aria-label={t("task.workspaceSelectProject") + " · " + group.rootName + " · " + (option?.nodeName || group.nodeId)}
         style={{ gridRow: "span 2", margin: 0, width: 16, height: 16, cursor: "pointer", accentColor: group.color || "auto" }} />
-      <div style={{ display: "flex", alignItems: "center", minWidth: 0 }}>
-        <ProjectChatBadge rootId={group.rootId} nodeId={group.nodeId} rootDisplayName={option?.name || group.rootName} rootColor={group.color} wrapName />
+      <div style={{ display: "inline-flex", justifySelf: "start", minWidth: 0, maxWidth: "100%",
+        background: "var(--node-badge-bg)", borderRadius: 6 }}>
+        <ProjectChatBadge rootId={group.rootId} nodeId={group.nodeId} rootDisplayName={option?.name || group.rootName} rootColor={group.color} wrapName grouped />
         <button type="button" data-testid="workspace-open-board" title={t("view.board")} aria-label={group.rootName + " · " + t("view.board")}
           onClick={() => openWorkspaceProjectTarget(group, onOpen)}
-          style={{ display: "grid", placeItems: "center", border: 0, flexShrink: 0, width: 26, height: 26, background: "transparent", color: "var(--text-secondary)", cursor: "pointer" }}>
-          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-            <rect x="2" y="3" width="16" height="14" rx="2"/><path d="M7 3v14M13 3v14"/>
-          </svg>
+          style={{ display: "grid", placeItems: "center", border: 0, padding: 0, flexShrink: 0,
+            width: 24, minHeight: 22, background: "transparent", color: group.color || "var(--text-secondary)", cursor: "pointer" }}>
+          <BoardIcon size={15} />
         </button>
       </div>
       <button type="button" onClick={onSelect} aria-pressed={selected}

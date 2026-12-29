@@ -185,7 +185,7 @@ for (const tone of ["var(--text-secondary)", "var(--ink-teal)", "var(--accent-co
 // 收尾进行中徽标不换文字、不加动效（2026-10-07 用户要求去掉脉冲）：它只回答
 // 「此刻有没有树」。加回脉冲动画就等于又把「看着在动」当成了信号。
 assert.doesNotMatch(
-  icons.slice(icons.indexOf("export function taskWorktreeTagStyle")),
+  icons.slice(icons.indexOf("export function worktreePillStyle")),
   /animation: finishing/,
   "the worktree badge must not pulse",
 );
@@ -269,19 +269,19 @@ assert.deepEqual([...keysOf(zh)].sort(), [...keysOf(en)].sort(), "zh-CN and en-U
 
 console.log("worktree-badge.test.mjs: OK");
 
-test("Worktree 的三态标签和开关共用主题色胶囊，标签含边框不超过会话行的 14px", async () => {
-  const { taskWorktreeTagStyle, worktreePillStyle } = await import("../src/components/task/taskStyles.ts");
+test("工作树开关保留三态胶囊，任务操作图标使用图标色", async () => {
+  const { worktreePillStyle, taskCardIconButtonStyle } = await import("../src/components/task/taskStyles.ts");
   const colors = new Set();
   for (const state of ["enabled", "finished", "none"]) {
-    const tag = taskWorktreeTagStyle(state);
-    assert.match(tag.border, /^1px solid /);
-    assert.match(tag.background, /color-mix/);
-    assert.ok(parseInt(tag.borderRadius) >= 4);
-    assert.equal(parseInt(tag.lineHeight) + 2, 14);
-    assert.match(tag.color, /var\(--/);
-    colors.add(tag.color);
     const pill = worktreePillStyle(state);
-    for (const name of ["background", "color", "border", "borderRadius"]) assert.equal(tag[name], pill[name]);
+    assert.match(pill.border, /^1px solid /);
+    assert.match(pill.background, /color-mix/);
+    assert.ok(parseInt(pill.borderRadius) >= 4);
+    assert.match(pill.color, /var\(--/);
+    colors.add(pill.color);
   }
   assert.equal(colors.size, 3);
+  for (const [tone, token] of [["success", "ok"], ["warning", "warn"], ["danger", "bad"]]) {
+    assert.equal(taskCardIconButtonStyle(tone).color, `var(--status-${token})`);
+  }
 });

@@ -29,6 +29,8 @@ def run(page, width, output):
     assert "worktree" not in cards.first.inner_text()
     colors = cards.evaluate_all("""els=>els.map(card=>getComputedStyle(card.querySelector('[data-task-project]')).color)""")
     assert colors[0] == colors[2] and len(set(colors)) == 3
+    assert colors[0] == "rgb(52, 109, 206)", colors
+    assert page.get_by_test_id("workspace-recent-session").first.get_by_text("MindFS",exact=True).evaluate("e => getComputedStyle(e).color") == colors[0]
     notice = cards.first.get_by_role("button", name="提醒", exact=True)
     assert "测试错误" in notice.get_attribute("title") and "测试告警" in notice.get_attribute("title")
     assert notice.bounding_box()["x"] > cards.first.get_by_role("button").first.bounding_box()["x"]
@@ -59,7 +61,17 @@ def run(page, width, output):
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     if output and width in (390, 1360):
         page.screenshot(path=output/("workspace-sheet.png" if mobile else "workspace-desktop.png"))
-    rows.nth(1).locator("..").get_by_test_id("workspace-open-board").click()
+    board = rows.nth(1).locator("..").get_by_test_id("workspace-open-board")
+    assert board.locator("path").get_attribute("d") == page.locator('[role="tab"]').nth(1).locator("path").get_attribute("d")
+    assert board.evaluate("""b => {
+      const group = b.parentElement, chat = b.previousElementSibling;
+      const bg = e => getComputedStyle(e).backgroundColor;
+      const transparent = "rgba(0, 0, 0, 0)";
+      return bg(group) !== transparent && bg(chat) === transparent && bg(b) === transparent
+        && Math.abs(group.getBoundingClientRect().right - b.getBoundingClientRect().right) < 1
+        && chat.offsetHeight === b.offsetHeight && chat.offsetLeft + chat.offsetWidth === b.offsetLeft;
+    }""")
+    board.click()
     assert json.loads(page.locator("body").get_attribute("data-target")) == ["AIS", "hasee-wsl"]
     assert all(row.is_checked() for row in rows.all())
     page.get_by_role("button", name="反选", exact=True).click()

@@ -53,7 +53,21 @@ with sync_playwright() as pw:
             enabled = page.locator('[data-worktree="enabled"]').first
             for icon in (badge, enabled):
                 assert icon.inner_text() == "" and icon.locator("svg").count() == 1
-                assert icon.evaluate("el => getComputedStyle(el).color") == saving.evaluate("el => getComputedStyle(el).color")
+            assert badge.evaluate("""el => {
+              const s = getComputedStyle(el);
+              return s.borderTopWidth === "0px" && s.backgroundColor === "rgba(0, 0, 0, 0)"
+                && s.pointerEvents === "auto" && el.offsetHeight === 14 && el.offsetWidth === 14;
+            }""")
+            assert badge.evaluate("el => getComputedStyle(el).color") == saving.evaluate("el => getComputedStyle(el).color")
+            for icon in page.locator('[data-worktree="enabled"]').all():
+                assert icon.evaluate("""el => {
+                  const ref = document.createElement("span");
+                  el.append(ref);
+                  ref.style.color = "var(--status-ok)";
+                  const matches = getComputedStyle(el).color === getComputedStyle(ref).color;
+                  ref.remove();
+                  return matches;
+                }""")
             colors=page.locator("[data-tone]").evaluate_all("""spans => spans.map(el=>{
                 const rgb=s=>s.match(/[0-9]+/g).map(Number);
                 return [rgb(getComputedStyle(el).color),rgb(getComputedStyle(el.closest("section")).backgroundColor)];

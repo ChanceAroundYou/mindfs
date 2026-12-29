@@ -801,12 +801,12 @@ groups:
       - web/src/components/action/ComposerTopChips.tsx
       - web/src/components/app/TaskInlineEditPanel.tsx
     anchors:
-      # 工作树各入口统一图标；启用状态与请求缩减、上下文用量共用主题墨绿色。
+      # 会话列表用无框工作树图标，与请求缩减、上下文用量共用墨绿色。
       - 'web/src/components/common/WorktreeIcon.tsx:export function WorktreeIcon'
       - 'web/src/components/task/taskStyles.ts:enabled: "var(--ink-teal)"'
       - 'web/src/components/agent/AgentStatusChip.tsx:: tone === "saving" ? "var(--ink-teal)"'
       - 'web/gallery/browser.py:for icon in (badge, enabled):'
-      # 会话、看板、工作台与编辑开关共用带底色和边框的 worktree 胶囊，随主题调整三态颜色。
+      # 会话与任务编辑的工作树开关保留胶囊。
       - 'web/src/components/task/taskStyles.ts:export function worktreePillStyle'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:...worktreePillStyle(taskInlineEdit.createWorktree'
       - 'web/src/components/action/ComposerTopChips.tsx:...worktreePillStyle(createWorktree'
@@ -819,7 +819,7 @@ groups:
       - 'server/internal/api/appcontext_worktree.go:func relatedWorktreeActive'
       - 'server/internal/api/http_sessions_list.go:"worktree_active":     relatedWorktreeActive(s.RelatedWorktree)'
       # 定位归上方那排，本组件不再自己绝对定位（2026-10-16）。
-      - 'web/src/components/session/SessionWorktreeTag.tsx:taskWorktreeTagStyle("enabled")'
+      - 'web/src/components/session/SessionWorktreeTag.tsx:color: worktreeTone.enabled'
       # 名字上方仅放 worktree / 问号 / aux 状态；子代理折角是类型标识，固定留在名字前。
       - 'web/src/components/session/SessionCardTopBadges.tsx:if (isSubagent || !hasSessionTopBadges(session, isSubagent, unread))'
       - 'web/src/components/session/SessionCardTopBadges.tsx:export const TOP_BADGE_LIFT_PX'
@@ -29017,8 +29017,10 @@ groups:
     kind: feature
     symptom: "分区内重复状态，提醒和结果把卡片撑高，活跃会话与任务难以区分。"
     why: "任务卡保留看板动作和状态边框，顶部显示编号、工作树图标与节点色项目名，错误和报警从左下角集中查看。"
-    boundary: "看板和工作台复用工作树三态图标，操作行不加分割线。移动端保留侧栏开关并交由系统返回，看板项目选择和视图切换组等高。仅工作台收起正文，审批和提问标记独立保留。编号后按需插入项目名，工作树图标靠右，底部会话先于提醒。宽屏按可用宽度排卡。最近访问在执行中下方，两者复用侧栏会话图标和时间格式。项目选择器按节点和项目多选，支持全选、反选和清空。"
+    boundary: "看板和工作台复用工作树三态图标，操作行不加分割线。移动端保留侧栏开关并交由系统返回，看板项目选择和视图切换组等高。仅工作台收起正文，审批和提问标记独立保留。编号后按需插入项目名，工作树图标靠右，底部会话先于提醒。宽屏按可用宽度排卡。最近访问在执行中下方，两者复用侧栏会话图标和时间格式。项目选择器按节点和项目多选，支持全选、反选和清空。项目名使用节点原色，编号使用主题色，任务图标使用状态标记色。项目筛选行的主控与看板入口共用灰底，看板图标复用切页栏。"
     files:
+      - web/src/components/common/ActionIcons.tsx
+      - web/src/components/shell/MainViewSwitcher.tsx
       - web/src/components/workspace/WorkspaceProjectRow.tsx
       - web/src/layout/ProjectChatBadge.tsx
       - web/src/app/useAppWorkspaceBoardComposition.ts
@@ -29037,6 +29039,7 @@ groups:
       - web/src/components/workspace/WorkspaceTaskRow.tsx
       - web/src/components/workspace/WorkspaceBoard.tsx
     tests:
+      - web/tests/action-icons.test.ts
       - web/tests/workspace-project-toggle.test.ts
       - web/tests/workspace-board.test.mjs
       - web/tests/workspace-dashboard.test.ts
@@ -29048,6 +29051,9 @@ groups:
       - web/tests/fixtures/workspace-projects.tsx
       - web/tests/workspace_projects_browser.py
     anchors:
+      - 'web/src/components/workspace/WorkspaceProjectRow.tsx:<BoardIcon size={15}'
+      - 'web/src/components/shell/MainViewSwitcher.tsx:<BoardIcon size={15}'
+      - 'web/src/components/task/taskStyles.ts:enabled: taskIconColors.success'
       - 'web/src/components/workspace/WorkspaceTaskMeta.tsx:data-worktree={state}'
       - 'web/src/components/workspace/WorkspaceBoard.tsx:function WorkspaceSessionRow('
       - 'web/src/components/task/TaskCardRows.tsx:reportTaskNotice(taskName, noticeText)'

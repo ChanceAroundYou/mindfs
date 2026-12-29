@@ -6,9 +6,10 @@ export type ActionIconProps = {
   style?: React.CSSProperties;
 };
 
-type ActionIconName = "trash" | "plus" | "edit" | "close" | "copy";
+type ActionIconName = "board" | "trash" | "plus" | "edit" | "close" | "copy";
 
 const paths: Record<ActionIconName, React.ReactNode> = {
+  board: <path d="M4 4h4.5v16H4zm5.75 0h4.5v10h-4.5zm5.75 0H20v13h-4.5z" />,
   trash: (
     <>
       <polyline points="3 6 5 6 21 6" />
@@ -28,13 +29,14 @@ const paths: Record<ActionIconName, React.ReactNode> = {
 };
 
 function ActionIcon({ name, size = 16, color, style }: ActionIconProps & { name: ActionIconName }) {
+  const filled = name === "copy" || name === "board";
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill={name === "copy" ? "currentColor" : "none"}
-      stroke={name === "copy" ? "none" : "currentColor"}
+      fill={filled ? "currentColor" : "none"}
+      stroke={filled ? "none" : "currentColor"}
       strokeWidth={name === "plus" ? 2.2 : 2}
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -44,6 +46,10 @@ function ActionIcon({ name, size = 16, color, style }: ActionIconProps & { name:
       {paths[name]}
     </svg>
   );
+}
+
+export function BoardIcon(props: ActionIconProps) {
+  return <ActionIcon name="board" {...props} />;
 }
 
 export function TrashIcon(props: ActionIconProps) {

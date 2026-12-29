@@ -95,7 +95,7 @@ function TaskCardHeading({ task, taskName, projectName, statusText, children, wo
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {numberLabel ? <span style={{ flexShrink: 0, color: "color-mix(in srgb, var(--accent-color) 75%, var(--text-color))", fontWeight: 650 }}>{numberLabel}</span> : null}
+        {numberLabel ? <span style={{ flexShrink: 0, color: "var(--accent-color)", fontWeight: 650 }}>{numberLabel}</span> : null}
         {projectName && (
           <span title={projectName} data-task-project style={{ minWidth: 0, color: workspaceProjectColor(workspaceColor),
             overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 650 }}>

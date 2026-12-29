@@ -1,9 +1,9 @@
 import { WorktreeIcon } from "../common/WorktreeIcon";
 import { useI18n } from "../../i18n/index";
-import { taskWorktreeTagStyle } from "../task/taskStyles";
+import { worktreeTone } from "../task/taskStyles";
 
 /**
- * 会话行的绿 worktree 标签（G-AD）：只在**有活树**时出现。
+ * 会话行的工作树图标（G-AD）：只在**有活树**时出现。
  *
  * 位置由外层 SessionCardTopBadges 决定（整排悬在会话名上方、与名字左对齐，用户 2026-10-16 定）——
  * 本组件只负责「长什么样、什么时候显示」，不再自己绝对定位。
@@ -20,8 +20,9 @@ export function SessionWorktreeTag({ worktreeActive }: { worktreeActive?: boolea
   }
   const label = t("task.worktreeTitle");
   return (
-    <span role="img" title={label} aria-label={label} style={taskWorktreeTagStyle("enabled")}>
-      <WorktreeIcon size={12} />
+    <span role="img" title={label} aria-label={label}
+      style={{ display: "inline-flex", flexShrink: 0, color: worktreeTone.enabled, pointerEvents: "auto" }}>
+      <WorktreeIcon size={14} />
     </span>
   );
 }

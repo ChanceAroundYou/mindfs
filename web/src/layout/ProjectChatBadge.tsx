@@ -4,13 +4,14 @@ import { rootBadgeButtonStyle } from "../shared/rootBadgeStyle";
 import { ProjectNavigation } from "./ProjectNavigation";
 import { ModeIcon } from "../components/agent/ModeIcon";
 
-export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, onRootClick, wrapName, maxWidth = "100%" }: {
+export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, onRootClick, wrapName, grouped, maxWidth = "100%" }: {
   rootId: string;
   nodeId?: string;
   rootColor?: string | null;
   rootDisplayName?: string;
   onRootClick?: (rootId: string) => void;
   wrapName?: boolean;
+  grouped?: boolean;
   maxWidth?: string;
 }) {
   const projects = React.useContext(ProjectNavigation);
@@ -24,7 +25,8 @@ export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, o
       onClick={() => projects ? projects.chat(rootId, nodeId ?? projects.node) : onRootClick?.(rootId)}
       style={{
         ...rootBadgeButtonStyle,
-        background: "var(--node-badge-bg)",
+        background: grouped ? "transparent" : "var(--node-badge-bg)",
+        minWidth: 0,
         color: String(rootColor || "").trim() || "var(--text-primary)",
         flexShrink: 1,
         maxWidth, display: "inline-flex", alignItems: "center", gap: 4,

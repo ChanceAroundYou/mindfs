@@ -14,7 +14,7 @@ import { PlusIcon as SharedPlusIcon, TrashIcon as SharedTrashIcon } from "../com
  * WorkflowIcon, TaskRouterAlertIcon, TaskRouterAskIcon.
  * Task styles: taskCardSurfaceStyle, workspaceCardSurfaceStyle, worktreePillStyle,
  * taskCardIconButtonStyle, taskActionIconStyle, taskAuxBadgeStyle, taskAuxIconScaleStyle,
- * WorktreeTagState, taskWorktreeTagStyle, taskReplyPulseStyle.
+ * WorktreeTagState, taskReplyPulseStyle.
  *
  * INVENTORY-END
  * The app/taskIcons.tsx entry is a compatibility facade for older consumers.

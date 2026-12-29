@@ -24,14 +24,23 @@ export function workspaceCardSurfaceStyle(tone: string, selected = false): React
   };
 }
 
-export function taskCardIconButtonStyle(tone: "default" | "accent" | "success" | "danger" | "warning" = "default"): React.CSSProperties {
+// 图标使用状态标记色，正文另用对比度较高的文字色。
+const taskIconColors = {
+  default: "var(--text-secondary)",
+  accent: "var(--accent-color)",
+  success: "var(--status-ok)",
+  danger: "var(--status-bad)",
+  warning: "var(--status-warn)",
+};
+
+export function taskCardIconButtonStyle(tone: keyof typeof taskIconColors = "default"): React.CSSProperties {
   return {
     width: "22px",
     height: "22px",
     border: "none",
     borderRadius: "6px",
     background: "transparent",
-    color: tone === "accent" ? "var(--accent-color)" : tone === "success" ? "var(--status-ok-text)" : tone === "danger" ? "var(--status-bad-text)" : tone === "warning" ? "var(--status-warn-text)" : "var(--text-secondary)",
+    color: taskIconColors[tone],
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
@@ -119,6 +128,8 @@ export const worktreeTone = {
   finished: "var(--accent-color)",
 };
 
+export const taskWorktreeTone = { ...worktreeTone, enabled: taskIconColors.success };
+
 export function worktreePillStyle(state: WorktreeTagState): React.CSSProperties {
   const fill = worktreeTone[state];
   return {
@@ -127,19 +138,6 @@ export function worktreePillStyle(state: WorktreeTagState): React.CSSProperties 
     background: `color-mix(in srgb, ${fill} 10%, transparent)`,
     borderRadius: "4px",
     whiteSpace: "nowrap",
-  };
-}
-
-export function taskWorktreeTagStyle(state: WorktreeTagState): React.CSSProperties {
-  return {
-    ...worktreePillStyle(state),
-    flex: "0 0 auto",
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    lineHeight: "12px",
-    padding: "0 3px",
-    pointerEvents: "auto",
   };
 }
 

@@ -1,3 +1,4 @@
+import { BoardIcon } from "../common/ActionIcons";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 
@@ -20,13 +21,7 @@ function Glyph({ mode }: { mode: MainViewMode }) {
       </svg>
     );
   }
-  if (mode === "board") {
-    return (
-      <svg {...common}>
-        <path d="M4 4h4.5v16H4zm5.75 0h4.5v10h-4.5zm5.75 0H20v13h-4.5z" />
-      </svg>
-    );
-  }
+  if (mode === "board") return <BoardIcon size={15} />;
   if (mode === "files") {
     return (
       <svg {...common}>

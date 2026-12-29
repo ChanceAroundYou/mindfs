@@ -153,7 +153,8 @@ assert.match(badges, /renderToolIcon\("task"\)/, "task icon reuses the stream to
 
 // ── 6. 绿 worktree 标签：只活树显示；定位归上方那排（用户 2026-10-16 定）──
 const tag = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/session/SessionWorktreeTag.tsx"), "utf8");
-assert.match(tag, /taskWorktreeTagStyle\("enabled"\)/, "the tag reuses the task card worktree tag style");
+assert.match(tag, /<WorktreeIcon size=\{14\}/, "the bare branch icon fits the 14px badge row");
+assert.doesNotMatch(tag, /worktreePillStyle|taskWorktreeTagStyle/, "session icons have no pill");
 assert.equal(tag.includes('position: "absolute"'), false, "the tag no longer positions itself — the top row owns placement now");
 // 判据只有后端能给（前端 stat 不了文件系统）：worktree_active = 路径在 + 目录还在
 // + 它**确实是** linked worktree（.git 是文件）。原先是前端拿 path 非空 + !worktree_missing

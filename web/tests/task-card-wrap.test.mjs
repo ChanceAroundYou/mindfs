@@ -81,7 +81,7 @@ const workbenchRow = readFileSync(new URL("../src/components/workspace/Workspace
 assert.match(workbenchRow, /<TaskCardRows/);
 assert.match(cardRows, /taskCardSurfaceStyle\(task, selected\)/);
 assert.match(cardRows, /textOverflow: "ellipsis"/);
-assert.match(cardRows, /color: "color-mix[^}]*var\(--accent-color\)[^}]*}\}>{numberLabel}/);
+assert.match(cardRows, /color: "var\(--accent-color\)"[^}]*}\}>{numberLabel}/);
 // 死代码 TaskCardText.tsx 必须已删除 —— 它是早期正文溢出测量方案的残留，全仓库无引用。
 let taskCardText = "";
 try {
