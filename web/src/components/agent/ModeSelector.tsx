@@ -1,5 +1,6 @@
+import { useAnchoredMenuPosition } from "../../hooks/useAnchoredMenuPosition";
 import type { SessionMode } from "../../shared/actionBarTypes";
-import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { ModeIcon } from "./ModeIcon";
 import { useI18n, type MessageKey } from "../../i18n/index";
@@ -36,21 +37,12 @@ export function ModeSelector({
   const accentHex = String(accentColor || "").trim() || DEFAULT_NODE_COLOR;
   const accentApplied = String(accentColor || "").trim() || DEFAULT_NODE_COLOR;
   const [isOpen, setIsOpen] = useState(false);
-  const [viewportMenuPosition, setViewportMenuPosition] = useState<{ top: number; left: number } | null>(null);
-  const [positionTick, setPositionTick] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const recompute = () => setPositionTick((t) => t + 1);
-    window.visualViewport?.addEventListener("resize", recompute);
-    window.addEventListener("resize", recompute);
-    return () => {
-      window.visualViewport?.removeEventListener("resize", recompute);
-      window.removeEventListener("resize", recompute);
-    };
-  }, [isOpen]);
+  const { position: viewportMenuPosition, reset } = useAnchoredMenuPosition({
+    open: isOpen && viewportMenu, anchorRef: dropdownRef, menuRef, prefer: "above",
+  });
 
   useEffect(() => {
     if (disabled) {
@@ -78,25 +70,6 @@ export function ModeSelector({
     }
   }, [isOpen]);
 
-  useLayoutEffect(() => {
-    if (!isOpen || !viewportMenu || !dropdownRef.current || !menuRef.current) {
-      return;
-    }
-    const anchor = dropdownRef.current.getBoundingClientRect();
-    const menu = menuRef.current.getBoundingClientRect();
-    const viewport = window.visualViewport;
-    const viewportLeft = viewport?.offsetLeft ?? 0;
-    const viewportTop = viewport?.offsetTop ?? 0;
-    const viewportWidth = viewport?.width ?? window.innerWidth;
-    const margin = 8;
-    const left = Math.max(
-      viewportLeft + margin,
-      Math.min(anchor.right - menu.width, viewportLeft + viewportWidth - menu.width - margin),
-    );
-    const top = Math.max(viewportTop + margin, anchor.top - menu.height - 8);
-    setViewportMenuPosition({ top, left });
-  }, [isOpen, viewportMenu, positionTick]);
-
   const handleModeSelect = useCallback(
     (newMode: SessionMode) => {
       onModeChange(newMode);
@@ -114,6 +87,7 @@ export function ModeSelector({
         ...(viewportMenu
           ? {
               top: viewportMenuPosition?.top ?? 0,
+              maxHeight: viewportMenuPosition?.maxHeight, overflowY: "auto",
               left: viewportMenuPosition?.left ?? 0,
               visibility: viewportMenuPosition ? "visible" : "hidden",
             }
@@ -125,7 +99,7 @@ export function ModeSelector({
         zIndex: viewportMenu ? 10100 : 1000,
         width: "max-content",
         minWidth: "140px",
-        maxWidth: "min(80vw, 260px)",
+        maxWidth: viewportMenuPosition && viewportMenu ? Math.min(260, viewportMenuPosition.maxWidth) : "min(80vw, 260px)",
         padding: "8px 0",
       }}
     >
@@ -148,7 +122,7 @@ export function ModeSelector({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
           if (!disabled) {
-            setViewportMenuPosition(null);
+            reset();
             setIsOpen(!isOpen);
           }
         }}

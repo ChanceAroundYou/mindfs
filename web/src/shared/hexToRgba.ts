@@ -5,9 +5,9 @@ const DEFAULT_NODE_RGB = (() => {
   return [0, 2, 4].map((index) => parseInt(hex.slice(index, index + 2), 16));
 })();
 
-export function hexToRgba(hex: string, alpha: number): string {
+export function hexToRgba(hex: string, alpha: number, fallbackRGB = DEFAULT_NODE_RGB.join(", ")): string {
   const value = String(hex || "").trim().replace(/^#/, "");
-  const fallback = `rgba(${DEFAULT_NODE_RGB.join(", ")}, ${alpha})`;
+  const fallback = `rgba(${fallbackRGB}, ${alpha})`;
 
   if (value.length === 3) {
     const red = parseInt(value[0] + value[0], 16);

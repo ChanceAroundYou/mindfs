@@ -1,4 +1,6 @@
+import { syncArrows } from "../common/iconPaths";
 import { ChevronIcon } from "../common/ChevronIcon";
+import { PlusIcon as SharedPlusIcon, TrashIcon as SharedTrashIcon } from "../common/ActionIcons";
 /**
  * Task-domain icons and styles used by task cards and their workspace projection.
  *
@@ -66,12 +68,7 @@ export function HorizontalDotsIcon() {
 }
 
 export function PlusSmallIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-      <path d="M12 5v14" />
-      <path d="M5 12h14" />
-    </svg>
-  );
+  return <SharedPlusIcon size={13} />;
 }
 
 export function CheckIconSmall() {
@@ -283,25 +280,7 @@ export function TaskReopenIcon() {
 }
 
 export function DeleteIcon() {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <polyline points="3 6 5 6 21 6" />
-      <path d="M19 6l-1 14H6L5 6" />
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
-      <path d="M9 6V4h6v2" />
-    </svg>
-  );
+  return <SharedTrashIcon size={13} />;
 }
 
 export function TaskPlanAuxIcon({ color }: { color?: string } = {}) {
@@ -379,7 +358,7 @@ export function SyncIcon({ style }: { style?: React.CSSProperties }) {
     >
       <path
         fill="currentColor"
-        d="M19.91 15.51h-4.53a1 1 0 0 0 0 2h2.4A8 8 0 0 1 4 12a1 1 0 0 0-2 0a10 10 0 0 0 16.88 7.23V21a1 1 0 0 0 2 0v-4.5a1 1 0 0 0-.97-.99M12 2a10 10 0 0 0-6.88 2.77V3a1 1 0 0 0-2 0v4.5a1 1 0 0 0 1 1h4.5a1 1 0 0 0 0-2h-2.4A8 8 0 0 1 20 12a1 1 0 0 0 2 0A10 10 0 0 0 12 2"
+        d={syncArrows}
       />
     </svg>
   );

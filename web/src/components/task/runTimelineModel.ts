@@ -37,6 +37,21 @@ export function nodeRunStatusColor(status: string): string {
   }
 }
 
+export function nodeRunStatusTextColor(status: string): string {
+  switch (status) {
+    case "success":
+    case "approved":
+      return "var(--status-ok-text)";
+    case "fail":
+    case "rejected":
+      return "var(--status-bad-text)";
+    case "waiting_user":
+      return "var(--status-warn-text)";
+    default:
+      return nodeRunStatusColor(status);
+  }
+}
+
 // NodeRun 专属状态 → 文案。queued / skipped / unknown 只存在于节点执行记录，
 // 不属于任务状态词表（taskStatusLabel 刻意不收，守卫测试钉住不让它们复活成
 // 任务状态）；其余状态复用任务词表，避免两处各写一套「成功/失败」。

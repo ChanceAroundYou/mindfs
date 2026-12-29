@@ -65,7 +65,7 @@ function actionButtonStyle(danger?: boolean): React.CSSProperties {
     minWidth: "72px",
     borderRadius: "8px",
     border: danger ? "none" : "1px solid var(--border-color)",
-    background: danger ? "var(--danger-color, #dc2626)" : "transparent",
+    background: danger ? "var(--danger-fill)" : "transparent",
     color: danger ? "#fff" : "var(--text-primary)",
     fontSize: "12px",
     fontWeight: 600,

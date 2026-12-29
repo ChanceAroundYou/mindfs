@@ -1,3 +1,4 @@
+import { fileSpinnerStyle } from "./fileMenuStyles";
 import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 
@@ -76,15 +77,7 @@ style={{
       >
         {updateActionBusy ? (
           <span
-            style={{
-              width: "12px",
-              height: "12px",
-              borderRadius: "50%",
-              border: "2px solid currentColor",
-              borderRightColor: "transparent",
-              display: "inline-block",
-              animation: "mindfs-update-spin 0.9s linear infinite",
-            }}
+            style={fileSpinnerStyle}
           />
         ) : null}
         <span>{updateActionLabel}</span>

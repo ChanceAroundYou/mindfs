@@ -211,8 +211,8 @@ test("工作台：分组名与颜色按分组自己的节点取", () => {
 
 test("会话侧栏：同行同名项目的 React key 必须带节点", () => {
   const src = read("src/components/session/MultiProjectSessionList.tsx");
-  assert.match(src, /key=\{`task-group-\$\{groupNodeId\}::\$\{group\.rootId\}-\$\{row\.taskId\}`\}/);
-  assert.match(src, /key=\{`children-toggle-\$\{groupNodeId\}::\$\{group\.rootId\}-\$\{row\.parent\.key\}`\}/);
+  assert.match(src, /key=\{row\.type === "task-group" \? `task-group-\$\{groupNodeId\}::\$\{group\.rootId\}-\$\{row\.taskId\}`/ );
+  assert.match(src, /row\.type === "child-toggle" \? `children-toggle-\$\{groupNodeId\}::\$\{group\.rootId\}-\$\{row\.parent\.key\}`/ );
 });
 
 test("插件表与信任记录：按 (node, root) 分桶，旧裸键只读兼容", () => {

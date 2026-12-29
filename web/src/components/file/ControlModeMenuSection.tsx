@@ -14,6 +14,12 @@ const TONE_COLOR: Record<string, string> = {
   syncing: "var(--accent-color)",
   conflict: "var(--status-bad)",
 };
+const TONE_TEXT_COLOR: Record<string, string> = {
+  online: "var(--text-secondary, #888)",
+  local: "var(--status-warn-text)",
+  syncing: "var(--accent-color)",
+  conflict: "var(--status-bad-text)",
+};
 
 const SECTION_STYLE: React.CSSProperties = {
   borderTop: "1px solid var(--border-color)",
@@ -112,7 +118,7 @@ export function ControlModeMenuSection({ embedded = false }: { embedded?: boolea
         <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: embedded ? 0 : "2px 10px 6px" }}>
           <span style={{ color: "var(--text-secondary)", fontSize: 11, lineHeight: 1.4 }}>{detail}</span>
           {diagnostics.length > 0 ? (
-            <span style={{ color, fontSize: 11, overflowWrap: "anywhere" }}>{diagnostics.join(" · ")}</span>
+            <span style={{ color: TONE_TEXT_COLOR[banner.tone], fontSize: 11, overflowWrap: "anywhere" }}>{diagnostics.join(" · ")}</span>
           ) : null}
           {events.length > 0 ? (
             <span style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 10, color: "var(--text-secondary)" }}>
@@ -140,7 +146,7 @@ export function ControlModeMenuSection({ embedded = false }: { embedded?: boolea
           </span>
           {confirmAdopt ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <span style={{ color, fontSize: 10, lineHeight: 1.4, overflowWrap: "anywhere" }}>
+              <span style={{ color: TONE_TEXT_COLOR[banner.tone], fontSize: 10, lineHeight: 1.4, overflowWrap: "anywhere" }}>
                 {t("controlMode.adoptWarning")}
               </span>
               <span style={{ display: "flex", gap: 6 }}>

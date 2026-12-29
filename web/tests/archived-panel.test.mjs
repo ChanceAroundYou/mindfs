@@ -237,13 +237,14 @@ test("归档入口在顶栏：搜索图标右边，只留图标且与搜索同�
   assert.match(body, /data-archive-entry="open"/, "入口仍需带这个标记供定位");
   // 尺寸必须与搜索按钮一致，否则两个图标并排会一高一低。
   // 比的是「两者相等」而不是「都是 34px」：具体尺寸是设计调参，一致性才是行为。
-  const dims = (src) =>
-    ["width", "height", "minWidth"].map(
-      (prop) => (src.match(new RegExp(`${prop}: "(\\d+)px"`)) || [])[1],
-    );
-  const searchAt = list.indexOf("onClick={onSearchToggle}");
-  const searchBtn = list.slice(searchAt, list.indexOf("</button>", searchAt));
-  assert.deepEqual(dims(body), dims(searchBtn), "归档入口必须与搜索按钮同尺寸");
+  const styles = read("src/components/session/sessionListStyles.ts");
+  assert.match(styles, /sessionHeaderButton[\s\S]*width: "34px", height: "34px", minWidth: "34px"/);
+  assert.match(body, /style=\{sessionHeaderButton\}/);
+  for (const name of ["SessionList", "MultiProjectSessionList"]) {
+    const source = read("src/components/session/" + name + ".tsx");
+    const searchAt = source.indexOf("onClick={onSearchToggle}");
+    assert.match(source.slice(searchAt, source.indexOf("</button>", searchAt)), /sessionHeaderButton/);
+  }
   // 只留图标：文字只能走 aria-label / title，不能作为可见内容
   assert.match(body, /aria-label=\{t\("sessionList\.archive"\)\}/);
   assert.match(body, /title=\{t\("sessionList\.archive"\)\}/);
@@ -371,10 +372,10 @@ test("只有卡片上的收展图标，没有「全部收起」兜底行", () =>
   // 两个列表都只经同一个 cycleChild 接线；不再有独立的 collapse-child 通道。
   assert.doesNotMatch(code, /onCollapse=/, "列表里不再有 onCollapse 接线");
   assert.doesNotMatch(multiList.replace(/^\s*\/\/.*$/gm, ""), /onCollapse=/, "多项目列表不再有 onCollapse 接线");
-  assert.match(code, /childTree\.cycleChild\(session, childToggle\)/, "单项目三态循环走共享 hook");
+  assert.match(code, /childTree\.cycleChild\(item\.session, item\.childToggle\)/, "单项目三态循环走共享 hook");
   assert.match(
     multiList,
-    /cycleChild\(session, childToggle, group\.rootId, groupNodeId\)/,
+    /cycleChild\(item\.session, item\.childToggle, group\.rootId, groupNodeId\)/,
     "多项目三态循环带 rootId 和 nodeId",
   );
 });
@@ -389,7 +390,8 @@ test("文本行只在全展开且还有下一批时出现，只做加载更多",
   const list = read("src/components/session/SessionList.tsx");
   const multiList = read("src/components/session/MultiProjectSessionList.tsx");
   for (const source of [list, multiList]) {
-    const code = source.replace(/^\s*\/\/.*$/gm, "");
+    assert.match(source, /<SessionListRow/);
+    const code = read("src/components/session/SessionListRow.tsx") + source.replace(/^\s*\/\/.*$/gm, "");
     assert.match(code, /t\("sessionList\.loadMoreChildren"\)/, "文本行保留加载更多文案");
     assert.doesNotMatch(code, /sessionList\.remainingChildren/, "不再显示「还有 N 个」文本收展行");
     assert.doesNotMatch(code, /sessionList\.expandChildren/, "列表不再渲染文本展开按钮");
@@ -411,7 +413,7 @@ test("buildRows 的读键与写键用同一个 stateKey 调用形状（含 nodeI
   );
   assert.match(
     multiList,
-    /cycleChild\(session, childToggle, group\.rootId, groupNodeId\)/,
+    /cycleChild\(item\.session, item\.childToggle, group\.rootId, groupNodeId\)/,
     "多项目三态循环必须传 rootId 和 nodeId",
   );
 });

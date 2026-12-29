@@ -111,6 +111,8 @@ export function AppRootView(props: AppRootViewProps) {
     taskInlineCandidates, taskInlineEdit, taskInlineEditorRef,
     taskInlineSaving, taskInlineUploadAbortRef, taskInlineUploadProgress,
     taskWorktreeBranches,
+    taskWorktreeBranchesLoading,
+    taskWorktreeBranchError,
     treeSortMode, workspaceOpen,
   } = state;
   // useAppSessionLayer 返回值中本组件用到的部分
@@ -424,6 +426,8 @@ drawer={<
       taskInlineUploadAbortRef={taskInlineUploadAbortRef}
       taskInlineUploadProgress={taskInlineUploadProgress}
       taskWorktreeBranches={taskWorktreeBranches}
+      taskWorktreeBranchesLoading={taskWorktreeBranchesLoading}
+      taskWorktreeBranchError={taskWorktreeBranchError}
       agents={availableAgents}
       />
       <ScheduledAgentTaskDialog

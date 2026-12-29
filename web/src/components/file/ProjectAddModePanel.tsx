@@ -1,4 +1,5 @@
 import type React from "react";
+import { PlusIcon } from "../common/ActionIcons";
 import { useI18n } from "../../i18n/index";
 import { projectAddPopoverStyle } from "./projectAddStyles";
 
@@ -69,10 +70,7 @@ export function ProjectAddModePanel({
         onClick={onSelectBlankLocation}
         iconColor="var(--accent-color)"
         icon={
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-            <path d="M12 5v14" />
-            <path d="M5 12h14" />
-          </svg>
+          <PlusIcon size={16} />
         }
       />
       <ModeItem

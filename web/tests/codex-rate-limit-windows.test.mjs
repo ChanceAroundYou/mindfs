@@ -134,7 +134,7 @@ test("Limit Reset 入口收进详情，不再有独立胶囊", () => {
 });
 
 test("详情内所有文字统一字号，只靠字重区分层级", () => {
-  assert.match(indicator, /const DETAILS_FONT_SIZE = "13px"/);
+  assert.match(read("../src/components/agent/quotaStyles.ts"), /const DETAILS_FONT_SIZE = "13px"/);
   const detailsSource = indicator.slice(indicator.indexOf("const details ="));
   assert.doesNotMatch(detailsSource, /fontSize: "\d+px"/, "详情里不许再写死字号");
   assert.match(detailsSource, /fontSize: DETAILS_FONT_SIZE/);

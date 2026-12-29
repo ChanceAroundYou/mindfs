@@ -126,16 +126,6 @@ export function useCodexRateLimit({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent]);
 
-  useEffect(() => {
-    if (!confirmOpen && !detailsOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || resetting) return;
-      if (confirmOpen) setConfirmOpen(false);
-      else setDetailsOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmOpen, detailsOpen, resetting]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);

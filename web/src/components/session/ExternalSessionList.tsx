@@ -1,3 +1,4 @@
+import { olderSessionsStyle } from "./sessionListStyles";
 import React from "react";
 import type { SessionItem } from "./SessionList";
 import { useI18n, type Locale } from "../../i18n/index";
@@ -144,16 +145,7 @@ export function ExternalSessionList({
                 type="button"
                 onClick={onLoadOlder}
                 disabled={loadingOlder}
-                style={{
-                  marginTop: "8px",
-                  border: "1px solid var(--border-color)",
-                  background: "transparent",
-                  color: "var(--text-secondary)",
-                  borderRadius: "8px",
-                  padding: "8px 10px",
-                  cursor: loadingOlder ? "default" : "pointer",
-                  fontSize: "12px",
-                }}
+                style={olderSessionsStyle(loadingOlder)}
               >
                 {loadingOlder ? t("sessionList.loading") : t("sessionList.loadMore")}
               </button>

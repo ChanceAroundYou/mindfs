@@ -368,7 +368,7 @@ export function SyncConflictPanel() {
                           }}
                         />
                         {manualBatchInvalid.includes(conflict.id) ? (
-                          <span style={{ fontSize: 12, color: "var(--status-bad)" }}>
+                          <span style={{ fontSize: 12, color: "var(--status-bad-text)" }}>
                             {t("syncConflict.payloadInvalid")}
                           </span>
                         ) : null}
@@ -394,7 +394,7 @@ export function SyncConflictPanel() {
                           }}
                         />
                         {manualInvalid ? (
-                          <span style={{ fontSize: 12, color: "var(--status-bad)" }}>
+                          <span style={{ fontSize: 12, color: "var(--status-bad-text)" }}>
                             {t("syncConflict.payloadInvalid")}
                           </span>
                         ) : null}

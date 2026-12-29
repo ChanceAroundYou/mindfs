@@ -1,5 +1,6 @@
+import { useBranchLoader } from "../../hooks/useBranchLoader";
 import { useEffect, useState } from "react";
-import { fetchGitBranches, type GitBranchesPayload } from "../../services/git";
+import { type GitBranchesPayload } from "../../services/git";
 import { useI18n } from "../../i18n";
 import { type SessionInfo } from "./actionTypes";
 
@@ -7,11 +8,13 @@ import { type SessionInfo } from "./actionTypes";
 export function useWorktreeState({
   currentRootId,
   currentRootIsGitRepo,
+  currentRootNodeId,
   currentSession,
   mode,
 }: {
   currentRootId?: string | null;
   currentRootIsGitRepo: boolean;
+  currentRootNodeId?: string | null;
   currentSession?: SessionInfo | null;
   mode: string;
 }) {
@@ -22,6 +25,8 @@ export function useWorktreeState({
   const [worktreeBranches, setWorktreeBranches] = useState<GitBranchesPayload>({ branches: [] });
   const [worktreeBranchesLoading, setWorktreeBranchesLoading] = useState(false);
   const [worktreeBranchError, setWorktreeBranchError] = useState("");
+
+  const { load, reset } = useBranchLoader(setWorktreeBranches, setWorktreeBranchesLoading, setWorktreeBranchError, t("worktree.loadBranchFailed"));
 
   useEffect(() => {
     if (!currentSession) {
@@ -42,28 +47,12 @@ export function useWorktreeState({
 
   useEffect(() => {
     if (!createWorktree || currentSession || mode === "command" || !currentRootId || !currentRootIsGitRepo) {
-      setWorktreeBranchError("");
+      reset();
       return;
     }
-    let active = true;
-    setWorktreeBranchesLoading(true);
-    setWorktreeBranchError("");
-    fetchGitBranches(currentRootId)
-      .then((payload) => {
-        if (active) setWorktreeBranches(payload);
-      })
-      .catch((error) => {
-        if (!active) return;
-        setWorktreeBranches({ branches: [] });
-        setWorktreeBranchError(error instanceof Error ? error.message : t("worktree.loadBranchFailed"));
-      })
-      .finally(() => {
-        if (active) setWorktreeBranchesLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [createWorktree, currentRootId, currentRootIsGitRepo, currentSession, mode, t]);
+    void load(currentRootId, currentRootNodeId || undefined);
+    return reset;
+  }, [createWorktree, currentRootId, currentRootNodeId, currentRootIsGitRepo, currentSession, mode, load, reset]);
 
   return {
     createWorktree,

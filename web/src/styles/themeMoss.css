@@ -45,6 +45,13 @@
   --selection-bg: rgba(148, 163, 184, 0.16);
   --node-badge-bg: rgba(148, 163, 184, 0.14);
   --node-row-selected-bg: rgba(148, 163, 184, 0.16);
+  --status-ok: #16a34a;
+  --status-warn: #b45309;
+  --status-bad: #dc2626;
+  --status-ok-text: #166534;
+  --status-warn-text: #854d0e;
+  --status-bad-text: #b91c1c;
+  --danger-fill: #dc2626;
 }
 
 :root[data-theme="moss"] #root {

@@ -1,3 +1,4 @@
+import { usePreviewDialog } from "../../hooks/usePreviewDialog";
 /**
  * 全屏图片灯箱：`<dialog showModal>` + portal，双指/滚轮缩放、拖动、双击复位。
  *
@@ -109,18 +110,7 @@ export function ImageZoomOverlay({ src, alt = "", onClose }: ImageZoomOverlayPro
     setViewport(node);
   }, [surfaceRef]);
 
-  useEffect(() => {
-    const node = dialog.current!;
-    const previousFocus = document.activeElement;
-    node.showModal();
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      node.close();
-      document.body.style.overflow = overflow;
-      if (previousFocus instanceof HTMLElement) previousFocus.focus();
-    };
-  }, []);
+  usePreviewDialog(dialog);
 
   const fit = useCallback(() => {
     const element = image.current;

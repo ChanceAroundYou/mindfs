@@ -258,7 +258,9 @@ for (const listFile of ["SessionList", "MultiProjectSessionList"]) {
     path.resolve(import.meta.dirname, `../src/components/session/${listFile}.tsx`),
     "utf8",
   );
-  assert.match(list, /marginLeft=\{SUB_SESSION_ICON_OFFSET\}\s+marginBottom="2px"/, `${listFile} gives only child-session toggles a 2px lower safety gap`);
+  assert.match(list, /<SessionListRow/);
+  const row = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/session/SessionListRow.tsx"), "utf8");
+  assert.match(row, /marginLeft=\{SUB_SESSION_ICON_OFFSET\}\s+marginBottom="2px"/, `${listFile} gives only child-session toggles a 2px lower safety gap`);
 }
 
 // ── 7. 徽标尺寸：其他小图标缩到和 worktree 标签一样大（用户 2026-10-16）──

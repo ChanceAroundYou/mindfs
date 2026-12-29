@@ -1,3 +1,4 @@
+import { usePreviewDialog } from "../../hooks/usePreviewDialog";
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
@@ -103,18 +104,7 @@ export function DiagramPreview({ svg, onClose }: { svg: string; onClose: () => v
   const points = useRef(new Map<number, DiagramPoint>());
   const [transform, setTransform] = useState<DiagramTransform>({ x: 0, y: 0, scale: 1 });
 
-  useEffect(() => {
-    const node = dialog.current!;
-    const previousFocus = document.activeElement;
-    node.showModal();
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      node.close();
-      document.body.style.overflow = overflow;
-      if (previousFocus instanceof HTMLElement) previousFocus.focus();
-    };
-  }, []);
+  usePreviewDialog(dialog);
 
   useEffect(() => {
     const element = drawing.current?.querySelector("svg");

@@ -46,9 +46,26 @@
   --node-row-selected-bg: rgba(148, 163, 184, 0.16);
   /* 任务状态色：看板卡、工作台卡、任务详情面板共用一份定义。
      浅色值在 :root 给，两个浅色主题（meadow/moss）自动继承；深色值见下方两个块。 */
-  --status-ok: #16a34a;
+  --status-ok: #16a34a; /* semantic fill/icon color */
   --status-warn: #b45309;
   --status-bad: #dc2626;
+  --status-ok-text: #166534;
+  --status-warn-text: #854d0e;
+  --status-bad-text: #b91c1c;
+  --danger-fill: #dc2626;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --control-height-sm: 28px;
+  --control-height-md: 34px;
+  --control-height-lg: 40px;
 
   /* 历史别名：这些名字被多处引用，但从未在此定义过 —— 声明整条失效（浏览器解析不出
      var() 时按 invalid at computed-value time 丢弃），依赖它们的地方一直静默退化成

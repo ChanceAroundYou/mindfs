@@ -1,3 +1,4 @@
+import { mergeRestoredSelection } from "./mergeRestoredSelection";
 // 从 App.tsx 抽出的 useEffect（机械搬移，effect 体逐字未改）。
 import React, {
   useCallback,
@@ -105,21 +106,9 @@ useEffect(() => {
       loadedSessionRef.current[cacheKey] = true;
       clearSessionStale(rootID, sessionKey);
       delete sessionLoadFailureRef.current[cacheKey];
-      setSelectedSession((prev) => {
-        const prevKey = prev?.key || prev?.session_key;
-        const prevRoot =
-          (prev?.root_id as string | undefined) || currentRootIdRef.current;
-        if (!prev || prevKey !== sessionKey || prevRoot !== rootID) {
-          return prev;
-        }
-        return toSessionItem(rootID, {
-          ...(prev as any),
-          ...(restored as any),
-          key: sessionKey,
-          session_key: sessionKey,
-          root_id: rootID,
-        });
-      });
+      setSelectedSession((prev) => mergeRestoredSelection(
+        prev, currentRootIdRef.current, rootID, sessionKey, restored, toSessionItem,
+      ));
       if (boundSessionByRootRef.current[scopedRootKey(rootID)] === sessionKey) {
         setDrawerSessionForRoot(rootID, restored);
       }

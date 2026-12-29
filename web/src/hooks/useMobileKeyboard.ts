@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isMobileWidth } from "./useResponsive";
 
 /**
  * 是否是「手机软键盘」环境。
@@ -12,7 +13,7 @@ export function useMobileKeyboard(): boolean {
 
   useEffect(() => {
     const media = typeof window.matchMedia === "function" ? window.matchMedia("(pointer: coarse)") : null;
-    const check = () => setMobile(Boolean(media?.matches) || window.innerWidth < 768);
+    const check = () => setMobile(Boolean(media?.matches) || isMobileWidth(window.innerWidth));
     check();
     media?.addEventListener?.("change", check);
     window.addEventListener("resize", check);

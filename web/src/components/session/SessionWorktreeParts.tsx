@@ -294,11 +294,11 @@ function statusHint(t: ReturnType<typeof useI18n>["t"], status: WorktreeStatus):
 
 const STATUS_TONES: Record<WorktreeStatusTone, { color: string; background: string }> = {
   success: {
-    color: "var(--status-ok)",
+    color: "var(--status-ok-text)",
     background: "color-mix(in srgb, var(--status-ok) 9%, transparent)",
   },
   danger: {
-    color: "var(--status-bad)",
+    color: "var(--status-bad-text)",
     background: "color-mix(in srgb, var(--status-bad) 8%, transparent)",
   },
   ownership: {
@@ -367,7 +367,7 @@ function actionButtonStyle(danger: boolean, disabled: boolean): React.CSSPropert
     borderRadius: "6px",
     border: `1px solid ${danger ? "color-mix(in srgb, var(--status-bad) 34%, var(--menu-border))" : "var(--menu-border)"}`,
     background: danger ? "color-mix(in srgb, var(--status-bad) 6%, transparent)" : "transparent",
-    color: disabled ? "var(--text-secondary)" : danger ? "var(--status-bad)" : "var(--text-primary)",
+    color: disabled ? "var(--text-secondary)" : danger ? "var(--status-bad-text)" : "var(--text-primary)",
     fontSize: "11px",
     fontFamily: "inherit",
     cursor: disabled ? "not-allowed" : "pointer",

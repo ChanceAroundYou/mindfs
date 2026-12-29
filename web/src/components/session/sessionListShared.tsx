@@ -1,3 +1,4 @@
+import { sessionHeaderButton } from "./sessionListStyles";
 import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { useI18n } from "../../i18n/index";
@@ -171,21 +172,7 @@ export function ArchiveHeaderButton({ onOpen }: { onOpen?: () => void }) {
         aria-label={t("sessionList.archive")}
         title={t("sessionList.archive")}
         onClick={onOpen}
-        style={{
-          width: "34px",
-          height: "34px",
-          minWidth: "34px",
-          border: "none",
-          borderRadius: "8px",
-          padding: 0,
-          background: "transparent",
-          color: "var(--text-secondary)",
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          cursor: "pointer",
-          transition: "all 0.15s ease",
-        }}
+        style={sessionHeaderButton}
       >
         <span style={{ fontSize: "15px", lineHeight: 1, display: "inline-flex" }}>
           <ArchiveIcon />

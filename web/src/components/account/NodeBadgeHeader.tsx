@@ -110,7 +110,7 @@ export function NodeBadgeHeader({
               padding: 0,
               border: "none",
               borderRadius: "50%",
-              background: "var(--danger-color, #dc2626)",
+              background: "var(--danger-fill)",
               color: "#fff",
               fontSize: "10px",
               fontWeight: 800,

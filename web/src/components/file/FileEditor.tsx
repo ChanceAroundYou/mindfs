@@ -4,7 +4,9 @@ import { ExitIcon } from "../common/ExitIcon";
 import { useI18n } from "../../i18n/index";
 import { useFileEditorReload } from "./useFileEditorReload";
 import type { FileEditSession, FileEditStoreContract, FilePayload } from "../../shared/fileTypes";
-import { CodeTextEditor } from "../editor/CodeTextEditor";
+import { deferredView } from "../common/deferredView";
+
+const CodeTextEditor = deferredView("CodeTextEditor", () => import("../editor/CodeTextEditor").then(m => m.CodeTextEditor));
 
 const FILE_EDITOR_STYLES = String.raw`.file-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; color: var(--text-primary); }
 .file-editor-button { border: 1px solid var(--border-color); border-radius: 6px; padding: 5px 10px; background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }

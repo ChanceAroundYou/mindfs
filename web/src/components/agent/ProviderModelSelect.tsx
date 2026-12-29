@@ -1,3 +1,4 @@
+import { useAnchoredMenuPosition } from "../../hooks/useAnchoredMenuPosition";
 import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { createPortal } from "react-dom";
@@ -13,49 +14,20 @@ type Props = {
 export function ProviderModelSelect({ models, value, label, onChange, style }: Props) {
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(0);
-  const [position, setPosition] = React.useState<React.CSSProperties>({});
   const trigger = React.useRef<HTMLButtonElement>(null);
   const menu = React.useRef<HTMLDivElement>(null);
   const id = React.useId();
 
+  const { position } = useAnchoredMenuPosition({
+    open, anchorRef: trigger, menuRef: menu, align: "left", margin: 4,
+  });
   React.useLayoutEffect(() => {
     if (!open) return;
-    const place = () => {
-      const rect = trigger.current?.getBoundingClientRect();
-      if (!rect) return;
-      const viewport = window.visualViewport;
-      const top = viewport?.offsetTop ?? 0;
-      const bottom = top + (viewport?.height ?? window.innerHeight);
-      const below = bottom - rect.bottom - 8;
-      const above = rect.top - top - 8;
-      const upwards = below < 180 && above > below;
-      const height = Math.max(0, Math.min(240, upwards ? above : below));
-      setPosition({
-        position: "fixed", left: rect.left, width: rect.width,
-        top: upwards ? undefined : rect.bottom + 4,
-        bottom: upwards ? window.innerHeight - rect.top + 4 : undefined,
-        maxHeight: height,
-      });
-    };
-    place();
     const outside = (event: PointerEvent) => {
       if (!trigger.current?.contains(event.target as Node) && !menu.current?.contains(event.target as Node)) setOpen(false);
     };
-    const scroll = (event: Event) => {
-      if (!menu.current?.contains(event.target as Node)) place();
-    };
     document.addEventListener("pointerdown", outside);
-    window.addEventListener("scroll", scroll, true);
-    window.addEventListener("resize", place);
-    window.visualViewport?.addEventListener("resize", place);
-    window.visualViewport?.addEventListener("scroll", place);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      window.removeEventListener("scroll", scroll, true);
-      window.removeEventListener("resize", place);
-      window.visualViewport?.removeEventListener("resize", place);
-      window.visualViewport?.removeEventListener("scroll", place);
-    };
+    return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
 
   React.useEffect(() => {
@@ -108,7 +80,7 @@ export function ProviderModelSelect({ models, value, label, onChange, style }: P
           ref={menu} id={id} role="listbox" aria-label={label}
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => event.stopPropagation()}
-          style={{ ...position, zIndex: 10000, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain", padding: "3px", border: "1px solid var(--menu-border)", borderRadius: "6px", background: "var(--menu-bg)", boxShadow: "0 6px 20px rgba(0,0,0,0.18)" }}
+          style={{ position: "fixed", ...position, visibility: position ? "visible" : "hidden", width: trigger.current?.offsetWidth, maxHeight: Math.min(240, position?.maxHeight ?? 240), zIndex: 10000, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain", padding: "3px", border: "1px solid var(--menu-border)", borderRadius: "6px", background: "var(--menu-bg)", boxShadow: "0 6px 20px rgba(0,0,0,0.18)" }}
         >
           {models.map((model, index) => (
             <div

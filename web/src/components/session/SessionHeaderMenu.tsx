@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n/index";
+import { EditIcon, TrashIcon } from "../common/ActionIcons";
 import { copyText } from "../../platform/clipboard";
 import { SESSION_MAINTENANCE_EVENT, shortSessionKey } from "../../shared/sessionMaintenance";
 import { menuItemStyle } from "../../shared/styles";
@@ -142,7 +143,7 @@ export function SessionHeaderMenu({
               border: "none",
               borderRadius: 6,
               background: "transparent",
-              color: identityCopied ? "var(--status-good, #15803d)" : "var(--text-secondary)",
+              color: identityCopied ? "var(--status-ok-text)" : "var(--text-secondary)",
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
@@ -182,10 +183,7 @@ export function SessionHeaderMenu({
               closeMenu();
               onRename?.();
             }} style={menuItemStyle}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
-            </svg>
+            <EditIcon size={13} />
             {t("sessionList.rename")}
           </button>
           <button
@@ -230,13 +228,7 @@ export function SessionHeaderMenu({
             }}
             style={{ ...menuItemStyle, color: "#dc2626" }}
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="3 6 5 6 21 6" />
-              <path d="M19 6l-1 14H6L5 6" />
-              <path d="M10 11v6" />
-              <path d="M14 11v6" />
-              <path d="M9 6V4h6v2" />
-            </svg>
+            <TrashIcon size={13} />
             {t("common.delete")}
           </button>
           </>}

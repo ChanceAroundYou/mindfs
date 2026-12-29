@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "ui:gallery": "vite --open /mindfs/gallery/",
+    "ui:audit": "node scripts/audit-ui.mjs",
+    "verify:startup": "node scripts/verify-startup.mjs",
     "build": "vite build",
     "build:shell": "rimraf dist-shell && VITE_APP_SHELL=1 vite build --outDir dist-shell --emptyOutDir",
     "typecheck": "tsc --noEmit -p tsconfig.json",

@@ -55,7 +55,7 @@ export const emptyStyle: React.CSSProperties = {
 /** 错误态提示文字，基于 emptyStyle 换成 danger 色。 */
 export const errorStyle: React.CSSProperties = {
   ...emptyStyle,
-  color: "var(--danger-color, #b42318)",
+  color: "var(--status-bad-text)",
   whiteSpace: "pre-wrap",
 };
 
@@ -77,4 +77,12 @@ export const strategyButtonStyle: React.CSSProperties = {
   color: "var(--accent-color)",
   padding: "4px 8px",
   lineHeight: 1.2,
+};
+
+export const copyActionStyle: React.CSSProperties = {
+  ...iconButtonStyle(false), width: 22, minWidth: 22, height: 22, borderRadius: 6,
+};
+
+export const pickerActionStyle: React.CSSProperties = {
+  ...iconButtonStyle(false), width: 28, flexShrink: 0,
 };

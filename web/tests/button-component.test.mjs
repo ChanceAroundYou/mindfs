@@ -27,8 +27,8 @@ test("button-component", () => {
   assert.match(button, /aria-label=\{label\}/, "图标按钮必须有无障碍名称");
   assert.match(button, /title=\{label\}/, "图标按钮必须有 tooltip");
 
-  assert.match(css, /\.mindfs-button \{[\s\S]*?height: 28px;/, "按钮高度必须统一");
-  assert.match(css, /\.mindfs-button--icon \{[\s\S]*?width: 28px;/, "图标按钮必须是同尺寸方形");
+  assert.match(css, /\.mindfs-button \{[\s\S]*?height: var\(--control-height-sm\);/, "按钮高度必须使用控件尺寸 token");
+  assert.match(css, /\.mindfs-button--icon \{[\s\S]*?width: var\(--control-height-sm\);/, "图标按钮必须是同尺寸方形");
   assert.match(css, /\.mindfs-button--primary/, "主按钮必须有统一变体");
   assert.match(css, /\.mindfs-button--danger/, "危险按钮必须有统一变体");
 

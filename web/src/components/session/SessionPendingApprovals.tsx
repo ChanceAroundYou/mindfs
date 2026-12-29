@@ -54,4 +54,4 @@ const wrapStyle: React.CSSProperties = {
 };
 const titleStyle: React.CSSProperties = { fontSize: 12, fontWeight: 600, marginBottom: 6 };
 const itemStyle: React.CSSProperties = { padding: "6px 0", borderTop: "1px solid var(--border-color)" };
-const errorStyle: React.CSSProperties = { fontSize: 12, color: "var(--status-bad, #dc2626)", marginBottom: 4 };
+const errorStyle: React.CSSProperties = { fontSize: 12, color: "var(--status-bad-text)", marginBottom: 4 };

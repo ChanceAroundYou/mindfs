@@ -50,7 +50,7 @@ export function SupervisionEntry({
   return (
     <div id="task-supervision-panel" data-testid="supervision-entry" style={panelStyle}>
       {error ? (
-        <div style={{ fontSize: "12px", color: "var(--danger-color, #ef4444)" }} role="alert">
+        <div style={{ fontSize: "12px", color: "var(--status-bad-text)" }} role="alert">
           {error}
         </div>
       ) : null}

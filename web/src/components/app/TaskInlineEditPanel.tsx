@@ -1,13 +1,13 @@
+import { TaskComposerAttachments, handleTaskComposerPaste } from "../task/TaskComposerAttachments";
+import { TaskComposerControls } from "../task/TaskComposerControls";
 // 从 App.tsx 抽出的渲染区域（机械搬移，JSX 逐字未改）。
 import { PanelShell } from "../shell/PanelShell";
 import { composerInputStyle } from "../action/composerStyles";
-import { findTaskProjectRoot, taskProjectScopeKey, DEFAULT_TASK_AGENT } from "../../app/appTask";
+import { findTaskProjectRoot, taskProjectScopeKey } from "../../app/appTask";
 import { WorktreeBranchSelector } from "../task/WorktreeBranchSelector";
 import { worktreePillStyle } from "../task/taskStyles";
 import { NoWorktreeIcon } from "../common/NoWorktreeIcon";
 import { PromptEditor } from "../editor/PromptEditor";
-import { ComposerAttachmentStrip } from "../editor/ComposerAttachmentStrip";
-import { getClipboardImageFiles } from "../editor/pasteSupport";
 import { useCandidateKeyboard } from "../editor/useCandidateKeyboard";
 import { Select } from "../common/Select";
 import { useI18n } from "../../i18n";
@@ -22,9 +22,7 @@ import { ManagedRootPayload } from "../../app/appMisc";
 import { TaskInlineEditState } from "../../app/appTask";
 import { TaskInlineCandidateMenu } from "./TaskInlineCandidateMenu";
 import { RunImmediatelyControl } from "../task/RunImmediatelyControl";
-import { WorkflowSelector } from "../task/WorkflowSelector";
 import { switchTaskAgent, toggleTaskLongContext } from "../task/taskTurnSelection";
-import { AgentSelector } from "../agent/AgentSelector";
 
 export interface TaskInlineEditPanelProps {
   PanelShell: any;
@@ -59,6 +57,8 @@ export interface TaskInlineEditPanelProps {
   taskInlineUploadAbortRef: RefObject<AbortController | null>;
   taskInlineUploadProgress: UploadProgress | null;
   taskWorktreeBranches: GitBranchesPayload;
+  taskWorktreeBranchesLoading: boolean;
+  taskWorktreeBranchError: string;
   /** Agent 目录，给面板输入框的 AgentSelector 用（与任务内输入框同一套）。 */
   agents: AgentStatus[];
 }
@@ -131,13 +131,7 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
   });
 
   // 粘贴截图 = 加附件：与「+」按钮落到同一个 attachments 列表。
-  const handleTaskInlinePaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
-    if (taskInlineSaving) return;
-    const imageFiles = getClipboardImageFiles(event);
-    if (imageFiles.length === 0) return;
-    event.preventDefault();
-    appendTaskInlineAttachments(imageFiles);
-  };
+  const handleTaskInlinePaste = (event: React.ClipboardEvent<HTMLDivElement>) => handleTaskComposerPaste(event, taskInlineSaving, appendTaskInlineAttachments);
 
   return (
     <>
@@ -221,6 +215,7 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                           });
                         }}
                       />
+                      {props.taskWorktreeBranchesLoading ? <span>{t("common.loading")}</span> : props.taskWorktreeBranchError ? <span title={props.taskWorktreeBranchError}>{t("common.loadingFailed")}</span> : null}
                       {/* 新分支名跟分支选择器同一行：以前它是个 margin 撑出来的裸
                           input，悬在正文容器外面，与任务名输入框完全不是一套。 */}
                       {taskInlineEdit.worktreeBranchMode === "new" ? (
@@ -276,59 +271,28 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                       sendDisabled={!(taskInlineEdit.text.trim() || taskInlineEdit.attachments.length > 0)}
                       placeholder={t("task.editPlaceholder")}
                       extraControls={(
-                        <>
-                          <RunImmediatelyControl
-                            active={taskInlineEdit.startImmediately}
-                            disabled={taskInlineSaving}
-                            onToggle={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, startImmediately: next } : prev)}
-                          />
-                          {agents.length > 0 ? (
-                            <AgentSelector
-                              agent={taskInlineEdit.agent || DEFAULT_TASK_AGENT}
-                              model={taskInlineEdit.model}
-                              effort={taskInlineEdit.effort}
-                              longContext={taskInlineEdit.longContext}
-                              fastService={taskInlineEdit.fastService}
-                              mode={taskInlineEdit.mode}
-                              agents={agents}
-                              onAgentChange={(next, nextModel) => setTaskInlineEdit((prev) => prev ? switchTaskAgent(prev, next, nextModel, agents) : prev)}
-                              onEffortChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, effort: next || "" } : prev)}
-                              onLongContextChange={(next) => setTaskInlineEdit((prev) => prev ? toggleTaskLongContext(prev, next, agents) : prev)}
-                              onFastServiceChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, fastService: next || "" } : prev)}
-                              onModeChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, mode: next || "" } : prev)}
-                              compact
-                              allowDefaultModel
-                              menuPlacement="bottom"
-                              viewportMenu
-                            />
-                          ) : null}
-                          <WorkflowSelector
-                            choice={taskInlineEdit.workflowChoice}
-                            versionId={taskInlineEdit.workflowVersionId}
-                            onChange={(choice, versionId) => setTaskInlineEdit((prev) => prev ? {
-                              ...prev,
-                              workflowChoice: choice,
-                              workflowVersionId: versionId,
-                            } : prev)}
-                          />
-                        </>
+                        <TaskComposerControls
+                          before={<RunImmediatelyControl active={taskInlineEdit.startImmediately} disabled={taskInlineSaving}
+                            onToggle={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, startImmediately: next } : prev)} />}
+                          agents={agents} agent={taskInlineEdit.agent} model={taskInlineEdit.model} effort={taskInlineEdit.effort}
+                          longContext={taskInlineEdit.longContext} fastService={taskInlineEdit.fastService} mode={taskInlineEdit.mode}
+                          onAgentChange={(next, nextModel) => setTaskInlineEdit((prev) => prev ? switchTaskAgent(prev, next, nextModel, agents) : prev)}
+                          onEffortChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, effort: next || "" } : prev)}
+                          onLongContextChange={(next) => setTaskInlineEdit((prev) => prev ? toggleTaskLongContext(prev, next, agents) : prev)}
+                          onFastServiceChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, fastService: next || "" } : prev)}
+                          onModeChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, mode: next || "" } : prev)}
+                          choice={taskInlineEdit.workflowChoice} versionId={taskInlineEdit.workflowVersionId}
+                          onWorkflowChange={(choice, versionId) => setTaskInlineEdit((prev) => prev ? { ...prev, workflowChoice: choice, workflowVersionId: versionId } : prev)}
+                          menuPlacement="bottom"
+                        />
                       )}
                       extraControlsExtraInset={128 + (agents.length > 0 ? 34 : 0)}
                     />
                   </div>
-                  <ComposerAttachmentStrip
-                    attachments={taskInlineEdit.attachments}
-                    uploadProgress={taskInlineUploadProgress}
-                    disabled={taskInlineSaving}
-                    onRemove={removeTaskInlineAttachment}
-                    onCancelUpload={() => taskInlineUploadAbortRef.current?.abort()}
-                  />
-                  <input
-                    ref={taskInlineAttachmentInputRef}
-                    type="file"
-                    multiple
-                    style={{ display: "none" }}
-                    onChange={handleTaskInlineAttachmentChange}
+                  <TaskComposerAttachments
+                    attachments={taskInlineEdit.attachments} uploadProgress={taskInlineUploadProgress} disabled={taskInlineSaving}
+                    onRemove={removeTaskInlineAttachment} onCancelUpload={() => taskInlineUploadAbortRef.current?.abort()}
+                    inputRef={taskInlineAttachmentInputRef} onChange={handleTaskInlineAttachmentChange}
                   />
                 </div>
         </PanelShell>

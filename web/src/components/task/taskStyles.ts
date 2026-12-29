@@ -1,4 +1,4 @@
-import { isTaskRequiringAttention, taskStatusColor } from "../../app/appTask";
+import { isTaskRequiringAttention, taskStatusFillColor } from "../../app/appTask";
 import type { KanbanTask } from "../../shared/taskTypes";
 import type React from "react";
 import { DEFAULT_NODE_COLOR } from "../../shared/nodePalette";
@@ -7,7 +7,7 @@ import { hexToRgba } from "../../shared/hexToRgba";
 export function taskCardSurfaceStyle(task: KanbanTask, selected = false): React.CSSProperties {
   const tone = task.status === "cancelled" && task.last_error ? "var(--status-bad)"
     : isTaskRequiringAttention(task) ? "var(--status-warn)"
-    : taskStatusColor(task.status || "");
+    : taskStatusFillColor(task.status || "");
   return workspaceCardSurfaceStyle(tone, selected);
 }
 
@@ -31,7 +31,7 @@ export function taskCardIconButtonStyle(tone: "default" | "accent" | "success" |
     border: "none",
     borderRadius: "6px",
     background: "transparent",
-    color: tone === "accent" ? "var(--accent-color)" : tone === "success" ? "#16a34a" : tone === "danger" ? "#dc2626" : tone === "warning" ? "#d97706" : "var(--text-secondary)",
+    color: tone === "accent" ? "var(--accent-color)" : tone === "success" ? "var(--status-ok-text)" : tone === "danger" ? "var(--status-bad-text)" : tone === "warning" ? "var(--status-warn-text)" : "var(--text-secondary)",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
@@ -115,12 +115,14 @@ export type WorktreeTagState = "enabled" | "finished" | "none";
 
 // 会话与任务共用三态配色。开关只复用胶囊外观，保留各自的触控尺寸。
 export function worktreePillStyle(state: WorktreeTagState): React.CSSProperties {
-  const tone = state === "enabled" ? "var(--status-ok, #15803d)"
-    : state === "finished" ? "var(--text-secondary, #475569)" : "var(--status-warn, #b45309)";
+  const fill = state === "enabled" ? "var(--status-ok)"
+    : state === "finished" ? "var(--text-secondary)" : "var(--status-warn)";
+  const text = state === "enabled" ? "var(--status-ok-text)"
+    : state === "finished" ? "var(--text-secondary)" : "var(--status-warn-text)";
   return {
-    color: `color-mix(in srgb, ${tone} 74%, var(--text-color))`,
-    border: `1px solid color-mix(in srgb, ${tone} 34%, transparent)`,
-    background: `color-mix(in srgb, ${tone} 10%, transparent)`,
+    color: text,
+    border: `1px solid color-mix(in srgb, ${fill} 34%, transparent)`,
+    background: `color-mix(in srgb, ${fill} 10%, transparent)`,
     borderRadius: "4px",
     whiteSpace: "nowrap",
   };

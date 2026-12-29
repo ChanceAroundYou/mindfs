@@ -473,7 +473,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     taskInlineCandidateIndex, taskInlineCandidateItemRefs, taskInlineCandidates, taskInlineEdit,
     taskInlineEditorRef, taskInlineSaving, taskInlineUploadAbortRef,
     taskInlineUploadProgress, taskRelatedFilesById, taskSessionKeysById,
-    taskSessionKeysByIdRef, taskWorktreeBranches,
+    taskSessionKeysByIdRef, taskWorktreeBranches, taskWorktreeBranchesLoading, taskWorktreeBranchError,
     toggleProjectTreeWorktree, treeFetchSeqRef, treeSortMode, updateState,
     updateSubmitting, viewerSelection, viewerSelectionRef, workspaceBoardRefreshRef,
     workspaceOpen, workspaceOpenRef, worktreeErrorByRoot, worktreeItemsByRoot,

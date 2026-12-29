@@ -13,7 +13,7 @@ import {
   nodeSessionSplit,
   nodeShowsNotRunYet,
 } from "./runGraphModel";
-import { nodeRunStatusColor, nodeRunStatusLabel } from "./runTimelineModel";
+import { nodeRunStatusTextColor, nodeRunStatusLabel } from "./runTimelineModel";
 
 const NODE_STATUS_HINT_KEYS: Record<string, MessageKey> = {
   unknown: "task.runView.hint.unknown",
@@ -52,7 +52,7 @@ export function NodeDetail({
   const kind = graph?.nodes.find(n => n.id === node.id)?.kind;
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionError, setSessionError] = useState("");
-  const statusColor = nodeRunStatusColor(status);
+  const statusColor = nodeRunStatusTextColor(status);
   const statusHintKey = NODE_STATUS_HINT_KEYS[status];
   const runs = nodeRuns.filter((row) => row.graph_node_id === node.id);
   const { current, history } = nodeSessionSplit(nodeRuns, node.id);
@@ -278,7 +278,7 @@ const sessionButtonStyle: React.CSSProperties = {
 
 const errorStyle: React.CSSProperties = {
   fontSize: 12,
-  color: "var(--status-bad)",
+  color: "var(--status-bad-text)",
   whiteSpace: "pre-wrap",
 };
 

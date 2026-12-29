@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { taskStatusColor, taskStatusLabel } from "../../app/appTask";
+import { taskStatusColor, taskStatusFillColor, taskStatusLabel } from "../../app/appTask";
 import { useI18n } from "../../i18n/index";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import { RunGroupView } from "./RunGroupView";
@@ -98,7 +98,7 @@ export function RunViewEntry({
       <div id="task-run-panel" data-testid="run-view-entry" data-run-view-mode="direct" style={panelStyle}>
         <div data-testid="direct-node-run" style={nodeRowStyle}>
           <div style={nodeHeaderStyle}>
-            <span style={{ ...nodeDotStyle, background: taskStatusColor(status) }} aria-hidden />
+            <span style={{ ...nodeDotStyle, background: taskStatusFillColor(status) }} aria-hidden />
             <span style={nodeNameStyle}>{t("task.runTimeline.directNode")}</span>
             {status ? (
               <span style={{ ...statusStyle, color: taskStatusColor(status) }}>
@@ -140,7 +140,7 @@ export function RunViewEntry({
           {t("task.runView.editUntriggered")}
         </button>
       ) : null}
-      {error ? <div style={{ fontSize: "12px", color: "var(--danger-color, #ef4444)" }}>{error}</div> : null}
+      {error ? <div style={{ fontSize: "12px", color: "var(--status-bad-text)" }}>{error}</div> : null}
       {runs !== null ? (
         groups.length === 0 ? (
         <RunTimeline nodeRuns={[]} />

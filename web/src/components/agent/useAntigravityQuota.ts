@@ -112,14 +112,6 @@ export function useAntigravityQuota({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent]);
 
-  useEffect(() => {
-    if (!detailsOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDetailsOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [detailsOpen]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);

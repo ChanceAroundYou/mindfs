@@ -16,10 +16,10 @@ test("task agent override wiring", () => {
   const gate = fs.readFileSync(path.join(root, "src/components/app/TaskDetailPanelGate.tsx"), "utf8");
   const app = fs.readFileSync(path.join(root, "src/app/AppRootView.tsx"), "utf8");
 
-  assert.match(input, /AgentSelector/, "TaskMessageInput must reuse the existing AgentSelector");
+  assert.match(input, /TaskComposerControls/, "TaskMessageInput must reuse the existing AgentSelector");
   assert.match(
     input,
-    /onAgentChange=\{\(next, nextModel\) => onAgentChange\(next, nextModel\)\}/,
+    /onAgentChange=\{onAgentChange\}/,
     "agent/model selection is lifted out of TaskMessageInput",
   );
   assert.match(

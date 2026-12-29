@@ -9,7 +9,7 @@ import { useI18n } from "../../i18n/index";
 import { useResponsive } from "../../hooks/useResponsive";
 import { useBackLayer } from "../../hooks/useBackLayer";
 import { panelButtonStyle, panelSurfaceStyle } from "../shell/PanelShell";
-import { WorkflowCanvas } from "./WorkflowCanvas";
+import { WorkflowCanvas } from "./DeferredWorkflowCanvas";
 import { useWorkflowRunEditor, type WorkflowRunEditorTarget } from "./useWorkflowRunEditor";
 import { CloseIcon } from "./WorkflowNodeIcons";
 import type { AgentStatus } from "../../shared/agentTypes";

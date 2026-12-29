@@ -3,6 +3,7 @@ import { AttachmentImage } from "./AttachmentImage";
 import { AgentSenderBadge } from "./AgentSenderBadge";
 import { InlineTokenText } from "../common/InlineTokenText";
 import { renderToolIcon } from "../stream/toolCallIcons";
+import { CopyIcon } from "../common/ActionIcons";
 
 export function SessionViewerUserMessage(props: any) {
   const {
@@ -265,22 +266,7 @@ export function SessionViewerUserMessage(props: any) {
           ✓
         </span>
       ) : (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            fill="currentColor"
-            d="M20 2H10c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2m0 12H10V4h10z"
-          />
-          <path
-            fill="currentColor"
-            d="M14 20H4V10h2V8H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2v-2h-2z"
-          />
-        </svg>
+        <CopyIcon size={14} />
       )}
     </button>
   </span>

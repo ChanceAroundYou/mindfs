@@ -1,7 +1,7 @@
+import { useBranchLoader } from "../hooks/useBranchLoader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createGitWorktree,
-  fetchGitBranches,
   fetchGitWorktrees,
   type GitBranchesPayload,
   type GitWorktreeItem,
@@ -95,19 +95,16 @@ export function useProjectLifecycle({
     return () => document.removeEventListener("mousedown", handlePointerDown);
   }, [projectAddMode]);
 
-  const loadWorktreeBranches = useCallback(async (rootID: string) => {
-    setWorktreeBranchesLoading(true);
-    setWorktreeBranchError("");
-    try {
-      const payload = await fetchGitBranches(rootID, getNodeIdForRoot(rootID));
-      setWorktreeBranches(payload);
-    } catch (error) {
-      setWorktreeBranches({ branches: [] });
-      setWorktreeBranchError(error instanceof Error ? error.message : t("worktree.loadBranchFailed"));
-    } finally {
-      setWorktreeBranchesLoading(false);
+  const { load: loadBranches, reset: resetBranches } = useBranchLoader(setWorktreeBranches, setWorktreeBranchesLoading, setWorktreeBranchError, t("worktree.loadBranchFailed"));
+  const loadWorktreeBranches = useCallback((rootID: string) => loadBranches(rootID, getNodeIdForRoot(rootID)), [loadBranches, getNodeIdForRoot]);
+  const branchScope = `${currentRootId || ""}\0${currentRootId ? getNodeIdForRoot(currentRootId) || "" : ""}`;
+  const branchScopeRef = useRef(branchScope);
+  useEffect(() => {
+    if (branchScopeRef.current !== branchScope) {
+      branchScopeRef.current = branchScope;
+      resetBranches();
     }
-  }, [getNodeIdForRoot, t]);
+  }, [branchScope, resetBranches]);
 
   const loadWorktreeList = useCallback(async (rootID: string) => {
     setWorktreeSwitchLoading(true);
@@ -162,8 +159,6 @@ export function useProjectLifecycle({
     setCreatingRootName(nextName);
     setWorktreeBranchMode("new");
     setWorktreeBranch("");
-    setWorktreeBranches({ branches: [] });
-    setWorktreeBranchError("");
     void loadWorktreeBranches(rootID);
   }, [creatingRootBusy, currentRootIdRef, loadWorktreeBranches, managedRootIdsRef]);
 
@@ -266,9 +261,9 @@ export function useProjectLifecycle({
     setCreatingRootKind("root");
     setWorktreeBranchMode("new");
     setWorktreeBranch("");
-    setWorktreeBranchError("");
+    resetBranches();
     setWorktreeSwitchOpen(false);
-  }, [creatingRootBusy]);
+  }, [creatingRootBusy, resetBranches]);
 
   useEffect(() => {
     if (creatingRootKind !== "worktree" || creatingRootName === null) {

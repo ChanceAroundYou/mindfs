@@ -139,7 +139,7 @@ export function useActionBar(props: ActionBarProps) {
     worktreeBranches,
     worktreeBranchesLoading,
     worktreeBranchError,
-  } = useWorktreeState({ currentRootId, currentRootIsGitRepo, currentSession, mode });
+  } = useWorktreeState({ currentRootId, currentRootNodeId, currentRootIsGitRepo, currentSession, mode });
   const [ringDragging, setRingDragging] = useState(false);
   const isConnected = status === "connected";
   const displayStatus = useDisplayStatus(status);

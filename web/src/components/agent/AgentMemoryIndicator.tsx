@@ -1,8 +1,8 @@
 import React from "react";
-import { createPortal } from "react-dom";
+import { AgentStatusDialog } from "./AgentStatusDialog";
 import { useI18n } from "../../i18n/index";
 import { useAgentMemory, type AgentMemoryIndicatorProps } from "./useAgentMemory";
-import { COMPOSER_CHIP_FONT_SIZE } from "../action/composerStyles";
+import { AgentStatusChip } from "./AgentStatusChip";
 
 function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value < 0) return "—";
@@ -29,39 +29,8 @@ export function AgentMemoryIndicator(props: AgentMemoryIndicatorProps) {
     handleRelease,
   } = useAgentMemory(props);
 
-  const modal = open && typeof document !== "undefined" ? createPortal(
-    <div
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !releasing) setOpen(false);
-      }}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 10050,
-        display: "grid",
-        placeItems: "center",
-        padding: "20px",
-        background: "rgba(15, 23, 42, 0.44)",
-        backdropFilter: "blur(5px)",
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="agent-memory-title"
-        style={{
-          width: "min(520px, calc(100vw - 32px))",
-          maxHeight: "min(680px, calc(100vh - 40px))",
-          overflowY: "auto",
-          borderRadius: "16px",
-          border: "1px solid var(--panel-border)",
-          background: "var(--panel-bg)",
-          boxShadow: "0 24px 70px rgba(15, 23, 42, 0.28)",
-          padding: "20px",
-          boxSizing: "border-box",
-        }}
-      >
+  const modal = open ? (
+    <AgentStatusDialog titleId="agent-memory-title" width={520} onClose={() => setOpen(false)} busy={releasing}>
         <h2 id="agent-memory-title" style={{ margin: 0, fontSize: "16px", lineHeight: 1.35, color: "var(--text-primary)" }}>
           {t("agentMemory.title")}
         </h2>
@@ -91,13 +60,13 @@ export function AgentMemoryIndicator(props: AgentMemoryIndicatorProps) {
           {sessionCount > 0 ? t("agentMemory.releaseHint") : t("agentMemory.noSessionsHint")}
         </div>
         {releaseResult !== null ? (
-          <div style={{ marginTop: "10px", padding: "9px 11px", borderRadius: "9px", background: releaseResult.failed > 0 ? "rgba(245, 158, 11, 0.10)" : "rgba(22, 163, 74, 0.10)", color: releaseResult.failed > 0 ? "#b45309" : "#15803d", fontSize: "12px" }}>
+          <div style={{ marginTop: "10px", padding: "9px 11px", borderRadius: "9px", background: releaseResult.failed > 0 ? "rgba(245, 158, 11, 0.10)" : "rgba(22, 163, 74, 0.10)", color: releaseResult.failed > 0 ? "var(--status-warn-text)" : "var(--status-ok-text)", fontSize: "12px" }}>
             {releaseResult.failed > 0
               ? t("agentMemory.releasePartial", { released: releaseResult.released, failed: releaseResult.failed })
               : t("agentMemory.releaseDone", { count: releaseResult.released })}
           </div>
         ) : null}
-        {error ? <div style={{ marginTop: "10px", padding: "9px 11px", borderRadius: "9px", background: "rgba(220, 38, 38, 0.09)", color: "#dc2626", fontSize: "12px", overflowWrap: "anywhere" }}>{error}</div> : null}
+        {error ? <div style={{ marginTop: "10px", padding: "9px 11px", borderRadius: "9px", background: "rgba(220, 38, 38, 0.09)", color: "var(--status-bad-text)", fontSize: "12px", overflowWrap: "anywhere" }}>{error}</div> : null}
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "18px" }}>
           <button type="button" onClick={() => setOpen(false)} disabled={releasing} style={{ height: "34px", padding: "0 14px", borderRadius: "9px", border: "1px solid var(--panel-border)", background: "transparent", color: "var(--text-primary)", cursor: releasing ? "not-allowed" : "pointer", fontWeight: 650 }}>{t("common.cancel")}</button>
@@ -105,34 +74,20 @@ export function AgentMemoryIndicator(props: AgentMemoryIndicatorProps) {
             {releasing ? t("agentMemory.releasing") : t("agentMemory.releaseNow")}
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </AgentStatusDialog>
   ) : null;
 
   return (
     <>
-      <button
+      <AgentStatusChip
         className="mindfs-agent-memory-badge"
-        type="button"
+        tone="memory" aria-expanded={open}
         onClick={handleOpen}
         title={error || t("agentMemory.badgeTitle")}
         aria-label={t("agentMemory.badgeTitle")}
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          height: "20px",
-          padding: "0 8px",
-          borderRadius: "999px",
-          fontSize: COMPOSER_CHIP_FONT_SIZE,
-          fontWeight: 700,
-          lineHeight: 1,
-          whiteSpace: "nowrap",
-          cursor: "pointer",
-        }}
-      >
+        >
         {t("agentMemory.badge")} {loading && !snapshot ? "··" : snapshot ? formatBytes(snapshot.total_memory_bytes) : "—"}
-      </button>
+      </AgentStatusChip>
       {modal}
     </>
   );

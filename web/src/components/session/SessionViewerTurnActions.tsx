@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { MessageKey } from "../../i18n/index";
 import { ForkIcon } from "./AskUserQuestionCard";
 import { SessionViewerActionRow } from "./SessionViewerActionRow";
+import { CopyIcon } from "../common/ActionIcons";
 
 /**
  * 一轮**已完整结束**的 agent 回复的控件行：复制 / fork / 完成时间。
@@ -89,22 +90,7 @@ export function SessionViewerTurnActions({
                   ✓
                 </span>
               ) : (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    fill="currentColor"
-                    d="M20 2H10c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2m0 12H10V4h10z"
-                  />
-                  <path
-                    fill="currentColor"
-                    d="M14 20H4V10h2V8H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2v-2h-2z"
-                  />
-                </svg>
+                <CopyIcon size={14} />
               )}
             </button>
             {onFork ? (

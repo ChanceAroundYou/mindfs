@@ -18,9 +18,11 @@ export function Breadcrumbs({
   onRootRenameSubmit,
   onRootRenameCancel,
   rootColor = null,
+  kind = "directory",
 }: {
-  root?: string;
-  rootDisplayName?: string;
+  root?: string | null;
+  rootDisplayName?: string | null;
+  kind?: "directory" | "file" | "diff";
   path: string;
   onPathClick?: (path: string) => void;
   editingRoot?: boolean;
@@ -34,7 +36,7 @@ export function Breadcrumbs({
 }) {
   const { t } = useI18n();
   const normalizedPath =
-    root && path.startsWith(root)
+    kind === "directory" && root && path.startsWith(root)
       ? path.slice(root.length).replace(/^\/+/, "")
       : path;
   const parts = normalizedPath.split("/").filter(Boolean);
@@ -64,7 +66,7 @@ export function Breadcrumbs({
               busy={rootRenaming} onChange={value => onRootDraftChange?.(value)}
               onSave={() => onRootRenameSubmit?.()} onCancel={() => onRootRenameCancel?.()} />
           ) : (
-            <ProjectPicker root={root}><button
+            <RootPicker root={root} enabled={kind !== "diff"}><button
               type="button"
               onClick={() => onPathClick?.(".")}
               style={{
@@ -81,7 +83,7 @@ export function Breadcrumbs({
               }}
             >
               {rootDisplayName || root}
-            </button></ProjectPicker>
+            </button></RootPicker>
           )}
           {parts.length > 0 && (
             <span style={{ opacity: 0.4, fontSize: "10px", flexShrink: 0 }}>
@@ -93,18 +95,18 @@ export function Breadcrumbs({
       {parts.map((part, index) => (
         <React.Fragment key={index}>
           <span
-            onClick={() => onPathClick?.(getPathAt(index))}
+            onClick={() => (kind === "directory" || index < parts.length - 1) && onPathClick?.(getPathAt(index))}
             style={{
               fontWeight: index === parts.length - 1 ? 600 : 400,
               color:
                 index === parts.length - 1 ? "var(--text-primary)" : "inherit",
-              cursor: "pointer",
+              cursor: kind === "directory" || index < parts.length - 1 ? "pointer" : "default",
               flexShrink: index === parts.length - 1 ? 0 : 1,
               overflow: "hidden",
               textOverflow: "ellipsis",
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.textDecoration = "underline";
+              if (kind === "directory" || index < parts.length - 1) e.currentTarget.style.textDecoration = "underline";
             }}
             onMouseLeave={(e) => {
               e.currentTarget.style.textDecoration = "none";
@@ -121,4 +123,8 @@ export function Breadcrumbs({
       ))}
     </div>
   );
+}
+
+function RootPicker({ root, enabled, children }: { root: string; enabled: boolean; children: React.ReactNode }) {
+  return enabled ? <ProjectPicker root={root}>{children}</ProjectPicker> : <>{children}</>;
 }

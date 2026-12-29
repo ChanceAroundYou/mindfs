@@ -1,3 +1,4 @@
+import { TABLET_BREAKPOINT, useResponsive } from "../hooks/useResponsive";
 import React, { useRef, useState, useEffect } from "react";
 import { useI18n } from "../i18n";
 import { MobileSidebarToggleContext, type MobileSidebarToggleValue } from "./ViewHeader";
@@ -20,8 +21,6 @@ type AppShellProps = {
   sessionSidebarFontScale?: number;
 };
 
-const MOBILE_BREAKPOINT = 768;
-const TABLET_BREAKPOINT = 1024;
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 480;
 
@@ -34,22 +33,6 @@ type RailDragState = {
   open: boolean;
   dragged: boolean;
 };
-
-function useResponsive() {
-  const [isMobile, setIsMobile] = useState(false);
-  const [isTablet, setIsTablet] = useState(false);
-  useEffect(() => {
-    const checkSize = () => {
-      const width = window.innerWidth;
-      setIsMobile(width < MOBILE_BREAKPOINT);
-      setIsTablet(width >= MOBILE_BREAKPOINT && width < TABLET_BREAKPOINT);
-    };
-    checkSize();
-    window.addEventListener("resize", checkSize);
-    return () => window.removeEventListener("resize", checkSize);
-  }, []);
-  return { isMobile, isTablet };
-}
 
 const sidebarStyle: React.CSSProperties = {
   gridArea: "sidebar",

@@ -1,3 +1,4 @@
+import { finishWorktreeMessage } from "../shared/finishWorktreeMessage";
 /**
  * 看板/任务编排核心 —— T1 簇（5 个 useCallback + 3 个 useEffect + useRefreshSpin，~308 行）。
  *
@@ -405,25 +406,9 @@ export function useTaskBoard(params: UseTaskBoardParams) {
         if (res.detail) {
           applyTaskDetails(rootId, [res.detail]);
         }
-        switch (res.action) {
-          case "session_running":
-            // 正常等待，不是失败：agent 正在回复，收尾要拆它的 cwd，得等它停。
-            reportError("file.write_failed", t("task.finishWorktreeSessionRunning"), { severity: "info", recoverable: false });
-            break;
-          case "teardown":
-            // 分支早就在主干里了，这次点的是机械清场，**同步做完了**。
-            // 结论不在这里播报：服务端已经把 task.finish_teardown 推给所有客户端，
-            // 由那条统一弹窗，免得同一个结论出现两种说法。板子要重拉 —— 卡片的
-            // worktree 徽标从「有树」变成「已收尾」，applyTaskDetails 管不到这个。
-            refreshWorkspaceBoard();
-            break;
-          default:
-            // finish_turn_started：收尾回合已经起在任务主会话里。清场由服务端在回合
-            // 成功之后自己做，结论走 WS task.finish_teardown —— 这会儿还什么都没成，
-            // 不说成功。
-            reportError("file.write_failed", t("task.finishWorktreeStarted"), { severity: "info", recoverable: false });
-            break;
-        }
+        const message = finishWorktreeMessage(res, t);
+        if (message) reportError("file.write_failed", message, { severity: "info", recoverable: false });
+        if (res.action === "teardown") refreshWorkspaceBoard();
         return;
       }
       const detail = action === "rebuild-worktree"

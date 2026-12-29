@@ -1,3 +1,4 @@
+import { pickerActionStyle } from "../../shared/styles";
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
@@ -118,19 +119,7 @@ export function SessionDirectoryPicker({
                     setSelectedPath("");
                     void load(item.path);
                   }}
-                  style={{
-                    width: "28px",
-                    height: "28px",
-                    border: "none",
-                    background: "transparent",
-                    color: "var(--text-secondary)",
-                    borderRadius: "8px",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
+                  style={pickerActionStyle}
                 >
                   <svg
                     width="14"
@@ -151,7 +140,7 @@ export function SessionDirectoryPicker({
         })}
       </div>
       {error ? (
-        <div style={{ fontSize: "12px", color: "var(--status-bad)", overflowWrap: "anywhere" }}>{error}</div>
+        <div style={{ fontSize: "12px", color: "var(--status-bad-text)", overflowWrap: "anywhere" }}>{error}</div>
       ) : null}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
         <button type="button" onClick={onCancel} style={secondaryButtonStyle}>

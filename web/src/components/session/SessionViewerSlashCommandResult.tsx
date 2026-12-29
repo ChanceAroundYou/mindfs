@@ -1,3 +1,4 @@
+import { copyActionStyle } from "../../shared/styles";
 import React from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { MarkdownViewer } from "../common/MarkdownViewer";
@@ -7,6 +8,7 @@ import { useI18n } from "../../i18n/index";
 import type { RelatedFile } from "../../shared/sessionTypes";
 import type { SessionViewerProps } from "./sessionViewerTypes";
 import { LoginCodeInput } from "../../app/LoginCodeInput";
+import { CopyIcon } from "../common/ActionIcons";
 
 /**
  * 斜杠命令的结果卡片。从 `SessionViewerInner` 里抽出来：它只依赖 8 个值，
@@ -164,19 +166,7 @@ export function SessionViewerSlashCommandResult({
                     );
                   });
               }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: "22px",
-                height: "22px",
-                border: "none",
-                background: "transparent",
-                color: "var(--text-secondary)",
-                borderRadius: "6px",
-                padding: 0,
-                cursor: "pointer",
-              }}
+              style={copyActionStyle}
               aria-label={loginCodeCopied ? t("session.codeCopied") : t("session.copyCode")}
               title={loginCodeCopied ? t("session.copied") : t("session.copyCode")}
             >
@@ -188,22 +178,7 @@ export function SessionViewerSlashCommandResult({
                   ✓
                 </span>
               ) : (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    fill="currentColor"
-                    d="M20 2H10c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2m0 12H10V4h10z"
-                  />
-                  <path
-                    fill="currentColor"
-                    d="M14 20H4V10h2V8H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2v-2h-2z"
-                  />
-                </svg>
+                <CopyIcon size={14} />
               )}
             </button>
           </div>

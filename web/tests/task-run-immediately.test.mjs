@@ -58,10 +58,10 @@ test("新建面板：开关 + 选择工作流同在控件行，详情输入框�
   const panel = read("../src/components/app/TaskInlineEditPanel.tsx");
   const input = read("../src/components/task/TaskMessageInput.tsx");
 
-  assert.match(panel, /extraControls=\{\(\n\s+<>/);
+  assert.match(panel, /extraControls=\{\(\n\s+<TaskComposerControls/);
   assert.match(panel, /<RunImmediatelyControl[\s\S]{0,300}?active=\{taskInlineEdit\.startImmediately\}/);
   assert.match(panel, /onToggle=\{\(next\) => setTaskInlineEdit/);
-  assert.match(panel, /<WorkflowSelector[\s\S]{0,300}?choice=\{taskInlineEdit\.workflowChoice\}/);
+  assert.match(panel, /<TaskComposerControls[\s\S]{0,1800}?choice=\{taskInlineEdit\.workflowChoice\}/);
   assert.match(panel, /extraControlsExtraInset=\{128 \+ \(agents\.length > 0 \? 34 : 0\)\}/);
   // 名字那一行只剩输入框：旧的内联 checkbox 已删。
   assert.doesNotMatch(panel, /type="checkbox"/);
@@ -69,8 +69,10 @@ test("新建面板：开关 + 选择工作流同在控件行，详情输入框�
   // 详情面板：发送框不带「立即执行」（派发入口在排队列表上），但有 Agent 选择器 + 选择工作流。
   // 控件组与普通会话同形：绝对定位在右下角、与文本同一行，不是独立控件行。
   assert.doesNotMatch(input, /RunImmediatelyControl/);
-  assert.match(input, /<AgentSelector/);
-  assert.match(input, /<WorkflowSelector/);
+  assert.match(input, /<TaskComposerControls/);
+  const controls = read("../src/components/task/TaskComposerControls.tsx");
+  assert.match(controls, /<AgentSelector/);
+  assert.match(controls, /<WorkflowSelector/);
   assert.doesNotMatch(input, /controlRowBelow/);
   assert.match(input, /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/);
 });

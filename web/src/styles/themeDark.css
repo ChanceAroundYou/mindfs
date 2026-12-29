@@ -58,6 +58,10 @@ html {
     --status-ok: #4ade80;
     --status-warn: #fbbf24;
     --status-bad: #f87171;
+    --status-ok-text: #4ade80;
+    --status-warn-text: #fbbf24;
+    --status-bad-text: #f87171;
+    --danger-fill: #dc2626;
   }
 
   /* 仅修正语法高亮代码块，避免全局 pre/code 叠出双层边框 */
@@ -120,6 +124,10 @@ html {
   --status-ok: #4ade80;
   --status-warn: #fbbf24;
   --status-bad: #f87171;
+  --status-ok-text: #4ade80;
+  --status-warn-text: #fbbf24;
+  --status-bad-text: #f87171;
+  --danger-fill: #dc2626;
 }
 
 :root[data-theme="dark"] pre[class*="language-"],

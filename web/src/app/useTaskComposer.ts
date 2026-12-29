@@ -1,3 +1,4 @@
+import { useBranchLoader } from "../hooks/useBranchLoader";
 /**
  * 任务创建/编辑编排 —— T2 簇（~250 行）。
  *
@@ -11,7 +12,7 @@
  */
 import { useCallback, useEffect, type MutableRefObject, type Dispatch, type SetStateAction, type ChangeEvent } from "react";
 import { useI18n } from "../i18n";
-import { fetchGitBranches, type GitBranchesPayload } from "../services/git";
+import { type GitBranchesPayload } from "../services/git";
 import { createTask } from "../services/tasks";
 import { uploadFiles, formatFileToken, fileTokenPath, isUploadAbortError } from "../services/upload";
 import { reportError } from "../services/net/error";
@@ -65,7 +66,6 @@ export function useTaskComposer(params: UseTaskComposerParams) {
     taskInlineEditorRef,
     taskInlineCandidateItemRefs,
     refreshTaskWorktreeRef,
-    taskWorktreeBranchRequestRef,
     setTaskInlineEdit,
     setTaskInlineActiveToken,
     setTaskInlineCandidates,
@@ -81,24 +81,8 @@ export function useTaskComposer(params: UseTaskComposerParams) {
     refreshWorkspaceBoard,
   } = params;
 
-  const loadTaskWorktreeBranches = useCallback(async (rootId: string, nodeId?: string) => {
-    if (!rootId) return;
-    const requestId = ++taskWorktreeBranchRequestRef.current;
-    setTaskWorktreeBranchesLoading(true);
-    setTaskWorktreeBranches({ branches: [] });
-    setTaskWorktreeBranchError("");
-    try {
-      const branches = await fetchGitBranches(rootId, nodeId || getNodeIdForRoot(rootId));
-      if (requestId === taskWorktreeBranchRequestRef.current) setTaskWorktreeBranches(branches);
-    } catch (error) {
-      if (requestId === taskWorktreeBranchRequestRef.current) {
-        setTaskWorktreeBranches({ branches: [] });
-        setTaskWorktreeBranchError(error instanceof Error ? error.message : t("worktree.loadBranchFailed"));
-      }
-    } finally {
-      if (requestId === taskWorktreeBranchRequestRef.current) setTaskWorktreeBranchesLoading(false);
-    }
-  }, [getNodeIdForRoot, t]);
+  const { load: loadBranches, reset: resetBranches } = useBranchLoader(setTaskWorktreeBranches, setTaskWorktreeBranchesLoading, setTaskWorktreeBranchError, t("worktree.loadBranchFailed"));
+  const loadTaskWorktreeBranches = useCallback((rootId: string, nodeId?: string) => loadBranches(rootId, nodeId || getNodeIdForRoot(rootId)), [loadBranches, getNodeIdForRoot]);
 
 	  // 分支列表跟着面板的目标项目和节点走；跨节点同名项目不能共用 Git 元数据。
 	  useEffect(() => {
@@ -108,14 +92,12 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 	    const nodeId = edit.targetNodeId || getNodeIdForRoot(rootId);
 	    const root = findTaskProjectRoot(rootId, nodeId, managedRootByKeyRef.current, managedRootByIdRef.current);
 	    if (!edit.createWorktree || !edit.canToggleWorktree || !rootId || root?.is_git_repo !== true) {
-	      taskWorktreeBranchRequestRef.current += 1;
-	      setTaskWorktreeBranchesLoading(false);
-	      setTaskWorktreeBranches({ branches: [] });
-	      setTaskWorktreeBranchError("");
+	      resetBranches();
 	      return;
 	    }
 	    void loadTaskWorktreeBranches(rootId, nodeId);
-	  }, [currentRootId, getNodeIdForRoot, loadTaskWorktreeBranches, taskInlineEdit?.canToggleWorktree, taskInlineEdit?.createWorktree, taskInlineEdit?.targetNodeId, taskInlineEdit?.targetRootId]);
+	    return resetBranches;
+	  }, [currentRootId, getNodeIdForRoot, loadTaskWorktreeBranches, resetBranches, taskInlineEdit?.canToggleWorktree, taskInlineEdit?.createWorktree, taskInlineEdit?.targetNodeId, taskInlineEdit?.targetRootId]);
 
 	  useEffect(() => {
 	    const edit = taskInlineEdit;

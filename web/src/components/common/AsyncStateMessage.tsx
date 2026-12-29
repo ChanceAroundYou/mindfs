@@ -22,7 +22,7 @@ export function AsyncStateMessage({ kind, children, style }: AsyncStateMessagePr
       role={kind === "loading" ? "status" : kind === "error" ? "alert" : undefined}
       style={{
         ...baseStyle,
-        ...(kind === "error" ? { color: "#b45309" } : {}),
+        ...(kind === "error" ? { color: "var(--status-bad-text)" } : {}),
         ...style,
       }}
     >

@@ -1,53 +1,13 @@
+import { relatedChat } from "../common/iconPaths";
+import { Breadcrumbs } from "../file/Breadcrumbs";
 import React from "react";
 import { ViewHeader } from "../../layout/ViewHeader";
-import { rootBadgeButtonStyle } from "../../shared/rootBadgeStyle";
 import {
   getInlineDiffSegments,
   type DiffLine,
 } from "../../shared/gitDiffModel";
 import { useGitDiffViewer, type GitDiffViewerProps } from "./useGitDiffViewer";
 
-function Breadcrumbs({ root, rootDisplayName, path, rootColor, onPathClick }: { root?: string | null; rootDisplayName?: string | null; path: string; rootColor?: string | null; onPathClick?: (path: string) => void }) {
-  const parts = path.split('/').filter(Boolean);
-  const getPathAt = (index: number) => parts.slice(0, index + 1).join('/');
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--text-secondary)', overflow: 'hidden', whiteSpace: 'nowrap', flexShrink: 1, justifyContent: 'flex-start' }}>
-      {root && (
-        <>
-          <button
-            type="button"
-            onClick={() => onPathClick?.(".")}
-            style={{
-              ...rootBadgeButtonStyle,
-              background: "var(--node-badge-bg)",
-              color: String(rootColor || "").trim() || "var(--text-primary)",
-              cursor: "pointer",
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.textDecoration = "underline"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.textDecoration = "none"; }}
-          >
-            {rootDisplayName || root}
-          </button>
-          {parts.length > 0 && <span style={{ opacity: 0.4, fontSize: '10px', flexShrink: 0 }}>❯</span>}
-        </>
-      )}
-      {parts.map((part, index) => (
-        <React.Fragment key={index}>
-          <span
-            onClick={() => index < parts.length - 1 && onPathClick?.(getPathAt(index))}
-            style={{ fontWeight: index === parts.length - 1 ? 600 : 400, color: index === parts.length - 1 ? 'var(--text-primary)' : 'inherit', cursor: index < parts.length - 1 ? 'pointer' : 'default', overflow: 'hidden', textOverflow: 'ellipsis' }}
-            onMouseEnter={(e) => { if (index < parts.length - 1) e.currentTarget.style.textDecoration = 'underline'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.textDecoration = 'none'; }}
-          >
-            {part}
-          </span>
-          {index < parts.length - 1 && <span style={{ opacity: 0.4, fontSize: '10px', flexShrink: 0 }}>❯</span>}
-        </React.Fragment>
-      ))}
-    </div>
-  );
-}
 
 function renderLineStat(value: number, prefix: "+" | "-"): React.ReactNode {
   if (!value) return null;
@@ -152,7 +112,7 @@ export function GitDiffViewer(props: GitDiffViewerProps) {
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
       <ViewHeader padding="0 16px" style={{ gap: "10px" }} innerStyle={{ gap: "10px" }}>
         <div style={{ display: "flex", alignItems: "center", overflow: "hidden", flex: 1, minWidth: 0 }}>
-          <Breadcrumbs root={root} rootDisplayName={rootDisplayName} path={displayPath} rootColor={rootColor} onPathClick={onPathClick} />
+          <Breadcrumbs kind="diff" root={root} rootDisplayName={rootDisplayName} path={displayPath} rootColor={rootColor} onPathClick={onPathClick} />
 
           {relatedSessions.length > 0 ? (
             <div style={{ marginLeft: "16px", display: "flex", alignItems: "center", gap: "6px", minWidth: 0, flexShrink: 0 }}>
@@ -167,7 +127,7 @@ export function GitDiffViewer(props: GitDiffViewerProps) {
                 strokeLinejoin="round"
                 style={{ color: "var(--text-secondary)", opacity: 0.4 }}
               >
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <path d={relatedChat} />
               </svg>
               <div style={{ display: "flex", gap: "4px", overflowX: "auto", whiteSpace: "nowrap", scrollbarWidth: "none" }}>
                 {visibleRelatedSessions.map((meta) => (

@@ -432,7 +432,7 @@ export function AskUserQuestionCard({
           {submitted ? t("session.askSubmitted") : submitting ? t("session.askSubmitting") : t("session.askSubmit")}
         </button>
         {submitError && (
-          <div data-testid="ask-user-submit-error" style={{ fontSize: 12, color: "var(--status-bad, #dc2626)" }}>
+          <div data-testid="ask-user-submit-error" style={{ fontSize: 12, color: "var(--status-bad-text)" }}>
             {submitError}
           </div>
         )}

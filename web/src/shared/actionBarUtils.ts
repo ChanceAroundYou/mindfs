@@ -2,7 +2,7 @@ import type { MessageKey } from "../i18n/index";
 import type { SessionMode, WSStatus } from "./actionBarTypes";
 import { hexToRgba } from "./hexToRgba";
 
-export const MOBILE_BREAKPOINT = 768;
+export { MOBILE_BREAKPOINT } from "../hooks/useResponsive";
 export const IME_ENTER_GUARD_MS = 120;
 export const CANDIDATE_FETCH_DEBOUNCE_MS = 512;
 

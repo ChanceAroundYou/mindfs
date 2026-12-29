@@ -1,4 +1,7 @@
+import { documentOutline } from "../common/iconPaths";
+import { menuItemStyle } from "../../shared/styles";
 import type { RefObject } from "react";
+import { EditIcon } from "../common/ActionIcons";
 import {
   FileOperationItems,
   fileMenuItemStyle,
@@ -178,20 +181,7 @@ export function DefaultListViewMenu(props: DefaultListViewMenuProps) {
                   onCreateWorktree?.();
                   setIsMenuOpen(false);
                 }}
-                style={{
-                  width: "100%",
-                  border: "none",
-                  background: "transparent",
-                  color: "var(--text-primary)",
-                  borderRadius: "8px",
-                  padding: "8px 10px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  textAlign: "left",
-                  cursor: "pointer",
-                  fontSize: "12px",
-                }}
+                style={menuItemStyle}
               >
                 <GitBranchMenuIcon marker="plus" />
                 <span>{t("directory.createWorktree")}</span>
@@ -204,20 +194,7 @@ export function DefaultListViewMenu(props: DefaultListViewMenuProps) {
                   onSwitchWorktree?.();
                   setIsMenuOpen(false);
                 }}
-                style={{
-                  width: "100%",
-                  border: "none",
-                  background: "transparent",
-                  color: "var(--text-primary)",
-                  borderRadius: "8px",
-                  padding: "8px 10px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  textAlign: "left",
-                  cursor: "pointer",
-                  fontSize: "12px",
-                }}
+                style={menuItemStyle}
               >
                 <GitBranchMenuIcon marker="switch" />
                 <span>{t("directory.switchWorktree")}</span>
@@ -264,20 +241,7 @@ export function DefaultListViewMenu(props: DefaultListViewMenuProps) {
                 onOpenScheduledAgentTasks?.();
                 setIsMenuOpen(false);
               }}
-              style={{
-                width: "100%",
-                border: "none",
-                background: "transparent",
-                color: "var(--text-primary)",
-                borderRadius: "8px",
-                padding: "8px 10px",
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                textAlign: "left",
-                cursor: "pointer",
-                fontSize: "12px",
-              }}
+              style={menuItemStyle}
             >
               <svg
                 width="14"
@@ -302,35 +266,9 @@ export function DefaultListViewMenu(props: DefaultListViewMenuProps) {
                 setEditingRoot(true);
                 setIsMenuOpen(false);
               }}
-              style={{
-                width: "100%",
-                border: "none",
-                background: "transparent",
-                color: "var(--text-primary)",
-                borderRadius: "8px",
-                padding: "8px 10px",
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                textAlign: "left",
-                cursor: "pointer",
-                fontSize: "12px",
-              }}
+              style={menuItemStyle}
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
-              </svg>
+              <EditIcon size={14} />
               <span>{t("directory.renameProject")}</span>
             </button>
             <button
@@ -389,7 +327,7 @@ export function DefaultListViewMenu(props: DefaultListViewMenuProps) {
           style={{ width: "100%", border: "none", background: "transparent", color: "var(--text-primary)", borderRadius: "8px", padding: "8px 10px", display: "flex", alignItems: "center", gap: "8px", textAlign: "left", cursor: root ? "pointer" : "not-allowed", fontSize: "12px", opacity: root ? 1 : 0.45 }}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d={documentOutline} />
             <path d="M14 2v6h6M12 12v6M9 15h6" />
           </svg>
           <span>{t("directory.createBlankFile")}</span>

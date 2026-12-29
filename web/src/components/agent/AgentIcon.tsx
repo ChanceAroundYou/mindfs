@@ -1,9 +1,11 @@
 import React from 'react';
 import { useCachedAgentIcon } from './useCachedAgentIcon';
 
-type AgentIconProps = {
+type AgentIconProps = Omit<React.ImgHTMLAttributes<HTMLImageElement>, "width" | "height"> & {
   agentName: string;
-  [key: string]: any; // Allow other props like style, etc.
+  size?: number | string;
+  width?: React.CSSProperties["width"];
+  height?: React.CSSProperties["height"];
 };
 
 const ICON_URLS: Record<string, { src: string; alt: string }> = {
@@ -41,12 +43,16 @@ function cssSize(value: unknown, fallback: number): string {
   return `${fallback}px`;
 }
 
-export function AgentIcon({ agentName, ...props }: AgentIconProps) {
+export function AgentIcon({ agentName, size, width, height, style, ...props }: AgentIconProps) {
   const lowerAgentName = agentName.toLowerCase();
   const agentTokens = lowerAgentName.split(/[^a-z0-9]+/).filter(Boolean);
-  const style = props.style ?? {};
-  const width = style.width ?? props.width ?? 16;
-  const height = style.height ?? props.height ?? 16;
+  const iconWidth = style?.width ?? width ?? size ?? 16;
+  const iconHeight = style?.height ?? height ?? size ?? 16;
+  const iconStyle: React.CSSProperties = {
+    ...style,
+    width: cssSize(iconWidth, 16),
+    height: cssSize(iconHeight, 16),
+  };
   let icon: { src: string; alt: string } | null = null;
   if (lowerAgentName.includes('antigravity')) {
     icon = ICON_URLS.antigravity;
@@ -96,9 +102,8 @@ export function AgentIcon({ agentName, ...props }: AgentIconProps) {
       <img
         src={iconSrc}
         alt={icon.alt}
-        width={width}
-        height={height}
         {...props}
+        style={iconStyle}
       />
     );
   }
@@ -108,22 +113,21 @@ export function AgentIcon({ agentName, ...props }: AgentIconProps) {
       <span
         style={{
           display: 'inline-block',
-          width: Number(width) || 16,
-          height: Number(height) || 16,
+          ...iconStyle,
         }}
         {...props}
       />
     );
   }
 
-  const fallbackWidth = cssSize(width, 16);
-  const fallbackHeight = cssSize(height, 16);
+  const fallbackWidth = cssSize(iconWidth, 16);
+  const fallbackHeight = cssSize(iconHeight, 16);
   return (
     <span
       {...props}
       aria-label={agentName}
       style={{
-        ...style,
+        ...iconStyle,
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -132,7 +136,7 @@ export function AgentIcon({ agentName, ...props }: AgentIconProps) {
         minWidth: fallbackWidth,
         borderRadius: '4px',
         background: 'rgba(148, 163, 184, 0.18)',
-        color: 'var(--muted, #64748b)',
+        color: 'var(--text-secondary, #64748b)',
         fontSize: '9px',
         fontWeight: 700,
         lineHeight: 1,

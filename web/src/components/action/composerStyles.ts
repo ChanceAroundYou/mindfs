@@ -75,27 +75,6 @@ export function composerIconButtonStyle(opts: {
   };
 }
 
-/** hex 或 rgb 转 rgba（CSS 变量无法直接加透明度时用）。 */
-export function hexToRgba(hex: string, alpha: number): string {
-  const h = String(hex || "").trim().replace(/^#/, "");
-  const fallback = `rgba(37, 99, 235, ${alpha})`;
-  if (h.length === 3) {
-    const r = parseInt(h[0] + h[0], 16);
-    const g = parseInt(h[1] + h[1], 16);
-    const b = parseInt(h[2] + h[2], 16);
-    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    return fallback;
-  }
-  if (h.length === 6) {
-    const r = parseInt(h.slice(0, 2), 16);
-    const g = parseInt(h.slice(2, 4), 16);
-    const b = parseInt(h.slice(4, 6), 16);
-    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-  }
-  if (/^rgba?\(/.test(String(hex || ""))) return String(hex);
-  return fallback;
-}
-
 /** 禁用按钮的灰底。原先引的 CSS 变量全仓库无定义（实际渲染成透明），看不出「不可按」。 */
 const DISABLED_BUTTON_BG = "rgba(100, 116, 139, 0.22)";
 

@@ -433,8 +433,8 @@ assert.match(
   "the teardown receipt must surface the idempotent-skip note",
 );
 assert.match(
-  read("src/components/task/useTaskDetailPanel.ts"),
-  /res\.plan\?\.reason[\s\S]{0,200}planLine/,
+  read("src/shared/finishWorktreeMessage.ts"),
+  /res\.plan\?\.reason[\s\S]{0,300}task\.finishWorktreeStarted/,
   "the finish button must explain why it deferred to the agent",
 );
 

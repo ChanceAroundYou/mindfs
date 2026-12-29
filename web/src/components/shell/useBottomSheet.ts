@@ -1,3 +1,4 @@
+import { useResponsive } from "../../hooks/useResponsive";
 import React, { useEffect, useRef, useState } from "react";
 import {
   BOTTOM_SHEET_DRAG_START_PX,
@@ -14,7 +15,7 @@ export function useBottomSheet({
   onExpand?: () => void;
 }) {
   const [isAnimating, setIsAnimating] = useState(false);
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+  const { isMobile } = useResponsive();
   const startYRef = useRef(0);
   const lastYRef = useRef(0);
   const startHeightRef = useRef(0);
@@ -26,11 +27,8 @@ export function useBottomSheet({
   const heightFrameRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener("resize", handleResize);
     if (isOpen) setIsAnimating(true);
     return () => {
-      window.removeEventListener("resize", handleResize);
       if (heightFrameRef.current != null) {
         window.cancelAnimationFrame(heightFrameRef.current);
         heightFrameRef.current = null;

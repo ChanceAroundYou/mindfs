@@ -1,0 +1,9 @@
+body:has(#gallery) { overflow: auto; height: auto; font: 14px system-ui, sans-serif; color: var(--text-primary); }
+html:has(#gallery) { overflow: auto; }
+.ui-gallery { max-width: 900px; margin: auto; padding: 12px; }
+.ui-gallery header, .ui-gallery nav, .ui-gallery .samples { display:flex; align-items:center; gap: 8px; flex-wrap:wrap; }
+.ui-gallery header { justify-content:space-between; padding-block: 8px; }
+.ui-gallery output { color:var(--text-secondary); font-size:12px; }
+.ui-gallery section { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; background:var(--panel-bg); padding:12px; margin-top:12px; border:1px solid var(--border-color); border-radius:10px; }
+.ui-gallery h2 { font-size:13px; margin:0; }
+.ui-gallery .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:6px; }

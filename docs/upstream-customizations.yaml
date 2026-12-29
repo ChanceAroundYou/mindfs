@@ -827,8 +827,8 @@ groups:
       - 'web/src/components/session/SessionCardIcon.tsx:if (isSubagent)'
       # 子会话折叠提示只额外留 2px 下方安全间距，避免遮住紧随的会话行。
       - 'web/src/components/session/sessionListShared.tsx:marginBottom = "0"'
-      - 'web/src/components/session/SessionList.tsx:marginBottom="2px"'
-      - 'web/src/components/session/MultiProjectSessionList.tsx:marginBottom="2px"'
+      - 'web/src/components/session/SessionList.tsx:<SessionListRow'
+      - 'web/src/components/session/SessionListRow.tsx:marginBottom="2px"'
       # 行距不是审美值，是选中底色拓位的落点（2026-11-28「会话列表相互覆盖」）：
       # 拓位顶端 = 行盒顶 - (lift - 行 padding 2)。lift 9 + 行距 2 时它越界 5px，压进
       # 上一行的盒子；上一行若是任务分组头（悬停底色铺满整行），两层半透明底叠成一道
@@ -1003,7 +1003,7 @@ groups:
       - 'web/src/components/file/CodeViewer.tsx:CUSTOM(G-AH)'
       - 'web/src/components/git/useGitStatusPanel.ts:confirmDialog'
       - 'web/src/components/git/GitHistoryPanel.tsx:color-mix(in srgb, var(--accent-color) 8%'
-      - 'web/src/components/git/GitDiffViewer.tsx:rootBadgeButtonStyle'
+      - 'web/src/components/file/Breadcrumbs.tsx:rootBadgeButtonStyle'
       - 'web/src/services/upload.ts:getRootNodeId'
       - 'server/internal/gitview/gitview_history_stats.go:func ReadRelatedFileStats'
       - 'server/internal/api/http_routes.go:/api/git/related-files/stats'
@@ -1063,7 +1063,7 @@ groups:
     why: "PALETTE（nodeRegistry.ts）是主题色单源 → 后端 _nodeColor → 前端 rootColor/accentHex 贯通到徽标/回复点/边框/发送按钮/看板 tab 等；FileTree 必须用 rootColor prop 响应式覆盖 getNodes() 回退，否则切节点不跟色；面包屑徽标统一为 button + rootBadgeButtonStyle 消除盒模型差异。"
     anchors:
       - 'web/src/components/stream/toolCallIcons.tsx:const themed = String(color || "").trim() !== ""'
-      - 'web/src/components/file/FileViewer.tsx:rootBadgeButtonStyle'
+      - 'web/src/components/file/Breadcrumbs.tsx:rootBadgeButtonStyle'
     files:
       - web/src/index.css
       - web/src/components/ModeIcon.tsx
@@ -6833,7 +6833,7 @@ groups:
       - 'web/src/components/agent/CodexRateLimitIndicator.tsx:tightestLimit.resetText'
       - 'web/src/components/agent/CodexRateLimitIndicator.tsx:onClick={() => setDetailsOpen(true)}'
       - 'web/src/components/action/ComposerTopChips.tsx:<CodexRateLimitIndicator agent={agent}'
-      - 'web/src/components/agent/CodexRateLimitIndicator.tsx:const DETAILS_FONT_SIZE = "13px"'
+      - 'web/src/components/agent/quotaStyles.ts:const DETAILS_FONT_SIZE = "13px"'
       - 'web/src/components/agent/CodexRateLimitIndicator.tsx:setDetailsOpen(false); setConfirmOpen(true)'
       - 'web/src/components/action/composerStyles.ts:export const COMPOSER_CHIP_FONT_SIZE = 9;'
       - 'web/src/services/agent/agentMemory.ts:appPath("/api/agents/memory", nodeId)'
@@ -9136,7 +9136,7 @@ groups:
       - 'server/internal/kanban/activity_service_ports.go:type TurnSelection struct {'
       - 'server/internal/kanban/activity_service.go:func (s *ActivityService) QueueUserActivityWithSelection(ctx context.Context, taskID, body, choice string, versionID *string, selection TurnSelection) (*TaskActivity, error) {'
       - 'server/internal/kanban/service_tasks.go:activitySvc.PostTaskMessage(ctx, TaskMessageInput{'
-      - 'web/src/components/app/TaskInlineEditPanel.tsx:<AgentSelector'
+      - 'web/src/components/task/TaskComposerControls.tsx:<AgentSelector'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:model={taskInlineEdit.model}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:effort={taskInlineEdit.effort}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:longContext={taskInlineEdit.longContext}'
@@ -9412,7 +9412,7 @@ groups:
       - 'web/src/components/editor/PromptEditor.tsx:(extraControls ? 132 : 96) + extraControlsExtraInset'
       - 'web/src/components/editor/ComposerAttachmentStrip.tsx:data-testid="composer-attachments"'
       - 'web/src/components/editor/ComposerAttachmentStrip.tsx:<CompactUploadProgress'
-      - 'web/src/components/app/TaskInlineEditPanel.tsx:<ComposerAttachmentStrip'
+      - 'web/src/components/task/TaskComposerAttachments.tsx:<ComposerAttachmentStrip'
       - 'web/src/hooks/useTaskMessageSend.ts:const payload = [String(input.body || "").trim(), attachmentTokens].filter(Boolean).join("\n");'
       - 'web/src/hooks/useTaskMessageSend.ts:const message = isUploadAbortError(error)'
       - 'web/src/hooks/useTaskMessageSend.ts:model?: string;'
@@ -10902,7 +10902,7 @@ groups:
       - 'web/src/components/session/TaskSessionGroupHeader.tsx:export function TaskSessionGroupHeader({'
       - 'web/src/components/session/TaskSessionGroupHeader.tsx:color: accentColor,'
       - 'web/src/components/session/TaskSessionGroupHeader.tsx:border: `1.5px solid ${accentColor}`,'
-      - 'web/src/components/session/MultiProjectSessionList.tsx:nodeColor={projectNodeColor}'
+      - 'web/src/components/session/SessionListRow.tsx:nodeColor={project?.headerColor}'
       - 'web/src/components/session/TaskSessionGroupHeader.tsx:aria-expanded={expanded}'
       - 'web/src/components/session/useSessionChildTree.ts:for (const entry of orderTaskGroupedRows(topLevel, (taskId) => taskSessionSeenCount(tallyScope, taskId))) {'
       - 'web/src/components/session/sessionListTypes.ts:| { type: "task-group"; taskId: string; label: string; number: string; expanded: boolean; members: SessionItem[] }'
@@ -10934,7 +10934,7 @@ groups:
       - 'web/src/components/session/taskGroupActions.ts:export async function deleteTaskGroup(params: {'
       - 'web/src/components/session/taskGroupActions.ts:onDelete(session, { confirm: false })'
       - 'web/src/app/useSessionArchive.ts:const handleDeleteSession = useCallback('
-      - 'web/src/components/session/MultiProjectSessionList.tsx:members={row.members.map((member) => ({ ...member, root_id: member.root_id || group.rootId }))}'
+      - 'web/src/components/session/SessionListRow.tsx:root_id: project.rootId'
   - id: G-NH
     title: 工作流编辑器的四处交互修复（删除键失效 / 节点卡片错位 / 独立 worktree 开关 / 草稿卡挤）
     kind: fix
@@ -11130,10 +11130,10 @@ groups:
       - 'web/src/components/task/TaskMessageInput.tsx:onActiveTokenChange={setActiveToken}'
       - 'web/src/components/task/TaskMessageInput.tsx:agent: agent || DEFAULT_TASK_AGENT,'
       - 'web/src/components/task/TaskMessageInput.tsx:hasAttachments: attachments.length > 0'
-      - 'web/src/components/task/TaskMessageInput.tsx:onAttachFiles(imageFiles);'
+      - 'web/src/components/task/TaskMessageInput.tsx:handleTaskComposerPaste(event, sending, onAttachFiles)'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:onPaste={handleTaskInlinePaste}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:sendDisabled={!(taskInlineEdit.text.trim() || taskInlineEdit.attachments.length > 0)}'
-      - 'web/src/components/app/TaskInlineEditPanel.tsx:appendTaskInlineAttachments(imageFiles)'
+      - 'web/src/components/app/TaskInlineEditPanel.tsx:handleTaskComposerPaste(event, taskInlineSaving, appendTaskInlineAttachments)'
       - 'web/src/components/editor/PromptEditor.tsx:onActiveTokenChange?.(payload.activeToken)'
       - 'web/src/components/editor/PromptEditor.tsx:if (onEnter?.(event)) return true;'
       - 'web/src/components/editor/pasteSupport.ts:export function getClipboardImageFiles('
@@ -11486,7 +11486,7 @@ groups:
       - 'web/src/plugins/manager.ts:private key(rootId: string, nodeId?: string): string {'
       - 'web/src/plugins/trust.ts:export function pluginTrustStorageKey(rootId: string, nodeId?: string): string {'
       - 'web/src/app/useAppProjectRemoval.ts:const rootInfo = managedRootFor(rootID, currentRootNodeIdRef.current || getNodeIdForRoot(rootID));'
-      - 'web/src/components/session/MultiProjectSessionList.tsx:key={`task-group-${groupNodeId}::${group.rootId}-${row.taskId}`}'
+      - 'web/src/components/session/MultiProjectSessionList.tsx:`task-group-${groupNodeId}::${group.rootId}-${row.taskId}`'
 
   # 撞号说明：本组提交信息写的是 `Scope: G-NP`（计划 docs/superpowers/plans/
   # 2026-11-20-evidence-gated-autonomous-completion.md 定稿时把 G-NP 当作空闲 ID），
@@ -12226,7 +12226,7 @@ groups:
       - 'web/src/components/task/useComposerKeyboardReveal.ts:const shrank = height < lastHeight;'
       - 'web/src/components/task/ConversationView.tsx:useComposerKeyboardReveal(composerRef, scrollAnchorRef);'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<RunImmediatelyControl'
-      - 'web/src/components/app/TaskInlineEditPanel.tsx:<WorkflowSelector'
+      - 'web/src/components/task/TaskComposerControls.tsx:<WorkflowSelector'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:extraControlsExtraInset={128 + (agents.length > 0 ? 34 : 0)}'
       - 'web/src/components/shell/PanelShell.tsx:fixedHeight = false,'
       - 'web/src/components/shell/PanelShell.tsx:alignItems: "center",'
@@ -22187,7 +22187,7 @@ groups:
       - server/internal/agent/claude/session_models.go:ConfiguredDefaultModel
       - server/internal/api/http_preferences.go:handleAgentDefaultsPut
       - web/src/components/action/useActionBar.ts:handleExplicitModelSelect
-      - web/src/components/agent/useAgentSelector.ts:new ResizeObserver
+      - web/src/hooks/useAnchoredMenuPosition.ts:new ResizeObserver
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -29119,3 +29119,254 @@ groups:
       - 'web/src/components/file/useFileViewer.ts:size: file.size'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"transfer.interrupted"'
       - 'web/src/i18n/locales/en-US-workspace.ts:"transfer.interrupted"'
+
+  - id: G-WVD
+    title: 前端组件复用、四主题与启动体积
+    kind: feature
+    symptom: 同类操作在不同页面的图标、间距、状态色及菜单位置不一致，首次打开加载暂时用不到的编辑器。
+    why: 保留节点作用域和共享的任务编辑、会话行与导航行为，确保懒加载后仍能离线打开工作区。
+    files:
+      - docs/archive/plans/2026-12-29-frontend-library.md
+      - docs/design/frontend-components.md
+      - docs/design/frontend-visual-guidelines.md
+      - docs/plans/PLAN_HISTORY.md
+      - web/gallery/browser.py
+      - web/gallery/index.html
+      - web/gallery/main.tsx
+      - web/gallery/offline.py
+      - web/gallery/style.css
+      - web/gallery/tsconfig.json
+      - web/package.json
+      - web/precacheAssets.ts
+      - web/scripts/audit-ui.mjs
+      - web/scripts/verify-startup.mjs
+      - web/src/app/AppRootView.tsx
+      - web/src/app/appMisc.ts
+      - web/src/app/appTask.ts
+      - web/src/app/mergeRestoredSelection.ts
+      - web/src/app/renderRootSlashCommandResultHelpers.tsx
+      - web/src/app/useAppResponsiveState.ts
+      - web/src/app/useAppStateLayer.ts
+      - web/src/app/useAppWorkspaceBoardComposition.ts
+      - web/src/app/useProjectLifecycle.tsx
+      - web/src/app/useSessionLifecycle.ts
+      - web/src/app/useSessionRestore.ts
+      - web/src/app/useTaskBoard.ts
+      - web/src/app/useTaskComposer.ts
+      - web/src/components/account/AccountPanel.tsx
+      - web/src/components/account/Login.tsx
+      - web/src/components/account/NodeBadgeHeader.tsx
+      - web/src/components/action/QueuedMessagesList.tsx
+      - web/src/components/action/composerIcons.tsx
+      - web/src/components/action/composerStyles.ts
+      - web/src/components/action/useActionBar.ts
+      - web/src/components/action/useWorktreeState.ts
+      - web/src/components/agent/AgentIcon.tsx
+      - web/src/components/agent/AgentMemoryIndicator.tsx
+      - web/src/components/agent/AgentSelector.tsx
+      - web/src/components/agent/AgentStatusChip.tsx
+      - web/src/components/agent/AgentStatusDialog.tsx
+      - web/src/components/agent/AntigravityQuotaIndicator.tsx
+      - web/src/components/agent/CodexRateLimitIndicator.tsx
+      - web/src/components/agent/ContextSavingIndicator.tsx
+      - web/src/components/agent/ModeSelector.tsx
+      - web/src/components/agent/ProviderModelSelect.tsx
+      - web/src/components/agent/quotaStyles.ts
+      - web/src/components/agent/useAgentMemory.ts
+      - web/src/components/agent/useAgentSelector.ts
+      - web/src/components/agent/useAntigravityQuota.ts
+      - web/src/components/agent/useCodexRateLimit.ts
+      - web/src/components/app/ControlModeNotices.tsx
+      - web/src/components/app/ControlPairingGate.tsx
+      - web/src/components/app/SyncConflictPanel.tsx
+      - web/src/components/app/TaskInlineEditPanel.tsx
+      - web/src/components/common/ActionIcons.tsx
+      - web/src/components/common/AsyncStateMessage.tsx
+      - web/src/components/common/DiagramPreview.tsx
+      - web/src/components/common/ImageZoomOverlay.tsx
+      - web/src/components/common/MarkdownCodeBlocks.tsx
+      - web/src/components/common/Select.tsx
+      - web/src/components/common/deferredView.tsx
+      - web/src/components/common/iconPaths.ts
+      - web/src/components/file/Breadcrumbs.tsx
+      - web/src/components/file/ControlModeMenuSection.tsx
+      - web/src/components/file/DefaultListViewMenu.tsx
+      - web/src/components/file/DirectorySortMenu.tsx
+      - web/src/components/file/FileEditor.tsx
+      - web/src/components/file/FileOperations.tsx
+      - web/src/components/file/FileTreeAppearanceOptions.tsx
+      - web/src/components/file/FileTreeFooter.tsx
+      - web/src/components/file/FileTreeHeaderOverlays.tsx
+      - web/src/components/file/FileTreeSortOptions.tsx
+      - web/src/components/file/FileViewer.tsx
+      - web/src/components/file/LocalNewFolderButton.tsx
+      - web/src/components/file/ProjectAddModePanel.tsx
+      - web/src/components/file/ProjectAddPopover.tsx
+      - web/src/components/file/fileMenuStyles.ts
+      - web/src/components/file/icons.tsx
+      - web/src/components/file/listViewIcons.tsx
+      - web/src/components/file/useFileViewer.ts
+      - web/src/components/git/GitDiffViewer.tsx
+      - web/src/components/git/GitStatusPanel.tsx
+      - web/src/components/git/useGitDiffViewer.ts
+      - web/src/components/root/RootRelatedContentView.tsx
+      - web/src/components/root/RootWorktreeContentView.tsx
+      - web/src/components/session/AskUserQuestionCard.tsx
+      - web/src/components/session/ExternalSessionList.tsx
+      - web/src/components/session/MultiProjectSessionList.tsx
+      - web/src/components/session/SessionCardOverflowMenu.tsx
+      - web/src/components/session/SessionDirectoryPicker.tsx
+      - web/src/components/session/SessionHeaderMenu.tsx
+      - web/src/components/session/SessionList.tsx
+      - web/src/components/session/SessionListRow.tsx
+      - web/src/components/session/SessionMaintenancePanel.tsx
+      - web/src/components/session/SessionPendingApprovals.tsx
+      - web/src/components/session/SessionStatusBadges.tsx
+      - web/src/components/session/SessionViewerSlashCommandResult.tsx
+      - web/src/components/session/SessionViewerTurnActions.tsx
+      - web/src/components/session/SessionViewerUserMessage.tsx
+      - web/src/components/session/SessionWorktreePanel.tsx
+      - web/src/components/session/SessionWorktreeParts.tsx
+      - web/src/components/session/TaskSessionGroupMenu.tsx
+      - web/src/components/session/askUserIcons.tsx
+      - web/src/components/session/sessionListShared.tsx
+      - web/src/components/session/sessionListStyles.ts
+      - web/src/components/settings/SettingsPage.tsx
+      - web/src/components/shell/DialogHost.tsx
+      - web/src/components/shell/PanelShell.tsx
+      - web/src/components/shell/ToastContainer.tsx
+      - web/src/components/shell/useBottomSheet.ts
+      - web/src/components/stream/toolCallIcons.tsx
+      - web/src/components/task/DeferredWorkflowCanvas.ts
+      - web/src/components/task/NodeDetail.tsx
+      - web/src/components/task/QueuedMessageList.tsx
+      - web/src/components/task/RunGraphView.tsx
+      - web/src/components/task/RunGroupView.tsx
+      - web/src/components/task/RunNodeRunRow.tsx
+      - web/src/components/task/RunViewEntry.tsx
+      - web/src/components/task/ScheduledCronEditor.tsx
+      - web/src/components/task/SupervisionEntry.tsx
+      - web/src/components/task/SupervisionEntryList.tsx
+      - web/src/components/task/TaskCompletionEntry.tsx
+      - web/src/components/task/TaskComposerAttachments.tsx
+      - web/src/components/task/TaskComposerControls.tsx
+      - web/src/components/task/TaskMessageInput.tsx
+      - web/src/components/task/WorkflowDraftEditor.tsx
+      - web/src/components/task/WorkflowNodeIcons.tsx
+      - web/src/components/task/WorkflowRunEditorView.tsx
+      - web/src/components/task/attentionSeverity.ts
+      - web/src/components/task/managedTaskList.css
+      - web/src/components/task/projectWorkspace.css
+      - web/src/components/task/runTimelineModel.ts
+      - web/src/components/task/taskIcons.tsx
+      - web/src/components/task/taskStyles.ts
+      - web/src/components/task/useTaskDetailPanel.ts
+      - web/src/components/workspace/WorkspaceBoard.tsx
+      - web/src/components/workspace/WorkspaceTaskMeta.tsx
+      - web/src/hooks/useBranchLoader.ts
+      - web/src/hooks/useMobileKeyboard.ts
+      - web/src/hooks/usePreviewDialog.ts
+      - web/src/hooks/useResponsive.ts
+      - web/src/layout/AppShell.tsx
+      - web/src/shared/actionBarUtils.ts
+      - web/src/shared/branchRequests.ts
+      - web/src/shared/finishWorktreeMessage.ts
+      - web/src/shared/hexToRgba.ts
+      - web/src/shared/relatedSessions.ts
+      - web/src/shared/sessionErrorMessage.ts
+      - web/src/shared/styles.ts
+      - web/src/styles/buttons.css
+      - web/src/styles/markdown.css
+      - web/src/styles/themeDark.css
+      - web/src/styles/themeMeadow.css
+      - web/src/styles/themeMoss.css
+      - web/src/styles/tokens.css
+      - web/tests/action-icons.test.ts
+      - web/tests/agent-icon-size.test.ts
+      - web/tests/agent-selector-menu-layout.test.mjs
+      - web/tests/archived-panel.test.mjs
+      - web/tests/branch-requests.test.ts
+      - web/tests/button-component.test.mjs
+      - web/tests/codex-rate-limit-windows.test.mjs
+      - web/tests/composer-chips-layout.test.mjs
+      - web/tests/context-saving-chip.test.mjs
+      - web/tests/css-entry-hub.test.mjs
+      - web/tests/finish-worktree-message.test.ts
+      - web/tests/image-zoom-ui.test.mjs
+      - web/tests/login-entry-split.test.ts
+      - web/tests/long-context-inheritance.test.mjs
+      - web/tests/node-colors-and-workspace-preferences.test.mjs
+      - web/tests/project-identity.test.mjs
+      - web/tests/selection-restore-shared.test.ts
+      - web/tests/session-card-overflow-menu.test.mjs
+      - web/tests/session-list-row-shared.test.ts
+      - web/tests/session-status-badges.test.mjs
+      - web/tests/session-task-group.test.mjs
+      - web/tests/task-agent-model-selection.test.mjs
+      - web/tests/task-agent-override.test.mjs
+      - web/tests/task-card-router-marks.test.mjs
+      - web/tests/task-composer-inline-controls.test.mjs
+      - web/tests/task-composer-mention-image.test.mjs
+      - web/tests/task-composer-shared.test.ts
+      - web/tests/task-create-panel.test.mjs
+      - web/tests/task-message-composer.test.mjs
+      - web/tests/task-panel-unification.test.mjs
+      - web/tests/task-run-immediately.test.mjs
+      - web/tests/theme-token-semantics.test.mjs
+      - web/tests/ui-reuse.test.mjs
+      - web/tests/viewer-shared-behavior.test.ts
+      - web/tests/workspace-dashboard.test.ts
+      - web/tests/worktree-badge.test.mjs
+      - web/tests/worktree-finish.test.mjs
+    tests:
+      - web/tests/action-icons.test.ts
+      - web/tests/agent-icon-size.test.ts
+      - web/tests/agent-selector-menu-layout.test.mjs
+      - web/tests/archived-panel.test.mjs
+      - web/tests/branch-requests.test.ts
+      - web/tests/button-component.test.mjs
+      - web/tests/codex-rate-limit-windows.test.mjs
+      - web/tests/composer-chips-layout.test.mjs
+      - web/tests/context-saving-chip.test.mjs
+      - web/tests/css-entry-hub.test.mjs
+      - web/tests/finish-worktree-message.test.ts
+      - web/tests/image-zoom-ui.test.mjs
+      - web/tests/login-entry-split.test.ts
+      - web/tests/long-context-inheritance.test.mjs
+      - web/tests/node-colors-and-workspace-preferences.test.mjs
+      - web/tests/project-identity.test.mjs
+      - web/tests/selection-restore-shared.test.ts
+      - web/tests/session-card-overflow-menu.test.mjs
+      - web/tests/session-list-row-shared.test.ts
+      - web/tests/session-status-badges.test.mjs
+      - web/tests/session-task-group.test.mjs
+      - web/tests/task-agent-model-selection.test.mjs
+      - web/tests/task-agent-override.test.mjs
+      - web/tests/task-card-router-marks.test.mjs
+      - web/tests/task-composer-inline-controls.test.mjs
+      - web/tests/task-composer-mention-image.test.mjs
+      - web/tests/task-composer-shared.test.ts
+      - web/tests/task-create-panel.test.mjs
+      - web/tests/task-message-composer.test.mjs
+      - web/tests/task-panel-unification.test.mjs
+      - web/tests/task-run-immediately.test.mjs
+      - web/tests/theme-token-semantics.test.mjs
+      - web/tests/ui-reuse.test.mjs
+      - web/tests/viewer-shared-behavior.test.ts
+      - web/tests/workspace-dashboard.test.ts
+      - web/tests/worktree-badge.test.mjs
+      - web/tests/worktree-finish.test.mjs
+    anchors:
+      - 'web/src/components/agent/AgentStatusChip.tsx:COMPOSER_CHIP_FONT_SIZE'
+      - 'web/src/components/agent/AgentStatusDialog.tsx:usePreviewDialog(panel)'
+      - 'web/src/components/app/TaskInlineEditPanel.tsx:<TaskComposerControls'
+      - 'web/src/components/task/TaskMessageInput.tsx:<TaskComposerAttachments'
+      - 'web/src/components/session/MultiProjectSessionList.tsx:<SessionListRow'
+      - 'web/src/components/file/FileViewer.tsx:<Breadcrumbs kind="file"'
+      - 'web/src/components/git/GitDiffViewer.tsx:<Breadcrumbs kind="diff"'
+      - 'web/src/styles/tokens.css:--status-warn-text'
+      - 'web/scripts/verify-startup.mjs:workspace <= 763300'
+      - 'web/scripts/audit-ui.mjs:process.exitCode = 1'
+      - 'web/gallery/main.tsx:<WorkspaceTaskRow'
+      - 'web/src/shared/branchRequests.ts:createBranchRequests'
+      - 'web/src/app/mergeRestoredSelection.ts:source !== prev._nodeId'

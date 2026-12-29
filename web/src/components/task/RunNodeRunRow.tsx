@@ -7,6 +7,7 @@ import {
   nodeRunDurationMs,
   nodeRunStatusColor,
   nodeRunStatusLabel,
+  nodeRunStatusTextColor,
 } from "./runTimelineModel";
 import { readablePayload } from "./runTimelinePayload";
 
@@ -53,7 +54,7 @@ export function RunNodeRunRow({ nodeRun, displayName, onOpenSession }: RunNodeRu
             {durationText}
           </span>
         ) : null}
-        <span style={{ fontSize: 11, color: nodeRunStatusColor(nodeRun.status), flexShrink: 0 }}>
+        <span style={{ fontSize: 11, color: nodeRunStatusTextColor(nodeRun.status), flexShrink: 0 }}>
           {nodeRunStatusLabel(nodeRun.status, t)}
         </span>
         {nodeRun.session_key && onOpenSession ? (
@@ -102,7 +103,7 @@ export function RunNodeRunRow({ nodeRun, displayName, onOpenSession }: RunNodeRu
       ) : null}
 
       {errorText ? (
-        <div role="alert" style={{ ...bodyStyle, color: nodeRunStatusColor("fail") }}>{errorText}</div>
+        <div role="alert" style={{ ...bodyStyle, color: nodeRunStatusTextColor("fail") }}>{errorText}</div>
       ) : null}
     </div>
   );

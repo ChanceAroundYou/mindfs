@@ -66,7 +66,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
     setEffortSectionExpanded,
     setServiceTierSectionExpanded,
     setMenuHorizontalOffset,
-    setViewportMenuPosition,
+    resetViewportMenuPosition,
     defaultExpandOptions,
     agent,
     model,
@@ -87,7 +87,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
         modelLabel={showModelLabel ? props.model : undefined}
         buttonTitle={buttonTitle}
         onClick={() => {
-          setViewportMenuPosition(null);
+          resetViewportMenuPosition();
           setIsOpen((prev) => {
             const next = !prev;
             if (next) {
@@ -140,12 +140,12 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
               zIndex: viewportMenu ? 10100 : 1000,
               width: "max-content",
               minWidth: "0",
-              maxWidth: "calc(100vw - 16px)",
+              maxWidth: viewportMenuPosition && viewportMenu ? viewportMenuPosition.maxWidth : "calc(100vw - 16px)",
               boxSizing: "border-box",
               padding: "8px 0",
               display: "flex",
               alignItems: "stretch",
-              maxHeight: "360px",
+              maxHeight: viewportMenu && viewportMenuPosition ? Math.min(360, viewportMenuPosition.maxHeight) : "360px",
               transform:
                 viewportMenu || menuHorizontalOffset === 0
                   ? undefined

@@ -1,3 +1,5 @@
+import { fileSpinnerStyle } from "./fileMenuStyles";
+import { pickerActionStyle } from "../../shared/styles";
 import React from "react";
 import { useProjectAddNodes } from "./useProjectAddNodes";
 import { getSelfNodeId } from "../../shared/selfNodeStore";
@@ -237,19 +239,7 @@ export function LocalPanel({
                 <button
                   type="button"
                   onClick={() => onLocalNavigate(item.path)}
-                  style={{
-                    width: "28px",
-                    height: "28px",
-                    border: "none",
-                    background: "transparent",
-                    color: "var(--text-secondary)",
-                    borderRadius: "8px",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
+                  style={pickerActionStyle}
                 >
                   <svg
                     width="14"
@@ -337,15 +327,7 @@ function GitHubPanel({
       >
         {githubState.running || githubState.submitting ? (
           <span
-            style={{
-              width: "12px",
-              height: "12px",
-              borderRadius: "50%",
-              border: "2px solid currentColor",
-              borderRightColor: "transparent",
-              display: "inline-block",
-              animation: "mindfs-update-spin 0.9s linear infinite",
-            }}
+            style={fileSpinnerStyle}
           />
         ) : null}
         <span>

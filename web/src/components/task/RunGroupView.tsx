@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n/index";
 import type { I18nContextValue, MessageKey } from "../../i18n";
 import { RunGraphView } from "./RunGraphView";
 import { RunTimeline } from "./RunTimeline";
-import { formatNodeRunDuration, nodeRunStatusColor } from "./runTimelineModel";
+import { formatNodeRunDuration, nodeRunStatusColor, nodeRunStatusTextColor } from "./runTimelineModel";
 import {
   buildRunGraphLayout,
   isBuiltinWorkflowRun,
@@ -65,6 +65,7 @@ export function RunGroupView({
   const status = run.status || "unknown";
   const builtin = isBuiltinWorkflowRun(run);
   const statusColor = nodeRunStatusColor(status);
+  const statusTextColor = nodeRunStatusTextColor(status);
   const statusKey = ROUND_STATUS_LABELS[status];
   const statusLabel = statusKey ? t(statusKey) : status;
   const version = runVersionLabel(run.version);
@@ -121,7 +122,7 @@ export function RunGroupView({
             {version ? <span style={chipStyle}>{version}</span> : null}
           </>
         )}
-        <span data-testid="run-workflow-status" style={{ ...statusStyle, color: statusColor }}>
+        <span data-testid="run-workflow-status" style={{ ...statusStyle, color: statusTextColor }}>
           {statusLabel}
         </span>
       </button>

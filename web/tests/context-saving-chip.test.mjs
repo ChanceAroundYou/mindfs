@@ -359,7 +359,9 @@ test("项目已启用但尚无折叠时可打开普通缩减胶囊，保留实�
 });
 
 test("缩减状态切换不会同时写入 border 简写和冲突的长属性", () => {
-  const chip = indicator.slice(indicator.indexOf('data-testid="context-saving-chip"'), indicator.indexOf('</button>', indicator.indexOf('data-testid="context-saving-chip"')));
-  assert.match(chip, /border: hygieneBand/);
-  assert.doesNotMatch(chip, /border(?:Width|Color|Style):/);
+  const chip = indicator.slice(indicator.indexOf("<AgentStatusChip"), indicator.indexOf("</AgentStatusChip>"));
+  const shared = read("../src/components/agent/AgentStatusChip.tsx");
+  assert.match(shared, /border: tone === "muted"/);
+  assert.match(chip, /hygieneBand \? "warning" : "saving"/);
+  assert.doesNotMatch(chip + shared, /border(?:Width|Color|Style):/);
 });

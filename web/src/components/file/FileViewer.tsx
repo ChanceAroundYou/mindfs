@@ -1,4 +1,5 @@
-import { ProjectPicker } from "../../layout/ProjectNavigation";
+import { relatedChat } from "../common/iconPaths";
+import { Breadcrumbs } from "./Breadcrumbs";
 import { FileNameEditor } from "./FileNameEditor";
 import React, { useEffect, useRef, useState } from "react";
 import { MarkdownViewer } from "../common/MarkdownViewer";
@@ -8,7 +9,6 @@ import { BinaryViewer } from "./BinaryViewer";
 import { DocumentViewer } from "./DocumentViewer";
 import { HtmlPreview } from "./HtmlPreview";
 import { VideoPreview } from "./VideoPreview";
-import { rootBadgeButtonStyle } from "../../shared/rootBadgeStyle";
 import { useI18n } from "../../i18n/index";
 import { ViewHeader } from "../../layout/ViewHeader";
 
@@ -45,47 +45,6 @@ function FileViewerMenu({ root, rootPath, path, downloading, onDownload, onEdit,
   </div>;
 }
 
-function Breadcrumbs({ root, rootDisplayName, path, rootColor, onPathClick }: { root?: string; rootDisplayName?: string | null; path: string; rootColor?: string | null; onPathClick?: (path: string) => void }) {
-  const parts = path.split('/').filter(Boolean);
-  const getPathAt = (index: number) => parts.slice(0, index + 1).join('/');
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: 'var(--text-secondary)', overflow: 'hidden', whiteSpace: 'nowrap', flexShrink: 1, justifyContent: 'flex-start' }}>
-      {root && (
-        <>
-          <ProjectPicker root={root}><button
-            type="button"
-            onClick={() => onPathClick?.(".")}
-            style={{
-              ...rootBadgeButtonStyle,
-              background: "var(--node-badge-bg)",
-              color: String(rootColor || "").trim() || "var(--text-primary)",
-              cursor: "pointer",
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.textDecoration = "underline"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.textDecoration = "none"; }}
-          >
-            {rootDisplayName || root}
-          </button></ProjectPicker>
-          {parts.length > 0 && <span style={{ opacity: 0.4, fontSize: '10px', flexShrink: 0 }}>❯</span>}
-        </>
-      )}
-      {parts.map((part, index) => (
-        <React.Fragment key={index}>
-          <span
-            onClick={() => index < parts.length - 1 && onPathClick?.(getPathAt(index))}
-            style={{ fontWeight: index === parts.length - 1 ? 600 : 400, color: index === parts.length - 1 ? 'var(--text-primary)' : 'inherit', cursor: index < parts.length - 1 ? 'pointer' : 'default', overflow: 'hidden', textOverflow: 'ellipsis' }}
-            onMouseEnter={(e) => { if (index < parts.length - 1) e.currentTarget.style.textDecoration = 'underline'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.textDecoration = 'none'; }}
-          >
-            {part}
-          </span>
-          {index < parts.length - 1 && <span style={{ opacity: 0.4, fontSize: '10px', flexShrink: 0 }}>❯</span>}
-        </React.Fragment>
-      ))}
-    </div>
-  );
-}
 
 export function FileViewer(props: FileViewerProps) {
   const { t } = useI18n();
@@ -175,7 +134,7 @@ export function FileViewer(props: FileViewerProps) {
       <ViewHeader padding="0 3px 0 16px" style={{ gap: "10px", zIndex: 10 }} innerStyle={{ gap: "10px" }}>
         <div style={{ display: "flex", alignItems: "center", overflow: "hidden", flex: 1, minWidth: 0 }}>
           {renaming && file.root ? <FileNameEditor root={file.root} path={file.path}
-            close={() => setRenaming(false)} refresh={onFileOperationComplete} /> : <Breadcrumbs root={file.root} rootDisplayName={rootDisplayName} path={file.path} rootColor={rootColor} onPathClick={onPathClick} />}
+            close={() => setRenaming(false)} refresh={onFileOperationComplete} /> : <Breadcrumbs kind="file" root={file.root} rootDisplayName={rootDisplayName} path={file.path} rootColor={rootColor} onPathClick={onPathClick} />}
 
           {!renaming && relatedSessions.length > 0 && (
             <div style={{
@@ -191,7 +150,7 @@ export function FileViewer(props: FileViewerProps) {
                 width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
                 style={{ color: "var(--text-secondary)", opacity: 0.4 }}
               >
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <path d={relatedChat} />
               </svg>
               <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', whiteSpace: 'nowrap', scrollbarWidth: 'none' }}>
                 {visibleRelatedSessions.map((meta) => (

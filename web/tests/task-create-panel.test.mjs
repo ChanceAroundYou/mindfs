@@ -109,19 +109,19 @@ assert.match(inlinePanel, /<PromptEditor/, "the create panel renders the shared 
 assert.doesNotMatch(inlinePanel, /<StageEditor\b/, "the create panel must not render a stage editor");
 assert.match(
   inlinePanel,
-  /<AgentSelector[\s\S]{0,1200}?onAgentChange=\{\(next, nextModel\) => setTaskInlineEdit/,
+  /<TaskComposerControls[\s\S]{0,1200}?onAgentChange=\{\(next, nextModel\) => setTaskInlineEdit/,
   "the create panel must reuse the in-task AgentSelector and store the agent + model choice",
 );
 // 菜单位置跟着触发器走：新建面板的 selector 在输入框上方，菜单向下开；
 // 任务详情输入框的 selector 在面板底部，菜单向上开。两者共用同一个 viewport 回退。
 assert.match(
   inlinePanel,
-  /<AgentSelector[\s\S]*?menuPlacement="bottom"/,
+  /<TaskComposerControls[\s\S]*?menuPlacement="bottom"/,
   "the create-panel selector sits above the input, so its menu must open downward",
 );
 assert.match(
   detailComposer,
-  /<AgentSelector[\s\S]*?menuPlacement="top"/,
+  /<TaskComposerControls[\s\S]*?menuPlacement="top"/,
   "the in-task selector sits at the bottom, so its menu must open upward",
 );
 assert.doesNotMatch(inlinePanel, /DEFAULT_TASK_MODEL|inheritAgentStage|<StageOptionsBar\b/, "stage options must be gone from the create panel");
@@ -136,19 +136,19 @@ assert.match(
 assert.doesNotMatch(inlinePanel, /mode="toggle"|mode="action"/, "the toggle has a single icon-only form");
 assert.match(
   inlinePanel,
-  /<WorkflowSelector[\s\S]{0,320}?choice=\{taskInlineEdit\.workflowChoice\}/,
+  /<TaskComposerControls[\s\S]{0,1800}?choice=\{taskInlineEdit\.workflowChoice\}/,
   "the create panel must let the first message pick a workflow",
 );
 // 选中工作流后：工作流 id 仍是展示/选中身份（workflowChoice=specified），
 // workflowVersionId 存可执行引用（临时工作流 = <id>:draft-rN），提交时原样带给后端。
 assert.match(
   inlinePanel,
-  /<WorkflowSelector[\s\S]{0,320}?versionId=\{taskInlineEdit\.workflowVersionId\}/,
+  /<TaskComposerControls[\s\S]{0,1800}?versionId=\{taskInlineEdit\.workflowVersionId\}/,
   "the create panel binds workflowVersionId as the selected execution reference",
 );
 assert.match(
   inlinePanel,
-  /onChange=\{\(choice, versionId\) => setTaskInlineEdit[\s\S]{0,200}?workflowChoice: choice[\s\S]{0,120}?workflowVersionId: versionId/,
+  /onWorkflowChange=\{\(choice, versionId\) => setTaskInlineEdit[\s\S]{0,200}?workflowChoice: choice[\s\S]{0,120}?workflowVersionId: versionId/,
   "picking a workflow must keep the choice and store the execution reference",
 );
 assert.match(

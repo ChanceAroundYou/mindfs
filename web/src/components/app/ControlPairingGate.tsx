@@ -123,7 +123,7 @@ function PairingForm({
     <PanelShell title={t("controlPairing.title")} width={560} onClose={onClose} showCloseButton>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <span style={HINT_STYLE}>{t("controlPairing.hint")}</span>
-        <span style={{ ...HINT_STYLE, color: "var(--status-warn, #d08700)" }}>
+        <span style={{ ...HINT_STYLE, color: "var(--status-warn-text)" }}>
           {t("controlPairing.localOnly")}
         </span>
         {paired ? (
@@ -135,8 +135,8 @@ function PairingForm({
               gap: 6,
               padding: "8px 10px",
               borderRadius: 8,
-              border: "1px solid color-mix(in srgb, var(--status-good, #2e7d32) 45%, transparent)",
-              background: "color-mix(in srgb, var(--status-good, #2e7d32) 10%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--status-ok) 45%, transparent)",
+              background: "color-mix(in srgb, var(--status-ok) 10%, transparent)",
               fontSize: 12,
             }}
           >
@@ -186,12 +186,12 @@ function PairingForm({
               />
             </Field>
             {issueText ? (
-              <span role="alert" style={{ ...HINT_STYLE, color: "var(--status-bad, #c62828)" }}>
+              <span role="alert" style={{ ...HINT_STYLE, color: "var(--status-bad-text)" }}>
                 {issueText}
               </span>
             ) : null}
             {failureText ? (
-              <span role="alert" style={{ ...HINT_STYLE, color: "var(--status-bad, #c62828)" }}>
+              <span role="alert" style={{ ...HINT_STYLE, color: "var(--status-bad-text)" }}>
                 {failureText}
               </span>
             ) : null}
@@ -262,8 +262,8 @@ function PendingBanner({ onOpen }: { onOpen: () => void }) {
         padding: "8px 12px",
         borderRadius: 10,
         // 与在线横幅同一套弱化口径：它是一条常驻状态，不该抢冲突横幅的注意力。
-        border: "1px solid color-mix(in srgb, var(--status-warn, #d08700) 25%, transparent)",
-        background: "color-mix(in srgb, var(--status-warn, #d08700) 6%, var(--panel-bg))",
+        border: "1px solid color-mix(in srgb, var(--status-warn) 25%, transparent)",
+        background: "color-mix(in srgb, var(--status-warn) 6%, var(--panel-bg))",
         opacity: 0.85,
         fontSize: 13,
       }}

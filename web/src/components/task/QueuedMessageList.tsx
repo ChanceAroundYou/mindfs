@@ -138,5 +138,5 @@ const cancelButtonStyle: React.CSSProperties = {
 
 const queueErrorStyle: React.CSSProperties = {
   fontSize: 12,
-  color: "var(--status-bad, #dc2626)",
+  color: "var(--status-bad-text)",
 };

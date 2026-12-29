@@ -2,6 +2,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import type { AppError } from "../../shared/errorTypes";
 import { useI18n } from "../../i18n/index";
+import { CloseIcon } from "../common/ActionIcons";
 import { useToastErrors } from "../../hooks/useToastErrors";
 import { Z_LAYER } from "../../shared/layers";
 
@@ -151,7 +152,7 @@ function Toast({ error, onClose, onRetry }: ToastProps): React.ReactElement {
             opacity: 0.8,
           }}
         >
-          ✕
+          <CloseIcon size={14} />
         </button>
       </div>
     </div>

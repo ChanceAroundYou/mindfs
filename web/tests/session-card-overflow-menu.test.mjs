@@ -22,8 +22,9 @@ test("session card keeps overflow actions in a focused menu with parent-owned st
 test("session card overflow menu flips up when there is no room below", () => {
   const menu = read("../src/components/session/SessionCardOverflowMenu.tsx");
 
+  assert.match(menu, /style=\{sessionOverflowStyle\(openUp\)\}/);
   assert.match(
-    menu,
+    read("../src/components/session/sessionListStyles.ts"),
     /openUp \? \{ bottom: "calc\(100% \+ 6px\)" \} : \{ top: "calc\(100% \+ 6px\)" \}/,
     "the menu must be positioned above or below the trigger, not always below",
   );

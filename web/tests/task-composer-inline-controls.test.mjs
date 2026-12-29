@@ -49,6 +49,8 @@ test("task composer keeps the normal conversation inline control group", () => {
 
   // 任务详情：Agent 选择器（有 agent 目录时）加宽单行右侧留位，避免文字压控件。
   assert.match(messageInput, /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/);
-  assert.match(messageInput, /<AgentSelector/);
-  assert.match(messageInput, /<WorkflowSelector/);
+  assert.match(messageInput, /<TaskComposerControls/);
+  const controls = read("src/components/task/TaskComposerControls.tsx");
+  assert.match(controls, /<AgentSelector/);
+  assert.match(controls, /<WorkflowSelector/);
 });

@@ -37,8 +37,9 @@ assert.match(defaultList, /rootColor\?: string/);
 assert.match(defaultList, /rootBadgeButtonStyle/);
 // project-home 徽标在 FileViewer / Breadcrumbs / GitDiffViewer 里（DefaultListView 通过 Breadcrumbs 间接渲染）
 const fileViewer = read("components/file/FileViewer.tsx");
+assert.match(fileViewer, /<Breadcrumbs kind="file"[^>]*rootColor=\{rootColor\}/);
 assert.match(
-  fileViewer,
+  read("components/file/Breadcrumbs.tsx"),
   /<button[\s\S]*onClick=\{\(\) => onPathClick\?\.\("\."\)\}[\s\S]*rootBadgeButtonStyle[\s\S]*background: "var\(--node-badge-bg\)"[\s\S]*color: String\(rootColor \|\| ""\)\.trim\(\) \|\|/,
 );
 assert.doesNotMatch(

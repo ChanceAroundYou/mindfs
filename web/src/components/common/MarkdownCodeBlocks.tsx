@@ -12,6 +12,7 @@ import "prismjs/components/prism-tsx";
 import "prismjs/components/prism-bash";
 import "prismjs/components/prism-json";
 import "prismjs/components/prism-diff";
+import { CopyIcon } from "./ActionIcons";
 
 // 从 MarkdownViewer.tsx 拆出：mermaid 渲染、diff 行样式、代码块（含 Prism 高亮与复制按钮）。
 // 这些块原本就自成一体的兄弟声明，只是寄居在 MarkdownViewer.tsx 里。
@@ -343,22 +344,7 @@ export function MarkdownCodeBlock({
             ✓
           </span>
         ) : (
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-          >
-            <path
-              fill="currentColor"
-              d="M20 2H10c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2m0 12H10V4h10z"
-            />
-            <path
-              fill="currentColor"
-              d="M14 20H4V10h2V8H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2v-2h-2z"
-            />
-          </svg>
+          <CopyIcon size={14} />
         )}
       </button>
       <pre

@@ -27,9 +27,9 @@ export function normalizeAttentionSeverity(severity: string | undefined): "info"
 export function attentionSeverityColor(severity: string | undefined): string {
   switch (normalizeAttentionSeverity(severity)) {
     case "warning":
-      return "var(--status-warn)";
+      return "var(--status-warn-text)";
     case "error":
-      return "var(--status-bad)";
+      return "var(--status-bad-text)";
     default:
       return "var(--text-secondary)";
   }

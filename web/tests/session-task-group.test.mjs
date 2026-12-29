@@ -210,25 +210,27 @@ test("任务分组默认收起，点分组头才展开，当前成员所在组�
   assert.match(hook, /const toggleTaskGroup = \(taskId: string\)/, "分组头必须能切换展开");
 });
 
+function sharedRow() {
+  for (const name of ["SessionList", "MultiProjectSessionList"]) assert.match(read("components/session/" + name + ".tsx"), /<SessionListRow/);
+  return read("components/session/SessionListRow.tsx");
+}
+
 test("两条侧栏都渲染分组头，并把 nested 交给会话卡", () => {
-  const single = read("components/session/SessionList.tsx");
-  const multi = read("components/session/MultiProjectSessionList.tsx");
-  for (const [name, source] of [["SessionList", single], ["MultiProjectSessionList", multi]]) {
-    assert.match(source, /row\.type === "task-group"/, `${name} must branch on task-group rows`);
-    assert.match(source, /<TaskSessionGroupHeader/, `${name} must render the group header`);
-    assert.match(source, /number=\{row\.number\}/, `${name} must pass the task number`);
-    assert.match(source, /expanded=\{row\.expanded\}/, `${name} must pass the collapsed state`);
-    assert.match(source, /onToggle=/, `${name} must let the header toggle`);
-    assert.match(source, /nested=\{row\.nested\}/, `${name} must indent grouped sessions`);
-    assert.match(source, /stripNamePrefix=\{row\.stripNamePrefix\}/, `${name} must strip the shared task prefix`);
-  }
+  const source = sharedRow();
+  assert.match(source, /row\.type === "task-group"/, `SessionListRow must branch on task-group rows`);
+  assert.match(source, /<TaskSessionGroupHeader/, `SessionListRow must render the group header`);
+  assert.match(source, /number=\{row\.number\}/, `SessionListRow must pass the task number`);
+  assert.match(source, /expanded=\{row\.expanded\}/, `SessionListRow must pass the collapsed state`);
+  assert.match(source, /onToggle=/, `SessionListRow must let the header toggle`);
+  assert.match(source, /nested=\{row\.nested\}/, `SessionListRow must indent grouped sessions`);
+  assert.match(source, /stripNamePrefix=\{row\.stripNamePrefix\}/, `SessionListRow must strip the shared task prefix`);
   // 前缀只在渲染时剥：名字本身（重命名草稿、落库值）一个字都不能动。
   const card = read("components/session/SessionCard.tsx");
   assert.match(card, /stripNamePrefix \? taskSessionMemberLabel\(displayName, stripNamePrefix\)/, "SessionCard must apply the prefix stripping");
   assert.match(card, /title=\{shownName\}/, "hover title must show the stripped name too");
   assert.match(card, /setDraftName\(name\)/, "rename draft must start from the stored name");
   // 搜索结果是平铺的命中列表，按任务重组会让「第 N 条命中」跳位。
-  assert.match(single, /searchResultsMode\s*\?\s*sessions\.map/, "search results must stay flat");
+  assert.match(read("components/session/SessionList.tsx"), /searchResultsMode\s*\?\s*sessions\.map/, "search results must stay flat");
 });
 
 test("nested 只借缩进，不改子会话语义", () => {
@@ -418,18 +420,15 @@ test("分组行把成员带到两条侧栏，菜单动作接到会话归档/删�
     /rows\.push\(\{ type: "task-group"[\s\S]{0,160}?members \}\)/,
     "分组成员必须随行下发，否则分组头无从聚合",
   );
-  const single = read("components/session/SessionList.tsx");
-  const multi = read("components/session/MultiProjectSessionList.tsx");
-  for (const [name, source] of [["SessionList", single], ["MultiProjectSessionList", multi]]) {
-    assert.match(source, /members=\{row\.members/, `${name} must hand members to the group header`);
-    assert.match(source, /onArchive=\{onArchive\}/, `${name} must wire group archive`);
-    assert.match(source, /onDelete=\{onDelete\}/, `${name} must wire group delete`);
-  }
+  const source = sharedRow();
+  assert.match(source, /members=\{scopedMembers!/, `SessionListRow must hand members to the group header`);
+  assert.match(source, /onArchive=\{onArchive\}/, `SessionListRow must wire group archive`);
+  assert.match(source, /onDelete=\{onDelete\}/, `SessionListRow must wire group delete`);
   // 多项目分组的会话条目不一定带 root_id（项目号在 group 上），整组归档/删除
   // 必须按 group.rootId 定位项目库，否则会落到「当前选中项目」。
   assert.match(
-    multi,
-    /members=\{row\.members\.map\(\(member\) => \(\{ \.\.\.member, root_id: member\.root_id \|\| group\.rootId \}\)\)\}/,
+    read("components/session/SessionListRow.tsx"),
+    /member.root_id \? member : \{ \.\.\.member, root_id: project\.rootId \}/,
     "multi-project group members must carry their project id",
   );
 });

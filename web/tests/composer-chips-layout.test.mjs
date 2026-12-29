@@ -65,9 +65,10 @@ test("胶囊字号统一且比正文小一档", () => {
     Number(declared[1]) < inputSize,
     `胶囊字号 ${declared[1]}px 必须小于正文 ${inputSize}px`,
   );
+  assert.match(read("../src/components/agent/AgentStatusChip.tsx"), /fontSize: COMPOSER_CHIP_FONT_SIZE/);
   // 三处胶囊文件都不许再写死字号（写死一处就漂移一档）。
   for (const [name, src] of [["ComposerTopChips", chips], ["AgentMemoryIndicator", memoryIndicator], ["CodexRateLimitIndicator", codexIndicator]]) {
-    assert.ok(src.includes("COMPOSER_CHIP_FONT_SIZE"), `${name} 必须引用共享字号`);
+    assert.ok(src.includes(name === "ComposerTopChips" ? "COMPOSER_CHIP_FONT_SIZE" : "<AgentStatusChip"), `${name} 必须引用共享字号`);
     assert.doesNotMatch(src, /fontSize: "\d+px", fontWeight: 700, lineHeight: 1/, `${name} 不得再写死胶囊字号`);
   }
 });

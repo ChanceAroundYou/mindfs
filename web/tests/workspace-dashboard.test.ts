@@ -60,4 +60,11 @@ describe("workspace dashboard model", () => {
       { nodeId: "fn", sessionKey: "session-a", state: "awaiting", projectName: "docs · fn" },
     ]);
   });
+  it("uses disambiguated project labels for recent and active sessions", () => {
+    const groups = [group("pc", "docs", [{ key: "s", session_key: "s", pending: true }]), group("fn", "docs", [{ key: "s", session_key: "s", pending: true }])] as MultiProjectSessionGroup[];
+    const label = (_root: string, node: string) => `docs · ${node}`;
+    expect(resolveWorkspaceRecentSessions([visit("same-root", "fn", "s", "2026-01-04T00:00:00Z")], groups, label)[0].projectName).toBe("docs · fn");
+    expect(resolveWorkspaceSessionSummaries(groups, label).map(item => item.projectName)).toEqual(["docs · pc", "docs · fn"]);
+  });
+
 });

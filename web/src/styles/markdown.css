@@ -49,7 +49,7 @@
 .markdown-viewer .katex-error-badge {
   display: inline-block;
   margin-right: 0.45em;
-  color: var(--status-bad);
+  color: var(--status-bad-text);
   font-size: 0.78em;
   font-weight: 600;
   line-height: 1.4;

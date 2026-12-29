@@ -16,6 +16,12 @@ const TONE_COLOR: Record<string, string> = {
   syncing: "var(--accent-color)",
   conflict: "var(--status-bad)",
 };
+const TONE_TEXT_COLOR: Record<string, string> = {
+  online: "var(--text-secondary, #888)",
+  local: "var(--status-warn-text)",
+  syncing: "var(--accent-color)",
+  conflict: "var(--status-bad-text)",
+};
 
 const STACK_STYLE: React.CSSProperties = {
   position: "fixed",
@@ -80,10 +86,11 @@ export function ControlModeNotices({ control }: { control: ControlSyncValue }) {
 
   if (reminder) {
     const color = TONE_COLOR.conflict;
+    const textColor = TONE_TEXT_COLOR.conflict;
     rows.push(
       <div key={`conflict:${reminder.id}`} style={{ ...ROW_STYLE, border: `1px solid color-mix(in srgb, ${color} 45%, transparent)` }}>
         <span aria-hidden style={DOT_STYLE(color)} />
-        <span style={{ color, minWidth: 0 }}>
+        <span style={{ color: textColor, minWidth: 0 }}>
           {t("controlMode.conflictReminder", { count: status?.conflict_count ?? 0 })}
         </span>
         <button

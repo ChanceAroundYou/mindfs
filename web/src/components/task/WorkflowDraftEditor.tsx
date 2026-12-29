@@ -6,7 +6,7 @@ import { panelButtonStyle, panelInputStyle, panelSurfaceStyle } from "../shell/P
 import { PromptEditor } from "../editor/PromptEditor";
 import { PlusIcon } from "../action/composerIcons";
 import { DeleteIcon, EditPencilIcon } from "./taskIcons";
-import { WorkflowCanvas } from "./WorkflowCanvas";
+import { WorkflowCanvas } from "./DeferredWorkflowCanvas";
 import { WorkflowAuthoringPanel } from "./WorkflowAuthoringPanel";
 import { WorkflowRunEditorView } from "./WorkflowRunEditorView";
 import type { WorkflowRunEditorTarget } from "./useWorkflowRunEditor";

@@ -1,3 +1,4 @@
+import { useAnchoredMenuPosition } from "../../hooks/useAnchoredMenuPosition";
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import type { AgentStatus } from "../../services/agents";
 import { useI18n } from "../../i18n/index";
@@ -69,10 +70,6 @@ export function useAgentSelector({
   const [restartingAgent, setRestartingAgent] = useState<string | null>(null);
   const [menuHorizontalOffset, setMenuHorizontalOffset] = useState(0);
   const [positionTick, setPositionTick] = useState(0);
-  const [viewportMenuPosition, setViewportMenuPosition] = useState<{
-    top: number;
-    left: number;
-  } | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const agentColumnRef = useRef<HTMLDivElement>(null);
@@ -155,7 +152,7 @@ export function useAgentSelector({
   }, [isOpen, onOpenChange]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || viewportMenu) return;
     const recompute = () => setPositionTick((t) => t + 1);
     window.visualViewport?.addEventListener("resize", recompute);
     window.addEventListener("resize", recompute);
@@ -163,7 +160,7 @@ export function useAgentSelector({
       window.visualViewport?.removeEventListener("resize", recompute);
       window.removeEventListener("resize", recompute);
     };
-  }, [isOpen]);
+  }, [isOpen, viewportMenu]);
 
   useEffect(() => {
     const handlePointerOutside = (e: PointerEvent) => {
@@ -193,34 +190,7 @@ export function useAgentSelector({
       return;
     }
 
-    if (viewportMenu) {
-      const anchor = dropdownRef.current?.getBoundingClientRect();
-      const menu = menuRef.current.getBoundingClientRect();
-      if (!anchor) return;
-      const viewport = window.visualViewport;
-      const viewportLeft = viewport?.offsetLeft ?? 0;
-      const viewportTop = viewport?.offsetTop ?? 0;
-      const viewportWidth = viewport?.width ?? window.innerWidth;
-      const viewportHeight = viewport?.height ?? window.innerHeight;
-      const margin = 8;
-      const maxLeft = viewportLeft + viewportWidth - menu.width - margin;
-      const left = Math.max(
-        viewportLeft + margin,
-        Math.min(anchor.right - menu.width, maxLeft),
-      );
-      const below = anchor.bottom + 8;
-      const above = anchor.top - menu.height - 8;
-      const top = menuPlacement === "bottom" && below + menu.height <= viewportTop + viewportHeight - margin
-        ? below
-        : Math.max(viewportTop + margin, above);
-      setViewportMenuPosition((current) =>
-        current && Math.abs(current.top - top) < 0.5 && Math.abs(current.left - left) < 0.5
-          ? current
-          : { top, left },
-      );
-      return;
-    }
-
+    if (viewportMenu) return;
     const viewport = window.visualViewport;
     const viewportLeft = viewport?.offsetLeft ?? 0;
     const viewportRight = viewportLeft + (viewport?.width ?? window.innerWidth);
@@ -253,36 +223,11 @@ export function useAgentSelector({
     serviceTierSectionExpanded,
   ]);
 
-  // 菜单尺寸会随异步内容变化（例如重试后 agent 错误清空、横幅卸载、模型列表
-  // 加载），这些变化不经过上面 deps 里的状态，光靠 deps 抓不到，固定定位会停在
-  // 按旧高度算出的 top 上，底边缩回上方、浮在半空。这里直接观察菜单尺寸，尺寸
-  // 一变就通过 positionTick 触发上面的重算。
-  const lastMenuSizeRef = useRef<{ width: number; height: number } | null>(null);
-  useEffect(() => {
-    if (!isOpen || !viewportMenu) {
-      lastMenuSizeRef.current = null;
-      return;
-    }
-    const menu = menuRef.current;
-    if (!menu || typeof ResizeObserver === "undefined") {
-      return;
-    }
-    const observer = new ResizeObserver(() => {
-      const rect = menu.getBoundingClientRect();
-      const last = lastMenuSizeRef.current;
-      if (
-        last &&
-        Math.abs(last.width - rect.width) < 0.5 &&
-        Math.abs(last.height - rect.height) < 0.5
-      ) {
-        return;
-      }
-      lastMenuSizeRef.current = { width: rect.width, height: rect.height };
-      setPositionTick((tick) => tick + 1);
-    });
-    observer.observe(menu);
-    return () => observer.disconnect();
-  }, [isOpen, viewportMenu]);
+  const { position: viewportMenuPosition, reset: resetViewportMenuPosition } = useAnchoredMenuPosition({
+    open: isOpen && viewportMenu, anchorRef: dropdownRef, menuRef,
+    prefer: menuPlacement === "bottom" ? "below" : "above",
+    deps: [submenuAgent, modelSectionExpanded, modeSectionExpanded, effortSectionExpanded, serviceTierSectionExpanded],
+  });
 
   const handleAgentSelect = useCallback(
     (newAgent: string, nextModel?: string, explicitModel = false) => {
@@ -454,7 +399,7 @@ export function useAgentSelector({
     setEffortSectionExpanded,
     setServiceTierSectionExpanded,
     setMenuHorizontalOffset,
-    setViewportMenuPosition,
+    resetViewportMenuPosition,
     defaultExpandOptions,
     agent,
     model,

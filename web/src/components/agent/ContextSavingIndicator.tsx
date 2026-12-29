@@ -1,8 +1,8 @@
 import React from "react";
-import { createPortal } from "react-dom";
+import { AgentStatusDialog } from "./AgentStatusDialog";
 import { useI18n } from "../../i18n/index";
 import { useContextSaving, type ContextSavingIndicatorProps } from "./useContextSaving";
-import { COMPOSER_CHIP_FONT_SIZE } from "../action/composerStyles";
+import { AgentStatusChip } from "./AgentStatusChip";
 import { formatTokenAmount, formatWindowAmount } from "./tokenAmount";
 import { formatContextWindowPercent } from "../session/sessionViewerFormat";
 
@@ -212,39 +212,8 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
       ? t("contextSaving.hygieneHintTitle", { tokens: hygieneTokens })
       : t("contextSaving.hygieneNoticeTitle", { tokens: hygieneTokens });
 
-  const modal = open && typeof document !== "undefined" ? createPortal(
-    <div
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) setOpen(false);
-      }}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 10050,
-        display: "grid",
-        placeItems: "center",
-        padding: "20px",
-        background: "rgba(15, 23, 42, 0.44)",
-        backdropFilter: "blur(5px)",
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="context-saving-title"
-        style={{
-          width: "min(440px, calc(100vw - 32px))",
-          maxHeight: "min(640px, calc(100vh - 40px))",
-          overflowY: "auto",
-          borderRadius: "16px",
-          border: "1px solid var(--panel-border)",
-          background: "var(--panel-bg)",
-          boxShadow: "0 24px 70px rgba(15, 23, 42, 0.28)",
-          padding: "20px",
-          boxSizing: "border-box",
-        }}
-      >
+  const modal = open ? (
+    <AgentStatusDialog titleId="context-saving-title" width={440} onClose={() => setOpen(false)} maxHeight={640}>
         <h2 id="context-saving-title" style={{ margin: 0, fontSize: "16px", lineHeight: 1.35, color: "var(--text-primary)" }}>
           {t("contextSaving.title")}
         </h2>
@@ -300,43 +269,36 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
             {hygiene.compact_error ? t("contextSaving.compactFailedDetail", { error: hygiene.compact_error }) : null}
           </div>
         ) : null}
-        {error ? <div style={{ marginTop: "10px", padding: "9px 11px", borderRadius: "9px", background: "rgba(220, 38, 38, 0.09)", color: "#dc2626", fontSize: "12px", overflowWrap: "anywhere" }}>{error}</div> : null}
+        {error ? <div style={{ marginTop: "10px", padding: "9px 11px", borderRadius: "9px", background: "rgba(220, 38, 38, 0.09)", color: "var(--status-bad-text)", fontSize: "12px", overflowWrap: "anywhere" }}>{error}</div> : null}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "18px" }}>
           {hygieneBand ? (
             <button
               type="button"
               onClick={() => void compact()}
               disabled={compactBusy}
-              style={{ height: "34px", padding: "0 14px", borderRadius: "9px", border: "1px solid rgba(180, 83, 9, 0.32)", background: "rgba(180, 83, 9, 0.1)", color: "#b45309", cursor: compactBusy ? "default" : "pointer", fontWeight: 650, opacity: compactBusy ? 0.6 : 1 }}
+              style={{ height: "34px", padding: "0 14px", borderRadius: "9px", border: "1px solid rgba(180, 83, 9, 0.32)", background: "rgba(180, 83, 9, 0.1)", color: "var(--status-warn-text)", cursor: compactBusy ? "default" : "pointer", fontWeight: 650, opacity: compactBusy ? 0.6 : 1 }}
             >
               {compactBusy ? t("contextSaving.compacting") : t("contextSaving.compactNow")}
             </button>
           ) : null}
           <button type="button" onClick={() => setOpen(false)} style={{ height: "34px", padding: "0 14px", borderRadius: "9px", border: "1px solid var(--panel-border)", background: "transparent", color: "var(--text-primary)", cursor: "pointer", fontWeight: 650 }}>{t("common.close")}</button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </AgentStatusDialog>
   ) : null;
 
   return (
     <>
-      <button
-        type="button"
+      <AgentStatusChip
+        tone={restricted || (projectStatus === "unknown" && !latest) ? "muted" : hygieneBand ? "warning" : "saving"} aria-expanded={open}
         onClick={handleOpen}
         title={chipTitle}
         aria-label={chipTitle}
         // 稳定契约：提示文字随语言变，端到端与无障碍都靠这两个属性认这个胶囊。
         data-testid="context-saving-chip"
         data-hygiene={hygiene?.state || "none"}
-        style={{ display: "inline-flex", alignItems: "center", height: "20px", padding: "0 8px", borderRadius: "999px", border: hygieneBand ? "1px solid rgba(180, 83, 9, 0.32)" : "1px solid rgba(15, 118, 110, 0.24)", background: hygieneBand ? "linear-gradient(rgba(180, 83, 9, 0.1), rgba(180, 83, 9, 0.1)), var(--mobile-overlay-bg)" : "linear-gradient(rgba(15, 118, 110, 0.09), rgba(15, 118, 110, 0.09)), var(--mobile-overlay-bg)", color: hygieneBand ? "#b45309" : "light-dark(#0f766e, #75bcb3)", fontSize: COMPOSER_CHIP_FONT_SIZE, fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap", cursor: "pointer",
-          ...(restricted || (projectStatus === "unknown" && !latest) ? {
-            background: "var(--mobile-overlay-bg)", border: "1px solid var(--border-color)", color: "var(--text-secondary)",
-          } : {}),
-        }}
-      >
+        >
         {chipLabel}
-      </button>
+      </AgentStatusChip>
       {modal}
     </>
   );

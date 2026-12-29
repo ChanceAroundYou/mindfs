@@ -12,7 +12,6 @@ import {  PluginInput  } from "../plugins/manager";
 import {  FileEntry  } from "../services/prefs/directorySort";
 import {  FilePayload  } from "../services/file";
 import {  UpdateState  } from "../services/update";
-import React, { useEffect, useState } from "react";
 
 export const CHILD_SESSION_PAGE_SIZE = 100;
 
@@ -263,21 +262,7 @@ export function managedRootsForIds(
   return Object.values(byKey || {}).filter((dir) => wanted.has(String((dir as any)?.id || "")));
 }
 
-export function useResponsive() {
-  const [isMobile, setIsMobile] = useState(false);
-  const [isTablet, setIsTablet] = useState(false);
-  useEffect(() => {
-    const checkSize = () => {
-      const width = window.innerWidth;
-      setIsMobile(width < 768);
-      setIsTablet(width >= 768 && width < 1024);
-    };
-    checkSize();
-    window.addEventListener("resize", checkSize);
-    return () => window.removeEventListener("resize", checkSize);
-  }, []);
-  return { isMobile, isTablet };
-}
+export { useResponsive } from "../hooks/useResponsive";
 
 export type AppProps = {
   onGoHome?: () => void;

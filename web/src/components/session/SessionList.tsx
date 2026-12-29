@@ -1,21 +1,19 @@
+import { searchLens } from "../common/iconPaths";
+import { olderSessionsStyle, sessionHeaderButton } from "./sessionListStyles";
+import { SessionListRow } from "./SessionListRow";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ViewHeader } from "../../layout/ViewHeader";
 import { FloatingScroll } from "../common/FloatingScroll";
 import { useI18n } from "../../i18n/index";
-import { unreadCompletedSubscribe, unreadKeyOfSession } from "../../shared/unreadCompleted";
-import { SessionCardMemo } from "./SessionCard";
+import { unreadCompletedSubscribe } from "../../shared/unreadCompleted";
 import { SESSION_ROW_GAP_PX, TOP_BADGE_LIFT_PX } from "./SessionCardTopBadges";
 import { ChevronLeftIcon, iconButtonStyle } from "./sessionCardHelpers";
 import {
   ArchiveHeaderButton,
   MAIN_SESSION_ICON_OFFSET,
-  SUB_SESSION_ICON_OFFSET,
-  ToggleRowButton,
   forkSessionDisplayName,
-  isSessionSyncing,
 } from "./sessionListShared";
 import type { SessionItem, SessionListProps, VisibleSessionRow } from "./sessionListTypes";
-import { TaskSessionGroupHeader } from "./TaskSessionGroupHeader";
 import { useSessionChildTree } from "./useSessionChildTree";
 
 export type {
@@ -136,24 +134,10 @@ export function SessionList({
                 aria-label={searchOpen ? t("sessionList.closeSearch") : t("sessionList.search")}
                 title={searchOpen ? t("sessionList.closeSearch") : t("sessionList.search")}
                 onClick={onSearchToggle}
-                style={{
-                  width: "34px",
-                  height: "34px",
-                  minWidth: "34px",
-                  border: "none",
-                  borderRadius: "8px",
-                  padding: 0,
-                  background: "transparent",
-                  color: searchOpen ? "var(--accent-color)" : "var(--text-secondary)",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                  transition: "all 0.15s ease",
-                }}
+                style={searchOpen ? { ...sessionHeaderButton, color: "var(--accent-color)" } : sessionHeaderButton}
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
-                  <path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5A6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5S14 7.01 14 9.5S11.99 14 9.5 14" />
+                  <path fill="currentColor" d={searchLens} />
                 </svg>
               </button>
             ) : null}
@@ -204,7 +188,7 @@ export function SessionList({
               />
             ) : (
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style={{ color: "var(--text-secondary)", flexShrink: 0 }}>
-                <path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5A6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5S14 7.01 14 9.5S11.99 14 9.5 14" />
+                <path fill="currentColor" d={searchLens} />
               </svg>
             )}
             <input
@@ -298,79 +282,20 @@ export function SessionList({
           // 行距不是审美值：它是下一行选中底色拓位的落点（见 SESSION_ROW_GAP_PX）。
           // 压回 2px 就会让拓位压进上一行的盒子，任务分组头悬停时出现「相互覆盖」。
           <div style={{ display: "flex", flexDirection: "column", gap: SESSION_ROW_GAP_PX }}>
-            {visibleSessions.map((row) => {
-              if (row.type === "task-group") {
-                return (
-                  <TaskSessionGroupHeader
-                    key={`task-group-${row.taskId}`}
-                    taskId={row.taskId}
-                    label={row.label}
-                    number={row.number}
-                    expanded={row.expanded}
-                    onToggle={() => childTree.toggleTaskGroup(row.taskId)}
-                    members={row.members}
-                    onPin={onPin}
-                    onArchive={onArchive}
-                    onDelete={onDelete}
-                  />
-                );
-              }
-              if (row.type === "child-toggle") {
-                const loading = !!loadingChildren[row.parent.key];
-                return (
-                  <ToggleRowButton
-                    key={`children-toggle-${row.parent.key}`}
-                    loading={loading}
-                    label={loading ? t("sessionList.loading") : t("sessionList.loadMoreChildren")}
-                    showExpandIcon={false}
-                    marginLeft={SUB_SESSION_ICON_OFFSET}
-                    marginBottom="2px"
-                    onClick={() => void handleChildLoadMore(row)}
-                  />
-                );
-              }
-              const session = row.session;
-              const childToggle = row.childToggle;
-              return (
-                <SessionCardMemo
-                  key={`${String((session as any)._nodeId || "")}::${session.key}`}
-                  session={session}
-                  sessionByKey={sessionByKey}
-                  nested={row.nested}
-                  stripNamePrefix={row.stripNamePrefix}
-                  selected={session.key === selectedKey}
-                  parentHighlighted={row.parentHighlighted || (!!selectedParentKey && session.key === selectedParentKey)}
-                  highlightQuery={searchResultsMode ? searchQuery : ""}
-                  syncing={isSessionSyncing(session, syncingSessionKeys)}
-                  childToggle={childToggle}
-                  onToggleChildTree={
-                    childToggle ? () => void childTree.cycleChild(session, childToggle) : undefined
-                  }
-                  onSelect={onSelect}
-                  onSync={onSync}
-                  onPin={onPin}
-                  onRename={onRename}
-                  onDelete={onDelete}
-                  onArchive={onArchive}
-                  unread={unreadKeys.has(unreadKeyOfSession(session))}
-                />
-              );
-            })}
+            {visibleSessions.map((row) => <SessionListRow
+              key={row.type === "task-group" ? `task-group-${row.taskId}` : row.type === "child-toggle" ? `children-toggle-${row.parent.key}` : `${String((row.session as any)._nodeId || "")}::${row.session.key}`}
+              row={row} sessionByKey={sessionByKey} unreadKeys={unreadKeys} selectedKey={selectedKey} selectedParentKey={selectedParentKey}
+              highlightQuery={searchResultsMode ? searchQuery : ""} syncingSessionKeys={syncingSessionKeys}
+              loadingChild={row.type === "child-toggle" && !!loadingChildren[row.parent.key]}
+              onToggleTask={childTree.toggleTaskGroup} onLoadChild={handleChildLoadMore}
+              onCycleChild={(item) => { if (item.childToggle) void childTree.cycleChild(item.session, item.childToggle); }}
+              onSelect={onSelect} onSync={onSync} onPin={onPin} onRename={onRename} onDelete={onDelete} onArchive={onArchive} />)}
             {hasMore ? (
               <button
                 type="button"
                 onClick={onLoadOlder}
                 disabled={loadingOlder}
-                style={{
-                  marginTop: "8px",
-                  border: "1px solid var(--border-color)",
-                  background: "transparent",
-                  color: "var(--text-secondary)",
-                  borderRadius: "8px",
-                  padding: "8px 10px",
-                  cursor: loadingOlder ? "default" : "pointer",
-                  fontSize: "12px",
-                }}
+                style={olderSessionsStyle(loadingOlder)}
               >
                 {loadingOlder ? t("sessionList.loading") : t("sessionList.loadMore")}
               </button>

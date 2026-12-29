@@ -1,3 +1,4 @@
+import { menuItemStyle } from "../../shared/styles";
 import { ChevronIcon } from "../common/ChevronIcon";
 import type { Dispatch, SetStateAction } from "react";
 import { useI18n } from "../../i18n/index";
@@ -28,20 +29,7 @@ export function DirectorySortMenu({
       <button
         type="button"
         onClick={() => setIsOpen((open) => !open)}
-        style={{
-          width: "100%",
-          border: "none",
-          background: "transparent",
-          color: "var(--text-primary)",
-          borderRadius: "8px",
-          padding: "8px 10px",
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-          textAlign: "left",
-          cursor: "pointer",
-          fontSize: "12px",
-        }}
+        style={menuItemStyle}
         aria-expanded={isOpen}
       >
         <span style={{ flex: 1 }}>{t("directory.currentSort")}</span>

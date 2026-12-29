@@ -14,9 +14,9 @@ const muted: CSSProperties = { fontSize: 12, color: "var(--text-secondary)" };
 const row: CSSProperties = { display: "flex", alignItems: "center", gap: 8, justifyContent: "space-between" };
 const actions: CSSProperties = { ...row, flexWrap: "wrap", justifyContent: "flex-end", marginTop: 12 };
 const tones: Record<MaintenanceStatus["tone"], string> = {
-  bad: "var(--status-bad, #dc2626)",
-  warn: "var(--status-warn, #b45309)",
-  ok: "var(--status-good, #15803d)",
+  bad: "var(--status-bad-text)",
+  warn: "var(--status-warn-text)",
+  ok: "var(--status-ok-text)",
 };
 
 function Action({ kind, children, disabled, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & {

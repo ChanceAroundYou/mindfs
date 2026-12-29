@@ -1,7 +1,7 @@
 import { ChevronIcon } from "./ChevronIcon";
 import React from "react";
 import { createPortal } from "react-dom";
-import { hexToRgba } from "../action/composerStyles";
+import { hexToRgba } from "../../shared/hexToRgba";
 import { useSelect, type SelectOption, type SelectProps } from "./useSelect";
 
 /**
@@ -99,11 +99,11 @@ export function Select<T extends string = string>({
         borderRadius: "12px",
         boxShadow: "0 8px 32px rgba(0,0,0,0.15)",
         zIndex: 10100,
-        minWidth: Math.max(120, dropdownRef.current?.offsetWidth || 0),
-        maxWidth: "calc(100vw - 16px)",
+        minWidth: Math.min(pos?.maxWidth ?? Infinity, Math.max(120, dropdownRef.current?.offsetWidth || 0)),
+        maxWidth: pos?.maxWidth ?? "calc(100vw - 16px)",
         boxSizing: "border-box",
         padding: "4px 0",
-        maxHeight: "min(320px, calc(100vh - 32px))",
+        maxHeight: Math.min(320, pos?.maxHeight ?? 320),
         overflowY: "auto",
       }}
     >
@@ -127,9 +127,9 @@ export function Select<T extends string = string>({
               padding: size === "panel" ? "7px 12px" : "9px 12px",
               border: "none",
               background: index === highlight
-                ? hexToRgba(accentHex, 0.08)
+                ? hexToRgba(accentHex, 0.08, "37, 99, 235")
                 : isSelected
-                  ? hexToRgba(accentHex, 0.05)
+                  ? hexToRgba(accentHex, 0.05, "37, 99, 235")
                   : "transparent",
               color: isSelected ? accentHex : "var(--text-primary)",
               fontSize: "12px",

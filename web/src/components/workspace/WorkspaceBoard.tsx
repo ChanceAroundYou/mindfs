@@ -99,7 +99,7 @@ function WorkspaceSessionRow({ session, color, onOpenSession }: {
       style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0, padding: "9px 8px",
         cursor: "pointer", textAlign: "left", border: 0, borderRadius: 6, minHeight: 40,
         background: "color-mix(in srgb, var(--text-secondary) 7%, transparent)", color: "var(--text-color)" }}>
-      <ModeIcon type="chat" size={16} color={awaiting ? "var(--status-warn)" : "var(--accent-color)"} style={{ flexShrink: 0 }} />
+      <ModeIcon type="chat" size={16} color={awaiting ? "var(--status-warn-text)" : "var(--accent-color)"} style={{ flexShrink: 0 }} />
       <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500, lineHeight: "19px",
         whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{session.sessionTitle}</span>
       <span style={{ maxWidth: "30%", fontSize: 11, fontWeight: 650, color: workspaceProjectColor(color),

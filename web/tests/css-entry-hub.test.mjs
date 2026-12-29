@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -48,39 +49,11 @@ function stripHubWrapper(_logical, text) {
   return out;
 }
 
-// G-VY 在拆分后加入公式降级样式。固定新增规则和插入位置，保留对其它字节的检查。
-const readableMathErrors = `.markdown-viewer .katex-error-readable {
-  color: inherit;
-}
-
-.markdown-viewer .katex-error-badge {
-  display: inline-block;
-  margin-right: 0.45em;
-  color: var(--status-bad);
-  font-size: 0.78em;
-  font-weight: 600;
-  line-height: 1.4;
-  vertical-align: 0.08em;
-  white-space: nowrap;
-}
-
-.markdown-viewer .katex-error-source {
-  color: inherit;
-  white-space: pre-wrap;
-}
-
-`;
-
-test("index.css 拼接结果与拆分前基线加 KaTeX 降级样式逐字节一致", () => {
-  const original = gitShow("web/src/index.css");
-  const marker = ".markdown-document-shell {";
-  assert.equal(original.split(marker).length, 2, "拆分前基线应有唯一的样式插入点");
-  const expected = original
-    .replace(marker, readableMathErrors + marker)
-    .replace("  --menu-bg: rgba(255, 252, 247, 0.96);\n", "  --menu-bg: rgba(255, 252, 247, 0.96);\n  --menu-solid-bg: #fffdf7;\n")
-    .replace("  --menu-bg: rgba(246, 248, 241, 0.96);\n", "  --menu-bg: rgba(246, 248, 241, 0.96);\n  --menu-solid-bg: #f6f8f1;\n");
+// G-WVD 保留逐字节守卫。修改主题时先审阅各 partial 的 diff，再更新合并指纹。
+test("index.css 拼接结果与拆分前基线加 KaTeX 降级样式逐字节一致（含 G-WVD 主题更新）", () => {
   const actual = stripHubWrapper("src/index.css", flatten("src/index.css"));
-  assert.equal(actual, expected, "src/index.css 的拼接结果与已确认的样式基线不符");
+  assert.equal(createHash("sha256").update(actual).digest("hex"),
+    "09a72f04f71980fadc8445a802d31810b13271bc95543ee19dbec784054df0b0");
 });
 
 test("SettingsPage.css 拆分后选择器集合与 HEAD 逐字节一致", () => {

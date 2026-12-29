@@ -1,3 +1,5 @@
+import { TaskComposerAttachments, handleTaskComposerPaste } from "./TaskComposerAttachments";
+import { TaskComposerControls } from "./TaskComposerControls";
 import { useRef, useState } from "react";
 import type React from "react";
 import { useI18n } from "../../i18n/index";
@@ -10,12 +12,8 @@ import { useComposerCandidates } from "../../hooks/useComposerCandidates";
 import { TaskInlineCandidateMenu } from "../app/TaskInlineCandidateMenu";
 import type { TokenEditorHandle } from "../editor/TokenEditor";
 import type { ActiveToken } from "../editor/tokenEditorUtils";
-import { getClipboardImageFiles } from "../editor/pasteSupport";
 import { useCandidateKeyboard } from "../editor/useCandidateKeyboard";
 import { PromptEditor } from "../editor/PromptEditor";
-import { ComposerAttachmentStrip } from "../editor/ComposerAttachmentStrip";
-import { WorkflowSelector } from "./WorkflowSelector";
-import { AgentSelector } from "../agent/AgentSelector";
 import type { AgentStatus } from "../../shared/agentTypes";
 
 export type TaskMessageInputProps = {
@@ -146,13 +144,7 @@ export function TaskMessageInput({
     applyCandidate,
   });
 
-  const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
-    if (sending || !onAttachFiles) return;
-    const imageFiles = getClipboardImageFiles(event);
-    if (imageFiles.length === 0) return;
-    event.preventDefault();
-    onAttachFiles(imageFiles);
-  };
+  const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => handleTaskComposerPaste(event, sending, onAttachFiles);
 
   // 发送入口从编辑器读最新文本：输入后立刻回车时，父层 body 可能还没回流。
   const handleSend = async (text: string) => {
@@ -204,60 +196,27 @@ export function TaskMessageInput({
           sendTestId="task-message-send"
           sendLabel={sending ? t("task.message.sending") : t("task.message.send")}
           extraControls={(
-            <>
-              {agents && agents.length > 0 && onAgentChange ? (
-                <AgentSelector
-                  agent={agent || DEFAULT_TASK_AGENT}
-                  model={model}
-                  mode={mode}
-                  effort={effort}
-                  longContext={longContext}
-                  fastService={fastService}
-                  agents={agents}
-                  onAgentChange={(next, nextModel) => onAgentChange(next, nextModel)}
-                  onModeChange={onModeChange}
-                  onEffortChange={onEffortChange}
-                  onLongContextChange={onLongContextChange}
-                  onFastServiceChange={onFastServiceChange}
-                  compact
-                  allowDefaultModel
-                  menuPlacement="top"
-                  viewportMenu
-                />
-              ) : null}
-              <WorkflowSelector
-                choice={choice}
-                versionId={versionId}
-                onChange={onWorkflowChange}
-              />
-            </>
+            <TaskComposerControls
+              agents={agents} agent={agent} model={model} mode={mode} effort={effort} longContext={longContext} fastService={fastService}
+              onAgentChange={onAgentChange} onModeChange={onModeChange} onEffortChange={onEffortChange}
+              onLongContextChange={onLongContextChange} onFastServiceChange={onFastServiceChange}
+              choice={choice} versionId={versionId} onWorkflowChange={onWorkflowChange} menuPlacement="top"
+            />
           )}
           extraControlsExtraInset={agents && agents.length > 0 ? 34 : 0}
         />
       </div>
 
-      {onAttachFiles ? (
-        <input
-          ref={fileInputRef}
-          data-testid="task-message-attachment-input"
-          type="file"
-          multiple
-          style={{ display: "none" }}
-          onChange={(event) => {
-            const files = Array.from(event.target.files || []);
-            if (files.length > 0) onAttachFiles(files);
-            event.currentTarget.value = "";
-          }}
-        />
-      ) : null}
-
-      {attachments.length > 0 && <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>{locale === "zh-CN" ? "附件仅保留在当前页面，刷新后需重新添加" : "Attachments are kept on this page only; add them again after refreshing."}</div>}
-      <ComposerAttachmentStrip
-        attachments={attachments}
-        uploadProgress={uploadProgress}
-        disabled={sending}
-        onRemove={(id) => onRemoveAttachment?.(id)}
-        onCancelUpload={onCancelUpload}
+      <TaskComposerAttachments
+        attachments={attachments} uploadProgress={uploadProgress} disabled={sending}
+        onRemove={(id) => onRemoveAttachment?.(id)} onCancelUpload={onCancelUpload} inputRef={fileInputRef}
+        inputTestId="task-message-attachment-input"
+        onChange={onAttachFiles ? (event) => {
+          const files = Array.from(event.target.files || []);
+          if (files.length > 0) onAttachFiles(files);
+          event.currentTarget.value = "";
+        } : undefined}
+        notice={<div style={{ fontSize: 11, color: "var(--text-secondary)" }}>{locale === "zh-CN" ? "附件仅保留在当前页面，刷新后需重新添加" : "Attachments are kept on this page only; add them again after refreshing."}</div>}
       />
 
       {error && (

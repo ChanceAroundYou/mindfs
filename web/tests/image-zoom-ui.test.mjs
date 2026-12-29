@@ -55,10 +55,12 @@ test("image surfaces: inline pinch zoom in the file viewer, lightbox for chat im
 
   // 灯箱：modal dialog + portal，Escape 关闭、锁 body 滚动、关闭后还焦点。
   assert.match(overlay, /createPortal\(/);
-  assert.match(overlay, /node\.showModal\(\)/);
+  assert.match(overlay, /usePreviewDialog\(dialog\)/);
+  const hook = read("../src/hooks/usePreviewDialog.ts");
+  assert.match(hook, /node\.showModal\(\)/);
   assert.match(overlay, /onCancel=\{\(event\) => \{ event\.preventDefault\(\); onClose\(\); \}\}/);
-  assert.match(overlay, /document\.body\.style\.overflow = "hidden"/);
-  assert.match(overlay, /previousFocus instanceof HTMLElement\) previousFocus\.focus\(\)/);
+  assert.match(hook, /document\.body\.style\.overflow = "hidden"/);
+  assert.match(hook, /previousFocus instanceof HTMLElement\) previousFocus\.focus\(\)/);
   assert.match(overlay, /ResizeObserver/);
 });
 

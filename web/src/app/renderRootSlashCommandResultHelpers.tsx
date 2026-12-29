@@ -1,4 +1,6 @@
+import { copyActionStyle } from "../shared/styles";
 import type { Dispatch, RefObject, SetStateAction } from "react";
+import { CopyIcon } from "../components/common/ActionIcons";
 
 // 从 App.tsx 抽出的纯函数（机械搬移，函数体逐字未改）。
 import { reportError } from "../services/net/error";
@@ -133,19 +135,7 @@ export function renderRootSlashCommandResult(params: RenderRootSlashCommandResul
                           );
                         });
                     }}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: "22px",
-                      height: "22px",
-                      border: "none",
-                      background: "transparent",
-                      color: "var(--text-secondary)",
-                      borderRadius: "6px",
-                      padding: 0,
-                      cursor: "pointer",
-                    }}
+                    style={copyActionStyle}
                     aria-label={loginCodeCopied ? t("session.codeCopied") : t("session.copyCode")}
                     title={loginCodeCopied ? t("session.copied") : t("session.copyCode")}
                   >
@@ -157,22 +147,7 @@ export function renderRootSlashCommandResult(params: RenderRootSlashCommandResul
                         ✓
                       </span>
                     ) : (
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        aria-hidden="true"
-                      >
-                        <path
-                          fill="currentColor"
-                          d="M20 2H10c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2m0 12H10V4h10z"
-                        />
-                        <path
-                          fill="currentColor"
-                          d="M14 20H4V10h2V8H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2v-2h-2z"
-                        />
-                      </svg>
+                      <CopyIcon size={14} />
                     )}
                   </button>
                 </div>

@@ -21,7 +21,7 @@ function statusColor(status: string): string {
       return "var(--success-color, #10b981)";
     case "rejected":
     case "failed":
-      return "var(--danger-color, #ef4444)";
+      return "var(--status-bad-text)";
     default:
       return "var(--text-secondary)";
   }
@@ -32,7 +32,7 @@ function completionColor(status: string): string {
     case "completed":
       return "var(--success-color, #10b981)";
     case "blocked":
-      return "var(--danger-color, #ef4444)";
+      return "var(--status-bad-text)";
     default:
       return "var(--text-secondary)";
   }
@@ -101,7 +101,7 @@ export function SupervisionEntryList({ rows }: { rows: SupervisionRow[] }) {
               <span style={{ color: statusColor(row.status) }}>{statusKey ? t(statusKey) : row.status}</span>
             </div>
             {row.error ? (
-              <div style={{ fontSize: "11px", color: "var(--danger-color, #ef4444)" }}>{row.error}</div>
+              <div style={{ fontSize: "11px", color: "var(--status-bad-text)" }}>{row.error}</div>
             ) : null}
           </div>
         );

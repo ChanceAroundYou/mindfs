@@ -38,7 +38,7 @@ assert.match(panelShell, /zIndex: 90/, "PanelShell must pin one z-index for all 
 assert.match(inlinePanel, /<PromptEditor/, "the create-task panel renders the shared PromptEditor");
 assert.doesNotMatch(inlinePanel, /<StageEditor\b/, "the create-task panel must not render a StageEditor");
 assert.doesNotMatch(inlinePanel, /<StageOptionsBar\b/, "stage options are gone");
-assert.match(inlinePanel, /<AgentSelector\b/, "the create panel reuses the in-task agent selector");
+assert.match(inlinePanel, /<TaskComposerControls\b/, "the create panel reuses the in-task agent selector");
 for (const key of ["agentOverride", "modelOverride", "effortOverride", "start_immediately", "defaultTaskFlowStages"]) {
   assert.doesNotMatch(inlinePanel, new RegExp(key), `the create panel must not carry ${key}`);
 }
@@ -53,7 +53,7 @@ assert.match(
   /onAttach=\{\(\) => taskInlineAttachmentInputRef\.current\?\.click\(\)\}/,
   "the create-task panel must pass onAttach so PromptEditor renders the add-attachment button",
 );
-assert.match(inlinePanel, /ref=\{taskInlineAttachmentInputRef\}\s*type="file"/, "the hidden file input the + button clicks must exist in the create-task panel");
+assert.match(inlinePanel, /inputRef=\{taskInlineAttachmentInputRef\} onChange=\{handleTaskInlineAttachmentChange\}/, "the hidden file input the + button clicks must exist in the create-task panel");
 
 // 4) 建任务只发一条消息 + 可选 worktree，不再解析阶段/覆盖。
 const taskComposer = read("src/app/useTaskComposer.ts");

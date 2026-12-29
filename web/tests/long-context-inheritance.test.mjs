@@ -172,7 +172,7 @@ const inlinePanelSrc = fs.readFileSync(path.join(root, "src/components/app/TaskI
 assert.doesNotMatch(inlinePanelSrc, /<StageEditor\b/, "阶段编辑器已删除，新建任务面板不得再渲染它");
 assert.match(
   inlinePanelSrc,
-  /<AgentSelector\b/,
+  /<TaskComposerControls\b/,
   "新建任务面板复用任务详情输入框的 AgentSelector，首条留言可显式选 Agent",
 );
 

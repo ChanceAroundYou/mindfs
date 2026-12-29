@@ -1,3 +1,4 @@
+import { mergeRestoredSelection } from "./mergeRestoredSelection";
 import type { SessionWindow } from "../shared/sessionTypes";
 import { sessionHistoryBlocks } from "./sessionHistoryBlocks";
 import { sessionActivity } from "../shared/streamActivity";
@@ -355,21 +356,9 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
       loadedSessionRef.current[cacheKey] = true;
       clearSessionStale(rootID, sessionKey);
       delete sessionLoadFailureRef.current[cacheKey];
-      setSelectedSession((prev) => {
-        const prevKey = prev?.key || prev?.session_key;
-        const prevRoot =
-          (prev?.root_id as string | undefined) || currentRootIdRef.current;
-        if (!prev || prevKey !== sessionKey || prevRoot !== rootID) {
-          return prev;
-        }
-        return toSessionItem(rootID, {
-          ...(prev as any),
-          ...(restored as any),
-          key: sessionKey,
-          session_key: sessionKey,
-          root_id: rootID,
-        });
-      });
+      setSelectedSession((prev) => mergeRestoredSelection(
+        prev, currentRootIdRef.current, rootID, sessionKey, restored, toSessionItem, nodeID,
+      ));
       if (boundSessionByRootRef.current[scopedRootKey(rootID)] === sessionKey) {
         setDrawerSessionForRoot(rootID, restored);
       }

@@ -21,8 +21,8 @@
   font-variant-numeric: tabular-nums;
 }
 .pr-managed [data-status="running"] { color: var(--plan-ink); }
-.pr-managed [data-status="success"] { color: var(--status-ok); }
-.pr-managed [data-status="waiting"] { color: var(--status-warn); }
+.pr-managed [data-status="success"] { color: var(--status-ok-text); }
+.pr-managed [data-status="waiting"] { color: var(--status-warn-text); }
 .pr-managed:not([open]) .pr-managed-summary[data-status] .pr-managed-summary-count,
 .pr-managed[open] > summary .pr-managed-summary-status {
   display: none;

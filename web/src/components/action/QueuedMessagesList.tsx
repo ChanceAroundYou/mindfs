@@ -41,7 +41,7 @@ function QueueHint({ item, unavailable, sessionAgent }: {
           panel.style.bottom = above ? window.innerHeight - rect.top + 4 + "px" : "auto";
         }}
         style={{ display: "grid", placeItems: "center", width: 28, height: 28, padding: 0, border: 0,
-          background: "transparent", cursor: "pointer", color: warning ? "var(--status-warn)" : "var(--text-secondary)" }}>
+          background: "transparent", cursor: "pointer", color: warning ? "var(--status-warn-text)" : "var(--text-secondary)" }}>
         <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
           <circle cx="10" cy="10" r="8" />
           <path d="M10 5.8v5" strokeLinecap="round" />

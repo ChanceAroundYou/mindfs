@@ -1,4 +1,5 @@
 import React from "react";
+import { EditIcon, TrashIcon } from "../common/ActionIcons";
 import { useI18n } from "../../i18n/index";
 import { renderToolIcon } from "../stream/toolCallIcons";
 import { LocalPanel } from "./ProjectAddPopover";
@@ -10,20 +11,14 @@ export function FileMenuIcon({ action }: { action: "download" | "edit" | "delete
   if (action === "edit") {
     icon = renderToolIcon("edit");
   } else if (action === "delete") {
-    icon = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <polyline points="3 6 5 6 21 6" />
-      <path d="M19 6l-1 14H6L5 6" />
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
-      <path d="M9 6V4h6v2" />
-    </svg>;
+    icon = <TrashIcon size={14} style={{ flexShrink: 0 }} />;
   } else if (action === "download") {
     icon = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path fill="currentColor" d="M16.59 9H15V4c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v5H7.41c-.89 0-1.34 1.08-.71 1.71l4.59 4.59c.39.39 1.02.39 1.41 0l4.59-4.59c.63-.63.19-1.71-.7-1.71M5 19c0 .55.45 1 1 1h12c.55 0 1-.45 1-1s-.45-1-1-1H6c-.55 0-1 .45-1 1" />
     </svg>;
   } else {
     icon = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {action === "rename" ? <><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></> : <><path d="M20 10V7a2 2 0 0 0-2-2h-6l-2-2H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7" /><path d="M14 16h8m-3-3 3 3-3 3" /></>}
+      {action === "rename" ? <EditIcon size={14} /> : <><path d="M20 10V7a2 2 0 0 0-2-2h-6l-2-2H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7" /><path d="M14 16h8m-3-3 3 3-3 3" /></>}
     </svg>;
   }
   return <span aria-hidden="true" style={{ width: 18, height: 18, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{icon}</span>;

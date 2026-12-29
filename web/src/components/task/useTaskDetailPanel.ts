@@ -1,3 +1,4 @@
+import { finishWorktreeMessage } from "../../shared/finishWorktreeMessage";
 import { useEffect, useRef, useState } from "react";
 import { confirmDialog } from "../../services/dialog";
 import {
@@ -129,20 +130,8 @@ export function useTaskDetailPanel({
       if (res.detail) {
         apply(res.detail);
       }
-      // plan 是服务端对「这次为什么走这条路」的只读判定。机械清场做不了时
-      // （worktree 有没提交的活 / 合并会冲突）把理由说清楚 —— 否则用户看到
-      // 「又跑起 agent 了」只会以为收尾卡住了。
-      const planReason = res.plan?.reason?.trim();
-      const planFiles = Array.isArray(res.plan?.files) ? (res.plan!.files.filter(Boolean) as string[]) : [];
-      const planLine = planReason
-        ? planFiles.length > 0
-          ? `${t("task.finishWorktreePlanFiles", { files: planFiles.join(", ") })} — ${planReason}`
-          : planReason
-        : "";
-      const message = res.action === "session_running"
-        ? t("task.finishWorktreeSessionRunning")
-        : (planLine ? `${t("task.finishWorktreeStarted")} — ${planLine}` : t("task.finishWorktreeStarted"));
-      reportError("file.write_failed", message, { severity: "info", recoverable: false });
+      const message = finishWorktreeMessage(res, t);
+      if (message) reportError("file.write_failed", message, { severity: "info", recoverable: false });
     } catch (error) { fail(error); } finally { setSaving(false); }
   };
 

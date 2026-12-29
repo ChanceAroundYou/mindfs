@@ -6,7 +6,7 @@ export function workspaceProjectColor(color?: string | null) {
   return color ? `color-mix(in srgb, ${color} 72%, var(--text-color))` : "var(--text-secondary)";
 }
 
-const tones = { enabled: "var(--status-ok)", none: "var(--text-secondary)", finished: "var(--accent-color)" };
+const tones = { enabled: "var(--status-ok-text)", none: "var(--text-secondary)", finished: "var(--accent-color)" };
 
 export function TaskWorktreeIcon({ state, label }: { state: WorktreeTagState; label: string }) {
   return (

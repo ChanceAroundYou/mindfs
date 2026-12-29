@@ -339,7 +339,7 @@
   color: var(--text-secondary);
 }
 .pr-head p[role="alert"] {
-  color: var(--danger-color, #c65347);
+  color: var(--status-bad-text);
 }
 .pr-older {
   align-self: center;

@@ -24,6 +24,7 @@ const RECENT_VISITS_LIMIT = 8;
 export function resolveWorkspaceRecentSessions(
   visits: WorkspaceRecentVisit[],
   groups: MultiProjectSessionGroup[],
+  getProjectLabel?: (rootId: string, nodeId: string) => string,
 ): WorkspaceRecentSession[] {
   const available = new Map<string, { projectName: string; session: SessionItem }>();
   for (const group of groups) {
@@ -32,7 +33,7 @@ export function resolveWorkspaceRecentSessions(
       const nodeId = String(group._nodeId || session._nodeId || "").trim();
       if (!sessionKey || !nodeId) continue;
       available.set(workspaceVisitKey({ rootId: group.rootId, nodeId, sessionKey }), {
-        projectName: group.rootName || group.rootId,
+        projectName: getProjectLabel?.(group.rootId, nodeId) || group.rootName || group.rootId,
         session,
       });
     }
@@ -48,7 +49,7 @@ export function resolveWorkspaceRecentSessions(
   });
 }
 
-export function resolveWorkspaceSessionSummaries(groups: MultiProjectSessionGroup[]): WorkspaceSessionSummary[] {
+export function resolveWorkspaceSessionSummaries(groups: MultiProjectSessionGroup[], getProjectLabel?: (rootId: string, nodeId: string) => string): WorkspaceSessionSummary[] {
   const result: WorkspaceSessionSummary[] = [];
   for (const group of groups) {
     const nodeId = String(group._nodeId || "").trim();
@@ -64,7 +65,7 @@ export function resolveWorkspaceSessionSummaries(groups: MultiProjectSessionGrou
       result.push({
         rootId: group.rootId,
         nodeId,
-        projectName: group.rootName || group.rootId,
+        projectName: getProjectLabel?.(group.rootId, nodeId) || group.rootName || group.rootId,
         sessionKey,
         sessionTitle: String(session.title || session.name || session.key || session.session_key),
         state,
@@ -117,10 +118,10 @@ export function useAppWorkspaceBoardComposition({
     try { window.localStorage.setItem(recentStorageKey, JSON.stringify(next)); } catch {}
   }, [recentStorageKey]);
   const recentSessions = useMemo(
-    () => resolveWorkspaceRecentSessions(recentVisits, groupsWithPresence),
-    [recentVisits, groupsWithPresence],
+    () => resolveWorkspaceRecentSessions(recentVisits, groupsWithPresence, getProjectLabel),
+    [recentVisits, groupsWithPresence, getProjectLabel],
   );
-  const activeSessions = useMemo(() => resolveWorkspaceSessionSummaries(groupsWithPresence), [groupsWithPresence]);
+  const activeSessions = useMemo(() => resolveWorkspaceSessionSummaries(groupsWithPresence, getProjectLabel), [groupsWithPresence, getProjectLabel]);
   useEffect(() => {
     const sessionKey = String(selectedSession?.key || selectedSession?.session_key || "").trim();
     if (!sessionKey) return;

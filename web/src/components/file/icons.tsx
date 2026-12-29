@@ -1,4 +1,6 @@
+import { documentOutline, foldedPage, syncArrows } from "../common/iconPaths";
 import { ChevronIcon } from "../common/ChevronIcon";
+import { TrashIcon as SharedTrashIcon } from "../common/ActionIcons";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import { useWebPushMenu } from "./useWebPushMenu";
@@ -157,7 +159,7 @@ export function RefreshIcon({ size = 13, spinning = false }: { size?: number; sp
     >
       <path
         fill="currentColor"
-        d="M19.91 15.51h-4.53a1 1 0 0 0 0 2h2.4A8 8 0 0 1 4 12a1 1 0 0 0-2 0a10 10 0 0 0 16.88 7.23V21a1 1 0 0 0 2 0v-4.5a1 1 0 0 0-.97-.99M12 2a10 10 0 0 0-6.88 2.77V3a1 1 0 0 0-2 0v4.5a1 1 0 0 0 1 1h4.5a1 1 0 0 0 0-2h-2.4A8 8 0 0 1 20 12a1 1 0 0 0 2 0A10 10 0 0 0 12 2"
+        d={syncArrows}
       />
     </svg>
   );
@@ -209,7 +211,7 @@ export const getFileIcon = (filename: string) => {
   if (['md', 'txt'].includes(ext!)) {
     return (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.6 }}>
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
+        <path d={documentOutline}/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
       </svg>
     );
   }
@@ -223,7 +225,7 @@ export const getFileIcon = (filename: string) => {
 
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.5 }}>
-      <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>
+      <path d={foldedPage}/><polyline points="13 2 13 9 20 9"/>
     </svg>
   );
 };
@@ -260,14 +262,6 @@ export function AgentInstallIcon() {
 }
 
 export function TrashIcon({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3 6h18" />
-      <path d="M8 6V4h8v2" />
-      <path d="M19 6l-1 14H6L5 6" />
-      <path d="M10 11v5" />
-      <path d="M14 11v5" />
-    </svg>
-  );
+  return <SharedTrashIcon size={size} />;
 }
 

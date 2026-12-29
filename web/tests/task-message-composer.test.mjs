@@ -63,7 +63,7 @@ test("TaskMessageInput keeps the workflow selector and attachments inside the ed
   const input = read("components/task/TaskMessageInput.tsx");
   assert.match(input, /extraControls=\{/);
   assert.match(input, /onAttach=\{onAttachFiles \? \(\) => fileInputRef\.current\?\.click\(\) : undefined\}/);
-  assert.match(input, /<ComposerAttachmentStrip/);
+  assert.match(input, /<TaskComposerAttachments/);
   // 发送守卫在共享纯逻辑里：空正文、未指定 workflow 版本、发送中都不许发。
   assert.match(input, /canSendTaskMessage\(\{/);
 });
@@ -86,7 +86,7 @@ test("ConversationView sends attachments through the message sender", () => {
 
 test("the same attachment strip is used by the new-task panel", () => {
   const panel = read("components/app/TaskInlineEditPanel.tsx");
-  assert.match(panel, /<ComposerAttachmentStrip/);
+  assert.match(panel, /<TaskComposerAttachments/);
   // 不再各自写一份 54px 缩略图/胶囊标记。
   assert.doesNotMatch(panel, /width:\s*"54px"/);
   assert.match(panel, /uploadFiles|handleTaskInlineAttachmentChange/);

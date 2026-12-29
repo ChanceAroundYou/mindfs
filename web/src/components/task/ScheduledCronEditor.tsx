@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { TrashIcon } from "../common/ActionIcons";
 import { useI18n, type MessageKey } from "../../i18n/index";
+import { RunNowIcon as SharedRunNowIcon } from "./taskIcons";
 
 // cron 字段的解析/校验、CronEditor 以及行内图标按钮，
 // 从 ScheduledAgentTaskDialog 抽出（fieldStyle 为宿主与编辑器共享）。
@@ -132,45 +134,11 @@ export function StopIcon() {
 }
 
 export function RunNowIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      <path d="M0 0h24v24H0z" fill="none" />
-      <path
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        d="M20.409 9.353a2.998 2.998 0 0 1 0 5.294L7.597 21.614C5.534 22.737 3 21.277 3 18.968V5.033c0-2.31 2.534-3.769 4.597-2.648z"
-      />
-    </svg>
-  );
+  return <SharedRunNowIcon />;
 }
 
 export function DeleteIcon() {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <polyline points="3 6 5 6 21 6" />
-      <path d="M19 6l-1 14H6L5 6" />
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
-      <path d="M9 6V4h6v2" />
-    </svg>
-  );
+  return <TrashIcon size={13} />;
 }
 
 export function CronEditor({

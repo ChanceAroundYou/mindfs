@@ -36,6 +36,17 @@ function worker(version: string, stores: Map<string, Map<string, unknown>>, fail
 }
 
 describe("login entry split", () => {
+  it("caches deferred editors with the workspace including canvas CSS but not optional languages", () => {
+    const assets = listWorkspaceBundleAssets({
+      "App.js": { fileName: "App.js", type: "chunk", facadeModuleId: "/src/App.tsx" },
+      "edit.js": { fileName: "edit.js", type: "chunk", moduleIds: ["/src/components/editor/CodeTextEditor.tsx"], imports: ["shared.js"] },
+      "flow.js": { fileName: "flow.js", type: "chunk", moduleIds: ["/src/components/task/WorkflowCanvas.tsx"], viteMetadata: {importedCss: new Set(["flow.css"])} },
+      "flow.css": { fileName: "flow.css", type: "asset" },
+      "shared.js": { fileName: "shared.js", type: "chunk" },
+      "lang.js": { fileName: "lang.js", type: "chunk" },
+    });
+    expect(assets).toEqual(["./App.js", "./edit.js", "./flow.css", "./flow.js", "./shared.js"]);
+  });
   it("loads the workspace only when AuthGate renders its children", () => {
     const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
     const gate = readFileSync(new URL("../src/components/account/AuthGate.tsx", import.meta.url), "utf8");

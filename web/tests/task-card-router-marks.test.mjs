@@ -106,14 +106,14 @@ test("最新提醒沿用类型胶囊 + 正文，按 severity 着色并可回退 
   assert.ok(warning.includes("复核不可用，先把结果交回给你"), "正文上卡");
   assert.ok(warning.includes(pill), "复用提醒类型胶囊");
   assert.ok(warning.includes('data-severity="warning"'));
-  assert.ok(warning.includes("var(--status-warn)"), "warning 用全局告警色");
+  assert.ok(warning.includes("var(--status-warn-text)"), "warning 用全局告警色");
 
   const error = cardHtml({
     ...baseTask,
     latest_attention: { body: "投递失败", severity: "error" },
   });
   assert.ok(error.includes('data-severity="error"'));
-  assert.ok(error.includes("var(--status-bad)"), "error 用全局错误色");
+  assert.ok(error.includes("var(--status-bad-text)"), "error 用全局错误色");
 
   const legacy = cardHtml({
     ...baseTask,

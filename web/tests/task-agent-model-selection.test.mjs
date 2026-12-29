@@ -22,7 +22,7 @@ test("task detail composer forwards agent, model and execution tiers", () => {
   }
   assert.match(
     input,
-    /onAgentChange=\{\(next, nextModel\) => onAgentChange\(next, nextModel\)\}/,
+    /onAgentChange=\{onAgentChange\}/,
     "TaskMessageInput must not drop the selector's second argument",
   );
   assert.match(input, /onEffortChange=\{onEffortChange\}/);

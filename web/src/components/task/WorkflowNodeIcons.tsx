@@ -1,4 +1,5 @@
 import React from "react";
+import { CloseIcon as SharedCloseIcon, EditIcon as SharedEditIcon, TrashIcon as SharedTrashIcon } from "../common/ActionIcons";
 import type { WorkflowNodeKind } from "../../shared/workflowModel";
 
 // 工作流节点图标组件
@@ -121,28 +122,15 @@ export function SearchIcon({ size = 16 }: { size?: number }) {
 }
 
 export function DeleteIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M10 11v6M14 11v6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return <SharedTrashIcon size={size} />;
 }
 
 export function EditIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return <SharedEditIcon size={size} />;
 }
 
 export function CloseIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return <SharedCloseIcon size={size} />;
 }
 
 export function SaveIcon({ size = 16 }: { size?: number }) {

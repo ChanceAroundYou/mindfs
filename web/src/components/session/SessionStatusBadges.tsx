@@ -1,3 +1,4 @@
+import { parseTaskSessionErrorMessage } from "../../shared/sessionErrorMessage";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import { renderToolIcon } from "../stream/toolCallIcons";
@@ -31,7 +32,7 @@ export function SessionStatusBadges({
 }) {
   const { t } = useI18n();
   const flags = auxFlags || {};
-  const sessionError = extractSessionErrorMessage(flags.last_error);
+  const sessionError = parseTaskSessionErrorMessage(flags.last_error);
   const badges = [
     sessionError
       ? { key: "session-error", label: sessionError, icon: <TaskSessionErrorIcon />, attention: true }
@@ -81,23 +82,9 @@ export function SessionStatusBadges({
 export function hasSessionStatusBadges(auxFlags?: SessionAuxFlags): boolean {
   const flags = auxFlags || {};
   return Boolean(
-    extractSessionErrorMessage(flags.last_error) ||
+    parseTaskSessionErrorMessage(flags.last_error) ||
       flags.has_plan ||
       flags.has_todos ||
       flags.has_task,
   );
-}
-
-// 错误原文可能是 JSON（{message, data}），tooltip 只取 message；
-// 解析失败就原文照显。appTask.parseTaskSessionErrorMessage 的会话域本地版 ——
-// view 层不 import app/（分层铁律，见 task-board-view-layering 测试同款约束）。
-function extractSessionErrorMessage(error?: string): string {
-  const raw = String(error || "").trim();
-  if (!raw) return "";
-  try {
-    const parsed = JSON.parse(raw) as { message?: unknown };
-    return typeof parsed.message === "string" && parsed.message.trim() ? parsed.message.trim() : raw;
-  } catch {
-    return raw;
-  }
 }

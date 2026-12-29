@@ -3,6 +3,7 @@ import { usePanelShellClose } from "../../hooks/usePanelShellClose";
 import { useSelectionContainment } from "../../hooks/useSelectionContainment";
 import { FloatingScroll } from "../common/FloatingScroll";
 import { useI18n } from "../../i18n/index";
+import { CloseIcon } from "../common/ActionIcons";
 
 /**
  * 弹窗外壳：遮罩 + 圆角卡 + header。
@@ -323,9 +324,7 @@ export function PanelShell({
                     cursor: "pointer",
                   }}
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  </svg>
+                  <CloseIcon size={16} />
                 </button>
               ) : null}
             </div>

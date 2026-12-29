@@ -1,5 +1,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
+import { TrashIcon } from "../common/ActionIcons";
 import { useI18n } from "../../i18n/index";
 import { Select } from "../common/Select";
 import { useAccountPanel } from "./useAccountPanel";
@@ -57,7 +58,7 @@ const PRIMARY_BUTTON_STYLE: React.CSSProperties = {
 const TRASH_BUTTON_STYLE: React.CSSProperties = {
   border: "none",
   background: "transparent",
-  color: "var(--danger-color, #dc2626)",
+  color: "var(--status-bad-text)",
   padding: "4px",
   borderRadius: 6,
   cursor: "pointer",
@@ -65,27 +66,6 @@ const TRASH_BUTTON_STYLE: React.CSSProperties = {
   alignItems: "center",
   justifyContent: "center",
 };
-
-function TrashIcon(): React.ReactElement {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3 6h18" />
-      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-      <path d="M10 11v6M14 11v6" />
-    </svg>
-  );
-}
 
 const SECTION_STYLE: React.CSSProperties = {
   display: "flex",
@@ -223,7 +203,7 @@ export function AccountPanel({ onClose, anchorRef, embedded = false }: AccountPa
         </div>
       ) : null}
 
-      {error ? <div style={{ color: "var(--danger-color, #dc2626)", fontSize: 11 }}>{error}</div> : null}
+      {error ? <div style={{ color: "var(--status-bad-text)", fontSize: 11 }}>{error}</div> : null}
 
       {/* 改自己密码（默认收起，避免默认视图堆表单） */}
       {me && passwordOpen ? (
@@ -356,7 +336,7 @@ export function AccountPanel({ onClose, anchorRef, embedded = false }: AccountPa
                   }}
                   onClick={() => void confirmDeleteAccount(account)}
                 >
-                  <TrashIcon />
+                  <TrashIcon size={13} />
                 </button>
               </div>
               <div style={{ ...ROW_STYLE, flexWrap: "wrap" }}>

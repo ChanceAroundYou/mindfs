@@ -8,15 +8,6 @@ import {
   type AgentMemorySnapshot,
 } from "../../services/agentMemory";
 
-function formatBytes(value: number): string {
-  if (!Number.isFinite(value) || value < 0) return "—";
-  const gib = value / (1024 ** 3);
-  if (gib >= 1) return `${gib.toFixed(gib >= 10 ? 0 : 1)} GB`;
-  const mib = value / (1024 ** 2);
-  if (mib >= 1) return `${Math.round(mib)} MB`;
-  return `${Math.round(value / 1024)} KB`;
-}
-
 export type AgentMemoryIndicatorProps = {
   refreshToken?: number;
   /** 内存统计与释放都是节点本地行为：必须显式带上项目所在节点，否则会静默打当前激活节点。 */
@@ -67,14 +58,6 @@ export function useAgentMemory({ refreshToken = 0, nodeId }: AgentMemoryIndicato
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiReady, refreshToken, nodeId]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !releasing) setOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, releasing]);
 
   const agents = useMemo(
     () => (snapshot?.agents || []).filter((item) => item.process_count > 0 || item.session_count > 0),

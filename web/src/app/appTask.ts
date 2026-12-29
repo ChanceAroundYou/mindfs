@@ -59,16 +59,7 @@ export function isTaskRequiringAttention(task: KanbanTask): boolean {
     !!task.pending_asks?.length || (task.status === "cancelled" && !!String(task.last_error || "").trim());
 }
 
-export function parseTaskSessionErrorMessage(error?: string): string {
-  const raw = String(error || "").trim();
-  if (!raw) return "";
-  try {
-    const parsed = JSON.parse(raw) as { message?: unknown };
-    return typeof parsed.message === "string" && parsed.message.trim() ? parsed.message.trim() : raw;
-  } catch {
-    return raw;
-  }
-}
+export { parseTaskSessionErrorMessage } from "../shared/sessionErrorMessage";
 
 export function parseTaskSessionErrorDetails(error?: string): string[] {
   const raw = String(error || "").trim();
@@ -109,14 +100,25 @@ export function taskStatusColor(status: string): string {
   const colors: Record<string, string> = {
     pending: "var(--text-secondary)",
     running: "var(--accent-color)",
+    waiting_user: "var(--status-warn-text)",
+    success: "var(--status-ok-text)",
+    approved: "var(--status-ok-text)",
+    fail: "var(--status-bad-text)",
+    rejected: "var(--status-bad-text)",
+    cancelled: "var(--text-secondary)",
+  };
+  return colors[status] || "var(--text-secondary)";
+}
+
+export function taskStatusFillColor(status: string): string {
+  const colors: Record<string, string> = {
     waiting_user: "var(--status-warn)",
     success: "var(--status-ok)",
     approved: "var(--status-ok)",
     fail: "var(--status-bad)",
     rejected: "var(--status-bad)",
-    cancelled: "var(--text-secondary)",
   };
-  return colors[status] || "var(--text-secondary)";
+  return colors[status] || taskStatusColor(status);
 }
 
 /**

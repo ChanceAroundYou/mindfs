@@ -49,7 +49,7 @@ test("new-task panel wires @ mentions, candidate keyboard and pasted images", ()
   assert.match(panel, /onKeyDown=\{handleCandidateKeyDown\}/);
   assert.match(panel, /onEnter=\{handleCandidateEnter\}/);
   assert.match(panel, /onPaste=\{handleTaskInlinePaste\}/);
-  assert.match(panel, /appendTaskInlineAttachments\(imageFiles\)/);
+  assert.match(panel, /handleTaskComposerPaste\(event, taskInlineSaving, appendTaskInlineAttachments\)/);
   assert.match(panel, /setCandidates: setTaskInlineCandidates/);
   assert.match(panel, /sendDisabled=\{!\(taskInlineEdit\.text\.trim\(\) \|\| taskInlineEdit\.attachments\.length > 0\)\}/);
   // 候选菜单贴着编辑器，而不是相对整个面板定位。
@@ -66,8 +66,10 @@ test("task detail input fetches candidates and accepts pasted images", () => {
   assert.match(input, /onKeyDown=\{handleCandidateKeyDown\}/);
   assert.match(input, /onEnter=\{handleCandidateEnter\}/);
   assert.match(input, /onPaste=\{handlePaste\}/);
-  assert.match(input, /getClipboardImageFiles\(event\)/);
-  assert.match(input, /onAttachFiles\(imageFiles\)/);
+  assert.match(input, /handleTaskComposerPaste\(event, sending, onAttachFiles\)/);
+  const attachments = read("components/task/TaskComposerAttachments.tsx");
+  assert.match(attachments, /getClipboardImageFiles\(event\)/);
+  assert.match(attachments, /onAttach\(imageFiles\)/);
   assert.match(input, /hasAttachments: attachments\.length > 0/);
   // 候选按任务所属项目 + 节点拉，跨节点任务不会拿到激活节点的候选。
   const view = read("components/task/ConversationView.tsx");
