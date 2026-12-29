@@ -7,7 +7,7 @@ import (
 
 // Aggregate only nodes on the engine's current, task-owned Run. A missing
 // binding and an unreadable snapshot must never look like completed work.
-func projectTaskExecutionSummaries(ctx context.Context, store *TaskStore, tasks []Task) map[string]map[string]any {
+func projectTaskExecutionSummaries(ctx context.Context, store *TaskStore, tasks []Task, user string) map[string]map[string]any {
 	if store == nil || len(tasks) == 0 {
 		return nil
 	}
@@ -22,15 +22,16 @@ func projectTaskExecutionSummaries(ctx context.Context, store *TaskStore, tasks 
 		return nil
 	}
 	rows, err := store.db.QueryContext(ctx, `SELECT t.id,t.status,COALESCE(e.engine,''),COALESCE(e.runflow_id,''),COALESCE(r.id,''),
- COUNT(n.id), COUNT(*) FILTER (WHERE n.status='running'), COUNT(*) FILTER (WHERE n.status='pending'),
+ COALESCE(r.revision,0), COUNT(n.id), COUNT(*) FILTER (WHERE n.status='running'), COUNT(*) FILTER (WHERE n.status='pending'),
  COUNT(*) FILTER (WHERE n.status='pending' AND n.pending_reason IN ('awaiting_approval','awaiting_answer','awaiting_user')),
  COUNT(*) FILTER (WHERE n.status='pending' AND n.pending_reason='recovery_required'),
  COUNT(*) FILTER (WHERE n.status='success'), COUNT(*) FILTER (WHERE n.status='skipped'),
- COUNT(*) FILTER (WHERE n.status='fail'), COUNT(*) FILTER (WHERE n.status='cancelled')
+ COUNT(*) FILTER (WHERE n.status='fail'), COUNT(*) FILTER (WHERE n.status='cancelled'),
+ EXISTS(SELECT 1 FROM pending_asks a WHERE a.task_id=t.id AND a.root_id=t.root_id AND a.user_id=? AND a.user_id!='' AND a.kind='approval' AND a.action_kind LIKE 'project.%' AND a.status IN ('pending','approved','executing','execution_unknown'))
  FROM tasks t LEFT JOIN task_execution_engines e ON e.task_id=t.id
  LEFT JOIN runflows r ON r.id=e.runflow_id AND r.task_id=t.id
  LEFT JOIN runflow_nodes n ON n.run_id=r.id
- WHERE t.root_id=? AND t.id IN (SELECT value FROM json_each(?)) GROUP BY t.id`, store.root.ID, string(raw))
+ WHERE t.root_id=? AND t.id IN (SELECT value FROM json_each(?)) GROUP BY t.id`, user, store.root.ID, string(raw))
 	if err != nil {
 		return nil
 	}
@@ -38,13 +39,17 @@ func projectTaskExecutionSummaries(ctx context.Context, store *TaskStore, tasks 
 	out := make(map[string]map[string]any, len(tasks))
 	for rows.Next() {
 		var id, status, engine, bound, run string
-		var total, running, pending, waiting, recovery, success, skipped, failed, cancelled int
-		if rows.Scan(&id, &status, &engine, &bound, &run, &total, &running, &pending, &waiting, &recovery, &success, &skipped, &failed, &cancelled) != nil {
+		var revision, total, running, pending, waiting, recovery, success, skipped, failed, cancelled int
+		var pendingAction bool
+		if rows.Scan(&id, &status, &engine, &bound, &run, &revision, &total, &running, &pending, &waiting, &recovery, &success, &skipped, &failed, &cancelled, &pendingAction) != nil {
 			return nil
 		}
 		task := cards[id]
 		row := map[string]any{}
 		out[id] = row
+		if pendingAction {
+			row["pending_action"] = true
+		}
 		if task.Status != status || task.RunflowID != bound || (engine == EngineWorkflow && (run == "" || !projectHintID(run))) || (engine != EngineWorkflow && bound != "") {
 			row["run_state"], row["next_step"] = "conflict", "reconcile task and execution Run bindings"
 			continue
@@ -61,23 +66,23 @@ func projectTaskExecutionSummaries(ctx context.Context, store *TaskStore, tasks 
 			}
 			continue
 		}
-		row["run_id"] = run
+		row["run_id"], row["revision"] = run, revision
 		if total == 0 {
 			row["run_state"], row["next_step"] = "unknown", "inspect current Run node records"
 			continue
 		}
 		state, next := "unknown", "inspect current Run node records"
 		switch {
+		case running > 0:
+			state, next = "running", "wait for current Run nodes and verify their receipts"
+		case waiting > 0:
+			state, next = "waiting", "resolve the current Run node waiting condition"
 		case failed > 0:
 			state, next = "blocked", "inspect failed current Run nodes"
 		case recovery > 0:
 			state, next = "recovery_required", "inspect current Run recovery requirements"
 		case cancelled > 0:
 			state, next = "cancelled", "inspect cancelled current Run nodes"
-		case waiting > 0:
-			state, next = "waiting", "resolve the current Run node waiting condition"
-		case running > 0:
-			state, next = "running", "wait for current Run nodes and verify their receipts"
 		case pending > 0:
 			state, next = "pending", "inspect queued current Run nodes"
 		case success+skipped == total && status == StatusSuccess:

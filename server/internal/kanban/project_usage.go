@@ -132,16 +132,12 @@ func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *Task
 				}
 			}
 			if review.ActionID != "" {
-				var missing string
-				if err := store.db.QueryRowContext(ctx, `SELECT missing_json FROM project_review_evidence_missing WHERE action_id=? AND task_id=? AND run_id=?`, review.ActionID, task, runIDOf(run)).Scan(&missing); err == nil {
-					var items []string
-					if json.Unmarshal([]byte(missing), &items) == nil && len(items) > 0 {
-						for i := range items {
-							items[i], _ = redactRouterReadContent(items[i])
-							items[i], _ = truncateRouterReadContent(items[i], 1000)
-						}
-						out["evidence_missing"] = items
+				if items, err := projectMissingEvidence(ctx, store, review.ActionID, task, runIDOf(run)); err == nil && len(items) > 0 {
+					for i := range items {
+						items[i], _ = redactRouterReadContent(items[i])
+						items[i], _ = truncateRouterReadContent(items[i], 1000)
 					}
+					out["evidence_missing"] = items
 				}
 			}
 			if run != nil {

@@ -29289,8 +29289,15 @@ groups:
     title: 项目负责人补证、处置与独审回执核对
     kind: feature
     symptom: 消息无法发送，缺证反复被当成缺陷，旧独审回执无来源时负责人可能误用通过结论或重复取证，负责人无法核对最后一条复核通知或区分内部唤醒与用户汇报。
-    why: 项目工具、模型绑定与实际授权须匹配。普通交付凭当前验证证据裁决，强制独审仍核实有效结论。取证故障不算结论，跨页反例与已生效的负责人返修依据均须复校、防重。补证按回执单独去重，旧证据不能覆盖新复核，终止和替代须原卡批准，历史结果不得冒充验收。
+    why: 项目工具、模型绑定与实际授权须匹配。批量盘点与单卡验收共用执行和复核事实，省略参数的重试必须回到原执行，不能派到替换后的 Run。普通交付凭当前验证证据裁决，强制独审仍核实有效结论。取证故障不算结论，跨页反例与已生效的负责人返修依据均须复校、防重。补证按回执单独去重，旧证据不能覆盖新复核，终止和替代须原卡批准，历史结果不得冒充验收。
     files:
+      - server/internal/kanban/project_closeout_defaults.go
+      - server/internal/kanban/project_task_summary.go
+      - server/internal/kanban/project_tool_targets.go
+      - server/internal/kanban/project_closeout_defaults_test.go
+      - server/internal/kanban/project_task_summary_test.go
+      - server/internal/kanban/project_tool_targets_test.go
+      - server/internal/kanban/project_router_prompt_contract_test.go
       - server/internal/kanban/project_closeout_integration_test.go
       - server/internal/kanban/project_closeout_owner_decision.go
       - server/internal/kanban/project_completion_items.go
@@ -29391,6 +29398,10 @@ groups:
       - server/internal/kanban/project_retired_router_test.go
       - server/internal/kanban/project_router_selection_test.go
     tests:
+      - server/internal/kanban/project_closeout_defaults_test.go
+      - server/internal/kanban/project_task_summary_test.go
+      - server/internal/kanban/project_tool_targets_test.go
+      - server/internal/kanban/project_router_prompt_contract_test.go
       - server/internal/kanban/project_closeout_integration_test.go
       - server/internal/kanban/project_delivery_review_test.go
       - server/internal/api/project_context_capability_binding_test.go
@@ -29423,6 +29434,11 @@ groups:
       - server/internal/kanban/project_retired_router_test.go
       - server/internal/kanban/project_router_selection_test.go
     anchors:
+      - 'server/internal/kanban/project_tool_targets_test.go:func TestProjectWorkflowByNumberReplaysOneRun('
+      - 'server/internal/kanban/project_tool_targets_test.go:func TestProjectSummaryIsReadOnlyAndVersioned('
+      - 'server/internal/kanban/project_closeout_defaults_test.go:func TestCloseoutDefaultsReplayAfterBindingChange('
+      - 'server/internal/kanban/project_task_summary_test.go:func TestProjectTaskNextStepPriority('
+      - 'server/internal/kanban/project_router_prompt_contract_test.go:func TestProjectRouterPromptContract('
       - 'server/internal/kanban/project_closeout_integration_test.go:func TestProjectReviewDemandAndRepairContract('
       - 'server/internal/kanban/project_closeout_owner_decision_test.go:func TestProjectOwnerDecisionOrdinaryCodeEndToEnd('
       - 'server/internal/kanban/project_repair_source_test.go:func TestProjectOwnerRepairWithoutReview('

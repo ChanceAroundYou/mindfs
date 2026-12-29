@@ -13,7 +13,6 @@ import (
 	"strings"
 )
 
-// A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
 	ReportMessageID string                `json:"report_message_id,omitempty"`
 	Disposition     *projectDisposition   `json:"disposition,omitempty"`
@@ -33,6 +32,7 @@ type projectCloseoutArgs struct {
 	Instruction     string                `json:"instruction,omitempty"`
 	ActionSeq       *int                  `json:"action_seq"`
 	TaskID          string                `json:"task_id"`
+	Task            string                `json:"task,omitempty"`
 	RunID           string                `json:"run_id"`
 	Items           []AcceptanceItemInput `json:"items,omitempty"`
 	Summary         string                `json:"summary,omitempty"`
@@ -52,9 +52,10 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		properties := map[string]any{
 			"action_seq": map[string]any{"type": "integer", "minimum": 0},
 			"task_id":    map[string]any{"type": "string"},
+			"task":       map[string]any{"type": "string", "description": "任务 #编号或 ID"},
 			"run_id":     map[string]any{"type": "string", "description": "任务当前 Run 的精确 ID"},
 		}
-		required := []string{"action_seq", "task_id", "run_id"}
+		required := []string{}
 		if kind == "record_acceptance" {
 			properties["owner_decision"] = ownerDecisionSchema()
 			properties["items"] = map[string]any{"type": "array", "items": objectSchema(map[string]any{
@@ -67,11 +68,11 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		description := "对指定任务和当前 Run 执行" + kind + "。验收与完成必须有可核验的证据，归档只允许终态。"
 		if kind == "disposition" {
 			properties["disposition"] = dispositionSchema()
-			required = append(required[:2], "disposition")
+			required = append(required, "disposition")
 			description = "负责人例外处置。先查 project_inspect(view=disposition,task) 的 disposition_version，传 disposition.version、kind、basis、evidence、risk。risk 留风险，external_verified 核对同项目另一任务的已提交报告（related_task_id、report、commit、evidence 引用包含本卡编号或 ID 的单行原文），均不代替正式验收。superseded 需 related_task_id，terminated 需明确终止依据，仅空闲任务经用户批准后按取消收尾，另行归档。禁止把暂时缺证当终止。"
 		}
 		if kind == "request_repair" {
-			description += "再次返修须提供 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。独立复核发现实质缺陷时使用 project_inspect(review) 返回的 review_defect 来源。相同来源内容不能重复派发。"
+			description += "系统可自动定位唯一顶层 Agent 和当前有效的负责人或复核来源。其他返修请传 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。独立复核发现实质缺陷时使用 project_inspect(review) 返回的 review_defect 来源。相同来源内容不能重复派发。"
 			description += "原执行已明确返回 blocked 且没有待答、审批或其他执行时，依赖解除后可携带核实依据请求原节点继续。"
 		}
 		if kind == "record_acceptance" {
@@ -82,7 +83,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		}
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
-			required = append(required, "control")
+			required = append(required, "control", "run_id")
 			description = "按当前 run_id 和 revision 操作。 pause 暂停、resume 恢复已暂停运行、edit 修改未执行部分（提供完整 graph）、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
 		}
 		if kind == "review" {
@@ -117,17 +118,19 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description += "纯缺证时仅使用 project_inspect(review) 返回的 repair_source（review_missing 和复核 action_id）定向补证。同卡同一缺证事实不得重复补证，新核实的不同缺证事实可补证；不计缺陷返修额度，仍须通过权限、版本和证据校验。用户消息须精确指明本卡，可用单一 #编号。"
 			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
 			properties["instruction"] = map[string]any{"type": "string", "description": "发送给 Worker 的完整指令或操作原因，用户审批时可见"}
-			required = append(required, "node_run_id", "instruction")
+			if kind == "control_node" {
+				required = append(required, "node_run_id")
+			}
+			required = append(required, "instruction")
 		}
 		if kind == "complete_task" {
 			properties["summary"] = map[string]any{"type": "string"}
 			required = append(required, "summary")
 		}
 		if directReviewScope(kind) {
-			required = append([]string{"action_seq", "task_id"}, required[3:]...)
-			description += "已有 Run 时必须提供精确 run_id。历史对话无 Run 时省略 run_id，先用 direct_files 复核，完成时自动登记原清单，已登记项优先。"
+			description += "历史对话无 Run 时先用 direct_files 复核，完成时自动登记原清单，已登记项优先。"
 		}
-		description += "根据实际回执继续，仅在 approval_requested 时等待原卡决定。"
+		description += "用 task（#编号或 ID）或 task_id。序号自动分配，除 control_run 外可省当前 run_id。根据实际回执继续，仅在 approval_requested 时等待原卡决定。"
 		in.Tools = append(in.Tools, RouterToolSpec{Name: name, Description: description, Object: RouterToolTask, Action: kind, Class: RouterToolWrite, Mutability: RouterToolMutable, InputSchema: objectSchema(properties, required), Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			return executeProjectCloseout(ctx, turn, store, pilot, kind, raw)
 		}})
@@ -146,8 +149,8 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	if err := dec.Decode(&args); err != nil {
 		return "", err
 	}
-	if dec.Decode(new(any)) != io.EOF || args.ActionSeq == nil || *args.ActionSeq < 0 || strings.TrimSpace(args.TaskID) == "" || (strings.TrimSpace(args.RunID) == "" && kind != "disposition" && !directReviewScope(kind)) {
-		return "", errors.New("project closeout: action_seq, task_id and run_id required")
+	if dec.Decode(new(any)) != io.EOF || args.ActionSeq != nil && *args.ActionSeq < 0 {
+		return "", ErrProjectActionSubmitInvalid
 	}
 	turn.actionMu.Lock()
 	defer turn.actionMu.Unlock()
@@ -156,6 +159,9 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 		return "", validationErr
 	}
 	if err := verifyProjectTurnBindingForReplay(ctx, store, turn, validationErr != nil); err != nil {
+		return "", err
+	}
+	if err := prepareCloseoutSelector(ctx, store, turn, kind, &args); err != nil {
 		return "", err
 	}
 	svc := turn.holder.service
@@ -178,9 +184,6 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	if kind == "disposition" && !durableDispositionTarget(pilot) {
 		return "", ErrProjectActionNotAuthorized
 	}
-	if err := normalizeProjectCloseout(kind, &args); err != nil {
-		return "", err
-	}
 	seq := *args.ActionSeq
 	id := turn.TurnID + ":closeout:" + strconv.Itoa(seq)
 	proposal := projectCloseoutProposal{
@@ -193,6 +196,13 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	if validationErr != nil {
 		return "", validationErr
 	}
+	if err := applyCloseoutDefaults(ctx, svc, store, kind, &args); err != nil {
+		return "", err
+	}
+	if err := normalizeProjectCloseout(kind, &args); err != nil {
+		return "", err
+	}
+	proposal.Args = args
 	_, _, stamp, err := checkProjectCloseout(ctx, svc, store, turn.RootID, kind, args)
 	if err != nil {
 		return "", err
@@ -356,7 +366,8 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	if task.RootID != root || task.ArchivedAt != "" {
 		return fail(ErrProjectCutoverTargetMismatch)
 	}
-	run, current, err := svc.runflowForTask(ctx, store, task.ID)
+	run, err := projectBoundRun(ctx, store, task.ID)
+	current := run != nil
 	if err != nil {
 		return fail(err)
 	}
@@ -451,6 +462,9 @@ func priorCloseoutReceipt(ctx context.Context, store *TaskStore, p projectCloseo
 	}
 	var saved projectCloseoutProposal
 	if err := json.Unmarshal([]byte(snap.Payload), &saved); err != nil {
+		return "", true, err
+	}
+	if err := restoreCloseoutDefaults(&p, saved); err != nil {
 		return "", true, err
 	}
 	p.Stamp = saved.Stamp

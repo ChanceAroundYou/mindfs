@@ -108,9 +108,18 @@ func assertApprovedReviewRepair(t *testing.T, f *lcCloseoutFixture, src projectR
 	t.Helper()
 	ctx, id := t.Context(), f.tasks["task-a"]
 	fields := map[string]any{"node_run_id": "node-closeout", "instruction": "将 Label 的返回值修正为 red"}
+	fields["repair_source"] = projectRepairSource{Kind: src.Kind, ID: "not-the-current-source"}
 	f.request(t, "request_repair", fields, false)
-	fields["repair_source"] = src
+	delete(fields, "repair_source")
+	delete(fields, "node_run_id")
 	repair := f.request(t, "request_repair", fields, true)
+	snap, err := loadProjectActionSnapshot(ctx, f.store, repair.DecisionID)
+	must(t, err, "repair snapshot")
+	var proposal projectCloseoutProposal
+	must(t, json.Unmarshal([]byte(snap.Payload), &proposal), "repair proposal")
+	if proposal.Args.RepairSource == nil || *proposal.Args.RepairSource != src || proposal.Args.NodeRunID != "node-closeout" {
+		t.Fatalf("unexpected repair defaults: %+v", proposal.Args)
+	}
 	before, err := f.store.RunflowNodeByID(ctx, "node-closeout")
 	must(t, err, "before approval")
 	if before.Status != RunflowNodeSuccess {

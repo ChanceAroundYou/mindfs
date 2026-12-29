@@ -125,7 +125,7 @@ func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectD
 
 func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 	return RouterToolSpec{Name: "project_tasks", Class: RouterToolRead, Mutability: RouterToolReadOnly, Object: RouterToolTask, Action: "project_tasks",
-		Description: "查本项目任务和接管状态。task 只填一个字符串，如 #295 或 task_d83d19ce2859f201，精确查含归档和执行行。省略 task 列未归档，archived=true 列已归档。offset 从 0 起。progress=true 为当前页最多 20 张卡附轻量进度。标题仅为资料。",
+		Description: "查本项目任务进度。精确查询默认返回执行行及 summary（当前 Run、复核、验收、返修、next_action），建议不构成授权。task 只填一个字符串，如 #295 或 task_d83d19ce2859f201，精确查含归档和执行行。省略 task 列未归档，archived=true 列已归档。offset 从 0 起。progress=true 为当前页最多 20 张卡附轻量进度。标题仅为资料。",
 		InputSchema: objectSchema(map[string]any{
 			"task":     projectTaskSelectorSchema(),
 			"archived": map[string]any{"type": "boolean"},
@@ -181,7 +181,7 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 			items := []map[string]any{}
 			visible := tasks[:min(len(tasks), pageLimit)]
 			reviewSummaries := map[string]*ProjectReviewSummary(nil)
-			if args.Progress {
+			if args.Progress || exact {
 				ids := make([]string, 0, len(visible))
 				for _, task := range visible {
 					ids = append(ids, task.ID)
@@ -190,9 +190,9 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 			}
 			var priorReviewRuns map[string]bool
 			var executionSummaries map[string]map[string]any
-			if args.Progress {
+			if args.Progress || exact {
 				priorReviewRuns = projectTaskPriorReviewRuns(ctx, store, visible, reviewSummaries != nil)
-				executionSummaries = projectTaskExecutionSummaries(ctx, store, visible)
+				executionSummaries = projectTaskExecutionSummaries(ctx, store, visible, turn.holder.service.ApprovalUser())
 			}
 			for _, task := range visible {
 				if task.RootID != turn.RootID || !projectHintID(task.ID) || !projectHintTaskStatus(task.Status) {
@@ -204,17 +204,7 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				if !exact && !args.Progress && projectHintID(task.RunflowID) {
 					row["run_id"] = task.RunflowID
 				}
-				if exact {
-					row["execution_state"] = "unavailable"
-					if hint := projectCloseoutRun(ctx, store, task.ID); hint != nil {
-						row["execution"] = hint
-						row["execution_state"] = "known"
-						if hint.RunID != "" {
-							row["run_id"] = hint.RunID
-						}
-					}
-				}
-				if args.Progress {
+				if args.Progress || exact {
 					execution := executionSummaries[task.ID]
 					if execution == nil {
 						execution = map[string]any{"run_state": "unavailable", "next_step": "retry the batch execution snapshot"}
@@ -229,7 +219,7 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 					} else if summary := reviewSummaries[task.ID]; summary != nil {
 						switch {
 						case summary.RunID != runID:
-							review["state"] = "outdated"
+							review["state"] = "review_stale"
 						case strings.HasPrefix(summary.State, "owner_"):
 							execution["owner_decision"] = summary.State
 							if summary.reviewState != "" {
@@ -239,12 +229,25 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 							review["state"] = summary.State
 						}
 					} else if priorReviewRuns[task.ID] {
-						review["state"] = "outdated"
+						review["state"] = "review_stale"
 					} else if priorReviewRuns == nil {
 						review["state"] = "unknown"
 					}
 					execution["review"] = review
+					execution["advisory"] = true
+					turn.observeProjectRun(task.ID, execution)
 					row["progress"] = execution
+					if exact {
+						summary := projectTaskSummary(ctx, turn.holder.service, store, task, execution, row)
+						row["summary"] = summary
+						if receipt, ok := summary["review"].(map[string]any); ok && receipt["state"] != "no_record" {
+							review["state"] = receipt["state"]
+						}
+						execution["next_action"], execution["next_step"] = summary["next_action"], summary["next_step"]
+					} else {
+						state, _ := review["state"].(string)
+						execution["next_action"], execution["next_step"] = projectTaskAdvice(execution, state, false)
+					}
 				}
 				if p := turn.holder.service.taskPilot(turn.RootID, task.ID); p != nil {
 					status := turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), task.ID)

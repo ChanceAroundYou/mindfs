@@ -70,6 +70,11 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			targets = map[string]*ProjectDialogActionPilot{turn.dialogPilot.TaskID: turn.dialogPilot}
 		}
 		if args.Task != "" && targets[args.Task] == nil {
+			if id, err := resolveProjectSelector(ctx, turn.holder.taskStore(), turn, args.Task); err == nil {
+				args.Task = id
+			}
+		}
+		if args.Task != "" && targets[args.Task] == nil {
 			return "", errors.New("TASK_NOT_IN_TURN")
 		}
 		type targetStatus struct {
@@ -214,7 +219,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	var pages ownerEvidencePages
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。diagnosis 按 task 查询单卡阻塞、回执和下一步。wake 指定 task 时另列独审投递，使用 review_next_before 作为 review_before 单独续页。message_receipt 传 message_id 核对项目主对话答复存档或内部唤醒处理，不能推断用户送达或批准。disposition 查询当前任务处置版本和最后记录；plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（task + run_id，按 next_offset 字节偏移顺序读到 snapshot 后用 project_record_acceptance 裁决，可用 page_size 1–48000 调整页长，默认 12000），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。diagnosis 按 task 查询单卡阻塞、回执和下一步。wake 指定 task 时另列独审投递，使用 review_next_before 作为 review_before 单独续页。message_receipt 传 message_id 核对项目主对话答复存档或内部唤醒处理，不能推断用户送达或批准。disposition 查询当前任务处置版本和最后记录；plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（按 task 查当前执行，可指定 run_id，按 next_offset 字节偏移顺序读到 snapshot 后用 project_record_acceptance 裁决，可用 page_size 1–48000 调整页长，默认 12000），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
 			"view":          map[string]any{"type": "string", "enum": []string{"diagnosis", "message_receipt", "disposition", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
 			"review_before": map[string]any{"type": "integer", "minimum": 0}, "message_id": map[string]any{"type": "string"}, "run_id": map[string]any{"type": "string"}, "node_id": map[string]any{"type": "string"}, "task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0}, "page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": 48000},
@@ -307,8 +312,15 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				}
 				return marshalRouterToolJSON(out)
 			case "owner_evidence":
-				if taskID == "" || a.RunID == "" || a.NodeID != "" || !turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), taskID).Eligible {
+				if taskID == "" || a.NodeID != "" || !turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), taskID).Eligible {
 					return "", ErrProjectDialogActionNotPiloted
+				}
+				if a.RunID == "" {
+					run, err := projectBoundRun(ctx, store, taskID)
+					if err != nil || run == nil {
+						return "", ErrProjectCutoverTargetMismatch
+					}
+					a.RunID = run.ID
 				}
 				return pages.inspect(ctx, turn.holder.service, store, taskID, a.RunID, a.Offset, a.PageSize)
 			case "check_report", "check_status":

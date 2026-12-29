@@ -71,6 +71,7 @@ type ProjectContextTurn struct {
 	Ref                 projectref.ProjectRef
 	mu                  sync.RWMutex
 	actionMu            sync.Mutex
+	observedRuns        map[string]projectObservedRun // protected by mu
 	authVersion         int64
 	archive             *fold.TurnArchive
 	ownerReadCheck      func(string) (bool, error)

@@ -313,7 +313,7 @@ MindFS 自动提供当前分工、执行绑定、工作区与未提交变更、�
 | 可用条件 | 工具 | 结果 |
 |---|---|---|
 | 项目主对话 | `project_find_files` | 列出相对目录的直接子项，给出 `query` 时按文件名片段递归定位。限制扫描量与最多 80 项结果，遇到 `truncated` 可缩小目录。读取内容继续用原文件工具 |
-| 项目主对话 | `project_tasks` | 默认最近 20 项未归档任务，`archived=true` 查归档。用 `task` 传单个编号（如 `#295`）或完整 ID 查单项时包含归档卡、可用的 Run 与节点执行行。`progress=true` 批量附当前 Run、节点计数、执行状态、复核和负责人决定，异常或未知再展开原卡。摘要仅用于定位，不能替代验收 |
+| 项目主对话 | `project_tasks` | 默认最近 20 项未归档任务，`archived=true` 查归档。用 `task` 传单个编号（如 `#295`）或完整 ID 查单项时包含归档卡、可用的 Run、节点执行行和单卡判断摘要。`progress=true` 批量附当前 Run、节点计数、执行状态、复核和负责人决定，异常或未知再展开原卡。摘要仅用于定位，不能替代验收 |
 | 工作台用户消息 | `project_create_task` | 可按同一条明确要求拆分多张任务。每张卡分开保存用户原文、拆解目标与执行选项，`goal` 补充本项交付范围。不同子任务使用不同的 `task_seq`，从 0 开始。同一项目内按原消息和子序号防重。重启后重试仍返回原卡，修改标题、交付范围或原文会被拒绝。同一拆分目标的后台事件可凭已核实的原始消息、项目和子序号续建。事件正文不能充当新要求 |
 | 在管任务 | `router_start_runflow` | 按当前任务和工作流启动执行。常规执行图由负责人策略放行；收到 `approval_requested` 时等待原卡决定，收到 `started` 后按返回的 Run 查证 |
 
@@ -341,6 +341,22 @@ MindFS 自动提供当前分工、执行绑定、工作区与未提交变更、�
 go test ./server/internal/kanban -count=1 -v -run '^Test(ProjectWorker|ProjectObservedWorker|ProjectControlNode|ProjectCloseoutHint|LCTaskWakeStall|LCInterruptRace|WorkflowComment)'
 ```
 
+### 负责人如何从查询走到执行
+
+| 意图 | 调用 | 应如何使用结果 |
+|---|---|---|
+| 盘点项目 | `project_tasks({"progress":true})` | 一页最多 20 张。按当前 Run 汇总节点、复核和本账户的待处理动作。保留失败计数，不用早期失败遮盖运行中的节点。批量查询不读 Git |
+| 判断单卡 | `project_tasks({"task":"#319"})` | 直接看 `summary.current_run`、`review`、`acceptance`、`repair` 和 `next_action`。收到 `inspect_action` 先对账原审批或回执，`wait` 等事件，`inspect_owner_evidence` 再展开证据 |
+| 验收依据 | `project_inspect({"view":"owner_evidence","task":"#319"})` | 默认定位当前明确绑定。仅当需要负责人判断时读完原始材料。若仅需诊断、查复核细节或读会话，直接使用专项入口 |
+| 定向返修 | `project_request_repair({"task":"#319","instruction":"核实并修正已登记的反例，复跑相关测试"})` | 只有唯一顶层 Agent 才自动定位。系统复查有效返修来源，多个节点须传执行行 ID。纯缺证只派补证 |
+| 申请完成 | `project_complete_task({"task":"#319","summary":"已核对当前交付和测试报告"})` | 仅在实际核实且预检就绪后调用。完成与归档分开，后续依据真实回执判断 |
+
+示例编号只说明参数格式。建议动作不代表获得授权或已经执行。当前 Run 和复核记录的版本不一致时标记 `review_stale`。查摘要不会把缺失执行者的复核结算为失败。查不到当前绑定时不能拿最近的历史 Run 代替。
+
+启动和九项任务管理工具可用 `task` 指定编号或完整 ID。旧参数 `task_id` 继续可用，二者只传一项。系统为同一回合分配动作序号，原样重试先查已冻结的请求和回执。启动同卡的不同工作流会冲突，不能通过换序号重复启动。跨回合或结果未知时仍要对账。建卡的拆分序号 `task_seq` 继续区分同一消息中的不同目标。
+
+管理动作可省略当前 `run_id`，但 `project_control_run` 必须显式指定 Run 和 revision。使用默认绑定时，若本轮查询后 Run 被替换或改版，先重新核对单卡。节点控制仍要指定 `node_run_id`。历史对话、审批、停止和跨项目边界沿用原规则。
+
 ### 项目任务的验收、返修和归档
 
 项目负责人在当前任务内可推进启动、节点控制、验收、返修、完成与归档。系统记录实际决策来源，策略放行的步骤由控制器署名，明确要求人工决定的步骤仍需用户确认。启动工作流不会授予 Worker 额外的工具权限。删除数据、停止服务、付费、对外发送、发布及权限变更各自遵守原审批要求。
@@ -352,13 +368,13 @@ go test ./server/internal/kanban -count=1 -v -run '^Test(ProjectWorker|ProjectOb
 | `project_schedule_check` | 按含时区的 RFC3339 时间预约单次检查 | 已过期、Run 已变化或缺少检查原因 |
 | `project_review` | 由已选定的独立 Codex 模型只读复核 Git 提交或用户确认范围的非文件成果 | 模型或强度不可用、核验范围内有未提交变更、文件漏读或证据已变化 |
 | `project_record_acceptance` | 登记当前 Run 的文件或已独立复核的非文件证据 | 文件缺失、目录、节点不存在或越出允许的工作目录 |
-| `project_request_repair` | 在当前 Run 内按 `node_run_id` 重开一个已结束的顶层 Agent 节点，带上返修说明 | 任务不在待处理状态、另有活动节点、待答问题、会话仍忙或执行代次已变 |
+| `project_request_repair` | 在当前 Run 内重开已结束的顶层 Agent 节点，有多个时指定 `node_run_id`，带上返修说明 | 任务不在待处理状态、另有活动节点、待答问题、会话仍忙或执行代次已变 |
 | `project_complete_task` | 优先使用已有清单，从已审交付补齐空清单或相符子集，检查完成条件后标记成功 | 清单变化、其他阻塞审批、缺失产物或完成条件未满足 |
 | `project_archive_task` | 归档已结束任务，结束该任务的活动管理周期 | 任务未结束、当前 Run 或归属已变化 |
 
 **交错核验交付。** `owner_evidence` 在同一回合内为每个任务与 Run 分别保留翻页进度。默认每页 12,000 字节，`page_size` 最多 48,000 字节，使用响应中的 `next_offset` 继续。每页重验当前版本，末页才给出 `snapshot`。变更后从头核查，不拼接不同版本。
 
-**返修与接续。** 首先查 `project_inspect` 的 `nodes`、`receipts` 和 `owner_evidence`。缺少报告或工具超时先核查原交付。只有首次纠偏可省略来源。再次返修时用 `repair_source` 引用可验证的新事实。
+**返修与接续。** 先查单卡摘要，按缺口展开节点、回执或负责人证据。再次返修须有可验证的新事实。系统可自动引用当前有效的 `owner_repair`、`review_defect` 或 `review_missing`，其他来源显式传 `repair_source`。首次无来源纠偏仍受原有条件和防重限制。
 
 | kind | 引用 | 服务端检查 |
 |---|---|---|

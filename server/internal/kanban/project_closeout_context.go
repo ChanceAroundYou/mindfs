@@ -62,7 +62,7 @@ func projectCloseoutRun(ctx context.Context, store *TaskStore, taskID string) *p
 	}
 	if engine != EngineWorkflow {
 		_ = tx.Rollback()
-		task, err := store.GetTask(ctx, taskID)
+		task, err := readAcceptanceTask(ctx, store, taskID)
 		if err != nil {
 			return nil
 		}

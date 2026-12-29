@@ -339,9 +339,9 @@ func prepareTurnAction(ctx context.Context, in *ProjectContextRunInput, turn *Pr
 	}
 	if turn.HasPilotApprovalChannel(ctx) && in.dialog != nil {
 		if len(turn.dialogTargets) > 1 {
-			in.Prompt += "\n已接管多个任务。先用 project_tasks 核对目标任务和当前 Run，再按完整 task_id 操作。不同任务使用不同 action_seq。"
+			in.Prompt += "\n已接管多个任务。先用 project_tasks 核对目标任务和当前 Run，按 task 传单个 #编号或任务 ID，系统自动区分各卡动作。"
 		} else if hint := projectCloseoutHint(ctx, turn.holder.taskStore(), turn.dialogPilot.TaskID); hint != "" {
-			in.Prompt += "\n" + hint + "\n按实际回执推进验收、返修、完成和归档。仅当返回 approval_requested 时等待原卡处理。返修使用当前 Run 的 node_run_id。"
+			in.Prompt += "\n" + hint + "\n按实际回执推进验收、返修、完成和归档。仅当返回 approval_requested 时等待原卡处理。多节点返修指定当前 Run 的 node_run_id。"
 		}
 	}
 	return attachProjectActionTool(in, turn)

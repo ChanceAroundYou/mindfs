@@ -1,0 +1,196 @@
+package kanban
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+)
+
+// projectTaskReview reads the current receipt without settling an in-flight review.
+func projectTaskReview(ctx context.Context, store *TaskStore, task Task, run *Runflow) (ProjectDeliveryReview, error) {
+	review := ProjectDeliveryReview{Status: "not_requested"}
+	exists, err := projectExecTablePresent(ctx, store.db, "project_delivery_reviews")
+	if err != nil || !exists {
+		return review, err
+	}
+	r, err := scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1`, task.ID, runIDOf(run)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return review, nil
+	}
+	return r, err
+}
+
+// projectReviewRepairProjection keeps evidence content private while allowing the
+// existing source validator to check a pure missing-evidence receipt.
+func projectReviewRepairProjection(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, review ProjectDeliveryReview) (map[string]any, error) {
+	out := map[string]any{}
+	if run == nil {
+		return out, nil
+	}
+	if review.ActionID == "" {
+		prior, err := lastOwnerReceipt(ctx, store, task.ID, run.ID)
+		if err != nil {
+			return nil, err
+		}
+		if prior.decision == nil || prior.decision.Outcome != "repair" {
+			return out, nil
+		}
+	} else {
+		items, err := projectMissingEvidence(ctx, store, review.ActionID, task.ID, run.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(items) > 0 {
+			out["evidence_missing"] = true
+		}
+	}
+	inspectReviewSource(ctx, svc, store, task, run, review, out)
+	delete(out, "evidence_missing")
+	delete(out, "verdict")
+	return out, nil
+}
+
+func projectReadRepairSource(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow) (*projectRepairSource, error) {
+	review, err := projectTaskReview(ctx, store, task, run)
+	if err != nil {
+		return nil, err
+	}
+	projection, err := projectReviewRepairProjection(ctx, svc, store, task, run, review)
+	if err != nil {
+		return nil, err
+	}
+	if source, ok := projection["repair_source"].(projectRepairSource); ok {
+		return &source, nil
+	}
+	return nil, nil
+}
+
+// A single recommendation feeds both progress and the exact card. Only the
+// latter can use the acceptance preflight and an independently verified source.
+func projectTaskAdvice(progress map[string]any, recovery string, hasSource bool) (string, string) {
+	if progress["run_state"] == "conflict" || progress["execution_state"] == "conflict" {
+		return "reconcile", "reconcile task and execution Run bindings"
+	}
+	if progress["run_state"] == "unavailable" || recovery == "unavailable" {
+		return "inspect_action", "verify the missing state before acting"
+	}
+	if progress["pending_action"] == true || recovery == "approval_pending" || recovery == "action_running" || recovery == "action_unknown" || recovery == "completion_unknown" || recovery == "completion_applied" {
+		return "inspect_action", "inspect the existing approval or action receipt before taking another action"
+	}
+	switch recovery {
+	case "archived", "cancelled", "completed":
+		return "none", ""
+	}
+	switch progress["execution_state"] {
+	case "running":
+		return "wait", "wait for current Run nodes and verify their receipts"
+	case "waiting":
+		return "inspect_waiting", "resolve the current Run node waiting condition"
+	case "task_finished":
+		return "none", ""
+	}
+	switch recovery {
+	case "review_running":
+		return "wait", "wait for the current review receipt"
+	case "review_unknown":
+		return "inspect_review", "inspect the original review before retrying"
+	case "owner_block":
+		return "inspect_owner_evidence", "inspect the previous owner decision"
+	}
+	if (ProjectAcceptanceRecovery{State: recovery}).ready() {
+		return "project_complete_task", "request completion after verifying acceptance"
+	}
+	if hasSource {
+		return "project_request_repair", "check the issue and request only the indicated correction"
+	}
+	switch progress["execution_state"] {
+	case "blocked", "recovery_required", "cancelled", "pending":
+		step, _ := progress["next_step"].(string)
+		return "inspect_nodes", step
+	}
+	if progress["run_state"] == "no_current_run" {
+		return "inspect_task", "inspect the direct exchange or launch state"
+	}
+	if recovery == "" {
+		return "inspect_task", "check the exact card before deciding"
+	}
+	return "inspect_owner_evidence", "inspect acceptance and repair requirements"
+}
+
+func projectTaskSummary(ctx context.Context, svc *Service, store *TaskStore, task Task, progress, row map[string]any) map[string]any {
+	out := map[string]any{"advisory": true}
+	row["execution_state"] = "unavailable"
+	run, err := projectBoundRun(ctx, store, task.ID)
+	progressRun, _ := progress["run_id"].(string)
+	if progress["run_state"] == "unavailable" || err != nil && !errors.Is(err, ErrProjectCutoverTargetMismatch) {
+		out["state"], out["next_action"], out["next_step"] = "unavailable", "inspect_task", "retry the task snapshot"
+		return out
+	}
+	if err != nil || progress["run_state"] == "conflict" || progressRun != runIDOf(run) || run != nil && progress["revision"] != run.Revision {
+		out["state"], out["next_action"], out["next_step"] = "conflict", "reconcile", "reconcile task and execution Run bindings"
+		return out
+	}
+	if hint := projectCloseoutRun(ctx, store, task.ID); hint != nil && hint.RunID == progressRun {
+		row["execution"], row["execution_state"] = hint, "known"
+	}
+	if run != nil {
+		out["current_run"] = map[string]any{"run_id": run.ID, "revision": run.Revision, "graph_hash": run.GraphHash}
+	}
+	review, err := projectTaskReview(ctx, store, task, run)
+	if err != nil {
+		out["state"], out["next_action"], out["next_step"] = "unavailable", "inspect_review", "inspect the current review receipt"
+		return out
+	}
+	state := "no_record"
+	if review.Status != "not_requested" {
+		state = reviewDisplayState(task.RootID, review)
+		if run != nil && (review.RunRevision != run.Revision || review.GraphHash != run.GraphHash) && review.Status != "running" {
+			state = "review_stale"
+		}
+	}
+	if state == "no_record" {
+		if snapshot, ok := progress["review"].(map[string]any); ok && snapshot["state"] == "review_stale" {
+			state = "review_stale"
+		}
+	}
+	out["review"] = map[string]any{"state": state}
+	recovery, gap := svc.acceptanceRecovery(ctx, store, task, run, review)
+	if recovery.State != "" {
+		acceptance := map[string]any{"state": recovery.State, "ready": recovery.ready()}
+		if gap != nil {
+			reason, _ := redactRouterReadContent(gap.Error())
+			acceptance["gap"], _ = truncateRouterReadContent(reason, 512)
+		}
+		out["acceptance"] = acceptance
+	}
+	repair, err := projectReviewRepairProjection(ctx, svc, store, task, run, review)
+	if err != nil {
+		repair = map[string]any{"repair_blocked_reason": "unavailable"}
+	}
+	if len(repair) > 0 {
+		out["repair"] = repair
+	}
+	out["state"] = "ok"
+	_, hasSource := repair["repair_source"]
+	out["next_action"], out["next_step"] = projectTaskAdvice(progress, recovery.State, hasSource)
+	return out
+}
+
+func projectMissingEvidence(ctx context.Context, store *TaskStore, action, task, run string) ([]string, error) {
+	exists, err := projectExecTablePresent(ctx, store.db, "project_review_evidence_missing")
+	if err != nil || !exists {
+		return nil, err
+	}
+	var raw string
+	err = store.db.QueryRowContext(ctx, `SELECT missing_json FROM project_review_evidence_missing WHERE action_id=? AND task_id=? AND run_id=?`, action, task, run).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var items []string
+	err = json.Unmarshal([]byte(raw), &items)
+	return items, err
+}

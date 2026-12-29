@@ -12,6 +12,7 @@ import (
 )
 
 type projectActionToolArgs struct {
+	Task        string              `json:"task,omitempty"`
 	ActionSeq   *int                `json:"action_seq"`
 	TaskID      string              `json:"task_id"`
 	WorkflowID  string              `json:"workflow_id"`
@@ -49,14 +50,15 @@ func attachProjectActionTool(in *ProjectContextRunInput, turn *ProjectContextTur
 	}
 	spec := RouterToolSpec{
 		Name:        projectActionToolName,
-		Description: "启动一项已冻结图的工作流 Run。动作按 action_seq 幂等；approval_requested 表示已提交审批，等待原卡结果，不要重复提案。recorded 只表示已登记，started 才带真实 run_id。同号重传只查原 Run，异图同号被拒。",
+		Description: "按 task（#编号或 ID）启动工作流。自动复用本回合同卡启动请求，按原参数重试。approval_requested 表示已提交审批，等待原卡结果，不要重复提案。recorded 只表示已登记，started 才带真实 run_id。同号重传只查原 Run，异图同号被拒。",
 		Object:      RouterToolRunflow,
 		Action:      string(RouterActionRunWorkflow),
 		Class:       RouterToolWrite,
 		Mutability:  RouterToolMutable,
 		InputSchema: objectSchema(map[string]any{
-			"action_seq": map[string]any{"type": "integer", "minimum": 0, "description": "本回合内稳定动作序号"},
-			"task_id":    map[string]any{"type": "string", "description": "目标任务；任务上下文可省略"},
+			"task":       projectTaskSelectorSchema(),
+			"action_seq": map[string]any{"type": "integer", "minimum": 0, "description": "兼容旧调用，默认自动生成"},
+			"task_id":    map[string]any{"type": "string", "description": "兼容旧调用，不与 task 同传"},
 			"depends_on": map[string]any{
 				"type": "array", "items": map[string]any{"type": "string"},
 				"description": "必须先 started/processed 的既有 action_id",
@@ -67,7 +69,7 @@ func attachProjectActionTool(in *ProjectContextRunInput, turn *ProjectContextTur
 			"session_mode": map[string]any{
 				"type": "string", "enum": []string{RouterSessionModeNew, RouterSessionModeContinue},
 			},
-		}, []string{"action_seq"}),
+		}, nil),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			return executeProjectActionTool(ctx, turn, store, executor, in.ProjectAction.Pilot, raw)
 		},
@@ -89,11 +91,7 @@ func executeProjectActionTool(ctx context.Context, turn *ProjectContextTurn, sto
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return "", fmt.Errorf("project action: invalid arguments: %w", err)
 	}
-	if args.ActionSeq == nil {
-		return "", fmt.Errorf("%w: action_seq required", ErrProjectActionSubmitInvalid)
-	}
-	seq := *args.ActionSeq
-	if seq < 0 {
+	if args.ActionSeq != nil && *args.ActionSeq < 0 {
 		return "", fmt.Errorf("%w: action_seq must be non-negative", ErrProjectActionSubmitInvalid)
 	}
 	sessionMode := strings.TrimSpace(args.SessionMode)
@@ -113,7 +111,7 @@ func executeProjectActionTool(ctx context.Context, turn *ProjectContextTurn, sto
 	func() {
 		turn.actionMu.Lock()
 		defer turn.actionMu.Unlock()
-		prepared, err = prepareProjectActionLocked(ctx, turn, store, executor, pilot, args, seq, sessionMode, deps)
+		prepared, err = prepareProjectActionLocked(ctx, turn, store, executor, pilot, args, sessionMode, deps)
 	}()
 	if err != nil {
 		var completed *projectOwnerResult
@@ -180,7 +178,7 @@ func normalizeProjectActionDependencies(in []string) ([]string, error) {
 }
 
 func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, store *TaskStore,
-	executor ProjectActionExecutor, pilot *ProjectDialogActionPilot, args projectActionToolArgs, seq int, sessionMode string, deps []string) (preparedProjectAction, error) {
+	executor ProjectActionExecutor, pilot *ProjectDialogActionPilot, args projectActionToolArgs, sessionMode string, deps []string) (preparedProjectAction, error) {
 	if err := turn.ValidateToolCall(ctx, projectActionToolName); err != nil {
 		return preparedProjectAction{}, err
 	}
@@ -188,6 +186,16 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 		return preparedProjectAction{}, err
 	}
 	taskID := strings.TrimSpace(args.TaskID)
+	if args.Task != "" {
+		if taskID != "" {
+			return preparedProjectAction{}, errors.New("TASK_SELECTOR_CONFLICT: use task alone")
+		}
+		id, err := resolveProjectSelector(ctx, store, turn, args.Task)
+		if err != nil {
+			return preparedProjectAction{}, err
+		}
+		taskID = id
+	}
 	if turn.TaskID != "" {
 		if taskID != "" && taskID != turn.TaskID {
 			return preparedProjectAction{}, fmt.Errorf("%w: task_id %q does not match bound task %q",
@@ -197,6 +205,11 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 	}
 	if taskID == "" {
 		return preparedProjectAction{}, fmt.Errorf("%w: task_id required in project main context", ErrProjectActionSubmitInvalid)
+	}
+	// A second graph for this card must not silently start another run.
+	seq := projectAutoSeq(taskID)
+	if args.ActionSeq != nil {
+		seq = *args.ActionSeq
 	}
 	var pilotState ProjectCutoverState
 	if pilot != nil {

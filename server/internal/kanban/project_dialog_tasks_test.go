@@ -190,6 +190,12 @@ func TestProjectObservation(t *testing.T) {
 		if got := call("project_tasks", `{"task":"foreign-card"}`); !strings.Contains(got, "not_found") {
 			t.Fatal(got)
 		}
+		detail := call("project_tasks", `{"task":"#300"}`)
+		for _, key := range []string{`"summary":`, `"current_run":`, `"run_id":"run_batch_00"`, `"next_action":"wait"`, `"execution":`} {
+			if !strings.Contains(detail, key) {
+				t.Fatalf("missing %s in %s", key, detail)
+			}
+		}
 		batch := call("project_tasks", `{"progress":true}`)
 		var page struct {
 			Items []struct {

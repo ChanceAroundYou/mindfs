@@ -44,18 +44,9 @@ func (s *Service) TaskAcceptanceRecovery(ctx context.Context, root, id string) *
 		return nil
 	}
 	v := ProjectAcceptanceRecovery{TaskID: id, RunID: runIDOf(run), State: "unavailable"}
-	var exists bool
-	if err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_delivery_reviews')`).Scan(&exists); err != nil {
+	review, err := projectTaskReview(ctx, store, task, run)
+	if err != nil {
 		return &v
-	}
-	review := ProjectDeliveryReview{Status: "not_requested"}
-	if exists {
-		review, err = scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1`, id, v.RunID))
-		if errors.Is(err, sql.ErrNoRows) {
-			review.Status = "not_requested"
-		} else if err != nil {
-			return &v
-		}
 	}
 	v, _ = s.acceptanceRecovery(ctx, store, task, run, review)
 	if v.State == "" {
@@ -235,7 +226,8 @@ func (s *TaskStore) ProjectReviewSummaries(ctx context.Context, ids []string) ma
 	if err != nil {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id,r.run_id,r.action_id,r.status,r.error,r.findings_json
+	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id,r.run_id,r.action_id,r.status,r.error,r.findings_json,
+ r.run_id<>'' AND NOT EXISTS(SELECT 1 FROM runflows f WHERE f.id=r.run_id AND f.task_id=r.task_id AND f.revision=r.run_revision AND f.graph_hash=r.graph_hash)
  FROM project_delivery_reviews r JOIN (
  SELECT d.task_id,MAX(d.rowid) latest FROM project_delivery_reviews d
  JOIN tasks t ON t.id=d.task_id AND t.root_id=?
@@ -251,10 +243,15 @@ func (s *TaskStore) ProjectReviewSummaries(ctx context.Context, ids []string) ma
 	for rows.Next() {
 		var r ProjectDeliveryReview
 		var findings string
-		if rows.Scan(&r.TaskID, &r.RunID, &r.ActionID, &r.Status, &r.Error, &findings) != nil || json.Unmarshal([]byte(findings), &r.Findings) != nil {
+		var outdated bool
+		if rows.Scan(&r.TaskID, &r.RunID, &r.ActionID, &r.Status, &r.Error, &findings, &outdated) != nil || json.Unmarshal([]byte(findings), &r.Findings) != nil {
 			return nil
 		}
-		out[r.TaskID] = &ProjectReviewSummary{RunID: r.RunID, State: reviewDisplayState(s.root.ID, r)}
+		state := reviewDisplayState(s.root.ID, r)
+		if outdated && r.Status != "running" {
+			state = "review_stale"
+		}
+		out[r.TaskID] = &ProjectReviewSummary{RunID: r.RunID, State: state}
 	}
 	if rows.Err() != nil {
 		return nil
