@@ -11,6 +11,7 @@ import { hasAgentOptions } from "./agentSelectorUtils";
 
 export type AgentSelectorMenuHeaderProps = {
   agents: AgentStatus[];
+  queuedSelection?: { label: string; cancel: () => void };
   agent: string;
   lockModel?: boolean;
   agentColumnRef: MutableRefObject<HTMLDivElement | null>;
@@ -35,7 +36,7 @@ export type AgentSelectorMenuHeaderProps = {
  * 与它只共享 `submenuAgentStatus`，拆开后两列可以各自演进。
  */
 export function AgentSelectorMenuHeader({
-  agents, agent, lockModel, agentColumnRef, submenuAgent, submenuAgentStatus, errorAgent, errorAgentStatus,
+  agents, agent, queuedSelection, lockModel, agentColumnRef, submenuAgent, submenuAgentStatus, errorAgent, errorAgentStatus,
   handleSubmenuToggle, handleAgentRowClick,
   setSubmenuAgent, setErrorAgent, setModelSectionExpanded, setModeSectionExpanded,
   setEffortSectionExpanded, setServiceTierSectionExpanded, t,
@@ -65,6 +66,15 @@ export function AgentSelectorMenuHeader({
             >
               Agent
             </div>
+            {queuedSelection && (
+              <div style={{ padding: "4px 12px", color: "var(--text-secondary)", fontSize: "12px", overflowWrap: "anywhere" }}>
+                <span>{queuedSelection.label}</span>{" "}
+                <button type="button" onClick={queuedSelection.cancel}
+                  style={{ color: "var(--accent-color)", background: "transparent", border: 0, cursor: "pointer" }}>
+                  {t("common.cancel")}
+                </button>
+              </div>
+            )}
             {agents.map((a) => {
               const hasModelOptions = hasAgentOptions(a);
               const hasError = !a.available && !!a.error;

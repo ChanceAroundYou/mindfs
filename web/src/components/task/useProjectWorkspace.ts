@@ -54,8 +54,8 @@ function pageCursor(view: Workspace) {
   return view.next_before ?? (view.messages?.length === 30 ? view.messages[0].seq : 0);
 }
 
-function awaitingReply(item: Exchange) {
-  return item.phase !== "unknown" && item.phase !== "failed" && (item.state === "received" || item.state === "consumed");
+export function awaitingReply(item: Exchange) {
+  return !item.answer && item.phase !== "unknown" && item.phase !== "failed" && (item.state === "received" || item.state === "consumed");
 }
 
 export async function readChatWindow(
@@ -173,7 +173,8 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   // user turn may own the viewer's waiting row, receipt and stop control.
   const target = view?.stop_message_id;
   const stopId = view?.internal_turn ? undefined : target;
-  const legacyPending = target === undefined ? history.some(awaitingReply) : Boolean(target);
+  const targeted = history.find(item => item.id === target);
+  const legacyPending = target === undefined ? history.some(awaitingReply) : Boolean(target && (!targeted || awaitingReply(targeted)));
   const pending = !!sending || (view?.reply_pending ?? legacyPending);
   const occupied = pending || !!view?.internal_turn;
   useEffect(() => {

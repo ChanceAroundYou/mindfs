@@ -65,7 +65,9 @@ def verify_headers(browser, root, width):
     page.get_by_role("searchbox").press("Escape")
     expect(page.get_by_role("dialog")).not_to_be_visible()
     page.get_by_role("button", name="项目对话", exact=True).click()
-    expect(page.get_by_text("答复证据不完整")).to_be_visible()
+    expect(page.locator(".pr-head")).to_be_visible()
+    expect(page.locator(".pr-head [role=status], .pr-head [role=alert]")).to_have_count(0)
+    expect(page.get_by_text("答复证据不完整")).to_have_count(0)
     page.get_by_role("button", name="任务看板", exact=True).click()
     expect(page.get_by_text("测试看板", exact=True)).to_be_visible()
     assert not errors, errors
@@ -76,7 +78,9 @@ def verify_headers(browser, root, width):
 def verify(browser, root, width, height):
     page, errors = open_workspace(browser, root, width, height)
     page.get_by_role("button", name="项目对话", exact=True).click()
-    expect(page.get_by_text("答复证据不完整")).to_be_visible()
+    expect(page.locator(".pr-head")).to_be_visible()
+    expect(page.locator(".pr-head [role=status], .pr-head [role=alert]")).to_have_count(0)
+    expect(page.get_by_text("答复证据不完整")).to_have_count(0)
     expect(page.get_by_text("已核实启动 run-one", exact=False)).to_be_visible()
     plan = page.locator(".pr-plan:not(.pr-managed)")
     plan.locator("summary").first.click()
@@ -167,25 +171,30 @@ def verify(browser, root, width, height):
     page.get_by_text("思考等级", exact=True).click()
     page.get_by_text("high", exact=True).click()
     page.wait_for_function("writes.length === 4")
-    expect(page.locator('[role="alert"]').last).to_be_visible()
+    expect(page.get_by_text("未能切换项目模型，请核对当前选型。")).to_be_visible()
+    expect(page.locator(".pr-head [role=alert]")).to_have_count(0)
     assert page.evaluate("snapshot.effort") == "medium"
     assert page.evaluate("writes[3].token") == "v2"
     # A genuinely different model remains queued and can be cancelled.
     page.locator('fieldset button[aria-expanded]').first.click()
     page.get_by_text("模型", exact=True).click()
     page.get_by_text("Other", exact=True).click()
+    expect(page.locator(".pr-head")).not_to_contain_text("下轮使用")
+    page.locator('fieldset button[aria-expanded]').first.click()
     expect(page.get_by_text("下轮使用 codex other")).to_be_visible()
     assert len(page.evaluate("writes")) == 4
     page.get_by_role("button", name="取消").click()
     expect(page.get_by_text("下轮使用 codex other")).to_have_count(0)
-    page.locator('fieldset button[aria-expanded]').first.click()
     page.get_by_text("模型", exact=True).click()
     page.get_by_text("Other", exact=True).click()
-    expect(page.get_by_text("下轮使用 codex other")).to_be_visible()
+    expect(page.locator(".pr-head")).not_to_contain_text("下轮使用")
     page.locator('fieldset button[aria-expanded]').first.click()
+    expect(page.get_by_text("下轮使用 codex other")).to_be_visible()
     page.get_by_text("思考等级", exact=True).click()
     page.get_by_text("high", exact=True).click()
+    page.locator('fieldset button[aria-expanded]').first.click()
     expect(page.get_by_text("下轮使用 codex other high")).to_be_visible()
+    page.locator('fieldset button[aria-expanded]').first.click()
     assert len(page.evaluate("writes")) == 4
     page.evaluate("""() => {
         snapshot.stop_message_id = "";
@@ -205,6 +214,7 @@ def verify(browser, root, width, height):
     page.locator('fieldset button[aria-expanded]').first.click()
     page.get_by_text("模型", exact=True).click()
     page.get_by_text("Astra", exact=True).click()
+    page.locator('fieldset button[aria-expanded]').first.click()
     expect(page.get_by_text("下轮使用 codex astra")).to_be_visible()
     page.evaluate("""() => {
         Object.assign(snapshot, {project_id:"p2", session_key:"s2", token:"v4", stage:"切换后",
@@ -224,7 +234,8 @@ def verify(browser, root, width, height):
     page.get_by_role("button", name="停止本轮回复").click()
     page.wait_for_function("writes.length === 6")
     assert page.evaluate("writes[5]") == dict(root="demo", node="local", token="v4", action="stop", message_id="m6")
-    expect(page.get_by_text("本轮回复已停止", exact=False)).to_have_count(1)
+    expect(page.get_by_role("button", name="停止本轮回复")).to_have_count(0)
+    expect(page.get_by_text("本轮回复已停止", exact=False)).to_have_count(0)
     send = page.locator("[data-composer-send]")
     editor = page.locator("[data-composer-input] [contenteditable]").first
     editor.click()
@@ -278,6 +289,17 @@ def verify(browser, root, width, height):
     expect(status).to_have_count(0)
     expect(page.get_by_test_id("session-status-bar")).to_have_count(1)
     expect(page.get_by_test_id("status-context")).to_contain_text("258K")
+    for state, phase, code in [("consumed", "unknown", ""), ("failed", "failed", "empty_reply")]:
+        page.evaluate("""([state, phase, failure_code]) => {
+            Object.assign(snapshot, {stop_message_id:state==='consumed'?'m8':'',reply_pending:false,activity:'tool'});
+            snapshot.messages = [{id:"m8",seq:8,state,phase,failure_code,body:"核对历史 "+phase}];
+            document.dispatchEvent(new Event("visibilitychange"));
+        }""", [state, phase, code])
+        expect(page.get_by_text("核对历史 " + phase, exact=True)).to_be_visible()
+        expect(page.locator(".pr-head [role=status], .pr-head [role=alert]")).to_have_count(0)
+        expect(page.get_by_text("结束等待")).to_have_count(0)
+        expect(page.get_by_role("button", name="停止本轮回复")).to_have_count(0)
+        expect(status).to_have_count(0)
     assert not errors, errors
     print(f"{width}x{height} passed")
     page.close()

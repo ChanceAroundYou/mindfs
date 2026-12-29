@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { fetchWorkspace, updateWorkspace, type Workspace } from "../src/services/task/projectWorkspace";
-import { mergeExchanges, projectCounts, readChatWindow } from "../src/components/task/useProjectWorkspace";
+import { awaitingReply, mergeExchanges, projectCounts, readChatWindow } from "../src/components/task/useProjectWorkspace";
 vi.mock("../src/services/net/api", () => ({ protectedFetch: (...a: Parameters<typeof fetch>) => fetch(...a) }));
 vi.mock("../src/services/net/nodeRegistry", () => ({
   getNodeById: (id: string) => id === "edge" ? {id,relayUrl:"/relay/edge"} : null,
@@ -172,4 +172,12 @@ describe("project chat history", () => {
     const changed = async (before?: number) => ({ ...await read(before), project_id: "new" });
     expect((await readChatWindow(changed, "p", rows.slice(15), 42)).history).toEqual(rows.slice(-30));
   });
+});
+
+it("does not treat old unknown, failed or answered turns as awaiting a reply", () => {
+  const turn = { id: "old", seq: 1, body: "hello", state: "consumed" };
+  expect(awaitingReply(turn)).toBe(true);
+  expect(awaitingReply({ ...turn, phase: "unknown" })).toBe(false);
+  expect(awaitingReply({ ...turn, phase: "failed" })).toBe(false);
+  expect(awaitingReply({ ...turn, answer: "done" })).toBe(false);
 });

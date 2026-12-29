@@ -13,6 +13,7 @@ export type SessionInfo = {
     select: (agent: string, model?: string) => void;
     selectEffort: (effort?: string) => void;
     disabled: boolean;
+    queued?: { label: string; cancel: () => void };
   };
   projectNodeId?: string;
   projectCompact?: import("../../services/agent/contextSaving").ProjectCompactView;

@@ -124,6 +124,11 @@ test("project users can preselect the next model while the current answer stream
   expect(controls).not.toContain("lockModel={currentSession.pending}");
   expect(panel).toContain("w.selectNext");
   expect(panel).toContain("pr.nextModel");
+  expect(controls).toContain("queuedSelection={currentSession.projectAgent.queued}");
+  expect(read('../src/components/agent/AgentSelectorMenuHeader.tsx')).toContain('onClick={queuedSelection.cancel}');
+  const head = panel.slice(panel.indexOf('<div className="pr-head">'), panel.indexOf('<SessionViewer'));
+  expect(head).not.toMatch(/role="(status|alert)"|<button/);
+  expect(panel).not.toContain("pr.stopUnknown");
   expect(panel).not.toContain("!w.pending && !w.busy");
 });
 

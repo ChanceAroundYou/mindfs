@@ -75,10 +75,10 @@ def compare(browser, bundle, rows, out, baseline):
         expect(page.locator("[data-session-seq]")).to_have_count(2)
         assert page.evaluate("leaks") == []
         page.locator(".pr-managed summary").click()
-        first = page.locator(".pr-managed-open").first
+        first = page.locator(".pr-managed-row").first
         expect(first).to_contain_text("确认基线")
         expect(page.locator(".pr-managed li").first.locator("[data-status]")).to_have_text("待答复")
-        page.locator(".pr-managed-open").first.click()
+        page.locator(".pr-managed-row").first.click()
         expect(page.locator("body")).to_have_attribute("data-opened", "b")
     assert not errors and page.evaluate("writes") == [], errors
     page.close()
@@ -154,7 +154,9 @@ def exercise_history(browser, bundle):
     end = metrics()
     assert end[2] <= 2, end
     sync("snapshot.messages.push({id:'blank',seq:132,state:'unverified',body:''})")
-    expect(page.get_by_text("答复证据不完整")).to_be_visible()
+    expect(page.locator(".pr-head")).to_be_visible()
+    expect(page.locator(".pr-head [role=status], .pr-head [role=alert]")).to_have_count(0)
+    expect(page.get_by_text("答复证据不完整")).to_have_count(0)
     expect(turns).to_have_count(39)
     assert page.evaluate("leaks") == [] and not errors and page.evaluate("writes") == [], errors
     print("reading, after poll, bottom [top,height,gap]", start, mid, end, "reads", page.evaluate("reads"))

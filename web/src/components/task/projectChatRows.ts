@@ -28,16 +28,6 @@ export function projectRows(msg: Exchange, calls: ProjectCall[] = []): ProjectRo
   return rows;
 }
 
-// The bottom bar owns normal progress. Only delivery issues need a separate notice.
-export function projectTurnNotice(msg: Exchange) {
-  if (msg.answer) return;
-  const phase = msg.phase ?? (msg.state === "failed" ? "failed" : undefined);
-  if (phase === "unknown") {
-    return { key: msg.failure_code === "tool_binding" ? "pr.phase.unknownToolBinding" : "pr.phase.unknownHint" } as const;
-  }
-  if (phase === "failed") return { key: `pr.phase.failed.${msg.failure_code ?? "other"}` } as const;
-}
-
 // Aggregate input is useful for older turns but cannot stand in for a window.
 export function projectInputLabel(status: Workspace["session_status"]) {
   if (status?.context_window?.modelContextWindow && status.context_window.totalTokens) return "";

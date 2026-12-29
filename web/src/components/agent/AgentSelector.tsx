@@ -13,9 +13,10 @@ import { hasAgentOptions, parseAgentErrorMessage } from "./agentSelectorUtils";
 import { useAgentSelector } from "./useAgentSelector";
 import type { AgentSelectorProps } from "./useAgentSelector";
 
-export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boolean }) {
+export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boolean; queuedSelection?: { label: string; cancel: () => void } }) {
   const {
     showModelLabel,
+    queuedSelection,
     projectEffort = false,
     lockModel = false,
     compact = false,
@@ -153,6 +154,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
             }}
           >
             <AgentSelectorMenuHeader
+              queuedSelection={queuedSelection}
               agents={rest.agents} agent={agent} lockModel={lockModel} agentColumnRef={agentColumnRef} submenuAgent={submenuAgentStatus?.name ?? null}
               submenuAgentStatus={submenuAgentStatus} errorAgent={errorAgentStatus?.name ?? null}
               errorAgentStatus={errorAgentStatus}

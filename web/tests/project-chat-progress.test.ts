@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { mergeExchanges } from "../src/components/task/useProjectWorkspace";
-import { projectRows, projectInputLabel, projectTurnNotice } from "../src/components/task/projectChatRows";
+import { projectRows, projectInputLabel } from "../src/components/task/projectChatRows";
 
 const message = { id: "m", seq: 37, body: "check", state: "consumed" };
 it("keeps timeline identity on polling and updates the same tool before the answer", () => {
@@ -44,19 +44,4 @@ it("groups consecutive project calls within each message without hiding failures
   expect(groups.map(group => group.toolCalls.length)).toEqual([7,5]);
   expect(groups[0].toolCalls[4]).toMatchObject({title:"project_request_repair",status:"failed"});
   expect(groups[1].toolCalls.every(tool => tool.status === "running")).toBe(true);
-});
-
-it("keeps normal progress in the bottom bar only", () => {
-  for (const phase of ["queued", "preparing", "waiting", "thinking", "generating", "tool", "awaiting"] as const) {
-    expect(projectTurnNotice({ ...message, phase, started_at: "2026-01-01T00:00:00Z" })).toBeUndefined();
-  }
-});
-
-it("only reports failed or uncertain delivery without repeating message text or elapsed time", () => {
-  expect(projectTurnNotice({ ...message, phase: "unknown", failure_code: "tool_binding" }))
-    .toEqual({ key: "pr.phase.unknownToolBinding" });
-  expect(projectTurnNotice({ ...message, phase: "failed", failure_code: "prepare_failed" }))
-    .toEqual({ key: "pr.phase.failed.prepare_failed" });
-  expect(projectTurnNotice({ ...message, state: "failed" })).toEqual({ key: "pr.phase.failed.other" });
-  expect(projectTurnNotice({ ...message, phase: "unknown", answer: "done" })).toBeUndefined();
 });

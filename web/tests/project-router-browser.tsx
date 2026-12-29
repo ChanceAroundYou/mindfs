@@ -1,6 +1,7 @@
 import type { KanbanTask } from "../src/shared/taskTypes";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "../src/i18n";
+import { ToastContainer } from "../src/components/shell/ToastContainer";
 import { ProjectWorkspace } from "../src/components/task/ProjectWorkspace";
 import { DefaultListView } from "../src/components/file/DefaultListView";
 import { SessionViewerHeader } from "../src/components/session/SessionViewerHeader";
@@ -47,6 +48,7 @@ const workspace = (
 );
 createRoot(document.getElementById("root")!).render(
   <I18nProvider>
+    <ToastContainer />
     {location.search === "?headers" ? (
       <ProjectNavigation.Provider value={{ projects: [project], node: project.node, choose: () => {}, chat: () => {} }}>
         <MobileSidebarToggleContext.Provider value={{ isMobile: mobile, leftOpen: false, rightOpen: false,

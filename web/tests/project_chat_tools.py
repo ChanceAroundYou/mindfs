@@ -122,12 +122,16 @@ def check(browser, bundle, log, out, baseline):
     editor.press("ArrowUp")
     expect(editor).to_contain_text("task_demo")
     assert not errors, errors
+    # The selected workspace restores from the URL before the first effect.
+    # Install the mixed snapshot before that first read, not after reload.
+    page.add_init_script("window.readChat = () => ({...window.snapshot, ...%s});" % json.dumps(mixed))
     page.reload()
-    start(page, mixed)
+    page.locator(".pr-managed").wait_for()
     expect(users).to_have_count(1)
     expect(tools).to_have_count(1)
     expect(stop).to_have_count(0)
     page.evaluate("""data => {
+        window.readChat = undefined;
         Object.assign(snapshot, data);
         document.dispatchEvent(new Event("visibilitychange"));
     }""", turn(log, "DONE"))

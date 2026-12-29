@@ -106,15 +106,6 @@
   container: plan / inline-size;
   scrollbar-width: thin;
 }
-.pr-head > p[role="status"] {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 0;
-  color: var(--text-secondary);
-  font-size: calc(12px * var(--mindfs-font-scale, 1));
-}
-.pr-head > p[role="status"] .pr-older { margin-inline-start: auto; }
 .pr-plan:not([open]) { flex: none; }
 .pr-plan {
   overflow: auto;
@@ -332,9 +323,6 @@
 .pr-lane-count {
   font-size: 12px;
   color: var(--text-secondary);
-}
-.pr-head p[role="alert"] {
-  color: var(--status-bad-text);
 }
 .pr-older {
   align-self: center;

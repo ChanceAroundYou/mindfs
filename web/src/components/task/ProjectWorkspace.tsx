@@ -1,15 +1,16 @@
 import { useRouterMode } from "../../hooks/useRouterMode";
-import { projectInputLabel, projectRows, projectTurnNotice } from "./projectChatRows";
+import { projectInputLabel, projectRows } from "./projectChatRows";
 import type { KanbanTask } from "../../shared/taskTypes";
 import { createPortal } from "react-dom";
-import { useContext, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProjectWorkspaceHeader } from "../../layout/ProjectWorkspaceHeader";
-import { useI18n } from "../../i18n";
+import { useI18n, type MessageKey } from "../../i18n";
 import { SessionViewer } from "../session/SessionViewer";
 import { ActionBar } from "../action/ActionBar";
 import { ProjectPlanRow } from "./ProjectPlanRow";
 import { ManagedTaskList } from "./ManagedTaskList";
 import { useProjectWorkspace } from "./useProjectWorkspace";
+import { useReportError } from "../../hooks/useReportError";
 import "./projectWorkspace.css";
 
 type WorkspaceProps = {
@@ -41,7 +42,6 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const header = useContext(ProjectWorkspaceHeader);
   const [edit, setEdit] = useState<{ id: number; content: string } | null>(null);
   const { view } = w;
-  const unverified = w.history.some(msg => msg.state === "unverified");
   const key = JSON.stringify(["project", node, root]);
   const [agent, ...model] = (view?.model || "router").split(" ");
   const options = useMemo(() => (view?.agents ?? []).map(a => ({
@@ -50,6 +50,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const projectAgent = options.length ? {
     options,
     disabled: w.busy || w.error === "load",
+    queued: w.queued ? { label: t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") }), cancel: w.cancelNext } : undefined,
     selectEffort: (effort = "") => {
       if (!w.busy) w.selectNext(w.queued?.agent ?? agent, w.queued?.model ?? model.join(" "), effort);
     },
@@ -62,19 +63,26 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
     if (w.sending) rows.push(...projectRows(w.sending));
     return rows;
   }, [w.history, w.sending]);
-  const turnNotices = w.history.flatMap((msg, idx) => {
-    if (msg.id !== w.stopId && idx !== w.history.length - 1) return [];
-    const notice = projectTurnNotice(msg);
-    return notice ? [{ id: msg.id, ...notice }] : [];
-  });
   const sending = w.sending?.state === "sending";
-  const activity = !sending && w.error !== "load" && w.stopId ? view?.activity : undefined;
+  const activity = !sending && w.error !== "load" && w.stopId && w.replyPending ? view?.activity : undefined;
   const awaiting = activity === "awaiting";
   const session = useMemo(() => ({
     key, name, agent, model: view?.model.split(" ").slice(1).join(" "), _nodeId: node, exchanges, pending: w.awaiting && !awaiting,
   }), [key, name, agent, view?.model, node, exchanges, w.awaiting, awaiting]);
   const input = projectInputLabel(view?.session_status);
   const canSend = Boolean(view) && !w.busy && w.error !== "load";
+  const reportError = useReportError();
+  const reportedError = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!w.error) { reportedError.current = undefined; return; }
+    const signature = [w.error, w.failedAction, w.denied].join(":");
+    if (reportedError.current === signature) return;
+    reportedError.current = signature;
+    const message: MessageKey = w.error === "write"
+      ? (w.failedAction === "select_agent" ? "pr.modelFailed" : w.failedAction === "stop" ? "pr.stopFailed" : "pr.failed")
+      : w.denied ? `pr.${w.denied}` : "pr.loadError";
+    reportError("task.action_failed", t(message), w.error === "load" ? { retryAction: async () => { await w.refresh(); } } : { recoverable: false });
+  }, [w.error, w.failedAction, w.denied, w.refresh, t, reportError]);
   const controls = (
     <div className="pr-tabs" data-mobile={mobile || undefined}>
       <div role="group" aria-label={t("pr.display")}>
@@ -97,25 +105,11 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
       {header ? createPortal(controls, header) : header === undefined && controls}
       <div className="pr-panes">
         {selected && <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>
-          {(view || unverified || w.error) && (
+          {view && (
             <div className="pr-head">
-              {view && <ProjectPlanRow root={root} plan={view} counts={counts} />}
-              {view && <ManagedTaskList root={root} node={node} tasks={tasks || []} managedTasks={view.managed_tasks} projectID={view.project_id}
-                firstInputs={taskFirstInputById} onOpenTask={onOpenTask} />}
-              {!w.awaiting && w.history[w.history.length - 1]?.state === "stopped" && <p role="status">{t("pr.msg.stopped")}</p>}
-              {w.stopId && !w.replyPending && !turnNotices.some(item => item.id === w.stopId) && <p role="status">{t("pr.phase.unknownHint")}<button type="button" onClick={() => void w.stop()}>{t("pr.stopUnknown")}</button></p>}
-              {w.queued && <p role="status">{t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") })}
-                <button type="button" className="pr-older" onClick={w.cancelNext}>{t("common.cancel")}</button>
-              </p>}
-              {turnNotices.map(item => <p role="status" key={item.id}>
-                {t(item.key)}
-                {item.key.startsWith("pr.phase.unknown") && item.id === w.stopId && !w.sending && <button type="button" onClick={() => void w.stop()}>{t("pr.stopUnknown")}</button>}
-              </p>)}
-              {unverified && <p role="alert">{t("pr.msg.unverified")}</p>}
-              {w.error && <p role="alert">
-                {t(w.error === "write" ? (w.failedAction === "select_agent" ? "pr.modelFailed" : w.failedAction === "stop" ? "pr.stopFailed" : "pr.failed") : w.denied ? `pr.${w.denied}` : "pr.loadError")}
-                {w.error === "load" && <button onClick={() => void w.refresh()}>{t("common.retry")}</button>}
-              </p>}
+              <ProjectPlanRow root={root} plan={view} counts={counts} />
+              <ManagedTaskList root={root} node={node} tasks={tasks || []} managedTasks={view.managed_tasks} projectID={view.project_id}
+                firstInputs={taskFirstInputById} onOpenTask={onOpenTask} />
             </div>
           )}
           <SessionViewer
