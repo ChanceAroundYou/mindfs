@@ -93,6 +93,11 @@ export type SessionBlock = {
   pos: number;
   revision?: number;
   steer_queue_id?: string;
+  steer_anchor_tool?: string;
+  steer_status?: "confirmed" | "sent";
+  steer_anchor_kind?: "assistant_text" | "thought";
+  steer_anchor_offset?: number;
+  steer_timestamp?: string;
   type: "reasoning" | "text" | "tool_call" | "todo" | "plan" | "compact" | string;
   text?: string;
   toolcall?: ToolCall | null;

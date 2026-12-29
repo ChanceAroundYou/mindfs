@@ -224,3 +224,36 @@ func TestChatSteerDefaultSerializesAndRechecksQueuedMessages(t *testing.T) {
 		})
 	}
 }
+
+func TestChatSteerCapturesStreamAnchorAtEachClaim(t *testing.T) {
+	h, item := steerFixture(t)
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeToolCall), Data: types.ToolCall{CallID: "tool"}})
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeThoughtChunk), Data: types.ThoughtChunk{Content: "a"}})
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeMessageChunk), Data: types.MessageChunk{Content: "text"}})
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeThoughtChunk), Data: types.ThoughtChunk{Content: "😀"}})
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeToolCall), Data: types.ToolCall{CallID: "child", Meta: map[string]any{"parentToolUseId": "tool"}}})
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeThoughtChunk), Data: types.ThoughtChunk{Content: "ignored", TaskID: "child"}})
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeToolCall), Data: types.ToolCall{CallID: "tool"}})
+	h.pendingSessions["k"].ReplyingList = nil // replay trimming must not erase the anchor
+	q, ok := h.claimChatSteer("r", "k", "q", item.SteerToken, "")
+	if !ok {
+		t.Fatal("claim")
+	}
+	if q.steer.anchorTool != "tool" || q.steer.anchorKind != "thought" || q.steer.anchorOffset != 3 || q.steer.anchorTimestamp == "" {
+		t.Fatalf("anchor: %+v", q.steer)
+	}
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeMessageChunk), Data: types.MessageChunk{Content: "later"}})
+	if q.steer.anchorKind != "thought" || q.steer.anchorOffset != 3 {
+		t.Fatal("anchor moved after claim")
+	}
+}
+
+func TestChatSteerAnchorAccountsForMessageCorrection(t *testing.T) {
+	h, item := steerFixture(t)
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeMessageChunk), Data: types.MessageChunk{Content: "old"}})
+	h.AppendReplyEvent("k", StreamEvent{Type: string(types.EventTypeMessageCorrection), Data: types.MessageCorrection{Previous: "old", Content: "中😀"}})
+	q, ok := h.claimChatSteer("r", "k", "q", item.SteerToken, "")
+	if !ok || q.steer.anchorKind != "assistant_text" || q.steer.anchorOffset != 3 {
+		t.Fatalf("corrected anchor: %+v", q.steer)
+	}
+}

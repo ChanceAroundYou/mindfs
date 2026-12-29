@@ -1,4 +1,4 @@
-import { setSessionActivity } from "../../shared/sessionActivity";
+import { noteBackgroundStream, setSessionActivity } from "../../shared/sessionActivity";
 import { scopeSessionKey } from "../../shared/scope";
 import type {
   SessionEventHandler,
@@ -122,9 +122,17 @@ export class SessionDispatcher {
     // 契约：状态反映**正在派发的这一帧**，不是上一帧。谁在监听者里问「现在还在流吗」，
     // 拿到的必须是这一帧之后的事实。
     const scope = this.scoped(sessionKey, nextPayload);
-    if (sessionKey && this.staleExecution(type, scope, nextPayload)) {
+    const stale = !!sessionKey && this.staleExecution(type, scope, nextPayload);
+    if (stale) {
       if (type !== "session.stream") return;
       nextPayload.background = true;
+    }
+    if (sessionKey && !stale && !nextPayload._replay && !Array.isArray(nextPayload.events)) {
+      const key = scopeSessionKey(String(nextPayload._nodeId || nextPayload.nodeId || ""), String(nextPayload.root_id || this.getRootId()), sessionKey);
+      const eventType = String((nextPayload.event as StreamEvent | undefined)?.type || "");
+      if (type === "session.stream" && nextPayload.background === true &&
+          ["message_chunk", "thought_chunk", "tool_call", "tool_call_update", "todo_update", "plan_update"].includes(eventType)) noteBackgroundStream(key, nextPayload);
+      else if ((type === "session.done" || type === "session.error") && nextPayload.background === true) noteBackgroundStream(key, nextPayload, true);
     }
     if (sessionKey) {
       this.updateActiveStreamState(type, scope, nextPayload);

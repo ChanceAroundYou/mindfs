@@ -20,6 +20,7 @@ function Fixture() {
     <button id="fail-update" onClick={() => setFailUpdate(true)}>fail update</button>
     <button id="allow-update" onClick={() => setFailUpdate(false)}>allow update</button>
     <button id="batch" onClick={() => setQueue([{ id: "q", content: "queued content", steer_token: "batch-token", steer_mode: "tool_batch", agent: "claude" }])}>batch</button>
+    <button id="unsupported" onClick={() => setQueue([{ id: "q", content: "queued content" }])}>unsupported</button>
     <button id="sent" onClick={() => setQueue([{ id: "q", content: "queued content", steer_state: "sent", steer_mode: "tool_batch" }])}>sent</button>
     <button id="confirm" onClick={() => { setBlocks(prev => mergeConfirmedSteer(prev, rows, event) as typeof blocks); setQueue([]); }}>ack</button>
     <button id="unknown" onClick={() => setQueue([{ id: "q", content: "queued content", steer_state: "unknown" }])}>unknown</button>

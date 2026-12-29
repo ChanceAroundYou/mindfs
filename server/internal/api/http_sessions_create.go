@@ -284,16 +284,34 @@ func (h *HTTPHandler) handleSessionMessagesGet(w http.ResponseWriter, r *http.Re
 // content column (older rows keep正文 there) when the block stream has none.
 func exchangeText(ex session.Exchange, blocks []session.Block) string {
 	var b strings.Builder
+	var additions []session.Block
 	for _, block := range blocks {
-		if block.Type != session.BlockTypeText {
+		if block.SteerQueueID != "" {
+			additions = append(additions, block)
 			continue
 		}
-		b.WriteString(block.Text)
+		if block.Type == session.BlockTypeText {
+			b.WriteString(block.Text)
+		}
 	}
-	if b.Len() > 0 {
-		return b.String()
+	base := b.String()
+	if base == "" {
+		base = ex.LegacyContent
 	}
-	return ex.LegacyContent
+	b.Reset()
+	b.WriteString(base)
+	for _, block := range additions {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		if block.SteerStatus == "sent" {
+			b.WriteString("[handed to Claude SDK; delivery unconfirmed] ")
+		} else {
+			b.WriteString("[in-turn addition] ")
+		}
+		b.WriteString(strings.TrimPrefix(block.Text, "\n\n"))
+	}
+	return b.String()
 }
 
 func exchangeAgent(ex session.Exchange) string {

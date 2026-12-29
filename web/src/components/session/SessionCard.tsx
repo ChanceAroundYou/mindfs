@@ -1,3 +1,5 @@
+import { useBackgroundActivity } from "../../shared/sessionActivity";
+import { scopeSessionKey } from "../../shared/scope";
 import { InlineEditor } from "../common/InlineEditor";
 import React, { memo } from "react";
 import {
@@ -27,6 +29,8 @@ import {
 function SessionCard({
   session,
   sessionByKey,
+  activityNodeId,
+  activityRootId,
   selected,
   nodeColor,
   parentHighlighted,
@@ -46,6 +50,8 @@ function SessionCard({
 }: {
   session: SessionItem;
   sessionByKey: Map<string, SessionItem>;
+  activityNodeId?: string;
+  activityRootId?: string;
   selected: boolean;
   nodeColor?: string;
   parentHighlighted?: boolean;
@@ -69,6 +75,7 @@ function SessionCard({
   childToggle?: ChildTreeToggleState & { loading: boolean };
   onToggleChildTree?: () => void;
 }) {
+  const background = useBackgroundActivity(scopeSessionKey(session._nodeId || activityNodeId || "", session.root_id || activityRootId || "", session.key));
   const card = useSessionCard({ session, sessionByKey, selected, nodeColor, parentHighlighted, syncing, onRename });
   const {
     t,
@@ -279,12 +286,12 @@ function SessionCard({
                 animation: "spin 0.8s linear infinite",
               }}
             />
-          ) : session.presence === "awaiting" || session.presence === "delegating" ? (
+          ) : session.presence === "awaiting" || session.presence === "delegating" || (!session.pending && background) ? (
             // 空心：不在跑，但也不是"全闲"。两档文案分开 —— 「等你回答」是让用户做事，
             // 「子代理运行中」是让用户等，混成一句两边都会误读。
             <span
-              aria-label={t(session.presence === "awaiting" ? "sessionList.awaitingAnswer" : "sessionList.delegating")}
-              title={t(session.presence === "awaiting" ? "sessionList.awaitingAnswer" : "sessionList.delegating")}
+              aria-label={t(session.presence === "awaiting" ? "sessionList.awaitingAnswer" : session.presence === "delegating" ? "sessionList.delegating" : "session.backgroundActivity")}
+              title={t(session.presence === "awaiting" ? "sessionList.awaitingAnswer" : session.presence === "delegating" ? "sessionList.delegating" : "session.backgroundActivity")}
               style={{
                 width: "8px",
                 height: "8px",

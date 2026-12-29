@@ -28056,7 +28056,7 @@ groups:
     kind: feature
     symptom: "工具定时等待期间一直显示生成中，立即发送可能取消后续回合，失败时消息从队列消失。"
     why: "ACP 工具状态需按调用和执行代次归并。真实定时器保护空闲超时，定时摘要随实时流、回放和轮询送达。立即发送绑定目标直至出队，编辑和移除使其失效。仅在写入成功后推进回放游标，保留并行工具状态。普通聊天需要隔离子事件和已结束的工具。Codex 仅在原生回合匹配时确认追加，历史按队列 ID 幂等，未知结果与自动续跑隔离。Claude 通过同轮根工具批次回调携带用户补充，避免异步输入串轮，SDK 交接不冒充模型确认。缩减标签深色降亮。队列版本随真实连接重置，确认块按用户行身份与队列 ID 合并。移动端排队操作独立成行。排队说明收进操作区感叹号，AGY 和 antigravity 共用回合等待说明。"
-    boundary: "普通聊天中新发送的合格文本默认原子认领并追加到当前回合。无法追加时保留队列，投递结果不确定时隔离消息；旧队列条目可通过图标手动追加。"
+    boundary: "普通聊天中新发送的合格文本默认原子认领并追加到当前回合。无法追加时保留队列，投递结果不确定时隔离消息；旧队列条目可通过图标手动追加。偏好仅控制自动认领。追加块按原轮与队列 ID 幂等，以领取时的工具和正文位置独立显示，交接、搜索及消息读取保留追加。后台空心提示不改变前台 pending；工具按轮合并后才折叠。偏好仅控制自动认领。追加块按原轮与队列 ID 幂等，以领取时的工具和正文位置独立显示，交接、搜索及消息读取保留追加。后台空心提示不改变前台 pending；工具按轮合并后才折叠。"
     files:
       - server/internal/agent/acp/process_client.go
       - docs/design/agent-interaction.md
@@ -28165,6 +28165,41 @@ groups:
       - "web/tests/queued-mobile-layout.test.mjs"
       - "web/tests/session-steer-history.test.ts"
       - "web/tests/use-queued-steer-scope.test.ts"
+      - server/internal/api/http_session_steer_text_test.go
+      - server/internal/api/http_sessions_create.go
+      - server/internal/api/stream_hub_steer_anchor.go
+      - server/internal/api/usecase/session_handoff.go
+      - server/internal/api/usecase/session_handoff_steer_test.go
+      - server/internal/api/ws_session_message_auto_steer_test.go
+      - server/internal/session/manager_search.go
+      - server/internal/session/search_steer_test.go
+      - web/src/app/useSessionSidebarView.tsx
+      - web/src/components/session/AgentSenderBadge.tsx
+      - web/src/components/session/SessionCard.tsx
+      - web/src/components/session/SessionList.tsx
+      - web/src/components/session/SessionListRow.tsx
+      - web/src/components/session/SessionViewerUserMessage.tsx
+      - web/src/components/session/sessionListTypes.ts
+      - web/src/components/session/sessionViewerFormat.ts
+      - web/src/components/settings/RunningMessageDeliverySection.tsx
+      - web/src/components/settings/SettingsPage.tsx
+      - web/src/components/settings/SettingsShared.tsx
+      - web/src/hooks/sessionBlocks.ts
+      - web/src/hooks/sessionSteerProjection.ts
+      - web/src/hooks/sessionTimeline.ts
+      - web/src/hooks/sessionTimelineCache.ts
+      - web/src/hooks/useSessionStream.ts
+      - web/src/shared/chatQueuePreference.ts
+      - web/tests/chat-queue-preferences.test.ts
+      - web/tests/session-background-activity.test.ts
+      - web/tests/session-bottom-bar.test.mjs
+      - web/tests/session-progress-open.test.ts
+      - web/tests/session-tail-dedup.test.mjs
+      - web/tests/session-tool-reconciliation.test.ts
+      - web/tests/sessionSteerProjection.test.ts
+      - web/tests/tool-card-grouping.test.mjs
+      - web/tests/use-session-stream.test.mjs
+      - docs/archive/plans/2026-12-29-chat-activity.md
     tests:
       - server/internal/agent/acp/session_schedule_test.go
       - server/internal/api/stream_hub_activity_test.go
@@ -28192,6 +28227,19 @@ groups:
       - "web/tests/queued-mobile-layout.test.mjs"
       - "web/tests/session-steer-history.test.ts"
       - "web/tests/use-queued-steer-scope.test.ts"
+      - server/internal/api/http_session_steer_text_test.go
+      - server/internal/api/usecase/session_handoff_steer_test.go
+      - server/internal/api/ws_session_message_auto_steer_test.go
+      - server/internal/session/search_steer_test.go
+      - web/tests/chat-queue-preferences.test.ts
+      - web/tests/session-background-activity.test.ts
+      - web/tests/session-bottom-bar.test.mjs
+      - web/tests/session-progress-open.test.ts
+      - web/tests/session-tail-dedup.test.mjs
+      - web/tests/session-tool-reconciliation.test.ts
+      - web/tests/sessionSteerProjection.test.ts
+      - web/tests/tool-card-grouping.test.mjs
+      - web/tests/use-session-stream.test.mjs
     anchors:
       - 'server/internal/agent/acp/session_schedule.go:func newScheduleTracker'
       - 'server/internal/api/stream_hub_activity.go:func (h *StreamHub) scheduledWaitProtected'
@@ -28213,6 +28261,10 @@ groups:
       - "web/src/services/session/sessionConnectionManager.ts:const queueRevisions = new Map"
       - "web/src/services/session/sessionSteerResult.ts:export function mergeSteerHistory"
 
+      - 'web/src/hooks/sessionSteerProjection.ts:export function projectSteerTimeline'
+      - 'web/src/shared/sessionActivity.ts:export function useBackgroundActivity'
+      - 'server/internal/api/stream_hub_steer_anchor.go:func (state *SessionPendingState) observeSteerAnchor'
+      - 'web/src/shared/chatQueuePreference.ts:export function loadChatAutoAppendPreference'
   - id: G-WUL
     title: "Live Compact 第八期多宿主适配、旁路投影与成本核算"
     kind: feature

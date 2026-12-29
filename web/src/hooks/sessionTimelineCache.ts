@@ -1,7 +1,6 @@
-import { groupConsecutiveToolCalls } from "./sessionTimeline";
 
 /**
- * 增量构建：逐 exchange 取缓存分片，拼接后整体跑一次 groupConsecutiveToolCalls。
+ * 增量构建：逐 exchange 取缓存分片并拼接；收尾归并与分组由调用方统一执行。
  * cache 由调用方持有（useRef），跨渲染复用。
  *
  * id 里的下标必须是**全数组位置**（`buildTimelineItems` 的 startIndex 参数）——
@@ -22,14 +21,14 @@ export function buildTimelineIncremental(
     chunks.push(...cache.itemsFor(ex, exchangeAux, blocks, i));
   }
   cache.retainUntouched();
-  return groupConsecutiveToolCalls(chunks);
+  return chunks;
 }
 //
 // 背景：buildBaseTimeline 每次都对整份 exchanges 重跑 —— 每条 seq 要解析块流、
 // 按 pos 排序、拼文本、哈希 id。上翻一页（~8 条新 exchange）却把整份历史都重建一遍，
 // 是「上翻卡」的主体。这里按 exchange 缓存分片：同一 ex/aux/blocks 引用未变就复用，
-// 重活只发生在新 exchange 上。groupConsecutiveToolCalls 仍在拼接结果上跑一遍（跨 exchange
-// 的连续同类工具卡仍需合并），但那是廉价的单遍扫描。
+// 重活只发生在新 exchange 上。调用方拼接持久与瞬时分片后统一收尾，
+// 以便跨来源归并工具更新，再定位追加消息并分组。
 import type { ExchangeLike, TimelineItem } from "./sessionTimeline";
 import type { ExchangeAuxMapLike } from "./sessionTimeline";
 import type { SessionBlockMapLike } from "./sessionBlocks";

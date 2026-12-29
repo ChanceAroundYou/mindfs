@@ -1,7 +1,7 @@
 import { currentUser } from "../net/authGate";
 import type { SessionBlock } from "../../shared/sessionTypes";
 
-export type ConfirmedSteer = { rootId: string; sessionKey: string; nodeId?: string; queueId: string; userSeq: number; mindfsId: string; content: string };
+export type ConfirmedSteer = { rootId: string; sessionKey: string; nodeId?: string; queueId: string; userSeq: number; mindfsId: string; content: string; anchorTool?: string; anchorKind?: "assistant_text" | "thought"; anchorOffset?: number; timestamp?: string; status?: "confirmed" | "sent" };
 const listeners = new Set<(event: ConfirmedSteer) => void>();
 export function notifyConfirmedSteer(event: ConfirmedSteer) { listeners.forEach(listener => listener(event)); }
 export function subscribeConfirmedSteer(listener: (event: ConfirmedSteer) => void) {
@@ -17,7 +17,7 @@ export function mergeConfirmedSteer(blocks: Record<string, SessionBlock[]>, exch
   const existing = blocks[key] || (user.content ? [{ seq: event.userSeq, pos: 0, type: "text", text: user.content }] : []);
   if (existing.some(block => block.steer_queue_id === event.queueId)) return blocks;
   const pos = existing.reduce((max, block) => Math.max(max, block.pos), -1) + 1;
-  return { ...blocks, [key]: [...existing, { seq: event.userSeq, pos, type: "text", text: `\n\n${event.content}`, mindfs_id: event.mindfsId, steer_queue_id: event.queueId }] };
+  return { ...blocks, [key]: [...existing, { seq: event.userSeq, pos, type: "steer", text: event.content, mindfs_id: event.mindfsId, steer_queue_id: event.queueId, steer_anchor_tool: event.anchorTool, steer_anchor_kind: event.anchorKind, steer_anchor_offset: event.anchorOffset, steer_timestamp: event.timestamp, steer_status: event.status || "confirmed" }] };
 }
 
 type SettledSteer = { rootId: string; sessionKey: string; nodeId?: string; queueId: string };

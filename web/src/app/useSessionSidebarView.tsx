@@ -311,6 +311,8 @@ export function useSessionSidebarView({
       />
     ) : (
       <SessionList
+        activityNodeId={currentRootNodeId || ""}
+        activityRootId={currentRootId || ""}
         sessions={
           sessionSearchOpen && sessionSearchResultsMode
             ? sessionSearchResults

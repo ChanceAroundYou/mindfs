@@ -192,7 +192,7 @@ func (s *Service) buildHandoffPacket(ctx context.Context, in handoffBuildInput) 
 			reasoningExcluded++
 		case session.BlockTypeToolCall:
 			toolExcluded++
-		case session.BlockTypeText:
+		case session.BlockTypeText, session.BlockTypeSteer:
 			if strings.TrimSpace(block.Text) == "" || strings.TrimSpace(block.SubagentType) != "" {
 				continue
 			}
@@ -218,9 +218,13 @@ func (s *Service) buildHandoffPacket(ctx context.Context, in handoffBuildInput) 
 		if handoffRoleForSeq(roleBySeq, block.Seq) != "user" || !handoffIsProhibition(block.Text) {
 			continue
 		}
+		provenance := "history"
+		if block.SteerStatus == "sent" {
+			provenance = "history delivery=handed_to_claude_sdk_unconfirmed"
+		}
 		packet.Facts = append(packet.Facts, HandoffFactLine{
 			Kind: "constraint",
-			Text: "constraint: seq=" + intText(block.Seq) + " role=user provenance=history text=" + sanitizeHandoffText(block.Text),
+			Text: "constraint: seq=" + intText(block.Seq) + " role=user provenance=" + provenance + " text=" + sanitizeHandoffText(block.Text),
 		})
 	}
 
@@ -228,10 +232,18 @@ func (s *Service) buildHandoffPacket(ctx context.Context, in handoffBuildInput) 
 	loaded := selectHandoffRecent(body, in.CursorSeq, in.Incremental && !in.ForceFullRecent)
 	packet.Recent = make([]HandoffRecentBlock, 0, len(loaded))
 	for _, block := range loaded {
+		text := block.Text
+		if block.SteerQueueID != "" {
+			if block.SteerStatus == "sent" {
+				text = "[handed to Claude SDK; delivery unconfirmed] " + text
+			} else {
+				text = "[confirmed in-turn addition] " + text
+			}
+		}
 		packet.Recent = append(packet.Recent, HandoffRecentBlock{
 			Seq: block.Seq, Pos: block.Pos,
 			Role:                handoffRoleForSeq(roleBySeq, block.Seq),
-			Text:                clipHandoffText(sanitizeHandoffText(block.Text), handoffMaxBlockRunes),
+			Text:                clipHandoffText(sanitizeHandoffText(text), handoffMaxBlockRunes),
 			ArrivedDuringSwitch: in.FenceSeq > 0 && block.Seq > in.FenceSeq,
 		})
 	}
@@ -305,7 +317,7 @@ func selectHandoffRecent(body []session.Block, cursorSeq int, incremental bool) 
 	if incremental {
 		unseen := make([]session.Block, 0, len(body))
 		for _, block := range body {
-			if block.Seq > cursorSeq {
+			if block.Seq > cursorSeq || block.Seq == cursorSeq && block.SteerQueueID != "" {
 				unseen = append(unseen, block)
 			}
 		}

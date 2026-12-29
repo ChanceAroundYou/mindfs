@@ -179,7 +179,7 @@ func (m *Manager) searchableBlockTexts(s *Session) ([]searchableText, error) {
 	}
 	out := make([]searchableText, 0, len(blocks))
 	for _, block := range blocks {
-		if block.Type != BlockTypeText && block.Type != BlockTypeReasoning {
+		if block.Type != BlockTypeText && block.Type != BlockTypeReasoning && block.Type != BlockTypeSteer {
 			continue
 		}
 		text := strings.TrimSpace(block.Text)
@@ -194,6 +194,9 @@ func (m *Manager) searchableBlockTexts(s *Session) ([]searchableText, error) {
 				role = strings.ToLower(strings.TrimSpace(ex.Role))
 				break
 			}
+		}
+		if block.SteerQueueID != "" {
+			role = "user"
 		}
 		out = append(out, searchableText{Seq: block.Seq, Role: role, Text: text})
 	}

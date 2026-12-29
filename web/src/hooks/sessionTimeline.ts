@@ -1,4 +1,5 @@
 import type { CompactNotice, ExchangeAux, PlanUpdate, TodoUpdate, TokenUsage, ToolCall } from "../services/session";
+import { projectSteerTimeline } from "./sessionSteerProjection";
 import { buildAssistantTimeline } from "./sessionAssistantTimeline";
 import { stableTimelineID } from "./stableTimelineID";
 import {
@@ -73,7 +74,7 @@ export function dedupeToolCards(items: TimelineItem[]): TimelineItem[] {
       out.push(item);
       continue;
     }
-    const callId = item.toolCall.callId;
+    const callId = `${item.toolTurnId || item.turnMeta?.turnKey || ""}:${item.toolCall.callId}`;
     const existingIndex = positions.get(callId);
     if (existingIndex === undefined) {
       positions.set(callId, out.length);
@@ -91,10 +92,14 @@ export function dedupeToolCards(items: TimelineItem[]): TimelineItem[] {
     if (existing.toolCall.meta?.answers && !item.toolCall.meta?.answers) {
       mergedMeta.answers = existing.toolCall.meta.answers;
     }
+    const isActive = (status?: string) => ["running", "pending", "in_progress"].includes(String(status || "").toLowerCase());
+    const status = !isActive(existing.toolCall.status) && existing.toolCall.status && isActive(item.toolCall.status)
+      ? existing.toolCall.status : item.toolCall.status || existing.toolCall.status;
     out[existingIndex] = {
       ...item,
       id: existing.id,
-      toolCall: { ...existing.toolCall, ...item.toolCall, meta: mergedMeta },
+      toolCall: { ...existing.toolCall, ...item.toolCall, status, meta: mergedMeta },
+      turnMeta: existing.turnMeta || item.turnMeta,
     };
   }
   return out;
@@ -205,7 +210,7 @@ export function settleRunningTools(items: TimelineItem[]): TimelineItem[] {
   return items.map((item) => {
     if (item.type !== "tool") return item;
     const kind = (item.toolCall.kind || "").toLowerCase();
-    if (kind === "ask_user" || kind === "task") return item;
+    if (kind === "ask_user" || kind === "task" || !item.turnMeta?.completed) return item;
     const status = (item.toolCall.status || "").toLowerCase();
     if (
       status === "running" ||
@@ -216,7 +221,7 @@ export function settleRunningTools(items: TimelineItem[]): TimelineItem[] {
         ...item,
         toolCall: {
           ...item.toolCall,
-          status: "complete",
+          status: "unknown",
         },
       };
     }
@@ -245,12 +250,18 @@ function persistedSeq(ex: ExchangeLike): number {
   return Number.isFinite(raw) && raw > 0 ? raw : 0;
 }
 
+/** Merge tool updates before placing appended user messages and grouping cards. */
+export function finishSessionTimeline(items: TimelineItem[], exchanges: ExchangeLike[], blocks: SessionBlockMapLike): TimelineItem[] {
+  const reconciled = settleRunningTools(dedupeToolCards(items));
+  return groupConsecutiveToolCalls(projectSteerTimeline(reconciled, exchanges, blocks));
+}
+
 export function buildBaseTimeline(
   exchanges: ExchangeLike[],
   exchangeAux: ExchangeAuxMapLike = {},
   blocks: SessionBlockMapLike = {},
 ): TimelineItem[] {
-  return groupConsecutiveToolCalls(buildTimelineItems(exchanges, exchangeAux, blocks));
+  return finishSessionTimeline(buildTimelineItems(exchanges, exchangeAux, blocks), exchanges, blocks);
 }
 
 /**
@@ -284,7 +295,7 @@ export function buildTimelineItems(
     // 一旦某轮有块，`content` 就不再是它的真相来源（双写期两者等价，S2d 删掉 content）。
     const content =
       blockList && (role === "user" || role === "agent" || role === "assistant")
-        ? blocksTextContent(blockList)
+        ? blocksTextContent(role === "user" ? blockList.filter(block => !block.steer_queue_id) : blockList)
         : ex.content || "";
     if (role === "user") {
       if (isBlankText(content)) {
@@ -318,12 +329,12 @@ export function buildTimelineItems(
             { ...(ex as BlockExchangeLike), seq },
             blockList,
             idToken,
-          ),
+          ).map(item => item.type === "tool" && ex.mindfs_id ? { ...item, toolTurnId: ex.mindfs_id } : item),
         );
         continue;
       }
       const auxList = seq ? exchangeAux[String(seq)] || [] : [];
-      out.push(...buildAssistantTimeline({ ...ex, seq }, idToken, auxList));
+      out.push(...buildAssistantTimeline({ ...ex, seq }, idToken, auxList).map(item => item.type === "tool" && ex.mindfs_id ? { ...item, toolTurnId: ex.mindfs_id } : item));
       continue;
     }
     if (role === "thought") {
@@ -361,6 +372,7 @@ export function buildTimelineItems(
             ex.agent,
           ),
         type: "tool",
+        toolTurnId: ex.mindfs_id,
         toolCall: normalizedTool,
       });
       continue;

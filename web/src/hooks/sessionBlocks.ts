@@ -53,13 +53,14 @@ export type TimelineItem =
       timestamp?: string;
       agent?: string;
       pendingAck?: boolean;
+      steerStatus?: "confirmed" | "sent";
       seq?: number;
       turnMeta?: TurnMeta;
       // CUSTOM(G-WN)：跨节点 agent 留言的来源信封；人类消息为 undefined。
       sender?: import("../shared/sessionTypes").ExchangeSender | null;
     }
   | { id: string; type: "thought"; content: string; turnMeta?: TurnMeta }
-  | { id: string; type: "tool"; toolCall: ToolCall; turnMeta?: TurnMeta }
+  | { id: string; type: "tool"; toolCall: ToolCall; turnMeta?: TurnMeta; toolTurnId?: string }
   | { id: string; type: "tool_group"; kind: string; toolCalls: ToolCall[]; turnMeta?: TurnMeta }
   | { id: string; type: "todo"; todoUpdate: TodoUpdate; timestamp?: string; turnMeta?: TurnMeta }
   | { id: string; type: "plan"; planUpdate: PlanUpdate; timestamp?: string; turnMeta?: TurnMeta }

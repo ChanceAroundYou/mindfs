@@ -42,7 +42,7 @@ func TestChatSteerToolBatchRequiresExplicitMode(t *testing.T) {
 	}
 	h.ClearSessionPending("k", "")
 	_, items, _ := h.queueSnapshot("k")
-	if len(items) != 1 || items[0].SteerState != "sent" || items[0].SteerToken != "" {
+	if len(items) != 0 {
 		t.Fatal(items)
 	}
 	if _, _, ok := h.PopQueuedSessionMessage("k", ""); ok {
@@ -106,18 +106,16 @@ func TestChatSteerBatchSocketHandoff(t *testing.T) {
 	before := readBroadcast(t, conn, "session.queue.updated").Payload
 	result := readBroadcast(t, conn, "session.queue.steer_result").Payload
 	after := readBroadcast(t, conn, "session.queue.updated").Payload
-	for _, frame := range []struct {
-		payload map[string]any
-		state   string
-	}{{before, "sending"}, {after, "sent"}} {
-		row := frame.payload["queue"].([]any)[0].(map[string]any)
-		if row["steer_mode"] != "tool_batch" || row["steer_state"] != frame.state || row["steer_token"] != nil || row["content"] != item.Content {
-			t.Fatal(row)
-		}
+	row := before["queue"].([]any)[0].(map[string]any)
+	if row["steer_state"] != "sending" || row["steer_token"] != nil {
+		t.Fatal(row)
 	}
-	if result["status"] != "sent" || result["user_seq"] != nil || result["content"] != nil {
-		t.Fatal(result)
+	// No session manager is configured; delivery must not be retried after a record failure.
+	row = after["queue"].([]any)[0].(map[string]any)
+	if row["steer_state"] != "record_failed" || result["status"] != "record_failed" {
+		t.Fatal(row, result)
 	}
+
 	h.handleSessionQueueSteer("test-client", req)
 	if readBroadcast(t, conn, "session.queue.steer_result").Payload["status"] != "stale" || calls != 1 {
 		t.Fatal("duplicate injection")

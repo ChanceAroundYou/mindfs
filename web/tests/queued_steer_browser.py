@@ -15,6 +15,8 @@ with sync_playwright() as playwright:
         button = page.get_by_test_id('queued-message-steer')
         assert button.get_attribute('aria-label') == '本轮追加'
         assert button.inner_text() == '' and button.locator('svg').count() == 1
+        labels = page.get_by_test_id('queued-message-actions').locator('button').evaluate_all('(buttons) => buttons.map(button => button.getAttribute("aria-label"))')
+        assert labels == ['编辑排队消息', '删除排队消息', '本轮追加', '打断当前回复并发送这条排队消息']
         box = button.bounding_box()
         assert box['width'] == 28 and box['height'] == 28
         button.click()
@@ -23,6 +25,14 @@ with sync_playwright() as playwright:
         assert button.get_attribute('aria-label') == '工具结束时引导'
         button.press('Enter')
         assert page.get_by_test_id('queued-message-steer').count() == 0
+        page.locator('#unsupported').click()
+        assert page.get_by_test_id('queued-message-steer').count() == 0
+        interrupt = page.get_by_role('button', name='打断当前回复并发送这条排队消息')
+        assert interrupt.count() == 1
+        assert interrupt.locator('svg path[fill="currentColor"]').count() == 2
+        assert interrupt.get_attribute('title') == '打断当前回复并发送这条排队消息'
+        labels = page.get_by_test_id('queued-message-actions').locator('button').evaluate_all('(buttons) => buttons.map(button => button.getAttribute("aria-label"))')
+        assert labels == ['已排队，当前回合结束后自动发送。', '编辑排队消息', '删除排队消息', '打断当前回复并发送这条排队消息']
         page.close()
         print(width, 'passed')
     browser.close()

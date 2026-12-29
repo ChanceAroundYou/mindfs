@@ -4,10 +4,9 @@ import type { SessionBlockMapLike } from "./sessionBlocks";
 import { translateNow } from "../i18n";
 import { createTimelineChunkCache, buildTimelineIncremental } from "./sessionTimelineCache";
 import {
-  dedupeToolCards,
   dropDuplicatedTransientThoughts,
   dropPersistedTurnTails,
-  settleRunningTools,
+  finishSessionTimeline,
   type ExchangeAuxMapLike,
   type ExchangeLike,
   type UseSessionStreamResult,
@@ -159,8 +158,8 @@ export function useSessionStream(
   }, [sessionKey, sessionPending, streamScope]);
 
   const settledTimeline = useMemo(
-    () => dedupeToolCards(settleRunningTools(baseTimeline)),
-    [baseTimeline],
+    () => finishSessionTimeline(baseTimeline, exchanges, blocks),
+    [baseTimeline, exchanges, blocks],
   );
 
   return {

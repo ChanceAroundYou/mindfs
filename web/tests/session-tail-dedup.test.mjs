@@ -32,6 +32,7 @@ function loadModule(sourcePath, stubs) {
 const realBlocks = await import("../src/hooks/sessionBlocks.ts");
 
 const timeline = loadModule(path.resolve(import.meta.dirname, "../src/hooks/sessionTimeline.ts"), {
+  "./sessionSteerProjection": { projectSteerTimeline: (items) => items },
   "./sessionAssistantTimeline": { buildAssistantTimeline: () => [] },
   "./stableTimelineID": { stableTimelineID: () => "stable" },
   "./sessionBlocks": {

@@ -9,6 +9,7 @@ export type SessionItem = {
   key: string;
   session_key: string;
   root_id?: string;
+  _nodeId?: string;
   type?: SessionType;
   parent_session_key?: string;
   parent_tool_call_id?: string;
@@ -44,6 +45,8 @@ export type SessionItem = {
 };
 
 export type SessionListProps = {
+  activityNodeId?: string;
+  activityRootId?: string;
   sessions: SessionItem[];
   selectedKey?: string;
   headerAction?: React.ReactNode;

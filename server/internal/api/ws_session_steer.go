@@ -91,14 +91,18 @@ func (h *WSHandler) deliverClaimedChatSteerWithContext(root, key string, q Queue
 	// Delivery outlives a disconnected tab. The adapter bounds both pipe writes
 	// and response waits and rejects a target that has already ended.
 	status := deliverChatSteer(ctx, q.steer.send, q.Content, q.SteerMode)
-	if status == "confirmed" {
+	if status == "confirmed" || status == "sent" {
 		manager, err := h.AppContext.GetSessionManager(root)
-		if err != nil || manager == nil || manager.AppendChatSteer(key, q.steer.seq, q.steer.turn, id, q.Content) != nil {
+		if err != nil || manager == nil || manager.AppendChatSteerAt(key, q.steer.seq, q.steer.turn, id, q.Content, q.steer.anchorTool, status, q.steer.anchorKind, q.steer.anchorOffset, q.steer.anchorTimestamp) != nil {
 			status = "record_failed"
 		} else {
 			result.Payload["content"] = q.Content
 			result.Payload["user_seq"] = q.steer.seq
 			result.Payload["mindfs_id"] = q.steer.turn
+			result.Payload["steer_anchor_tool"] = q.steer.anchorTool
+			result.Payload["steer_anchor_kind"] = q.steer.anchorKind
+			result.Payload["steer_anchor_offset"] = q.steer.anchorOffset
+			result.Payload["steer_timestamp"] = q.steer.anchorTimestamp
 		}
 	}
 	hub.finishChatSteer(root, key, q, status)

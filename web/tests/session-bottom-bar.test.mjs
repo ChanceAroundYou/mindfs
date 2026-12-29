@@ -175,7 +175,7 @@ test("尾行与历史控件行共用行骨架，等待只接管尾行左槽，�
   );
   assert.match(
     viewer,
-    /selectSessionTail\(timeline, showWaiting\)/,
+    /selectSessionTail\(timeline, showWaiting,/,
     "尾轮、跳过项与间距由同一选择器算出",
   );
   assert.match(viewer, /const tailSkipIndex = tail\.skipActionsIndex/, "时间线与尾行使用同一个控件下标");

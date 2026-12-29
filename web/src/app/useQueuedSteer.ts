@@ -4,7 +4,7 @@ import type { WSStatus } from "./appSession";
 import { getRootNodeId } from "../services/net/rootNode";
 import { subscribeSettledSteer } from "../services/session/sessionSteerResult";
 import { sessionService } from "../services/session";
-import { alertDialog, confirmDialog } from "../services/dialog";
+import { alertDialog } from "../services/dialog";
 import { translateNow } from "../i18n";
 
 export function useQueuedSteer({ actionBarQueuedMessages, actionBarSession, currentRootId, status }: { actionBarQueuedMessages: QueuedUserMessage[]; actionBarSession: any; currentRootId: string | null; status: WSStatus }) {
@@ -71,10 +71,6 @@ export function useQueuedSteer({ actionBarQueuedMessages, actionBarSession, curr
     const steerMode = item?.steer_mode;
     if (!item || item.steer_token !== token) return;
     scopeState.pending.add(id);
-    if (steerMode === "tool_batch" && !await confirmDialog({ message: translateNow("action.queueSteerClaudeConfirm") })) {
-      scopeState.pending.delete(id);
-      return;
-    }
     if (scopeRef.current !== requestScope) { requestScope.pending.delete(id); return; }
     const ticket = queueRef.current.find(row => row.id === id);
     if (ticket?.steer_token !== token || ticket.steer_mode !== steerMode || ticket.steer_state) {

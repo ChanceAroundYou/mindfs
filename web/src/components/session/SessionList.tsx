@@ -27,6 +27,8 @@ export { MultiProjectSessionList } from "./MultiProjectSessionList";
 
 export function SessionList({
   sessions,
+  activityNodeId,
+  activityRootId,
   selectedKey = "",
   headerAction,
   searchOpen = false,
@@ -284,6 +286,7 @@ export function SessionList({
           <div style={{ display: "flex", flexDirection: "column", gap: SESSION_ROW_GAP_PX }}>
             {visibleSessions.map((row) => <SessionListRow
               key={row.type === "task-group" ? `task-group-${row.taskId}` : row.type === "child-toggle" ? `children-toggle-${row.parent.key}` : `${String((row.session as any)._nodeId || "")}::${row.session.key}`}
+              activityNodeId={activityNodeId} activityRootId={activityRootId}
               row={row} sessionByKey={sessionByKey} unreadKeys={unreadKeys} selectedKey={selectedKey} selectedParentKey={selectedParentKey}
               highlightQuery={searchResultsMode ? searchQuery : ""} syncingSessionKeys={syncingSessionKeys}
               loadingChild={row.type === "child-toggle" && !!loadingChildren[row.parent.key]}

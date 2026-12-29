@@ -59,12 +59,12 @@ func (h *StreamHub) reserveOrQueueSessionMessageAuto(rootID, key, title string, 
 	defer h.mu.Unlock()
 	state := h.ensurePendingSessionLocked(key)
 	if state.steering() || state.Active || state.queueCancelInFlight || state.queuePinnedID != "" {
-		deferSteer := auto && state.steering() && item.steer != nil
+		deferSteer := state.steering() && item.steer != nil
 		target := item.steer
 		queue := h.enqueueSessionMessageLocked(rootID, key, title, item)
 		if deferSteer {
 			state.Queue[len(state.Queue)-1].steer = target
-			state.Queue[len(state.Queue)-1].autoSteer = true
+			state.Queue[len(state.Queue)-1].autoSteer = auto
 			queue = cloneQueue(state.Queue)
 		}
 		if auto && len(queue) == 1 && queue[0].SteerToken != "" {

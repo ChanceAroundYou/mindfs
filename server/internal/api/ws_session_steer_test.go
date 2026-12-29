@@ -65,11 +65,11 @@ func TestChatSteerWebSocketHistory(t *testing.T) {
 	if readBroadcast(t, conn, "session.queue.steer_result").Payload["status"] != "stale" || calls != 1 {
 		t.Fatal("duplicate delivery")
 	}
-	if s := hub.pendingSessions[key]; !s.Active || s.User.Content != "original\n\naddition" {
+	if s := hub.pendingSessions[key]; !s.Active || s.User.Content != "original" {
 		t.Fatal("lost active turn")
 	}
 	blocks, err := m.GetBlocksWindow(ctx, key, map[int]bool{seq: true})
-	if err != nil || len(blocks) != 2 || blocks[0].Text != "original" || blocks[1].Text != "\n\naddition" || blocks[1].SteerQueueID != q.ID {
+	if err != nil || len(blocks) != 2 || blocks[0].Text != "original" || blocks[1].Text != "addition" || blocks[1].SteerQueueID != q.ID {
 		t.Fatal(blocks, err)
 	}
 }
@@ -131,11 +131,11 @@ func TestChatSteerDefaultDeliveryPersistsHistory(t *testing.T) {
 	if calls != 1 {
 		t.Fatal("duplicate delivery")
 	}
-	if s := hub.pendingSessions[key]; !s.Active || s.User.Content != "original\n\naddition" {
+	if s := hub.pendingSessions[key]; !s.Active || s.User.Content != "original" {
 		t.Fatal("lost active turn")
 	}
 	blocks, err := m.GetBlocksWindow(ctx, key, map[int]bool{seq: true})
-	if err != nil || len(blocks) != 2 || blocks[0].Text != "original" || blocks[1].Text != "\n\naddition" || blocks[1].SteerQueueID != q.ID {
+	if err != nil || len(blocks) != 2 || blocks[0].Text != "original" || blocks[1].Text != "addition" || blocks[1].SteerQueueID != q.ID {
 		t.Fatal(blocks, err)
 	}
 }

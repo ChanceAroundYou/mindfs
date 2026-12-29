@@ -20,9 +20,9 @@ export function createSteerResultHandler(ctx: RealtimeEventsContext, reloadSessi
     if (["sent", "confirmed", "unknown", "record_failed", "rejected", "stale"].includes(payload.status)) {
       notifySettledSteer({ rootId: rootID, sessionKey, nodeId, queueId: queueID });
     }
-    if (payload.status === "confirmed") {
+    if (payload.status === "confirmed" || payload.status === "sent") {
       if (typeof payload.content === "string" && Number.isSafeInteger(payload.user_seq) && payload.user_seq > 0 && typeof payload.mindfs_id === "string" && payload.mindfs_id) {
-        const result = { rootId: rootID, sessionKey, nodeId, queueId: queueID, userSeq: payload.user_seq, mindfsId: payload.mindfs_id, content: payload.content };
+        const result = { rootId: rootID, sessionKey, nodeId, queueId: queueID, userSeq: payload.user_seq, mindfsId: payload.mindfs_id, content: payload.content, anchorTool: typeof payload.steer_anchor_tool === "string" ? payload.steer_anchor_tool : "", anchorKind: payload.steer_anchor_kind === "thought" ? "thought" as const : payload.steer_anchor_kind === "assistant_text" ? "assistant_text" as const : undefined, anchorOffset: Number.isSafeInteger(payload.steer_anchor_offset) ? payload.steer_anchor_offset : 0, timestamp: typeof payload.steer_timestamp === "string" ? payload.steer_timestamp : undefined, status: payload.status as "confirmed" | "sent" };
         appSteerConfirmations.add(appSteerScope(cacheKey), result);
         const cached = sessionCacheRef.current[cacheKey];
         if (cached) {

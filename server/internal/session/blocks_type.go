@@ -20,6 +20,7 @@ import (
 type BlockType string
 
 const (
+	BlockTypeSteer     BlockType = "steer"
 	BlockTypeReasoning BlockType = "reasoning"
 	BlockTypeText      BlockType = "text"
 	BlockTypeToolCall  BlockType = "tool_call"
@@ -31,7 +32,7 @@ const (
 // Valid 报告是否是已知的块类型。未知类型不报错（读侧跳过），保证 agent 加新类型时不炸旧服务。
 func (t BlockType) Valid() bool {
 	switch t {
-	case BlockTypeReasoning, BlockTypeText, BlockTypeToolCall, BlockTypeTodo, BlockTypePlan, BlockTypeCompact:
+	case BlockTypeSteer, BlockTypeReasoning, BlockTypeText, BlockTypeToolCall, BlockTypeTodo, BlockTypePlan, BlockTypeCompact:
 		return true
 	default:
 		return false
@@ -64,10 +65,15 @@ type Block struct {
 	AgentID  string `json:"agent_id,omitempty"`
 
 	// 子代理归属（方案 D16）。
-	ParentToolUseID string `json:"parent_tool_use_id,omitempty"`
-	TaskID          string `json:"task_id,omitempty"`
-	SubagentType    string `json:"subagent_type,omitempty"`
-	SteerQueueID    string `json:"steer_queue_id,omitempty"`
+	ParentToolUseID   string `json:"parent_tool_use_id,omitempty"`
+	TaskID            string `json:"task_id,omitempty"`
+	SubagentType      string `json:"subagent_type,omitempty"`
+	SteerQueueID      string `json:"steer_queue_id,omitempty"`
+	SteerAnchorTool   string `json:"steer_anchor_tool,omitempty"`
+	SteerStatus       string `json:"steer_status,omitempty"`
+	SteerAnchorKind   string `json:"steer_anchor_kind,omitempty"`
+	SteerAnchorOffset int    `json:"steer_anchor_offset,omitempty"`
+	SteerTimestamp    string `json:"steer_timestamp,omitempty"`
 }
 
 // UnmarshalJSON 兼容块流里的旧键名：turn_id → MindFSID、native_id → AgentID。

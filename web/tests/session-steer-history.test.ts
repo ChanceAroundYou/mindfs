@@ -9,7 +9,7 @@ describe("confirmed steer history", () => {
   it("preserves only confirmed appends on the same persistent user row", () => {
     const previous = mergeConfirmedSteer({}, [row], event);
     const merged = mergeSteerHistory(server, [row], previous, [row]);
-    expect(merged["10"].map(block => block.text)).toEqual(["revised", "\n\nadded"]);
+    expect(merged["10"].map(block => block.text)).toEqual(["revised", "added"]);
     for (const changed of [{ ...row, mindfs_id: "other" }, { ...row, role: "assistant" }, { ...row, seq: 11 }]) {
       expect(mergeSteerHistory(server, [changed], previous, [row])).toEqual(server);
     }
@@ -46,8 +46,8 @@ it("settles sent and accepts a valid confirmation after an incomplete one", asyn
   expect(settled).toEqual(["q"]);
   handle({}, { ...base, status: "confirmed" });
   handle({}, { ...base, status: "confirmed", user_seq: 10, mindfs_id: "turn", content: "added" });
-  expect(reloads).toBe(1);
-  expect((cache.current["node::r::s"].blocks as Record<string, { text?: string }[]>)["10"].map(block => block.text)).toEqual(["original", "\n\nadded"]);
+  expect(reloads).toBe(2);
+  expect((cache.current["node::r::s"].blocks as Record<string, { text?: string }[]>)["10"].map(block => block.text)).toEqual(["original", "added"]);
   unsubscribe();
   appSteerConfirmations.clearAll();
 });
@@ -73,6 +73,6 @@ it("joins an early confirmation when the live user row arrives before HTTP", asy
   });
   expect(cache).toEqual({});
   handleSessionUserMessage(ctx, {}, { ...base, exchange: row, session: {name:"chat"} });
-  expect(cache["n::r::s"].blocks["10"].map((b:any)=>b.text)).toEqual(["original", "\n\nadded"]);
+  expect(cache["n::r::s"].blocks["10"].map((b:any)=>b.text)).toEqual(["original", "added"]);
   appSteerConfirmations.clearAll();
 });

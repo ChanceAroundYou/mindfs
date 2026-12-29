@@ -1,4 +1,5 @@
 import type { SessionType } from "./sessionTypes";
+import { loadChatAutoAppendPreference } from "../../shared/chatQueuePreference";
 
 // WebSocket 出站帧的**构造**（从 services/session.ts 的 SessionService 抽出，2026-10-07）。
 //
@@ -72,6 +73,8 @@ export function buildSessionMessage(input: SessionMessageInput): Record<string, 
       worktree_branch_mode: newSessionWorktree?.branchMode,
       worktree_branch: newSessionWorktree?.branch || "",
       context,
+      // Omission preserves auto-append for older clients and non-chat message types.
+      ...(type === "chat" && !loadChatAutoAppendPreference() ? { disable_auto_steer: true } : {}),
     },
   };
 }

@@ -22,6 +22,8 @@ import { FileTreeSendShortcutPopover } from "../file/FileTreeSendShortcutPopover
 import { FileTreeSessionNamingPopover } from "../file/FileTreeSessionNamingPopover";
 import { NotificationMenuItem } from "../file/NotificationMenuItem";
 import { AgentSettingsSection } from "./AgentSettingsSection";
+import { RunningMessageDeliverySection } from "./RunningMessageDeliverySection";
+import { SectionTitle, ToggleRow } from "./SettingsShared";
 import "./SettingsPage.css";
 
 type SettingsSection = "account" | "control" | "notifications" | "display" | "files" | "sessions" | "agent" | "nodes" | "about";
@@ -113,44 +115,6 @@ const SECTION_LABEL_KEYS: Record<SettingsSection, MessageKey> = {
   nodes: "settings.nodes",
   about: "settings.about",
 };
-
-function ToggleRow({
-  label,
-  checked,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (enabled: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="settings-row">
-      <span className="settings-row__label">{label}</span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        disabled={disabled}
-        className={`settings-switch${checked ? " is-on" : ""}`}
-        onClick={() => onChange(!checked)}
-      >
-        <span className="settings-switch__knob" />
-      </button>
-    </div>
-  );
-}
-
-function SectionTitle({ title, description }: { title: string; description?: string }) {
-  return (
-    <header className="settings-section__header">
-      <h3>{title}</h3>
-      {description ? <p>{description}</p> : null}
-    </header>
-  );
-}
 
 function SubsectionTitle({ title }: { title: string }) {
   return <div className="settings-subsection-title">{title}</div>;
@@ -423,6 +387,8 @@ export function SettingsPage({
             {activeSection === "sessions" ? (
               <div className="settings-section">
                 <SectionTitle title={t("settings.sessions")} description={t("settings.sessionsDescription")} />
+                <RunningMessageDeliverySection />
+                <div className="settings-divider" />
                 <SubsectionTitle title={t("sessionNaming.title")} />
                 {AgentSelector ? (
                   <FileTreeSessionNamingPopover

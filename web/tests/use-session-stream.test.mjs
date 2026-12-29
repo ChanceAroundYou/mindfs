@@ -64,6 +64,7 @@ function loadHook(runtime, dispatcher) {
       if (id === "react") return runtime.react;
       if (id.includes("services/session")) return { sessionService: { dispatcher }, isPersistedSeq: (seq) => Number(seq || 0) > 0 };
       if (id.includes("i18n")) return { translateNow: (key) => `translated:${key}` };
+      if (id.includes("sessionSteerProjection")) return { projectSteerTimeline: (items) => items };
       if (id.includes("sessionTimelineCache")) return {
         createTimelineChunkCache: () => ({
           itemsFor: (_ex, _aux, _blocks, _index) => [],
@@ -108,6 +109,8 @@ function loadHook(runtime, dispatcher) {
           }
           return timeline;
         },
+        finishSessionTimeline: (timeline) => timeline,
+        groupConsecutiveToolCalls: (timeline) => timeline,
         dedupeToolCards: (timeline) => timeline,
         settleRunningTools: (timeline) => timeline,
         dropDuplicatedTransientThoughts: (timeline) => timeline,

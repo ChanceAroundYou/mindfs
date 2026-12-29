@@ -59,6 +59,7 @@ function loadModule(relPath) {
       // 思考/正文判据（CUSTOM(G-LR)）是纯函数、单独一个文件，递归加载即可。
       if (name === "../shared/thoughtText") return loadModule("shared/thoughtText.ts");
       if (name === "./sessionTimeline") return loadModule("hooks/sessionTimeline.ts");
+      if (name === "./sessionSteerProjection") return { projectSteerTimeline: (items) => items };
       if (name === "./sessionAssistantTimeline") return loadModule("hooks/sessionAssistantTimeline.ts");
       if (name === "./stableTimelineID") return loadModule("hooks/stableTimelineID.ts");
       throw new Error(`unexpected require: ${name}`);

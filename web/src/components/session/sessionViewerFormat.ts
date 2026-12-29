@@ -281,6 +281,7 @@ export function findLatestCompletedTurnIndex(
 export function selectSessionTail(
   items: readonly TimelineItem[],
   waiting = false,
+  suppressTailActions = false,
 ): {
   actionsIndex: number;
   skipActionsIndex: number;
@@ -295,7 +296,7 @@ export function selectSessionTail(
   const followsActions = waiting && latest >= 0 && latest === items.length - 1;
   return {
     actionsIndex,
-    skipActionsIndex: actionsIndex,
+    skipActionsIndex: suppressTailActions && followsActions ? latest : actionsIndex,
     // 上一行已是操作按钮，不能再用正文的负边距把等待提示叠上去。
     marginTop: last && !followsActions ? turnFooterMarginTop(last) : "0",
   };

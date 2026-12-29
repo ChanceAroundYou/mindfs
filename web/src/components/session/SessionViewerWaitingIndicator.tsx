@@ -20,13 +20,15 @@ export function hasSessionWaitingIndicator({
   isStreaming,
   isDelegating,
   isAwaitingAnswer,
+  isBackgroundActive,
 }: {
   isAwaiting: boolean;
   isStreaming: boolean;
   isDelegating?: boolean;
   isAwaitingAnswer?: boolean;
+  isBackgroundActive?: boolean;
 }): boolean {
-  return !!isAwaiting || !!isStreaming || !!isDelegating || !!isAwaitingAnswer;
+  return !!isAwaiting || !!isStreaming || !!isDelegating || !!isAwaitingAnswer || !!isBackgroundActive;
 }
 
 export function SessionViewerWaitingIndicator({
@@ -34,6 +36,7 @@ export function SessionViewerWaitingIndicator({
   isStreaming,
   isDelegating,
   isAwaitingAnswer,
+  isBackgroundActive,
   streamStatusText,
   sending,
   activity,
@@ -44,6 +47,7 @@ export function SessionViewerWaitingIndicator({
   isStreaming: boolean;
   isDelegating?: boolean;
   isAwaitingAnswer?: boolean;
+  isBackgroundActive?: boolean;
   streamStatusText?: string;
   sending?: boolean;
   activity?: SessionActivity;
@@ -61,12 +65,15 @@ export function SessionViewerWaitingIndicator({
   // 自己在跑时仍走「生成中/等待响应」。
   const delegating = !isAwaiting && !isStreaming && !!isDelegating;
   const awaitingAnswer = !isAwaiting && !isStreaming && !!isAwaitingAnswer;
-  const hollow = delegating || awaitingAnswer;
+  const background = !isAwaiting && !isStreaming && !delegating && !awaitingAnswer && !!isBackgroundActive;
+  const hollow = delegating || awaitingAnswer || background;
   if (!isAwaiting && !isStreaming && !hollow) return null;
   const label = awaitingAnswer
     ? t("session.awaitingAnswer")
     : delegating
       ? t("session.subagentRunning")
+      : background
+        ? t("session.backgroundActivity")
       : sending
         ? t("session.sending")
         : activity

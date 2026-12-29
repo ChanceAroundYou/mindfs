@@ -120,7 +120,7 @@ it.each(["window", "sync"])("preserves confirmed additions across delayed %s", a
   Object.assign(res.session,{exchanges:[row],blocks:{"601":[{...original,text:"edited"}]}});
   delayed.resolve(res);
   await first;
-  expect(cache["r::s"].blocks["601"].map((x:any)=>x.text)).toEqual(["edited","\n\naddition"]);
+  expect(cache["r::s"].blocks["601"].map((x:any)=>x.text)).toEqual(["edited","addition"]);
 });
 it("supersedes a stalled fallback without waiting for it and deduplicates reentry", async () => {
   const {cache, open} = fixture();

@@ -57,6 +57,13 @@ type SessionPendingState struct {
 	User                  *PendingUserMessage
 	Queue                 []QueuedUserMessage
 	ReplyingList          []StreamEvent
+	steerLastTool         string
+	steerSeenTools        map[string]bool
+	steerAnchorTurn       string
+	steerAnchorKind       string
+	steerAnchorOffset     int
+	steerTextOffset       int
+	steerThoughtOffset    int
 	BaseExchangeSeq       int
 	NextEventSeq          uint64
 	Summary               string

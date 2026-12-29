@@ -22,6 +22,10 @@ type chatSteerTarget struct {
 	ctx                   context.Context
 	cancel                context.CancelFunc
 	seq                   int
+	anchorTool            string
+	anchorTimestamp       string
+	anchorKind            string
+	anchorOffset          int
 	send                  func(context.Context, string) (types.SteerReceipt, error)
 }
 
@@ -131,6 +135,11 @@ func (h *StreamHub) claimChatSteerLocked(root, key, id, token, mode string) (Que
 	if mode == batchSteerMode {
 		t.ctx, t.cancel = context.WithTimeout(context.Background(), 2*time.Minute)
 	}
+	t.anchorTimestamp = time.Now().UTC().Format(time.RFC3339Nano)
+	t.anchorTool, t.anchorKind, t.anchorOffset = "", "", 0
+	if s.steerAnchorTurn == s.MindFSID {
+		t.anchorTool, t.anchorKind, t.anchorOffset = s.steerLastTool, s.steerAnchorKind, s.steerAnchorOffset
+	}
 	q.SteerState = "sending"
 	q.SteerToken = ""
 	return *q, true
@@ -152,23 +161,16 @@ func (h *StreamHub) finishChatSteer(root, key string, q QueuedUserMessage, statu
 	s.Queue[0] = QueuedUserMessage{}
 	s.Queue = s.Queue[1:]
 	outcome := TurnWaitOutcome{Status: TurnWaitCompleted, ExchangeSeq: q.steer.seq}
-	if status == "confirmed" {
-		if s.Active && s.User != nil && s.ExecutionID == q.steer.execution && s.MindFSID == q.steer.turn {
-			user := *s.User
-			user.Content += "\n\n" + q.Content
-			s.User = &user
-		}
-	} else {
-		// A lost ack must never be turned into a new prompt by queue drain,
-		// send-now, unfreeze or a reconnect from an old client.
+	if status != "confirmed" && status != "sent" {
 		q.steer = nil
 		q.SteerState = status
 		s.steerNotices = append(s.steerNotices, q)
-		if status == "sent" {
-			outcome = TurnWaitOutcome{Status: TurnWaitSent}
-		} else {
-			outcome = TurnWaitOutcome{Status: TurnWaitFailed, Error: "chat steer: " + status}
-		}
+		outcome = TurnWaitOutcome{Status: TurnWaitFailed, Error: "chat steer: " + status}
+	} else if status == "sent" {
+		outcome = TurnWaitOutcome{Status: TurnWaitSent}
+	}
+	if status != "rejected" && len(s.Queue) > 0 && !s.Queue[0].autoSteer {
+		s.issueSteerTicketWithAhead(&s.Queue[0], 0)
 	}
 	h.mu.Unlock()
 	h.FinishTurn(root, key, q.ID, outcome)

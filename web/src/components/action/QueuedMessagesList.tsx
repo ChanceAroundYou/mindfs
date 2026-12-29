@@ -199,18 +199,19 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
             ) : (
               <>
                 <QueueHint item={item} unavailable={index === 0 && unavailable} sessionAgent={props.sessionAgent} />
-                {item.steer_token && !item.steer_state ? (
-                  <button data-testid="queued-message-steer" type="button" disabled={hasSending}
-                    title={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}
-                    aria-label={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}
-                    onClick={() => void onSteer(item.id, item.steer_token!)}
-                    style={{ width: 28, height: 28, padding: 0, border: 0, borderRadius: 7, background: "transparent", color: accentColorRaw,
-                      display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M4 5h10a4 4 0 0 1 4 4v2M14 8l4 4 4-4M4 11h6M4 16h8" />
-                    </svg>
-                  </button>
-                ) : null}
+                <button
+                  type="button"
+                  disabled={!!item.steer_state && item.steer_state !== "rejected"}
+                  aria-label={t("action.queueEdit")}
+                  title={t("common.edit")}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => startEdit(item)}
+                  style={{ width: "28px", height: "28px", border: "none", borderRadius: "7px", background: "transparent", color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+                >
+                  <span style={{ display: "inline-flex", transform: "scale(1.125)" }}>
+                    {renderToolIcon("edit")}
+                  </span>
+                </button>
                 <button
                   type="button"
                   disabled={item.steer_state === "sending"}
@@ -228,34 +229,31 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
                     <path d="M9 6V4h6v2" />
                   </svg>
                 </button>
-                <button
-                  type="button"
-                  disabled={!!item.steer_state && item.steer_state !== "rejected"}
-                  aria-label={t("action.queueEdit")}
-                  title={t("common.edit")}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => startEdit(item)}
-                  style={{ width: "28px", height: "28px", border: "none", borderRadius: "7px", background: "transparent", color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
-                >
-                  <span style={{ display: "inline-flex", transform: "scale(1.125)" }}>
-                    {renderToolIcon("edit")}
-                  </span>
-                </button>
+                {item.steer_token && !item.steer_state ? (
+                  <button data-testid="queued-message-steer" type="button" disabled={hasSending}
+                    title={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}
+                    aria-label={t(item.steer_mode === "tool_batch" ? "action.queueSteerToolEnd" : "action.queueSteer")}
+                    onClick={() => void onSteer(item.id, item.steer_token!)}
+                    style={{ width: 28, height: 28, padding: 0, border: 0, borderRadius: 7, background: "transparent", color: accentColorRaw,
+                      display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: hasSending ? "not-allowed" : "pointer", opacity: hasSending ? 0.45 : 1 }}>
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 5h10a4 4 0 0 1 4 4v2M14 8l4 4 4-4M4 11h6M4 16h8" />
+                    </svg>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   disabled={hasSending || (!!item.steer_state && item.steer_state !== "rejected")}
-                  aria-label={t("action.queueSendNow")}
-                  title={t("action.queueSendNow")}
+                  aria-label={t("action.queueInterruptAndSend")}
+                  title={t("action.queueInterruptAndSend")}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => confirmQueuedSend(item.id, () => askToSend(item.id, t("action.queueSendNowConfirm")), onSendNow)}
-                  style={{ width: "28px", height: "28px", border: "none", borderRadius: "7px", background: "transparent", color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+                  style={{ width: "28px", height: "28px", border: "none", borderRadius: "7px", background: "transparent", color: "var(--status-warn-text, var(--status-warn))", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M0 0h24v24H0z" fill="none" />
-                    <g fill="currentColor" fillRule="evenodd" clipRule="evenodd">
-                      <path d="M3 14a1 1 0 0 1 1-1h12a3 3 0 0 0 3-3V6a1 1 0 1 1 2 0v4a5 5 0 0 1-5 5H4a1 1 0 0 1-1-1" />
-                      <path d="M3.293 14.707a1 1 0 0 1 0-1.414l4-4a1 1 0 0 1 1.414 1.414L5.414 14l3.293 3.293a1 1 0 1 1-1.414 1.414z" />
-                    </g>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m4 7 5 5-5 5z" fill="currentColor" stroke="none" />
+                    <path d="m11 7 5 5-5 5z" fill="currentColor" stroke="none" />
+                    <path d="M19 8v8" />
                   </svg>
                 </button>
               </>

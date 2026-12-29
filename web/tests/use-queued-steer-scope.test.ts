@@ -61,19 +61,14 @@ beforeEach(() => {
   harness.steer.mockReset();
 });
 
-it("A to B to A invalidates an older guide confirmation before sending", async () => {
-  let answer!: (value: boolean) => void;
-  harness.confirm.mockImplementation(() => new Promise<boolean>(resolve => { answer = resolve; }));
-  const first = render("a", [row({ steer_mode: "tool_batch" })]);
-  const request = first.handleSteerQueuedMessage("same-id", "token");
-  expect(harness.confirm).toHaveBeenCalledOnce();
-  expect(harness.steer).not.toHaveBeenCalled();
-  render("b", [row({ steer_mode: "tool_batch" })]);
-  const back = render("a", [row({ steer_mode: "tool_batch" })]);
-  answer(true);
-  await request;
-  expect(harness.steer).not.toHaveBeenCalled();
-  expect(back.actionBarQueuedMessages[0].steer_state).toBeUndefined();
+it("guides a Claude tool batch without prompting and blocks duplicate clicks", async () => {
+  harness.steer.mockResolvedValue(true);
+  const view = render("a", [row({ steer_mode: "tool_batch" })]);
+  const first = view.handleSteerQueuedMessage("same-id", "token");
+  const duplicate = view.handleSteerQueuedMessage("same-id", "token");
+  await Promise.all([first, duplicate]);
+  expect(harness.confirm).not.toHaveBeenCalled();
+  expect(harness.steer).toHaveBeenCalledOnce();
 });
 
 it("a stale failed request cannot clear the same queue id in a new scope", async () => {

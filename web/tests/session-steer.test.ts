@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildQueueSteerMessage } from "../src/services/session/sessionOutbound";
 import { mergeConfirmedSteer } from "../src/services/session/sessionSteerResult";
 import { blocksTextContent } from "../src/hooks/sessionBlocks";
+import { buildBaseTimeline } from "../src/hooks/sessionTimeline";
 import { parseSessionActivity } from "../src/shared/sessionActivity";
 import type { SessionBlock } from "../src/shared/sessionTypes";
 
@@ -21,15 +22,19 @@ describe("in-turn queued messages", () => {
   it("merges all user text blocks and treats replay and duplicate acknowledgements as the same addition", () => {
     const blocks: Record<string, SessionBlock[]> = { "1": [ { seq: 1, pos: 0, type: "text", text: "first " }, { seq: 1, pos: 1, type: "text", text: "second" } ] };
     const once = mergeConfirmedSteer(blocks, rows, event);
-    expect(blocksTextContent(once["1"])).toBe("first second\n\nadd");
+    expect(blocksTextContent(once["1"])).toBe("first second");
+    expect(buildBaseTimeline(rows, {}, once).map(item => item.type === "user_text" ? item.content : "")).toEqual(["first second", "add"]);
     expect(mergeConfirmedSteer(once, rows, event)).toBe(once);
     expect(mergeConfirmedSteer(once, rows, { ...event, mindfsId: "other" })).toBe(once);
     expect(mergeConfirmedSteer(once, rows, { ...event, userSeq: 2 })).toBe(once);
     const twice = mergeConfirmedSteer(once, rows, { ...event, queueId: "q2" });
-    expect(blocksTextContent(twice["1"])).toBe("first second\n\nadd\n\nadd");
+    expect(blocksTextContent(twice["1"])).toBe("first second");
+    expect(buildBaseTimeline(rows, {}, twice).map(item => item.type === "user_text" ? item.content : "")).toEqual(["first second", "add", "add"]);
   });
   it("preserves old unblocked user content and accepts subagent activity", () => {
-    expect(blocksTextContent(mergeConfirmedSteer({}, rows, event)["1"])).toBe("old\n\nadd");
+    const blocks = mergeConfirmedSteer({}, rows, event);
+    expect(blocksTextContent(blocks["1"])).toBe("old");
+    expect(buildBaseTimeline(rows, {}, blocks).map(item => item.type === "user_text" ? item.content : "")).toEqual(["old", "add"]);
     expect(parseSessionActivity({ kind: "subagent" })).toEqual({ kind: "subagent" });
   });
 });
@@ -45,7 +50,8 @@ it("leaves authoritative queue snapshots untouched by delayed results and isolat
   result({}, { root_id: "r", session_key: "s", queue_id: "q", _nodeId: "n1", status: "unknown" });
   expect(queue.current["n1::r::s"][0].steer_state).toBe("rejected");
   result({}, { root_id: "r", session_key: "s", queue_id: "q", _nodeId: "n1", status: "confirmed", user_seq: 1, mindfs_id: "m", content: "add" });
-  expect(blocksTextContent(cache.current["n1::r::s"].blocks["1"] as SessionBlock[])).toBe("original\n\nadd");
+  expect(blocksTextContent(cache.current["n1::r::s"].blocks["1"] as SessionBlock[])).toBe("original");
+  expect(buildBaseTimeline(rows, {}, cache.current["n1::r::s"].blocks as Record<string, SessionBlock[]>).map(item => item.type === "user_text" ? item.content : "")).toEqual(["original", "add"]);
   expect(cache.current["n2::r::s"]).toEqual(other);
   result({}, { root_id: "r", session_key: "s", queue_id: "q", _nodeId: "n1", status: "confirmed", user_seq: 1, mindfs_id: "m", content: "add" });
   expect(cache.current["n1::r::s"].blocks["1"]).toHaveLength(2);

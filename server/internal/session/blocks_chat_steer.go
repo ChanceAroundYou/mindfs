@@ -8,6 +8,10 @@ import (
 // AppendChatSteer appends an acknowledged steer as an independent text block
 // on the original user exchange. queueID makes retries idempotent.
 func (m *Manager) AppendChatSteer(key string, userSeq int, mindfsID, queueID, content string) error {
+	return m.AppendChatSteerAt(key, userSeq, mindfsID, queueID, content, "", "confirmed", "", 0, "")
+}
+
+func (m *Manager) AppendChatSteerAt(key string, userSeq int, mindfsID, queueID, content, anchorTool, status, anchorKind string, anchorOffset int, timestamp string) error {
 	key = strings.TrimSpace(key)
 	mindfsID = strings.TrimSpace(mindfsID)
 	queueID = strings.TrimSpace(queueID)
@@ -52,7 +56,7 @@ func (m *Manager) AppendChatSteer(key string, userSeq int, mindfsID, queueID, co
 		}
 		foundUserBlock = true
 		if block.SteerQueueID == queueID {
-			if block.Text != "\n\n"+content {
+			if block.Text != content && block.Text != "\n\n"+content {
 				return errors.New("chat steer queue id content mismatch")
 			}
 			return nil
@@ -65,8 +69,8 @@ func (m *Manager) AppendChatSteer(key string, userSeq int, mindfsID, queueID, co
 		return errors.New("chat steer user block not found")
 	}
 	block := Block{
-		Seq: userSeq, Pos: pos + 1, Revision: 1, Type: BlockTypeText, Text: "\n\n" + content,
-		Step: 0, MindFSID: mindfsID, SteerQueueID: queueID,
+		Seq: userSeq, Pos: pos + 1, Revision: 1, Type: BlockTypeSteer, Text: content,
+		Step: 0, MindFSID: mindfsID, SteerQueueID: queueID, SteerAnchorTool: anchorTool, SteerStatus: status, SteerAnchorKind: anchorKind, SteerAnchorOffset: anchorOffset, SteerTimestamp: timestamp,
 	}
 	return m.appendBlocksLocked(key, []Block{block})
 }

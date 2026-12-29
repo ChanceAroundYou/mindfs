@@ -16,19 +16,20 @@ import (
 )
 
 type sessionMessageJob struct {
-	webChat         bool
-	RootID          string
-	RuntimeRootPath string
-	Key             string
-	RequestID       string
-	SessionType     string
-	SessionName     string
-	Shell           string
-	TerminalCols    int
-	User            PendingUserMessage
-	ClientCtx       usecase.ClientContext
-	ExcludeClientID string
-	Queued          bool
+	webChat          bool
+	RootID           string
+	RuntimeRootPath  string
+	Key              string
+	RequestID        string
+	SessionType      string
+	SessionName      string
+	Shell            string
+	TerminalCols     int
+	User             PendingUserMessage
+	ClientCtx        usecase.ClientContext
+	ExcludeClientID  string
+	Queued           bool
+	DisableAutoSteer bool
 	// OverflowResume 表示这一轮是「上下文溢出、压缩成功后自动重发」（G-QT）：
 	// 不广播 user_message（原消息已经在列表里），改用 pending 续上同一个回合。
 	OverflowResume bool
@@ -217,17 +218,18 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 		Timestamp:        userTimestamp,
 	}
 	job := sessionMessageJob{
-		webChat:         webChat && jobInterventionKind == "" && !planRequested && !planMode && chatSteerAgent(agentName),
-		RootID:          rootID,
-		RuntimeRootPath: runtimeRootPath,
-		Key:             key,
-		RequestID:       requestID,
-		SessionType:     sessionType,
-		SessionName:     sessionName,
-		Shell:           shell,
-		TerminalCols:    terminalCols,
-		User:            userMessage,
-		ClientCtx:       clientCtx,
+		webChat:          webChat && jobInterventionKind == "" && !planRequested && !planMode && chatSteerAgent(agentName),
+		DisableAutoSteer: disableChatAutoSteer(req.Payload),
+		RootID:           rootID,
+		RuntimeRootPath:  runtimeRootPath,
+		Key:              key,
+		RequestID:        requestID,
+		SessionType:      sessionType,
+		SessionName:      sessionName,
+		Shell:            shell,
+		TerminalCols:     terminalCols,
+		User:             userMessage,
+		ClientCtx:        clientCtx,
 		// 有意不排除发送方：session.user_message 现在携带用户消息的持久化 seq，
 		// 发送方需要它把本地乐观条目（无 seq）收敛为已持久化条目，否则该条目会
 		// 以「瞬时项」身份与窗口取回的同一条消息重复渲染。客户端按 role+content
@@ -236,6 +238,16 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 		DirectInterventionKind: jobInterventionKind,
 	}
 	h.submitSessionMessage(job)
+}
+
+// An explicit opt-out only disables the in-turn auto-claim path. The message
+// still uses the ordinary FIFO queue and receives any server-issued steer ticket.
+func disableChatAutoSteer(payload map[string]any) bool {
+	return getBool(payload, "disable_auto_steer")
+}
+
+func sessionMessageAutoSteerEnabled(job sessionMessageJob) bool {
+	return job.webChat && !job.DisableAutoSteer
 }
 
 // Both transports use the same queue and execution lifecycle. The HTTP request
@@ -248,7 +260,7 @@ func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 	if job.SessionType != session.TypeCommand {
 		queue, queued, claimed := streamHub.reserveOrQueueSessionMessageAuto(job.RootID, job.Key, job.SessionName, QueuedUserMessage{
 			webChat: job.webChat, steer: h.chatSteerTarget(job), ID: job.RequestID, PendingUserMessage: job.User, ClientCtx: job.ClientCtx,
-		}, job.webChat)
+		}, sessionMessageAutoSteerEnabled(job))
 		if queued {
 			streamHub.BroadcastSessionQueueUpdated(job.RootID, job.Key, queue)
 			if claimed != nil {

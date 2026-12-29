@@ -17,27 +17,11 @@ export function AgentSenderBadge({ sender }: AgentSenderBadgeProps): React.React
   const from = node && key ? `${node} / ${key}` : node || key;
   if (!from) return null;
   const label = agent ? t("session.agentSenderFrom", { sender: `${from} (${agent})` }) : t("session.agentSenderFrom", { sender: from });
+  return <SessionMessageBadge title={from} testId="agent-sender-badge">{label}</SessionMessageBadge>;
+}
+
+export function SessionMessageBadge({ children, title, testId }: { children: React.ReactNode; title?: string; testId?: string }) {
   return (
-    <span
-      data-testid="agent-sender-badge"
-      title={from}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        maxWidth: "100%",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
-        fontSize: 11,
-        lineHeight: "16px",
-        padding: "0 6px",
-        borderRadius: 8,
-        border: "1px solid rgba(125, 125, 125, 0.35)",
-        opacity: 0.85,
-        marginBottom: 2,
-      }}
-    >
-      {label}
-    </span>
+    <span data-testid={testId} title={title} style={{ display: "inline-flex", alignItems: "center", alignSelf: "flex-end", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11, lineHeight: "16px", padding: "0 6px", borderRadius: 8, border: "1px solid rgba(125, 125, 125, 0.35)", opacity: 0.85, marginBottom: 2 }}>{children}</span>
   );
 }

@@ -27,7 +27,7 @@ func TestAppendChatSteerPersistsOnOriginalUserExchange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(blocks) != 2 || blocks[1].Seq != 1 || blocks[1].MindFSID != turnID || blocks[1].Type != BlockTypeText || blocks[1].Text != "\n\ncontinue from here" || blocks[1].SteerQueueID != "queue-1" || blocks[1].Revision != 1 {
+	if len(blocks) != 2 || blocks[1].Seq != 1 || blocks[1].MindFSID != turnID || blocks[1].Type != BlockTypeSteer || blocks[1].Text != "continue from here" || blocks[1].SteerQueueID != "queue-1" || blocks[1].Revision != 1 {
 		t.Fatalf("steer blocks = %#v", blocks)
 	}
 	if err := m.AppendChatSteer(key, 1, "wrong-id", "queue-2", "bad target"); err == nil {
@@ -77,7 +77,28 @@ func TestAppendChatSteerReloadsAsOriginalUserTextAndKeepsLaterAssistantWindow(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(loaded.Exchanges) != 2 || len(blocks) != 2 || blocks[0].Text != "original user text" || blocks[1].Text != "\n\nfollow-up" {
+	if len(loaded.Exchanges) != 2 || len(blocks) != 2 || blocks[0].Text != "original user text" || blocks[1].Text != "follow-up" {
 		t.Fatalf("reloaded user text missing: exchanges=%d blocks=%#v", len(loaded.Exchanges), blocks)
+	}
+}
+
+func TestAppendChatSteerPersistsAnchorAndSentStatus(t *testing.T) {
+	m := newBlockTestManager(t)
+	key := newBlockTestSession(t, m)
+	const turn = "11111111-2222-3333-4444-555555555555"
+	writeExchangeLog(t, m, key, []Exchange{{Seq: 1, Role: "user", MindFSID: turn}})
+	if err := m.AppendBlocks(context.Background(), key, []Block{{Seq: 1, Pos: 0, Type: BlockTypeText, Text: "original", Step: 0, MindFSID: turn}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AppendChatSteerAt(key, 1, turn, "q", "new", "tool-1", "sent", "thought", 3, "2026-12-29T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	reopened := NewManager(m.root)
+	blocks, err := reopened.GetBlocksWindow(context.Background(), key, map[int]bool{1: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blocks) != 2 || blocks[1].Type != BlockTypeSteer || blocks[1].SteerStatus != "sent" || blocks[1].SteerAnchorTool != "tool-1" || blocks[1].SteerAnchorKind != "thought" || blocks[1].SteerAnchorOffset != 3 || blocks[1].SteerTimestamp == "" {
+		t.Fatalf("blocks: %+v", blocks)
 	}
 }

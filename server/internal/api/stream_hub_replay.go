@@ -103,6 +103,7 @@ func (h *StreamHub) appendReplyEventLocked(sessionKey string, event StreamEvent)
 	if strings.TrimSpace(event.MindFSID) == "" {
 		event.MindFSID = state.MindFSID
 	}
+	state.observeSteerAnchor(event)
 	state.NextEventSeq++
 	event.EventCursor = formatEventCursor(state.BaseExchangeSeq, state.NextEventSeq)
 	if event.Timestamp.IsZero() {
