@@ -69,6 +69,7 @@ let pagingPrepends = 0;
 // 前插请求发出瞬间的视口位置 —— 用来判触发点提前了多少。默认 0 延迟（不影响既有
 // 检查），需要观察加载态的检查可以用 check.setPagingDelay 临时拖慢回包。
 let pagingDelayMs = 0;
+let failOlder = false;
 let lastPrependAt: { top: number; client: number; height: number } | null = null;
 // 回包那一刻的视口首行 —— 产品的锚点就应该在这里采样（2026-10-28）。判定「回补有没有
 // 把用户自己滚的那段也补掉」只能用这个参照系：请求发出时的位置在飞行期间早就过期了。
@@ -94,6 +95,7 @@ sessionService.getSessionWindow = async (_root, key, opts) => {
   if (key !== 'paging-test') return null;
   if (opts?.beforeSeq) {
     pagingPrepends += 1;
+    if (failOlder) return null;
     // 前插请求发出的那一刻记下视口首行的**真实位置** —— 回包后是否跳动由它判定。
     // 用 data-timeline-key（虚拟行包装层）而不是 data-session-seq：前插后锚行可能
     // 被卸载，包装层的键是唯一稳定的身份。
@@ -139,6 +141,7 @@ function Check() {
     //   lastPrepend   —— 请求发出瞬间视口首行的 data-timeline-key 与真实 top，
     //                    回包后按同一行比对，判锚定是否把视口拉回原处。
     setPagingDelay: (ms: number) => { pagingDelayMs = ms; },
+    failOlder: (value: boolean) => { failOlder = value; },
     lastPrependAt: () => lastPrependAt,
     lastResponseAt: () => lastResponseAt,
     question: () => setSession((s: any) => ({...s, pending: true, exchanges: [...s.exchanges, {
@@ -337,7 +340,8 @@ Object.assign(window, { runPagingChecks: async (opts: any = {}) => {
   const heightBeforeSpinner = scroller().scrollHeight;
   (window as any).check.setPagingDelay(700);
   scroller().scrollTop = 0;
-  await settle(250);
+  // IntersectionObserver may start the request several frames after the scroll.
+  for (let i = 0; i < 40 && !document.querySelector('[data-session-loading-more]'); i++) await settle(50);
   const spinnerEl = document.querySelector('[data-session-loading-more]') as HTMLElement | null;
   const spinnerWrapper = spinnerEl?.parentElement as HTMLElement | null;
   const spinnerHeight = scroller().scrollHeight;

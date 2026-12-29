@@ -28861,7 +28861,7 @@ groups:
     kind: feature
     symptom: "长回复难以回到本轮开头，切换会话后首次窗口加载会把读者拉回底部。"
     why: "沿用原有浮动按钮，轻点回最新，上拖回当前轮开头，避免增加遮挡正文的控件。"
-    boundary: "保留按钮现有显示条件；触摸、鼠标及键盘操作分离，手势取消时不触发点击。普通会话和项目主控按身份保存本机阅读锚点，沿实际游标连续加载旧页，用户操作优先。重新进入时距底部半屏内跟随最新，失效的无序号锚点不可触发历史回翻。"
+    boundary: "保留按钮现有显示条件；触摸、鼠标及键盘操作分离，手势取消时不触发点击。普通会话和项目主控按身份保存本机阅读锚点，恢复时不展示中间页，用户操作优先。重进时按滚动容器半屏判定是否跟随最新，实时跟随仍按 2px 判定。失效的无序号锚点不可触发历史回翻，临时读取失败时回最新并保留原位置供重试。"
     files:
       - web/src/components/common/ScrollToBottomButton.tsx
       - web/src/components/session/SessionViewer.tsx
@@ -28872,6 +28872,7 @@ groups:
       - web/src/i18n/locales/zh-CN-sessions.ts
       - web/src/components/session/SessionViewerTimeline.tsx
       - web/src/components/session/readingAnchor.ts
+      - web/src/components/session/sessionViewerStyles.ts
       - web/src/components/session/sessionViewerTypes.ts
       - web/src/components/session/useSessionViewerScroll.ts
       - web/src/components/session/useSessionWindowing.ts
@@ -28883,6 +28884,7 @@ groups:
       - web/tests/session-scroll-intent-checks.ts
       - web/tests/session-virtualization.tsx
       - web/tests/reading-browser.py
+      - web/tests/session-viewer-scroll-split.test.mjs
       - web/tests/session-window.test.mjs
       - web/tests/project-chat-progress.test.ts
     anchors:

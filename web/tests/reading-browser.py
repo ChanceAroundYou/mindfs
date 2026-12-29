@@ -21,6 +21,8 @@ with sync_playwright() as pw:
             page.evaluate("""() => {
               window.scrollBox = () => document.querySelector('[data-mindfs-session-content-width]').parentElement;
               window.gap = () => {const el=scrollBox();return el.scrollHeight-el.scrollTop-el.clientHeight};
+              window.saved = () => new Map(JSON.parse(localStorage.getItem('mindfs.reading.v1')||'[]')).get('test::paging-test');
+              window.visibleContent = () => scrollBox().firstElementChild.checkVisibility({opacityProperty:true,visibilityProperty:true});
               window.marker = () => {
                 const y=scrollBox().getBoundingClientRect().top;
                 const row=[...document.querySelectorAll('[data-timeline-key]')].find(e=>e.getBoundingClientRect().bottom>y+1);
@@ -62,9 +64,30 @@ with sync_playwright() as pw:
         assert old[0], old
         page.evaluate("check.short()")
         page.wait_for_timeout(300)
+        # An unavailable page must not leave the viewport at the head of
+        # the tail window, or replace the saved position with that row.
+        saved = page.evaluate("saved()")
+        assert saved and saved["seq"] < 233, saved
+        page.evaluate("check.failOlder(true); check.paging()")
+        page.wait_for_function("document.querySelector('[data-index]') && visibleContent() && gap()<2")
+        page.wait_for_timeout(400)
+        assert page.evaluate("saved()") == saved
+        page.evaluate("check.short()")
+        page.wait_for_timeout(300)
+        assert page.evaluate("saved()") == saved
+        page.evaluate("check.failOlder(false)")
         page.evaluate("check.setPagingDelay(140)")
-        page.evaluate("check.paging()")
-        page.wait_for_timeout(1500)
+        page.evaluate("""() => {
+          window.painted = [];
+          check.paging();
+          requestAnimationFrame(function sample() {
+            if (visibleContent() && document.querySelector('[data-index]')) painted.push(marker());
+            if (!window.sampleDone) requestAnimationFrame(sample);
+          });
+        }""")
+        page.wait_for_function("painted.length >= 6")
+        painted = page.evaluate("window.sampleDone=true; painted")
+        assert painted and all(key == old[0] and abs(y-old[1])<3 for key,y in painted), (old,painted[:12])
         def verify():
             now = page.evaluate("marker()")
             assert now[0] == old[0] and abs(now[1]-old[1]) < 3, (width,old,now,page.evaluate("localStorage.getItem('mindfs.reading.v1')"))
@@ -122,6 +145,38 @@ with sync_playwright() as pw:
         # On re-entry the prompt is on a different page, so absolute scrollTop
         # changes. The same paragraph must keep its screen position.
         page.wait_for_function("() => document.querySelector('[data-session-seq] p') && Math.abs(paragraphTop()-paragraph)<3")
+        # A gesture during a pending read takes control before the next paint.
+        mount()
+        page.evaluate("""saved => {
+          localStorage.setItem('mindfs.reading.v1', JSON.stringify([['test::paging-test',saved]]));
+          check.setPagingDelay(350);
+          check.paging();
+        }""", saved)
+        page.wait_for_function("check.prepends()===1 && !visibleContent()")
+        page.evaluate("""() => {
+          scrollBox().dispatchEvent(new WheelEvent('wheel',{deltaY:120}));
+          scrollBox().scrollTop=2100;
+        }""")
+        assert page.evaluate("visibleContent()")
+        # Virtual rows replace estimated heights with measurements. Compare
+        # the actual reading row before/after the response, not scrollTop.
+        page.wait_for_timeout(150)
+        takeover = page.evaluate("marker()")
+        page.wait_for_timeout(750)
+        after = page.evaluate("marker()")
+        assert takeover[0] == after[0] and abs(takeover[1]-after[1])<3, (takeover, after)
+        assert page.evaluate("check.prepends()===1 && saved()?.seq>=233"), page.evaluate("[check.prepends(), saved()]")
+        # Three successful reads take longer than the per-stall timeout.
+        mount()
+        page.evaluate("""() => {
+          localStorage.setItem('mindfs.reading.v1', JSON.stringify([
+            ['test::paging-test',{id:'p-219-9',seq:220,offset:-29}]
+          ]));
+          check.setPagingDelay(750);
+          check.paging();
+        }""")
+        page.wait_for_function("visibleContent() && marker()[0]==='paging-test:p-219-9' && Math.abs(marker()[1]+29)<3")
+        assert page.evaluate("check.prepends()===2")
         page.close()
         print(width, "passed")
     browser.close()

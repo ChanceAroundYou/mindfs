@@ -94,7 +94,9 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   const [refreshToken, setRefreshToken] = useState(0);
   const tail = useRef<Awaited<ReturnType<typeof getSessionWindow>>>(null);
   const reading = useRef(false);
-  const [ready, setReady] = useState(!sessionKey);
+  const identity = `${String(sessionNodeId || "")}|${String(rootId || "")}|${sessionKey}`;
+  const [readyIdentity, setReadyIdentity] = useState<string | null>(() => sessionKey ? null : identity);
+  const ready = readyIdentity === identity;
   useSessionTailRefresh({
     rootId: rootId || "", nodeId: sessionNodeId, tail, reading,
     sessionKey,
@@ -116,9 +118,9 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     // 刷新（refreshToken 变化）时不要无条件拉回底部：用户可能正停在历史里。
     // 只有首次挂载/切换会话（reseed）或原本就跟随底部时才继续跟随。
     const wasStuck = shouldStickToBottomRef.current;
-    const identity = `${String(sessionNodeId || "")}|${String(rootId || "")}|${sessionKey}`;
     const reseed = initIdentityRef.current !== identity;
     initIdentityRef.current = identity;
+    if (reseed) setReadyIdentity(null);
     const isRefresh = !reseed && refreshToken !== lastRefreshTokenRef.current;
     lastRefreshTokenRef.current = refreshToken;
     setLoadingMore(false);
@@ -127,6 +129,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     armWatchRef.current = { key: sessionKey, top: 0 };
     topIntentConsumedRef.current = false;
     if (!sessionKey) {
+      setReadyIdentity(identity);
       setVisibleExchanges([]);
       setVisibleAux({});
       setVisibleBlocks({});
@@ -185,7 +188,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         }
       })
       .catch(() => {})
-      .finally(() => { if (!cancelled) { reading.current = false; setReady(true); } });
+      .finally(() => { if (!cancelled) { reading.current = false; setReadyIdentity(identity); } });
     return () => {
       cancelled = true;
       reading.current = false;
@@ -416,11 +419,11 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   useEffect(() => {
     const sentinel = topSentinelRef.current;
     const root = scrollRef.current;
-    if (!sentinel || !root || !windowMeta.hasMore) {
-      return;
-    }
+    if (!sentinel || !root || !windowMeta.hasMore) return;
     const observer = new IntersectionObserver(
       (entries) => {
+        // 恢复期间排队的相交事件可能在手势接管、离开顶部后才送达。
+        if (sentinel.getBoundingClientRect().bottom < root.getBoundingClientRect().top - root.clientHeight * LOAD_MORE_AHEAD_RATIO - 1) return;
         if (entries.some((entry) => entry.isIntersecting) && (!shouldStickToBottomRef.current || root.scrollHeight <= root.clientHeight)) {
           loadMore();
         }
@@ -430,9 +433,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [windowMeta.hasMore, loadMore, armEpoch]);
-  // 重新武装：前插落地后记下视口位置，用户再往上滚 PREPEND_REARM_PX 才允许下一次自动加载。
-  // 单独一个 effect（依赖只有 sessionKey），避免给哨兵 effect 增加依赖 —— 它每换一次
-  // loadMore 身份就要重建 observer，多一个依赖就多一次重建。
+  // 前插后需再上滚 PREPEND_REARM_PX 才允许下一次自动加载。
   useEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
@@ -441,6 +442,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       const touch = (event as TouchEvent).touches[0];
       lastTouchY = touch ? touch.clientY : null;
     };
+    const resetTouch = () => { lastTouchY = null; };
     // CUSTOM(G-TF): 触顶后位移条件永假，只能用真实输入意图重新武装。
     const onIntent = (event: Event) => {
       if (armedRef.current || isPrependingRef.current) return;
@@ -466,8 +468,6 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     };
     let previousTop = root.scrollTop;
     const onScroll = () => {
-      // A scrollbar drag can go directly from the compensated position to
-      // zero. The request itself also started at zero, so compare both.
       const from = previousTop;
       previousTop = root.scrollTop;
       if (root.scrollTop > PREPEND_REARM_PX) topIntentConsumedRef.current = false;
@@ -476,8 +476,6 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       if (anchor.key !== sessionKey) return;
       if (!isPrependingRef.current && !ctx.navigating.current && root.scrollTop < Math.max(from, anchor.top) - PREPEND_REARM_PX) {
         armedRef.current = true;
-        // 重建 observer：上一页回补时它已经在提前量之内 intersecting 过一次，
-        // 之后没有状态变化就不会再投递 —— 只置 ref 的话，下一页永远等不到触发。
         setArmEpoch((n) => n + 1);
       }
     };
@@ -485,12 +483,16 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     root.addEventListener("wheel", onIntent, { passive: true });
     root.addEventListener("touchstart", onTouchStart, { passive: true });
     root.addEventListener("touchmove", onIntent, { passive: true });
+    root.addEventListener("touchend", resetTouch, { passive: true });
+    root.addEventListener("touchcancel", resetTouch, { passive: true });
     root.addEventListener("keydown", onIntent);
     return () => {
       root.removeEventListener("scroll", onScroll);
       root.removeEventListener("wheel", onIntent);
       root.removeEventListener("touchstart", onTouchStart);
       root.removeEventListener("touchmove", onIntent);
+      root.removeEventListener("touchend", resetTouch);
+      root.removeEventListener("touchcancel", resetTouch);
       root.removeEventListener("keydown", onIntent);
     };
   }, [sessionKey]);

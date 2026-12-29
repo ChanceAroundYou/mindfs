@@ -41,7 +41,7 @@ assert.match(
 assert.match(scroll, /el\.removeEventListener\("scroll", updateStickiness\)/);
 assert.match(
   scroll,
-  /setShowJumpToLatest\(distanceFromBottom > STICK_REARM_PX\)/,
+  /const bottomDistance = distanceFromBottom\(el\);[\s\S]*setShowJumpToLatest\(bottomDistance > STICK_REARM_PX\)/,
   "按钮显隐必须由实际离底距离决定，不能与 shouldStickToBottomRef 混用",
 );
 // 手势只让位，不再各自点亮按钮（否则又变成多真相源）。

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject, MutableRefObject, Dispatch, SetStateAction } from "react";
-import { convergeScrollToBottom, STICK_REARM_PX } from "../common/scrollToBottom";
+import { convergeScrollToBottom, distanceFromBottom, STICK_REARM_PX } from "../common/scrollToBottom";
 
 export function useSessionViewerScrollState(activeScrollRef: RefObject<HTMLDivElement | null>) {
   const shouldStickToBottomRef = useRef(true);
@@ -165,18 +165,15 @@ export function useSessionViewerStickinessEffect({
     // 没有任何节流 —— 在「往上翻历史」这条路径上就是连续的主线程阻塞。
     // 合并到一帧一次：滚动体感不变，但 DOM 查询从「每事件」降到「每帧」。
     let stickinessFrame: number | null = null;
+    let lastTouchY: number | null = null;
     const updateStickiness = () => {
       if (stickinessFrame !== null) return;
       stickinessFrame = window.requestAnimationFrame(() => {
         stickinessFrame = null;
-        const viewportGap = window.visualViewport
-          ? window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop
-          : 0;
-        const rawDistanceFromBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
-        const distanceFromBottom = Math.max(0, rawDistanceFromBottom - viewportGap);
+        const bottomDistance = distanceFromBottom(el);
         // 2px 以内才认为"在底部"：小幅上滚不应被重新判定为跟随。
         // movedDown 也不再重新吸底 —— 只有回到底部（<=2px）才恢复跟随。
-        const isNearBottom = distanceFromBottom <= STICK_REARM_PX;
+        const isNearBottom = bottomDistance <= STICK_REARM_PX;
         const movedUp = el.scrollTop < lastScrollTop + Math.min(0, el.scrollHeight - lastHeight) - 1;
         lastHeight = el.scrollHeight;
         if (!el.clientHeight) return;
@@ -189,7 +186,7 @@ export function useSessionViewerStickinessEffect({
         // 后者是「追加内容时要不要自动滚」的意图，前者是位置的直接读数。
         // 曾经用 !shouldStickToBottomRef 派生，于是滚轮下到底、拖动滚动条上滑
         // 这两种不产生显式手势状态变化的路径都不更新按钮（2026-10-27 报障）。
-        setShowJumpToLatest(distanceFromBottom > STICK_REARM_PX);
+        setShowJumpToLatest(bottomDistance > STICK_REARM_PX);
         refreshCurrentUserMessageIndex();
         lastScrollTop = el.scrollTop;
       });
@@ -204,12 +201,15 @@ export function useSessionViewerStickinessEffect({
       // touchmove 向上滚动：y 增大
       const touch = event.touches?.[0];
       if (!touch) return;
-      const prev = (el as any).__lastTouchY;
-      if (typeof prev === "number" && touch.clientY > prev) {
+      if (lastTouchY !== null && touch.clientY > lastTouchY) {
         shouldStickToBottomRef.current = false;
       }
-      (el as any).__lastTouchY = touch.clientY;
+      lastTouchY = touch.clientY;
     };
+    const onTouchStart = (event: TouchEvent) => {
+      lastTouchY = event.touches[0]?.clientY ?? null;
+    };
+    const resetTouch = () => { lastTouchY = null; };
     const onKeyDown = (event: KeyboardEvent) => {
       if (["PageUp", "ArrowUp", "Home"].includes(event.key)) {
         shouldStickToBottomRef.current = false;
@@ -222,6 +222,9 @@ export function useSessionViewerStickinessEffect({
     el.addEventListener("scroll", updateStickiness, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: true });
     el.addEventListener("touchmove", onTouchMove, { passive: true });
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchend", resetTouch, { passive: true });
+    el.addEventListener("touchcancel", resetTouch, { passive: true });
     el.addEventListener("keydown", onKeyDown);
     return () => {
       if (stickinessFrame !== null) {
@@ -231,6 +234,9 @@ export function useSessionViewerStickinessEffect({
       el.removeEventListener("scroll", updateStickiness);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchend", resetTouch);
+      el.removeEventListener("touchcancel", resetTouch);
       el.removeEventListener("keydown", onKeyDown);
     };
   }, [sessionKey, activeScrollRef]);
