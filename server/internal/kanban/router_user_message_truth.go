@@ -34,7 +34,7 @@ type routerBriefWithTrigger struct {
 // listRouterUserMessages 按创建序返回该任务由用户留言触发的决策载荷。没有
 // user_message 触发的决策（事件回合等）直接跳过；单条 brief 解析失败不拦整表
 // —— 缺的只是那一条留言的背景，不是全部历史。
-func listRouterUserMessages(ctx context.Context, db *sql.DB, taskID string) ([]routerUserMessageRecord, error) {
+func listRouterUserMessages(ctx context.Context, db messageQueueExecer, taskID string) ([]routerUserMessageRecord, error) {
 	first, found, err := ordinaryUserMessage(ctx, db, taskID)
 	if err != nil {
 		return nil, err

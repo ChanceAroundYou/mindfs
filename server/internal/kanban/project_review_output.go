@@ -1,6 +1,7 @@
 package kanban
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -135,4 +136,30 @@ func parseProjectReviewOutput(raw string) ([]string, error) {
 		return nil, errors.New("project review: pass requires findings")
 	}
 	return findings, nil
+}
+
+func projectReviewSchema(ctx context.Context, store *TaskStore) error {
+	_, err := store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_delivery_reviews (
+ action_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, run_id TEXT NOT NULL,
+ status TEXT NOT NULL, selection_json TEXT NOT NULL, baseline_json TEXT NOT NULL,
+ run_revision INTEGER NOT NULL, graph_hash TEXT NOT NULL, findings_json TEXT NOT NULL DEFAULT '[]',
+ error TEXT NOT NULL DEFAULT '', notified INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`)
+	if err != nil {
+		return err
+	}
+	_, err = store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_review_evidence_missing (
+ action_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, run_id TEXT NOT NULL,
+ missing_json TEXT NOT NULL, created_at TEXT NOT NULL)`)
+	if err != nil {
+		return err
+	}
+	_, err = store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_review_defects (
+ action_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, run_id TEXT NOT NULL,
+ defect_json TEXT NOT NULL, created_at TEXT NOT NULL)`)
+	if err != nil {
+		return err
+	}
+	_, err = store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_review_verdicts (
+ action_id TEXT PRIMARY KEY, verdict_json TEXT NOT NULL)`)
+	return err
 }

@@ -72,24 +72,32 @@ func projectReviewInputs(ctx context.Context, store *TaskStore, task Task, run *
 	if err != nil {
 		return "", err
 	}
-	inputs := []any{task.ID, task.Name, task.WorktreePath, task.WorktreeRootID, latestUserMessageBody(ctx, store, task.ID)}
+	var origin projectReviewOrigin
 	events, err := store.ListEvents(ctx, task.ID)
 	if err != nil {
 		return "", err
 	}
 	for _, event := range events {
 		if event.Type == "task_created" {
-			origin := parseProjectReviewOrigin(event.Payload)
-			if strings.TrimSpace(origin.Split.Goal) != "" {
-				inputs = append(inputs, []any{origin.Input, origin.Split})
-			}
+			origin = parseProjectReviewOrigin(event.Payload)
 			break
 		}
 	}
+	return projectReviewInputsDigest(task, latestUserMessageBody(ctx, store, task.ID), origin, nodes, nil), nil
+}
+
+func projectReviewInputsDigest(task Task, latest string, origin projectReviewOrigin, nodes []RunflowNode, old *RunflowNode) string {
+	inputs := []any{task.ID, task.Name, task.WorktreePath, task.WorktreeRootID, latest}
+	if strings.TrimSpace(origin.Split.Goal) != "" {
+		inputs = append(inputs, []any{origin.Input, origin.Split})
+	}
 	for _, node := range nodes {
+		if old != nil && node.ID == old.ID && node.RunID == old.RunID {
+			node = *old
+		}
 		inputs = append(inputs, []any{node.ID, node.ExecutionGen, node.Status, node.Output})
 	}
-	return projectIntakeDigest(inputs), nil
+	return projectIntakeDigest(inputs)
 }
 
 func verifyProjectReviewInputs(ctx context.Context, store *TaskStore, task Task, run *Runflow, base ProjectDeliveryBaseline) error {
@@ -220,4 +228,25 @@ func reviewRequirements(events []TaskEvent) (requests, goals []string, missing b
 		}
 	}
 	return requests, goals, missing || len(requests) == 0
+}
+
+func ownerReviewHistory(ctx context.Context, store *TaskStore, id, run string) ([]ProjectDeliveryReview, error) {
+	var exists bool
+	if err := store.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='project_delivery_reviews' AND type='table')").Scan(&exists); err != nil || !exists {
+		return nil, err
+	}
+	rows, err := store.db.QueryContext(ctx, "SELECT "+projectReviewCols+" FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid", id, run)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var history []ProjectDeliveryReview
+	for rows.Next() {
+		r, err := scanProjectReview(rows)
+		if err != nil {
+			return nil, err
+		}
+		history = append(history, r)
+	}
+	return history, rows.Err()
 }

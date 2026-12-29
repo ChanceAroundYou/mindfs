@@ -31,9 +31,11 @@ func TestProjectDeliveryReviewCodexSDK(t *testing.T) {
 	if err != nil {
 		t.Skip("codex not installed")
 	}
-	const valid = `{"verdict":"pass","findings":["result.txt contains sdk-review-evidence"],"missing":[],"evidence_missing":[]}`
+	const valid = `{"verdict":"pass","findings":["result.txt contains sdk-review-evidence"],"missing":[],"evidence_missing":[],"defect":null}`
 	for _, tc := range []struct{ name, output, wantErr string }{
 		{"valid", valid, ""},
+		{"rejected", `{"verdict":"fail","findings":["mismatch"],"missing":[],"evidence_missing":[],"defect":null}`, "review did not pass"},
+		{"uncertain", `{"verdict":"uncertain","findings":[],"missing":["coverage"],"evidence_missing":[],"defect":null}`, "review did not pass"},
 		{"delayed-tool", valid, ""},
 		{"cancel", valid, "context canceled"},
 		{"broken-tail", valid, "unexpected EOF"},
@@ -170,7 +172,8 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 		}
 		n := calls.Add(1)
 		var schema any
-		if err := json.Unmarshal([]byte(`{"type":"object","additionalProperties":false,"required":["verdict","findings","missing","evidence_missing"],"properties":{
+		if err := json.Unmarshal([]byte(`{"type":"object","additionalProperties":false,"required":["verdict","findings","missing","evidence_missing","defect"],"properties":{
+            "defect":{"anyOf":[{"type":"object","additionalProperties":false,"required":["requirement","path","actual","reason"],"properties":{"requirement":{"type":"string"},"path":{"type":"string"},"actual":{"type":"string"},"reason":{"type":"string"}}},{"type":"null"}]},
 			"verdict":{"type":"string","enum":["pass","fail","uncertain"]},
 			"findings":{"type":"array","items":{"type":"string"}},
 			"evidence_missing":{"type":"array","items":{"type":"string"}},
@@ -351,6 +354,8 @@ func (l *reviewLog) check(t *testing.T, scenario string, requests int32, outputB
 		}
 	}
 	want := map[string][]string{
+		"rejected":          {"stage=rejected", "shape=object"},
+		"uncertain":         {"stage=rejected", "shape=object"},
 		"delayed-tool":      {"completed=4", "stream_errors=0", "turn_done=1", fmt.Sprintf("rpc=1/%d", outputBytes), fmt.Sprintf("chunks=1/%d", outputBytes), "stage=parsed"},
 		"cancel":            {"error_request=2", "error_phase=turn", "error_kind=canceled", "stage=turn_error", "shape=unavailable"},
 		"broken-tail":       {"error_request=2", "error_phase=tail", "error_kind=truncated", "truncated=1", "stage=turn_error"},

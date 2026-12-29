@@ -30,31 +30,6 @@ type ProjectDeliveryReview struct {
 	UpdatedAt   string                  `json:"updated_at"`
 }
 
-func projectReviewSchema(ctx context.Context, store *TaskStore) error {
-	_, err := store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_delivery_reviews (
- action_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, run_id TEXT NOT NULL,
- status TEXT NOT NULL, selection_json TEXT NOT NULL, baseline_json TEXT NOT NULL,
- run_revision INTEGER NOT NULL, graph_hash TEXT NOT NULL, findings_json TEXT NOT NULL DEFAULT '[]',
- error TEXT NOT NULL DEFAULT '', notified INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`)
-	if err != nil {
-		return err
-	}
-	_, err = store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_review_evidence_missing (
- action_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, run_id TEXT NOT NULL,
- missing_json TEXT NOT NULL, created_at TEXT NOT NULL)`)
-	if err != nil {
-		return err
-	}
-	_, err = store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_review_defects (
- action_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, run_id TEXT NOT NULL,
- defect_json TEXT NOT NULL, created_at TEXT NOT NULL)`)
-	if err != nil {
-		return err
-	}
-	_, err = store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_review_verdicts (
- action_id TEXT PRIMARY KEY, verdict_json TEXT NOT NULL)`)
-	return err
-}
 func scanProjectReview(row scanner) (ProjectDeliveryReview, error) {
 	var out ProjectDeliveryReview
 	var sel, base, findings string
@@ -278,7 +253,6 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	type observed struct {
 		args   json.RawMessage
 		digest [32]byte
-		out    string
 	}
 	var mu sync.Mutex
 	var reads []observed
@@ -306,7 +280,7 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 			coverage.observe(args, out)
 			var part struct{ Content string }
 			if json.Unmarshal([]byte(out), &part) == nil && part.Content != "" {
-				reads = append(reads, observed{append(json.RawMessage(nil), args...), sha256.Sum256([]byte(out)), out})
+				reads = append(reads, observed{append(json.RawMessage(nil), args...), sha256.Sum256([]byte(out))})
 			}
 		}
 		return out, err
@@ -325,7 +299,8 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 			break
 		}
 	}
-	prompt := fmt.Sprintf("独立核对任务 %s（%s），工作流 %s，提交 %s。任务原始要求：%s\n最近用户要求：%s\n检查实际文件是否完成任务；不得以执行者自述代替证据。返回 JSON：verdict 为 pass/fail/uncertain，findings 列实际文件证据，missing 列缺口。", task.Name, task.ID, runIDOf(run), baseline.Commit, request, latestUserMessageBody(ctx, store, task.ID))
+	latestRequest := latestUserMessageBody(ctx, store, task.ID)
+	prompt := fmt.Sprintf("独立核对任务 %s（%s），工作流 %s，提交 %s。任务原始要求：%s\n最近用户要求：%s\n检查实际文件是否完成任务；不得以执行者自述代替证据。返回 JSON：verdict 为 pass/fail/uncertain，findings 列实际文件证据，missing 列缺口。", task.Name, task.ID, runIDOf(run), baseline.Commit, request, latestRequest)
 	tools := []RouterToolSpec{tool}
 	instructions := codexVerifierInstructions
 	nonfile := newProjectNonfileReview(ctx, store, task, run, baseline)
@@ -407,10 +382,7 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	rejected := errors.Is(err, errProjectReviewRejected)
 	if err == nil || rejected {
 		var verdict struct {
-			Verdict         string   `json:"verdict"`
-			Findings        []string `json:"findings"`
-			Missing         []string `json:"missing"`
-			EvidenceMissing []string `json:"evidence_missing"`
+			Verdict string `json:"verdict"`
 		}
 		if json.Unmarshal([]byte(result.FinalText), &verdict) == nil {
 			raw, _ := json.Marshal(verdict)
@@ -465,11 +437,16 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		detail = "non-file evidence unread or changed"
 		return
 	}
+	// Use revalidated pages here so long reviews never retain all file bodies.
+	var defect *projectReviewDefect
 	for _, v := range checked {
 		out, err := read(ctx, v.args)
 		if failure := projectReviewEvidenceFailure(ctx, out, err, v.digest); failure != "" {
 			detail = failure
 			return
+		}
+		if rejected && len(missing) == 0 && defect == nil && run != nil && !toolFailed {
+			defect = verifiedProjectReviewDefect(result.FinalText, request, latestRequest, baseline, []string{out})
 		}
 	}
 	if _, err := env.projectReadTarget(); err != nil {
@@ -481,12 +458,7 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		return
 	}
 	if rejected && len(missing) == 0 {
-		var outputs []string
-		for _, v := range checked {
-			outputs = append(outputs, v.out)
-		}
-		defect := verifiedProjectReviewDefect(result.FinalText, request, latestUserMessageBody(ctx, store, task.ID), baseline, outputs)
-		if run != nil && defect != nil && !toolFailed {
+		if defect != nil {
 			raw, _ := json.Marshal(defect)
 			if _, e := store.db.ExecContext(ctx, `INSERT INTO project_review_defects(action_id,task_id,run_id,defect_json,created_at) VALUES(?,?,?,?,?)`, actionID, task.ID, run.ID, string(raw), time.Now().UTC().Format(time.RFC3339Nano)); e != nil {
 				detail = e.Error()

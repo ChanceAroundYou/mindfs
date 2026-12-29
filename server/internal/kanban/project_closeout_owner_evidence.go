@@ -110,27 +110,6 @@ func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *T
 	return marshalRouterToolJSON(out)
 }
 
-func ownerReviewHistory(ctx context.Context, store *TaskStore, id, run string) ([]ProjectDeliveryReview, error) {
-	var exists bool
-	if err := store.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='project_delivery_reviews' AND type='table')").Scan(&exists); err != nil || !exists {
-		return nil, err
-	}
-	rows, err := store.db.QueryContext(ctx, "SELECT "+projectReviewCols+" FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid", id, run)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var history []ProjectDeliveryReview
-	for rows.Next() {
-		r, err := scanProjectReview(rows)
-		if err != nil {
-			return nil, err
-		}
-		history = append(history, r)
-	}
-	return history, rows.Err()
-}
-
 func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, prior ownerReceipt) (ownerEvidence, error) {
 	var e ownerEvidence
 	binding, target, err := ownerReadBinding(ctx, svc, store, task)
