@@ -29230,6 +29230,42 @@ groups:
       - server/internal/kanban/project_usage.go
       - server/internal/kanban/stop_scope_schema.go
       - server/internal/kanban/task_store.go
+      - server/internal/agent/codex/router_provider.go
+      - server/internal/agent/codex/router_wire_filter.go
+      - server/internal/agent/pool_project_compact_test.go
+      - server/internal/agent/types/project_metrics.go
+      - server/internal/api/project_background_binding_test.go
+      - server/internal/api/project_context_capability.go
+      - server/internal/api/project_context_capability_test.go
+      - server/internal/api/project_context_runtime.go
+      - server/internal/kanban/project_background.go
+      - server/internal/kanban/project_context_turns.go
+      - server/internal/kanban/project_dialog.go
+      - server/internal/kanban/project_dialog_consume.go
+      - server/internal/kanban/project_dialog_continuity.go
+      - server/internal/kanban/project_dialog_continuity_test.go
+      - server/internal/kanban/project_dialog_delta.go
+      - server/internal/kanban/project_dialog_delta_test.go
+      - server/internal/kanban/project_dialog_dispatch.go
+      - server/internal/kanban/project_dialog_parallel_test.go
+      - server/internal/kanban/project_dialog_prompt.go
+      - server/internal/kanban/project_dialog_read.go
+      - server/internal/kanban/project_dialog_stop.go
+      - server/internal/kanban/project_dialog_tasks.go
+      - server/internal/kanban/project_dialog_tasks_test.go
+      - server/internal/kanban/project_repair_cross_source_test.go
+      - server/internal/kanban/project_repair_inputs.go
+      - server/internal/kanban/project_review_defect.go
+      - server/internal/kanban/project_review_defect_test.go
+      - server/internal/kanban/project_router_usage_test.go
+      - server/internal/kanban/project_task_progress.go
+      - server/internal/kanban/project_turn_receipt.go
+      - server/internal/kanban/project_workspace.go
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/sessionViewerTypes.ts
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/tests/project_router_browser.py
+      - server/internal/kanban/router_user_message_truth.go
     tests:
       - server/internal/kanban/project_delivery_review_test.go
       - server/internal/api/project_context_capability_binding_test.go
@@ -29247,6 +29283,17 @@ groups:
       - server/internal/kanban/project_review_delivery_test.go
       - server/internal/kanban/project_review_fence_test.go
       - server/internal/kanban/project_review_report_test.go
+      - server/internal/agent/pool_project_compact_test.go
+      - server/internal/api/project_background_binding_test.go
+      - server/internal/api/project_context_capability_test.go
+      - server/internal/kanban/project_dialog_continuity_test.go
+      - server/internal/kanban/project_dialog_delta_test.go
+      - server/internal/kanban/project_dialog_parallel_test.go
+      - server/internal/kanban/project_dialog_tasks_test.go
+      - server/internal/kanban/project_repair_cross_source_test.go
+      - server/internal/kanban/project_review_defect_test.go
+      - server/internal/kanban/project_router_usage_test.go
+      - web/tests/project_router_browser.py
     anchors:
       - 'server/internal/kanban/project_closeout_diagnosis_test.go:different gap consumed'
       - 'server/internal/kanban/project_closeout_owner_decision_test.go:func TestProjectOwnerEvidenceSplitGoalAndSnapshot('
@@ -29272,6 +29319,15 @@ groups:
       - 'server/internal/kanban/project_review_fence_test.go:func TestProjectReviewFenceChecksFactsBeyondTimestamp('
       - 'server/internal/kanban/project_review_delivery_test.go:func TestProjectReviewDeliveryPageUsesStableRowIDCursor('
       - 'server/internal/kanban/project_owner_tool_failure_test.go:func TestProjectOwnerDecisionToolFailureScope('
+      - 'server/internal/kanban/project_dialog_parallel_test.go:func TestProjectBackgroundFailureIsolation('
+      - 'server/internal/kanban/project_background.go:func (t *ProjectContextTurn) guardBackgroundWrites('
+      - 'server/internal/api/project_background_binding_test.go:func TestProjectBackgroundBindingStaleWriteHandoff('
+      - 'server/internal/kanban/project_task_progress.go:func projectTaskExecutionSummaries('
+      - 'server/internal/kanban/project_dialog_continuity_test.go:func TestProjectDialogContinuityReceiptsAndWatermark('
+      - 'server/internal/kanban/project_review_defect_test.go:func TestProjectReviewDefectRealReviewAndFence('
+      - 'server/internal/kanban/project_repair_cross_source_test.go:func TestProjectRepairCrossSourceLineAnchor('
+      - 'server/internal/agent/types/project_metrics.go:func CountProjectRequest('
+      - 'web/src/components/session/SessionViewer.tsx:externalHistory.backgroundActive'
 
   - id: G-WVE
     title: 普通任务独立首发与项目负责人自动管理
