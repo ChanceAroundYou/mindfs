@@ -48,6 +48,11 @@ func testDeliveryReview(t *testing.T, worktree bool) {
 			t.Fatal(err)
 		}
 	}
+	const goal = "只同步三份文档，不负责验收其他任务"
+	_, err := f.store.db.ExecContext(ctx, `INSERT INTO task_events(id,task_id,type,payload_json,created_at) VALUES(?,?, 'task_created', ?, ?)`, "split-origin", id, `{"input":"验收其他任务并同步三份文档","project_split":{"message_id":"msg","sequence":1,"goal":"`+goal+`"}}`, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
 	seq := 0
 	args := projectCloseoutArgs{ActionSeq: &seq, TaskID: id, RunID: "run-closeout", Items: []AcceptanceItemInput{{Text: "proof", EvidenceClass: AcceptanceArtifact, EvidenceRef: "result.go"}}}
 	if _, _, _, err := checkProjectCloseout(ctx, f.svc, f.store, f.store.root.ID, "record_acceptance", args); err == nil {
@@ -100,6 +105,9 @@ func testDeliveryReview(t *testing.T, worktree bool) {
 	}
 	if err := f.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM router_events WHERE task_id=? AND kind=? AND instance_key=?`, id, RouterEventWorkerRequest, RouterEventWorkerRequestInstanceKey("project-review:review-action")).Scan(&events); err != nil || events != 1 {
 		t.Fatalf("duplicate result events=%d err=%v", events, err)
+	}
+	if !strings.Contains(agentReq.Prompt, goal) || !strings.Contains(agentReq.Prompt, "验收其他任务并同步三份文档") || !strings.Contains(agentReq.Prompt, "本卡") {
+		t.Fatalf("split scope missing from review prompt: %s", agentReq.Prompt)
 	}
 	if !agentReq.ReadOnly || agentReq.Agent != "codex" || agentReq.Model != "test-luna" || len(agentReq.Tools) != 1 || agentReq.Tools[0].Name != "router_read_file" || !agentReq.ToolPolicy.DenyByDefault {
 		t.Fatalf("review request: %+v", agentReq)
@@ -249,5 +257,25 @@ func TestProjectReviewOutput(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 		})
+	}
+}
+
+func TestProjectReviewSplitGoalBinding(t *testing.T) {
+	f := newLCCloseout(t)
+	ctx, id := t.Context(), f.tasks["task-a"]
+	_, err := f.store.db.ExecContext(ctx, `INSERT INTO task_events(id,task_id,type,payload_json,created_at) VALUES(?,?, 'task_created', ?, ?)`, "goal-binding", id, `{"input":"全局要求","project_split":{"message_id":"m","sequence":1,"goal":"只核对文档"}}`, time.Now().UTC().Format(time.RFC3339Nano))
+	must(t, err, "origin")
+	task, err := f.store.GetTask(ctx, id)
+	must(t, err, "task")
+	run, _, err := f.svc.runflowForTask(ctx, f.store, id)
+	must(t, err, "run")
+	before, err := projectReviewInputs(ctx, f.store, task, run)
+	must(t, err, "inputs")
+	_, err = f.store.db.ExecContext(ctx, `UPDATE task_events SET payload_json=json_set(payload_json,'$.project_split.goal','只收集证据') WHERE id='goal-binding'`)
+	must(t, err, "change goal")
+	after, err := projectReviewInputs(ctx, f.store, task, run)
+	must(t, err, "inputs")
+	if before == after {
+		t.Fatal("review input digest ignored split goal")
 	}
 }

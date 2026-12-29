@@ -146,7 +146,7 @@ func projectCloseoutDiagnosis(ctx context.Context, svc *Service, store *TaskStor
 				return errors.New("invalid evidence missing receipt")
 			}
 			var consumed bool
-			err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.type=? AND (e.run_id=? AND json_extract(e.payload_json,'$.category')='evidence_missing' OR json_extract(e.payload_json,'$.project_repair_fact')=?))`, card.ID, projectCorrectionFactEvent, runID, "review_missing:"+projectPayloadHash(strings.TrimSpace(raw))).Scan(&consumed)
+			err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.type=? AND json_extract(e.payload_json,'$.project_repair_fact')=?)`, card.ID, projectCorrectionFactEvent, "review_missing:"+projectPayloadHash(strings.TrimSpace(raw))).Scan(&consumed)
 			if err != nil {
 				return err
 			}

@@ -153,20 +153,8 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	if err != nil {
 		return e, err
 	}
-	var origins []string
-	for _, v := range events {
-		if v.Type != "task_created" {
-			continue
-		}
-		var data struct {
-			Input string `json:"input"`
-		}
-		if json.Unmarshal([]byte(v.Payload), &data) != nil || strings.TrimSpace(data.Input) == "" {
-			e.policy = append(e.policy, "missing_request")
-		}
-		origins = append(origins, data.Input)
-	}
-	if len(origins) == 0 {
+	origins, splitGoals, missing := reviewRequirements(events)
+	if missing {
 		e.policy = append(e.policy, "missing_request")
 	}
 	messages, err := listRouterUserMessages(ctx, store.db, task.ID)
@@ -178,7 +166,7 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	for _, v := range messages {
 		requests = append(requests, v.Body)
 	}
-	for _, req := range requests {
+	for _, req := range slices.Concat(requests, splitGoals) {
 		if projectExplicitReviewDemand(req) || ownerSensitiveChange(req) {
 			e.policy = append(e.policy, "independent_review_required")
 			break
@@ -247,6 +235,10 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 		}
 	}
 	meta := map[string]any{"requirements": requests, "completion": run.Graph.Completion, "nodes": outputs, "node_worktrees": worktrees, "reviews": summaries, "review_states": signals, "files": e.files, "documents": e.reports, "omitted_documents": e.omittedDocuments}
+	if len(splitGoals) > 0 {
+		meta["task_delivery_goals"] = splitGoals
+		meta["task_scope_guidance"] = projectSplitGuidance
+	}
 	e.digest = projectIntakeDigest([]any{binding, task.RootID, task.ID, run.ID, run.Revision, run.GraphHash, run.IntegrationBranch, e.baseline, e.branch, e.fork, meta, e.reviews, patch})
 	meta["registered"] = saved
 	meta["previous_decision"] = prior.decision

@@ -470,3 +470,20 @@ func TestProjectOwnerDecisionMergedNodeGuards(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectOwnerEvidenceSplitGoalAndSnapshot(t *testing.T) {
+	f := ownerFixture(t, "review lacks file evidence")
+	ctx := t.Context()
+	_, err := f.store.db.ExecContext(ctx, `UPDATE task_events SET payload_json=json_set(payload_json,'$.project_split',json('{"message_id":"m","sequence":1,"goal":"只同步三份文档"}')) WHERE id='owner-origin'`)
+	must(t, err, "split")
+	before := ownerInspect(t, f)
+	if body := fmt.Sprint(before["content"]); !strings.Contains(body, "只同步三份文档") || !strings.Contains(body, "将 Label 的返回值设为 blue") {
+		t.Fatalf("missing scoped goal or original request: %s", body)
+	}
+	_, err = f.store.db.ExecContext(ctx, `UPDATE task_events SET payload_json=json_set(payload_json,'$.project_split.goal','只做外部取证') WHERE id='owner-origin'`)
+	must(t, err, "change goal")
+	after := ownerInspect(t, f)
+	if before["snapshot"] == after["snapshot"] {
+		t.Fatal("snapshot ignored changed goal")
+	}
+}

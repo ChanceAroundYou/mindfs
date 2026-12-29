@@ -53,7 +53,18 @@ func TestProjectCloseoutDiagnosis(t *testing.T) {
 	if strings.Contains(string(encoded), "secret evidence") {
 		t.Fatal("raw evidence leaked")
 	}
-	_, err = store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, Type: projectCorrectionFactEvent, Payload: map[string]any{"category": "evidence_missing"}, CreatedAt: time.Now()})
+	// A prior supplement for another gap, including a legacy receipt without
+	// a fact identity, must not consume the current verified gap.
+	for _, fact := range []string{"", "review_missing:" + projectPayloadHash(`["other evidence"]`)} {
+		_, err = store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, Type: projectCorrectionFactEvent, Payload: map[string]any{"category": "evidence_missing", "project_repair_fact": fact}, CreatedAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := call()["missing_evidence"].(map[string]any)["consumed"]; got != false {
+		t.Fatalf("different gap consumed: %v", got)
+	}
+	_, err = store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, Type: projectCorrectionFactEvent, Payload: map[string]any{"category": "evidence_missing", "project_repair_fact": "review_missing:" + projectPayloadHash(`["secret evidence"]`)}, CreatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +83,24 @@ func TestProjectCloseoutDiagnosis(t *testing.T) {
 	passed := call()
 	if passed["state"] == "completed" || passed["classification"] != "review_recorded" {
 		t.Fatalf("passed treated as completion: %#v", passed)
+	}
+	// The same fact in a later run of this task stays consumed.
+	run.NodeStates = map[string]string{"worker": RunflowNodeSuccess}
+	must(t, store.SaveRunflow(ctx, run), "finish original run")
+	run = &Runflow{ID: "diagnosis-next", TaskID: card.ID, Revision: 1, Graph: agentGraph("worker")}
+	if err = store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.db.ExecContext(ctx, `INSERT INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,findings_json,error,updated_at) VALUES('diagnosis-next-review',?,?,'failed','{}','{}',?,?, '[]','missing',?)`, run.TaskID, run.ID, run.Revision, run.GraphHash, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.db.ExecContext(ctx, `INSERT INTO project_review_evidence_missing VALUES('diagnosis-next-review',?,?,?,?)`, run.TaskID, run.ID, `["secret evidence"]`, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := call()["missing_evidence"].(map[string]any)["consumed"]; got != true {
+		t.Fatalf("same fact in previous run not consumed: %v", got)
 	}
 }
 

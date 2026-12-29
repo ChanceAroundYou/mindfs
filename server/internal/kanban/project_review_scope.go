@@ -73,6 +73,19 @@ func projectReviewInputs(ctx context.Context, store *TaskStore, task Task, run *
 		return "", err
 	}
 	inputs := []any{task.ID, task.Name, task.WorktreePath, task.WorktreeRootID, latestUserMessageBody(ctx, store, task.ID)}
+	events, err := store.ListEvents(ctx, task.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, event := range events {
+		if event.Type == "task_created" {
+			origin := parseProjectReviewOrigin(event.Payload)
+			if strings.TrimSpace(origin.Split.Goal) != "" {
+				inputs = append(inputs, []any{origin.Input, origin.Split})
+			}
+			break
+		}
+	}
 	for _, node := range nodes {
 		inputs = append(inputs, []any{node.ID, node.ExecutionGen, node.Status, node.Output})
 	}
@@ -173,4 +186,38 @@ func validateReviewResume(ctx context.Context, svc *Service, p projectCloseoutPr
 		return fmt.Errorf("%w: %s", ErrProjectActionSubmitConflict, reply)
 	}
 	return nil
+}
+
+// Creation events keep the user request and the Router's per-card goal separate.
+type projectReviewOrigin struct {
+	Input  string           `json:"input"`
+	Intake bool             `json:"project_intake"`
+	Split  ProjectTaskSplit `json:"project_split"`
+}
+
+const projectSplitGuidance = "原始要求提供上下文。按本卡独立交付范围验收，保留用户约束和针对本卡的补充要求。其他子任务的责任不计入本卡缺口。"
+
+func parseProjectReviewOrigin(raw string) projectReviewOrigin {
+	var origin projectReviewOrigin
+	if json.Unmarshal([]byte(raw), &origin) != nil {
+		return projectReviewOrigin{}
+	}
+	return origin
+}
+
+func reviewRequirements(events []TaskEvent) (requests, goals []string, missing bool) {
+	for _, event := range events {
+		if event.Type != "task_created" {
+			continue
+		}
+		origin := parseProjectReviewOrigin(event.Payload)
+		if strings.TrimSpace(origin.Input) == "" {
+			missing = true
+		}
+		requests = append(requests, origin.Input)
+		if strings.TrimSpace(origin.Split.Goal) != "" {
+			goals = append(goals, origin.Split.Goal)
+		}
+	}
+	return requests, goals, missing || len(requests) == 0
 }

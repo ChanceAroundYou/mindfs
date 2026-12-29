@@ -116,7 +116,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
 		}
 		if kind == "request_repair" || kind == "control_node" {
-			description += "纯缺证时仅使用 project_inspect(review) 返回的 repair_source（review_missing 和复核 action_id）定向补证。每个 Run 最多一次，不计缺陷返修。用户消息须精确指明本卡，可用单一 #编号。"
+			description += "纯缺证时仅使用 project_inspect(review) 返回的 repair_source（review_missing 和复核 action_id）定向补证。同卡同一缺证事实不得重复补证，新核实的不同缺证事实可补证；不计缺陷返修额度，仍须通过权限、版本和证据校验。用户消息须精确指明本卡，可用单一 #编号。"
 			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
 			properties["instruction"] = map[string]any{"type": "string", "description": "发送给 Worker 的完整指令或操作原因，用户审批时可见"}
 			required = append(required, "node_run_id", "instruction")

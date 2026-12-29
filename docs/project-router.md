@@ -576,7 +576,7 @@ R05–R10 约束固定模板的保存与复用，不要求普通任务使用模�
 
 | 操作 | 可核对的结果 | 限制 |
 |---|---|---|
-| `project_inspect(view=review)` | 仅在当前独审明确判定纯缺证后返回 `repair_source` | `uncertain`、空 findings、非空且相符的 missing 和 evidence_missing、所需交付已核读。旧回执不追认。补证不占缺陷返修额度，每 Run 至多一次，同卡内容去重 |
+| `project_inspect(view=review)` | 仅在当前独审明确判定纯缺证后返回 `repair_source` | `uncertain`、空 findings、非空且相符的 missing 和 evidence_missing、所需交付已核读。旧回执不追认。补证不占缺陷返修额度；同卡同一缺证事实不得重复补证，新核实的不同缺证事实可继续补证，仍须通过权限、版本和证据校验 |
 | `project_inspect(view=owner_evidence)` | 节点工作树登记、原始删除差异和需定向核读的大报告路径 | 工作树线索和省略的文档不能支持直接放行 |
 | `project_inspect(view=diagnosis, task=…)` | 查询单卡的当前 Run、最近复核、负责人决定、风险或终止记录、已生效动作和事件回执 | 仅作定位。查到独审通过仍需核对交付范围、实际验收和完成状态 |
 | `project_inspect(view=wake, task=…)` | 分页核对终结独审的来源和调度事件，每页 20 条。将非零的 `review_next_before` 作为 `review_before` 单独续查，普通收件箱仍用 `offset`。后台按原请求号对账未通知的独审 | 事件持久化、入箱、处理各有记录。已标通知却缺原件时保留未知，不自动重发 |
