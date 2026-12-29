@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -92,5 +93,36 @@ func TestProjectRoutineToolErrorPreservesRejection(t *testing.T) {
 	_, _, _, err := checkProjectCloseout(t.Context(), f.svc, f.store, f.rootID, "record_acceptance", tieredArgs(id, f.runID, tieredDocItem()))
 	if err == nil || !strings.Contains(err.Error(), "independent review required") {
 		t.Fatalf("prior rejection ignored: %v", err)
+	}
+}
+
+func TestProjectReviewDemandAndRepairContract(t *testing.T) {
+	for text, want := range map[string]bool{
+		"独立完成文档，无需复核": false, "必须独审": true, "必须由独立人员验收": true, "独立审阅": true, "无需独审，但上线前审计": true,
+		"无需独立复核": false, "需独立验证": true, "无需复核，但另一项要求必须独审": true,
+	} {
+		if projectExplicitReviewDemand(text) != want {
+			t.Errorf("demand for %q should be %t", text, want)
+		}
+	}
+	var in ProjectContextRunInput
+	if err := attachProjectCloseoutTools(&in, &ProjectContextTurn{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	var found int
+	for _, tool := range in.Tools {
+		if tool.Name != "project_request_repair" && tool.Name != "project_control_node" {
+			continue
+		}
+		found++
+		props := tool.InputSchema["properties"].(map[string]any)
+		source := props["repair_source"].(map[string]any)["properties"].(map[string]any)
+		kinds := source["kind"].(map[string]any)["enum"].([]string)
+		if !slices.Contains(kinds, "owner_repair") || !strings.Contains(tool.Description, "owner_repair") {
+			t.Errorf("missing owner source in %s", tool.Name)
+		}
+	}
+	if found != 2 {
+		t.Fatalf("repair tools=%d", found)
 	}
 }

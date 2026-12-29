@@ -268,12 +268,21 @@ func (r *projectActionResume) prepareProjectCompletion(ctx context.Context, p pr
 	if err != nil {
 		return err
 	}
-	_, routine, err := projectRoutineCloseoutAllowed(ctx, r.svc, r.store, task, run, review, p.Args.Items, saved)
+	prior, err := lastOwnerReceipt(ctx, r.store, task.ID, p.Args.RunID)
 	if err != nil {
 		return err
 	}
+	routine := false
+	if prior.decision == nil {
+		_, routine, err = projectRoutineCloseoutAllowed(ctx, r.svc, r.store, task, run, review, p.Args.Items, saved)
+		if err != nil {
+			return err
+		}
+	}
 	var items []AcceptanceItemInput
-	if routine {
+	if prior.decision != nil {
+		items, err = projectRoutineCompletionItems(nil, saved)
+	} else if routine {
 		items, err = projectRoutineCompletionItems(run, saved)
 	} else {
 		items, err = projectCompletionList(ctx, r.store, task, run, review, saved)

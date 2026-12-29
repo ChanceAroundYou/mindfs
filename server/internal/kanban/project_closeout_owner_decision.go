@@ -38,33 +38,31 @@ func ownerDecisionSchema() map[string]any {
 	}
 	props := map[string]any{
 		"outcome": map[string]any{"type": "string", "enum": []string{"complete", "supplement", "repair", "block"}},
-		"checks":  objectSchema(checks, ownerChecks),
+		"checks":  objectSchema(checks, nil),
 	}
 	for _, name := range []string{"snapshot", "basis", "disagreement", "report", "command", "result"} {
 		props[name] = map[string]any{"type": "string"}
 	}
-	return objectSchema(props, []string{"outcome", "snapshot", "basis", "disagreement", "checks"})
+	return objectSchema(props, []string{"outcome", "snapshot", "basis"})
 }
 
 func (d *ownerDecision) validate() error {
-	if !slices.Contains([]string{"complete", "supplement", "repair", "block"}, d.Outcome) || len(d.Snapshot) != 64 || len(d.Checks) != len(ownerChecks) {
+	if !slices.Contains([]string{"complete", "supplement", "repair", "block"}, d.Outcome) || len(d.Snapshot) != 64 || strings.TrimSpace(d.Basis) == "" || len(d.Basis) > 4000 || len(d.Disagreement) > 4000 {
 		return ErrProjectActionSubmitInvalid
 	}
-	values := []string{d.Basis, d.Disagreement}
-	for _, k := range ownerChecks {
-		check := d.Checks[k]
-		if check.Status != "verified" && (d.Outcome == "complete" || check.Status != "open" && check.Status != "defect") {
+	for k, check := range d.Checks {
+		if !slices.Contains(ownerChecks, k) || !slices.Contains([]string{"verified", "open", "defect"}, check.Status) || strings.TrimSpace(check.Basis) == "" || len(check.Basis) > 4000 || d.Outcome == "complete" && check.Status != "verified" {
 			return ErrProjectActionSubmitInvalid
 		}
-		values = append(values, check.Basis)
 	}
-	if d.Outcome == "complete" {
-		values = append(values, d.Report, d.Command, d.Result)
-	} else if d.Command != "" || d.Report != "" || d.Result != "" {
+	if d.Outcome == "repair" && d.Checks["requirements"].Status != "defect" {
 		return ErrProjectActionSubmitInvalid
 	}
-	for _, v := range values {
-		if strings.TrimSpace(v) == "" || len(v) > 4000 {
+	if d.Outcome != "complete" && (d.Command != "" || d.Report != "" || d.Result != "") {
+		return ErrProjectActionSubmitInvalid
+	}
+	for _, v := range []string{d.Command, d.Report, d.Result} {
+		if len(v) > 4000 {
 			return ErrProjectActionSubmitInvalid
 		}
 	}
@@ -85,17 +83,16 @@ func ownerToolFailure(r ProjectDeliveryReview) bool {
 // Look up the applied effect, never an unapproved proposal or a decision
 // written before a failed claim. Later review rows cannot replace this choice.
 type ownerReceipt struct {
-	action, stamp string
-	decision      *ownerDecision
-	items         []AcceptanceItemInput
+	action, stamp, digest string
+	decision              *ownerDecision
+	items                 []AcceptanceItemInput
 }
 
 func lastOwnerReceipt(ctx context.Context, store *TaskStore, id, run string) (ownerReceipt, error) {
 	var r ownerReceipt
-	var digest string
 	err := store.db.QueryRowContext(ctx, `SELECT json_extract(payload_json,'$.action_id'),json_extract(payload_json,'$.digest') FROM task_events
  WHERE task_id=? AND type='project_effect' AND json_extract(payload_json,'$.run_id')=?
- AND json_extract(payload_json,'$.owner_outcome') IS NOT NULL ORDER BY rowid DESC LIMIT 1`, id, run).Scan(&r.action, &digest)
+ AND json_extract(payload_json,'$.owner_outcome') IS NOT NULL ORDER BY rowid DESC LIMIT 1`, id, run).Scan(&r.action, &r.digest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, nil
 	}
@@ -104,7 +101,7 @@ func lastOwnerReceipt(ctx context.Context, store *TaskStore, id, run string) (ow
 	}
 	snap, err := loadProjectActionSnapshot(ctx, store, ProjectActionIntentRequestID(r.action))
 	var p projectCloseoutProposal
-	if err != nil || projectPayloadHash(snap.Payload) != digest || json.Unmarshal([]byte(snap.Payload), &p) != nil || p.Kind != "record_acceptance" || p.Args.TaskID != id || p.Args.RunID != run || p.Args.ActionSeq == nil || p.actionID() != r.action || p.Args.OwnerDecision == nil {
+	if err != nil || projectPayloadHash(snap.Payload) != r.digest || json.Unmarshal([]byte(snap.Payload), &p) != nil || p.Kind != "record_acceptance" || p.Args.TaskID != id || p.Args.RunID != run || p.Args.ActionSeq == nil || p.actionID() != r.action || p.Args.OwnerDecision == nil {
 		return r, ErrProjectActionSubmitConflict
 	}
 	r.decision, r.stamp, r.items = p.Args.OwnerDecision, p.Stamp, p.Args.Items
@@ -143,51 +140,53 @@ func ownerAcceptance(ctx context.Context, svc *Service, store *TaskStore, task T
 	} else if !strings.HasPrefix(prior.stamp, stamp+":") {
 		return "", stale
 	}
-	if len(e.reviews) == 0 || projectIntakeDigest(e.reviews[len(e.reviews)-1]) != projectIntakeDigest(review) {
+	if len(e.reviews) > 0 && projectIntakeDigest(e.reviews[len(e.reviews)-1]) != projectIntakeDigest(review) {
 		return "", stale
 	}
+	currentPass := review.Status == "passed" && review.RunRevision == run.Revision && review.GraphHash == run.GraphHash && review.Baseline.Commit == e.baseline.Commit
 	for _, question := range e.policy {
 		switch question {
-		case "redacted_evidence", "missing_request", "verification_incomplete", "separate_node_workspace", "review_running", "review_unknown":
+		case "redacted_evidence", "missing_request", "verification_incomplete", "separate_node_workspace", "review_running", "independent_review_required", "workflow_review_required", "sensitive_change", "deleted_file":
+			if (question == "independent_review_required" || question == "workflow_review_required" || question == "sensitive_change") && currentPass {
+				continue
+			}
 			return "", fmt.Errorf("project closeout: unresolved owner evidence: %s", question)
 		}
 	}
 	// A valid independent pass must still satisfy its original scope and read receipts.
-	if review.Status == "passed" {
+	if currentPass {
 		if _, _, err = checkMachineAcceptance(ctx, svc, store, task, run, kind, a, review); err != nil {
 			return "", err
 		}
 	} else {
-		if len(e.policy) > 0 || !ownerToolFailure(review) {
-			return "", fmt.Errorf("project owner: independent review required (%v)", e.policy)
-		}
 		for _, r := range e.reviews {
-			if _, active := runningProjectDeliveryReviews.Load(task.RootID + "\x00" + r.ActionID); active {
-				return "", stale
+			if r.Status == "passed" || r.RunRevision != run.Revision || r.GraphHash != run.GraphHash || r.Baseline.Commit != e.baseline.Commit {
+				continue
 			}
-			if !ownerToolFailure(r) || r.RunRevision != run.Revision || r.GraphHash != run.GraphHash || r.Baseline.Inputs == "" || !r.Baseline.Git || r.Baseline.Commit != e.baseline.Commit || r.Baseline.NonfileDigest != "" || r.Baseline.DirectDigest != "" {
-				return "", stale
-			}
-			if err := verifyProjectReviewInputs(ctx, store, task, run, r.Baseline); err != nil {
+			evidence, err := readReviewEvidence(ctx, store, r)
+			if err != nil {
 				return "", err
 			}
-			if err := VerifyProjectDeliveryBaseline(ctx, e.baseline.Root, r.Baseline); err != nil {
-				return "", err
+			// Legacy failures may carry a concrete finding without a verdict.
+			legacyFinding := evidence.Verdict == "" && len(r.Findings) > 0 && r.Error != "project review: pass with missing evidence"
+			if evidence.defect || evidence.Verdict == CompletionVerdictFail || legacyFinding || evidence.rejected(r) && !evidence.missing {
+				return "", errors.New("project owner: current review has findings")
 			}
 		}
 	}
+
 	saved, err := store.ListAcceptanceItems(ctx, task.ID, run.ID)
 	if err != nil {
 		return "", err
 	}
 	items := a.Items
 	if kind == "complete_task" {
-		items, err = projectCompletionList(ctx, store, task, run, review, saved)
+		items, err = projectRoutineCompletionItems(nil, saved)
 		if err != nil || len(items) != len(saved) || projectIntakeDigest(items) != projectIntakeDigest(prior.items) {
 			return "", stale
 		}
 	}
-	if !projectCompletionScopeMatches(items, review.Baseline) {
+	if currentPass && !projectCompletionScopeMatches(items, review.Baseline) {
 		return "", errors.New("project closeout: acceptance files differ from reviewed delivery files")
 	}
 	refs := map[string]bool{}
@@ -207,13 +206,15 @@ func ownerAcceptance(ctx context.Context, svc *Service, store *TaskStore, task T
 			return "", errors.New("project closeout: unaccounted code change")
 		}
 	}
-	if !refs[d.Report] || !projectRoutineDocRef(d.Report) {
-		return "", errors.New("project closeout: missing committed verification report")
-	}
-	lines := strings.Split(strings.ReplaceAll(e.reports[d.Report], "\r\n", "\n"), "\n")
-	command := slices.Index(lines, d.Command)
-	if command < 0 || d.Result == d.Command || !slices.Contains(lines[command+1:], d.Result) {
-		return "", errors.New("project closeout: verification result absent from report")
+	if !currentPass || d.Report != "" || d.Command != "" || d.Result != "" {
+		if !refs[d.Report] || !projectRoutineDocRef(d.Report) || strings.TrimSpace(d.Command) == "" || strings.TrimSpace(d.Result) == "" {
+			return "", errors.New("project closeout: missing committed verification report")
+		}
+		lines := strings.Split(strings.ReplaceAll(e.reports[d.Report], "\r\n", "\n"), "\n")
+		command := slices.Index(lines, d.Command)
+		if command < 0 || d.Result == d.Command || !slices.Contains(lines[command+1:], d.Result) {
+			return "", errors.New("project closeout: verification result absent from report")
+		}
 	}
 	if err := verifyProjectRoutineArtifactsCommitted(ctx, svc, store, task, run, items, e.baseline); err != nil {
 		return "", err
@@ -230,7 +231,7 @@ func ownerAcceptance(ctx context.Context, svc *Service, store *TaskStore, task T
 		if prior.stamp != stamp {
 			return "", stale
 		}
-		if review.Status != "passed" {
+		if !currentPass {
 			report, err := svc.EvaluateCompletion(ctx, store, task, run)
 			if err != nil {
 				return "", err

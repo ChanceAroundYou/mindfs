@@ -179,7 +179,7 @@ func projectPriorReview(ctx context.Context, svc *Service, root string, a projec
 		case evidence.legacy(v):
 			return "", nil
 		case v.Status == "failed":
-			if !evidence.Refresh && !evidence.defect && !evidence.missing && !evidence.rejected(v) {
+			if evidence.retryable(v) {
 				return "", nil
 			}
 			state, next = "review_reused", "本版本已有复核结论。查询 project_inspect(view=review)，仅使用返回的 repair_source；无来源时按 repair_next 处理。"

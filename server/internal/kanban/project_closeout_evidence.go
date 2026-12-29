@@ -351,8 +351,12 @@ func projectExplicitReviewDemand(input string) bool {
 		}
 		return -1
 	}, input)
+	// A waiver of ordinary review never waives a separate risk marker.
+	for _, waiver := range []string{"无需独立复核", "无需复核", "无需独审", "无需独立审查", "独立完成", "独立开发", "独立工作树"} {
+		text = strings.ReplaceAll(text, waiver, "")
+	}
 	for _, term := range []string{
-		"独立", "复核", "复审", "评审", "审查", "审计", "交叉验证", "另一个模型", "第三方审", "第三方批准",
+		"独审", "独立", "复核", "复审", "评审", "审查", "审计", "交叉验证", "另一个模型", "第三方审", "第三方批准",
 		"安全", "高风险", "部署", "上线", "发版", "权限", "密钥", "停服", "数据迁移", "删除数据",
 		"security", "audit", "independent", "secondreview", "peerreview", "manualreview", "reviewrequired",
 		"requirereview", "requiresreview", "reviewisrequired", "pleasereview", "mustreview", "mustbereviewed", "reviewbefore", "thirdpartyreview", "thirdpartyapproval",

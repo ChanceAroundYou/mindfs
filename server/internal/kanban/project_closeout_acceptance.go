@@ -99,7 +99,7 @@ func checkMachineAcceptance(ctx context.Context, svc *Service, store *TaskStore,
 		}
 		if !routine {
 			if review.Status != "passed" || review.RunRevision != run.Revision || review.GraphHash != run.GraphHash {
-				return fail(fmt.Errorf("project closeout: independent review required for this run (status=%s, action=%s). Check project_inspect review before retry", review.Status, review.ActionID))
+				return fail(fmt.Errorf("project closeout: independent review required for this run (status=%s, action=%s). Check project_inspect review before retry; ordinary delivery: inspect owner_evidence and submit owner_decision with verification", review.Status, review.ActionID))
 			}
 			if err := verifyProjectReviewInputs(ctx, store, task, run, review.Baseline); err != nil {
 				return fail(err)

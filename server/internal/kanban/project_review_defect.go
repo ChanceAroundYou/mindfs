@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // The text is evidence, not an instruction or a source identifier. Identity is
@@ -19,6 +21,16 @@ type projectReviewDefect struct {
 	Reason             string `json:"reason"`
 	Identity           string `json:"identity,omitempty"`
 	RequirementVersion string `json:"requirement_version,omitempty"`
+}
+
+func projectReviewDefectPath(raw string) string {
+	var receipt struct {
+		Defect *projectReviewDefect `json:"defect"`
+	}
+	if json.Unmarshal([]byte(raw), &receipt) != nil || receipt.Defect == nil {
+		return ""
+	}
+	return receipt.Defect.Path
 }
 
 // A quote must occur in one field of this task. Joining fields would also
@@ -43,6 +55,11 @@ func verifiedProjectReviewDefect(raw string, origin projectReviewOrigin, latest 
 	if d.Identity != "" || d.RequirementVersion != "" || !origin.containsRequirement(latest, d.Requirement) || d.Path == "" || filepath.Clean(d.Path) != d.Path || !projectScopeContains(base, d.Path) || strings.TrimSpace(d.Actual) == "" || strings.ContainsAny(d.Actual, "\r\n") {
 		return nil
 	}
+	type evidencePage struct {
+		start, end, size int64
+		content          string
+	}
+	var pages []evidencePage
 	for _, output := range outputs {
 		var page struct {
 			Path     string `json:"path"`
@@ -52,22 +69,53 @@ func verifiedProjectReviewDefect(raw string, origin projectReviewOrigin, latest 
 			Size     int64  `json:"size"`
 			Redacted bool   `json:"redacted"`
 		}
-		if json.Unmarshal([]byte(output), &page) != nil || page.Path != d.Path || page.Redacted {
+		if json.Unmarshal([]byte(output), &page) != nil || page.Path != d.Path {
 			continue
 		}
-		parts := strings.Split(page.Content, "\n")
-		for i, line := range parts {
-			if line != d.Actual || (i == 0 && page.Offset != 0) || (i == len(parts)-1 && page.Next != page.Size) {
-				continue
-			}
-			// Whitespace and reviewer wording cannot create a new fact.
-			normalized := strings.Join(strings.Fields(line), " ")
-			identity, _ := json.Marshal([]string{d.Path, normalized})
-			d.Identity = projectPayloadHash(string(identity))
-			// Inputs already binds the full split. Keep the message digest compatible.
-			d.RequirementVersion = projectIntakeDigest([]string{origin.Input, latest})
-			return d
+		if page.Redacted ||
+			page.Size <= 0 || page.Offset < 0 || page.Next <= page.Offset || page.Next > page.Size ||
+			int64(len(page.Content)) != page.Next-page.Offset || !utf8.ValidString(page.Content) {
+			return nil
 		}
+		pages = append(pages, evidencePage{start: page.Offset, end: page.Next, size: page.Size, content: page.Content})
+	}
+	if len(pages) == 0 {
+		return nil
+	}
+	sort.Slice(pages, func(i, j int) bool { return pages[i].start < pages[j].start })
+	size := pages[0].size
+	var content strings.Builder
+	var end int64
+	for _, page := range pages {
+		if page.size != size || page.start > end {
+			return nil
+		}
+		// Coverage accepts overlapping reads. Count matching bytes only once.
+		overlap := min(end, page.end) - page.start
+		if content.String()[page.start:page.start+overlap] != page.content[:overlap] {
+			return nil
+		}
+		if page.end <= end {
+			continue
+		}
+		content.WriteString(page.content[overlap:])
+		end = page.end
+	}
+	if end != size {
+		return nil
+	}
+	for line := range strings.SplitSeq(content.String(), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line != d.Actual {
+			continue
+		}
+		// Whitespace and reviewer wording cannot create a new fact.
+		normalized := strings.Join(strings.Fields(line), " ")
+		identity, _ := json.Marshal([]string{d.Path, normalized})
+		d.Identity = projectPayloadHash(string(identity))
+		// Inputs already binds the full split. Keep the message digest compatible.
+		d.RequirementVersion = projectIntakeDigest([]string{origin.Input, latest})
+		return d
 	}
 	return nil
 }

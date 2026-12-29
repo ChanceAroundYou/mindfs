@@ -133,6 +133,10 @@ func TestAuditUnknownReplacementGuards(t *testing.T) {
 			case "stale":
 				tieredGitCommit(t, f.store.root.RootPath, "main.go", "package labels\n")
 			}
+			if mode == "findings" || mode == "stale" || mode == "current_unknown" {
+				f.approve(t, f.request(t, "record_acceptance", ownerFields(t, f, "complete"), true))
+				return
+			}
 			f.request(t, "record_acceptance", ownerFields(t, f, "complete"), false)
 			prior, err := lastOwnerReceipt(ctx, f.store, id, f.runID)
 			if err != nil || prior.decision == nil || prior.decision.Outcome != "supplement" {
@@ -173,6 +177,10 @@ func TestAuditMergedToolFailureOwnerDecision(t *testing.T) {
 			fields := ownerFields(t, f, "complete")
 			if mode == "missing_report" {
 				fields["owner_decision"].(*ownerDecision).Result = "invented result"
+			}
+			if mode == "timeout" || mode == "stale" {
+				f.approve(t, f.request(t, "record_acceptance", fields, true))
+				return
 			}
 			f.request(t, "record_acceptance", fields, false)
 		})

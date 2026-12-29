@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -218,6 +219,10 @@ func TestProjectOwnerDecisionGuards(t *testing.T) {
 			case "stale_snapshot":
 				tieredReviewDemand(t, f, "改为 green")
 			}
+			if slices.Contains([]string{"unknown", "missing", "missing_check", "incomplete_review"}, mode) {
+				f.approve(t, f.request(t, "record_acceptance", fields, true))
+				return
+			}
 			f.request(t, "record_acceptance", fields, false)
 			if r, err := lastOwnerReceipt(t.Context(), f.store, id, f.runID); err != nil || r.decision != nil {
 				t.Fatalf("unexpected receipt: %+v %v", r, err)
@@ -414,9 +419,12 @@ func TestProjectOwnerDecisionMergedNodeGuards(t *testing.T) {
 				if _, err := f.svc.ResumeApprovedProjectAction(ctx, approved); err == nil {
 					t.Fatal("obsolete approval applied")
 				}
+			} else if tc.name == "stale_commit" {
+				f.approve(t, f.request(t, "record_acceptance", ownerFields(t, f, "complete"), true))
+				return
 			} else {
 				view := ownerInspect(t, f)
-				if !strings.Contains(fmt.Sprint(view["policy_questions"]), "separate_node_workspace") {
+				if tc.name != "incomplete_reads" && !strings.Contains(fmt.Sprint(view["policy_questions"]), "separate_node_workspace") {
 					t.Fatalf("lost workspace guard: %v", view["policy_questions"])
 				}
 				f.request(t, "record_acceptance", ownerFields(t, f, "complete"), false)
@@ -443,5 +451,72 @@ func TestProjectOwnerEvidenceSplitGoalAndSnapshot(t *testing.T) {
 	after := ownerInspect(t, f)
 	if before["snapshot"] == after["snapshot"] {
 		t.Fatal("snapshot ignored changed goal")
+	}
+}
+
+func TestProjectOwnerDecisionMinimalContract(t *testing.T) {
+	d := ownerDecision{Outcome: "complete", Snapshot: strings.Repeat("a", 64), Basis: "核对交付"}
+	if err := d.validate(); err != nil {
+		t.Fatal(err)
+	}
+	d.Outcome = "repair"
+	if d.validate() == nil {
+		t.Fatal("repair without defect accepted")
+	}
+	d.Checks = map[string]ownerCheck{"requirements": {Status: "defect", Basis: "颜色错误"}}
+	if err := d.validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectOwnerDecisionOrdinaryCodeEndToEnd(t *testing.T) {
+	for _, reason := range []string{"context deadline exceeded", "review did not complete", "no_review", ""} {
+		t.Run(reason, func(t *testing.T) {
+			f := ownerFixture(t, reason)
+			if reason == "no_review" {
+				_, err := f.store.db.Exec("DELETE FROM project_delivery_reviews WHERE task_id=?", f.tasks["task-a"])
+				must(t, err, "delete review fixture")
+			}
+			fields := ownerFields(t, f, "complete")
+			d := fields["owner_decision"].(*ownerDecision)
+			d.Checks, d.Disagreement = nil, ""
+			if reason == "" {
+				d.Report, d.Command, d.Result = "", "", ""
+			}
+			f.approve(t, f.request(t, "record_acceptance", fields, true))
+			f.approve(t, f.request(t, "complete_task", map[string]any{"summary": "已验收"}, true))
+			task, err := f.store.GetTask(t.Context(), f.tasks["task-a"])
+			if err != nil || task.Status != StatusSuccess {
+				t.Fatalf("completion: %+v %v", task, err)
+			}
+		})
+	}
+}
+
+func TestProjectOwnerDecisionCurrentFindingsSurviveTimeout(t *testing.T) {
+	f := ownerFixture(t, "context deadline exceeded")
+	_, err := f.store.db.Exec(`UPDATE project_delivery_reviews SET findings_json='["wrong label"]' WHERE action_id='review-a'`)
+	must(t, err, "current findings")
+	_, err = f.store.db.Exec(`INSERT INTO project_delivery_reviews SELECT 'later-timeout',task_id,run_id,'failed',selection_json,baseline_json,run_revision,graph_hash,'[]','context deadline exceeded',notified,updated_at FROM project_delivery_reviews WHERE action_id='review-a'`)
+	must(t, err, "later timeout")
+	f.request(t, "record_acceptance", ownerFields(t, f, "complete"), false)
+}
+
+func TestProjectOwnerDecisionUsesReviewVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		verdict, findings string
+		allow             bool
+	}{
+		{"pass", `["checked Label"]`, true},
+		{"fail", `[]`, false},
+	} {
+		t.Run(tc.verdict, func(t *testing.T) {
+			f := ownerFixture(t, "review lacks file evidence")
+			_, err := f.store.db.Exec("UPDATE project_delivery_reviews SET findings_json=?", tc.findings)
+			must(t, err, "bind observations")
+			_, err = f.store.db.Exec("INSERT INTO project_review_verdicts VALUES('review-a',json_object('verdict',?,'version',1))", tc.verdict)
+			must(t, err, "bind verdict")
+			f.request(t, "record_acceptance", ownerFields(t, f, "complete"), tc.allow)
+		})
 	}
 }

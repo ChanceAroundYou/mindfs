@@ -40,7 +40,11 @@ func TestProjectReviewRefreshOwner(t *testing.T) {
 	if out["recovery"].(ProjectAcceptanceRecovery).State != "owner_repair" {
 		t.Fatal("missing owner repair")
 	}
-	checkBlockedReview(t, out, "legacy_unstructured")
+	prior, err := lastOwnerReceipt(ctx, f.store, id, f.runID)
+	must(t, err, "owner receipt")
+	if out["repair_source"] != (projectRepairSource{Kind: "owner_repair", ID: prior.action}) {
+		t.Fatalf("owner source: %v", out)
+	}
 	r := out["review"].(ProjectDeliveryReview)
 	r.Baseline.Root = f.store.root.RootPath
 	stamp, _ := json.Marshal(projectReviewSnapshot{r.RunRevision, r.GraphHash, r.Baseline})
@@ -79,6 +83,13 @@ func TestProjectReviewRefreshOwner(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	// A prior owner dispatch must not hide a newer, independently verified defect.
+	_, err = f.store.AppendRunflowEvent(ctx, RunflowEvent{
+		RunID: f.runID, Type: projectCorrectionFactEvent, CreatedAt: time.Now().Add(-time.Hour),
+		Payload: map[string]any{"source_id": prior.action, "source_kind": "owner_repair",
+			"project_repair_fact": "owner_repair:" + projectPayloadHash(r.Baseline.Commit)},
+	})
+	must(t, err, "earlier owner repair")
 	out = inspectRepairReview(t, f.svc, f.store, id)
 	src := projectRepairSource{Kind: "review_defect", ID: r.ActionID}
 	if out["repair_source"] != src || src.ID == "review-a" || calls.Load() != 1 {
@@ -252,7 +263,15 @@ func TestProjectReviewRefreshNoDefect(t *testing.T) {
 			a := projectCloseoutArgs{TaskID: id, RunID: f.runID, Reviewer: &r.Selection}
 			reply, err := projectPriorReview(ctx, f.svc, f.rootID, a, string(stamp))
 			must(t, err, "reuse")
-			if !strings.Contains(reply, "review_reused") {
+			if tc.want == "refresh_failed" {
+				if reply != "" {
+					t.Fatalf("technical failure reused: %s", reply)
+				}
+				prev, refresh, err := reviewLaunchGuard(ctx, f.store, id, f.runID, "next", projectReviewSnapshot{r.RunRevision, r.GraphHash, r.Baseline}, "")
+				if err != nil || prev != "new" || refresh {
+					t.Fatalf("technical retry: %q %t %v", prev, refresh, err)
+				}
+			} else if !strings.Contains(reply, "review_reused") {
 				t.Fatal("refresh loop")
 			}
 			var raw string

@@ -444,15 +444,28 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	}
 	// Use revalidated pages here so long reviews never retain all file bodies.
 	var defect *projectReviewDefect
+	var defectOutputs []string
+	defectPath := ""
+	if rejected && len(missing) == 0 && run != nil && !toolFailed {
+		defectPath = projectReviewDefectPath(result.FinalText)
+	}
 	for _, v := range checked {
 		out, err := read(ctx, v.args)
 		if failure := projectReviewEvidenceFailure(ctx, out, err, v.digest); failure != "" {
 			detail = failure
 			return
 		}
-		if rejected && len(missing) == 0 && defect == nil && run != nil && !toolFailed {
-			defect = verifiedProjectReviewDefect(result.FinalText, origin, latestRequest, baseline, []string{out})
+		if defectPath != "" {
+			var page struct {
+				Path string `json:"path"`
+			}
+			if json.Unmarshal([]byte(out), &page) == nil && page.Path == defectPath {
+				defectOutputs = append(defectOutputs, out)
+			}
 		}
+	}
+	if defectPath != "" {
+		defect = verifiedProjectReviewDefect(result.FinalText, origin, latestRequest, baseline, defectOutputs)
 	}
 	if _, err := env.projectReadTarget(); err != nil {
 		detail = err.Error()

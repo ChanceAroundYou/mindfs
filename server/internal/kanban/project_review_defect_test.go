@@ -68,6 +68,44 @@ func TestProjectReviewDefectEvidenceIdentity(t *testing.T) {
 	}
 }
 
+func TestProjectReviewDefectEvidenceAcrossPages(t *testing.T) {
+	base := ProjectDeliveryBaseline{Git: true, Inputs: "version", Scope: `["a.txt"]`}
+	origin := projectReviewOrigin{Input: "要求输出中文结果"}
+	receipt := `{"verdict":"fail","findings":["wrong"],"missing":[],"evidence_missing":[],"defect":{"requirement":"要求输出中文结果","path":"a.txt","actual":"结果 = 错误","reason":"wrong"}}`
+	page := func(content string, offset, next, size int, redacted bool) string {
+		b, _ := json.Marshal(map[string]any{"path": "a.txt", "content": content, "offset": offset, "next_offset": next, "size": size, "redacted": redacted})
+		return string(b)
+	}
+	whole := "前缀\n结果 = 错误\n尾部"
+	cut := strings.Index(whole, "错误") + len("错")
+	first, second := whole[:cut], whole[cut:]
+	if d := verifiedProjectReviewDefect(receipt, origin, "", base, []string{
+		page(first, 0, len(first), len(whole), false),
+		page(second, len(first), len(whole), len(whole), false),
+	}); d == nil {
+		t.Fatal("complete line crossing pages rejected")
+	}
+	crlf := "前缀\r\n结果 = 错误\r\n尾部"
+	if d := verifiedProjectReviewDefect(receipt, origin, "", base, []string{
+		page(crlf, 0, len(crlf), len(crlf), false),
+		`{"path":"b.txt","content":"unrelated","offset":0,"next_offset":10,"size":10,"redacted":false}`,
+	}); d == nil {
+		t.Fatal("CRLF line or unrelated file rejected")
+	}
+	for name, outputs := range map[string][]string{
+		"gap":            {page(first, 0, len(first), len(whole), false), page(second, len(first)+1, len(whole), len(whole), false)},
+		"different size": {page(first, 0, len(first), len(whole), false), page(second, len(first), len(whole), len(whole)+1, false)},
+		"redacted":       {page(first, 0, len(first), len(whole), false), page(second, len(first), len(whole), len(whole), true)},
+		"partial file":   {page(first, 0, len(first), len(whole), false)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if verifiedProjectReviewDefect(receipt, origin, "", base, outputs) != nil {
+				t.Fatal("incomplete or untrusted pages accepted")
+			}
+		})
+	}
+}
+
 func TestProjectReviewDefectRealReviewAndFence(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "defect-task", "defect-run", agentGraph("worker"))
@@ -134,8 +172,11 @@ func TestProjectReviewDefectRealReviewAndFence(t *testing.T) {
 			t.Errorf("defect must allow object and null: %v", err)
 		}
 
-		if _, e := req.Tools[0].Handler(ctx, json.RawMessage(`{"path":"a.txt"}`)); e != nil {
-			t.Error(e)
+		// Exercise the production revalidation loop with a split counterexample.
+		for _, args := range []string{`{"path":"a.txt","max_bytes":5}`, `{"path":"a.txt","offset":5}`} {
+			if _, e := req.Tools[0].Handler(ctx, json.RawMessage(args)); e != nil {
+				t.Error(e)
+			}
 		}
 		return `{"verdict":"fail","findings":["wrong value"],"missing":[],"evidence_missing":[],"defect":{"requirement":"result must be 1","path":"a.txt","actual":"result = 0","reason":"expected 1"}}`
 	}})

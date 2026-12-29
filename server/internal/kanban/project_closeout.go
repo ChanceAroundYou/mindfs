@@ -71,15 +71,14 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description = "负责人例外处置。先查 project_inspect(view=disposition,task) 的 disposition_version，传 disposition.version、kind、basis、evidence、risk。risk 留风险，external_verified 核对同项目另一任务的已提交报告（related_task_id、report、commit、evidence 引用包含本卡编号或 ID 的单行原文），均不代替正式验收。superseded 需 related_task_id，terminated 需明确终止依据，仅空闲任务经用户批准后按取消收尾，另行归档。禁止把暂时缺证当终止。"
 		}
 		if kind == "request_repair" {
-			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing", "review_defect"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
 			description += "再次返修须提供 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。独立复核发现实质缺陷时使用 project_inspect(review) 返回的 review_defect 来源。相同来源内容不能重复派发。"
 			description += "原执行已明确返回 blocked 且没有待答、审批或其他执行时，依赖解除后可携带核实依据请求原节点继续。"
 		}
 		if kind == "record_acceptance" {
-			description += "逐卡先读 project_inspect(view=owner_evidence)。owner_decision 给出 snapshot、依据、分歧和逐项核实结论。complete 登记产物和验证报告 report、报告中命令和结果原行 command/result，checks 各项 status 须为 verified 并填写 basis，仍须 project_complete_task。supplement 补证、repair 返修、block 保留阻塞使用空 items，实际返修另走 project_request_repair。非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
+			description += "逐卡先读 project_inspect(view=owner_evidence)。owner_decision 填 outcome、snapshot、basis。complete 登记产物，缺少有效独审时附已提交报告 report 和命令、结果原行 command/result，再调 project_complete_task。repair 须在 checks.requirements 填 status=defect 和具体 basis。supplement 补证、repair 返修、block 保留阻塞使用空 items，实际返修另走 project_request_repair。非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
 		}
 		if kind == "complete_task" || kind == "record_acceptance" {
-			description += "交付声明与真实变更范围全为已提交文档、且卡片未要求独立复核时，登记证据并经负责人核实后可完成；代码交付必须经有效独审。超时和格式错误需核对原回执，不得据此自动返修或判通过。"
+			description += "普通文档或已审交付优先直接申请完成。普通代码可用 owner_decision 核实；高风险或明确要求独审时须有有效独审。工具错误不算缺陷或通过。"
 		}
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
@@ -112,10 +111,9 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			required = append(required, "operation")
 			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 在运行中排队，节点成功后另起续聊投递，会再次调用模型；首次无来源按返修防重处理，后续须提供 repair_source，执行结果须另验。interrupt 请求打断当前回合，待节点可重试后用 resume 携指令恢复，reconcile 核对节点状态投影。"
 		}
-		if kind == "control_node" {
-			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing", "review_defect"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
-		}
 		if kind == "request_repair" || kind == "control_node" {
+			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing", "review_defect", "owner_repair"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
+			description += "已生效的负责人返修决定可用 project_inspect(review) 返回的 owner_repair 来源，id 为原裁决 action_id。同版不重复派发。"
 			description += "纯缺证时仅使用 project_inspect(review) 返回的 repair_source（review_missing 和复核 action_id）定向补证。同卡同一缺证事实不得重复补证，新核实的不同缺证事实可补证；不计缺陷返修额度，仍须通过权限、版本和证据校验。用户消息须精确指明本卡，可用单一 #编号。"
 			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
 			properties["instruction"] = map[string]any{"type": "string", "description": "发送给 Worker 的完整指令或操作原因，用户审批时可见"}

@@ -144,7 +144,7 @@ func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *Task
 					}
 				}
 			}
-			if review.ActionID != "" {
+			if run != nil {
 				inspectReviewSource(ctx, svc, store, card, run, review, out)
 			}
 			review.Baseline.Root = ""

@@ -41,6 +41,8 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 	if src.Kind != "" || src.ID != "" || src.Seq != 0 {
 		var content, at string
 		switch src.Kind {
+		case "owner_repair":
+			content, at, err = projectOwnerRepairSourceTx(ctx, tx, run, src)
 		case "review_missing":
 			content, at, err = projectReviewMissingSourceTx(ctx, tx, run, src)
 		case "review_defect":
@@ -131,7 +133,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			return ErrProjectActionSubmitInvalid
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: evidence source not found", ErrProjectActionSubmitInvalid)
+			return fmt.Errorf("%w: evidence source not found (kind=%q id=%q seq=%d task=%q run=%q); inspect project_inspect(view=review)", ErrProjectActionSubmitInvalid, src.Kind, src.ID, src.Seq, run.TaskID, run.ID)
 		}
 		if err != nil {
 			return fmt.Errorf("project repair evidence validation: %w", err)
@@ -187,7 +189,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 		}
 		fact = src.Kind + ":" + projectPayloadHash(strings.TrimSpace(content))
 		var consumed int
-		if src.Kind == "failure" || src.Kind == "review_missing" || src.Kind == "review_defect" {
+		if src.Kind == "failure" || src.Kind == "review_missing" || src.Kind == "review_defect" || src.Kind == "owner_repair" {
 			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.type=? AND json_extract(e.payload_json,'$.project_repair_fact')=?`, run.TaskID, projectCorrectionFactEvent, fact).Scan(&consumed)
 		} else {
 			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.node_id=? AND e.type=? AND json_extract(e.payload_json,'$.project_repair_fact')=?`, run.TaskID, row.NodeID, projectCorrectionFactEvent, fact).Scan(&consumed)
@@ -236,7 +238,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 	category := "defect"
 	if src.Kind == "review_missing" {
 		category = "evidence_missing"
-	} else if projectDependencyBlocked(row) {
+	} else if src.Kind != "owner_repair" && projectDependencyBlocked(row) {
 		category = "dependency"
 	}
 	if category == "defect" {

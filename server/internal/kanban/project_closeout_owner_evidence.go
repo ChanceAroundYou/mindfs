@@ -201,11 +201,17 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	if err != nil {
 		return e, err
 	}
+	passedCoverage := e.currentPassedCoverage(ctx, store, task, run)
+	incompletePass := false
+	if n := len(e.reviews); n > 0 {
+		last := e.reviews[n-1]
+		incompletePass = last.Status == "passed" && last.Baseline.Commit == e.baseline.Commit && !passedCoverage
+	}
 	for _, n := range nodes {
 		outputs = append(outputs, []any{n.ID, n.NodeID, n.ExecutionGen, n.Status, n.Output})
 		if n.WorktreePath != "" && filepath.Clean(n.WorktreePath) != filepath.Clean(path) {
 			merge := e.closedNodeMerge(ctx, store, task, run, n)
-			if merge == "" {
+			if merge == "" || incompletePass {
 				e.policy = append(e.policy, "separate_node_workspace")
 			} else {
 				outputs = append(outputs, map[string]string{"node_run_id": n.ID, "worktree_id": n.WorktreeID, "branch": n.WorktreeBranch, "closed_merge": merge, "path_digest": projectIntakeDigest(n.WorktreePath)})
@@ -221,7 +227,6 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	}
 	var signals []string
 	summaries := slices.Clone(e.reviews)
-	passedCoverage := e.currentPassedCoverage(ctx, store, task, run)
 	for i, r := range summaries {
 		summaries[i].Baseline.Root = ""
 		signals = append(signals, reviewDisplayState(task.RootID, r))
@@ -270,13 +275,13 @@ func (e *ownerEvidence) readPatch(ctx context.Context, target *routerReadTarget)
 		if len(mode) != 5 || !slices.Contains([]string{":100644", ":000000"}, mode[0]) || !slices.Contains([]string{"100644", "000000"}, mode[1]) {
 			return "", errors.New("project delivery: non-regular files require separate review")
 		}
+		if projectRoutineDocRef(name) && ownerCodeDisguisedAsDocument(name) && !slices.Contains(e.policy, "independent_review_required") {
+			e.policy = append(e.policy, "independent_review_required")
+		}
 		deleted := mode[1] == "000000"
 		resolved, err := target.resolvePath(name, routerReadResolveOptions{requireRegular: !deleted, allowMissingFinal: deleted})
 		if err != nil || resolved.Rel != name {
 			return "", ErrRouterReadSensitive
-		}
-		if (!projectRoutineDocRef(name) || ownerCodeDisguisedAsDocument(name)) && !slices.Contains(e.policy, "independent_review_required") {
-			e.policy = append(e.policy, "independent_review_required")
 		}
 		if deleted {
 			e.policy = append(e.policy, "deleted_file")
@@ -422,14 +427,10 @@ func (e *ownerEvidence) currentPassedCoverage(ctx context.Context, store *TaskSt
 	return verifyReviewedArtifacts(ctx, store, r, run, all) == nil
 }
 
-// A closed node is accepted only with a proven merge and either a complete
-// current review or a narrowly classified tool failure for owner adjudication.
+// Verify the node merge independently of the review outcome.
 func (e *ownerEvidence) closedNodeMerge(ctx context.Context, store *TaskStore, task Task, run *Runflow, n RunflowNode) string {
-	if len(e.reviews) == 0 || n.RunID != run.ID || n.Status != RunflowNodeSuccess || n.WorktreeID == "" || n.WorktreeBranch == "" || !filepath.IsAbs(n.WorktreePath) ||
+	if n.RunID != run.ID || n.Status != RunflowNodeSuccess || n.WorktreeID == "" || n.WorktreeBranch == "" || !filepath.IsAbs(n.WorktreePath) ||
 		e.branch != "refs/heads/"+strings.TrimPrefix(run.IntegrationBranch, "refs/heads/") || slices.Contains(e.policy, "deleted_file") {
-		return ""
-	}
-	if !e.currentPassedCoverage(ctx, store, task, run) && !ownerToolFailure(e.reviews[len(e.reviews)-1]) {
 		return ""
 	}
 	entry, err := store.GetWorktreeEntry(ctx, task.ID, n.WorktreeID)

@@ -98,7 +98,7 @@ func requireSettledReviews(ctx context.Context, s *TaskStore, t Task, run *Runfl
 	if err != nil || !exists {
 		return err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT action_id,status FROM project_delivery_reviews WHERE task_id=? AND run_id=? AND status<>'passed'`, t.ID, runIDOf(run))
+	rows, err := s.db.QueryContext(ctx, `SELECT action_id,status FROM project_delivery_reviews WHERE task_id=? AND run_id=?`, t.ID, runIDOf(run))
 	if err != nil {
 		return err
 	}

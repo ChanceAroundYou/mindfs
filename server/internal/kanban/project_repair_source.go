@@ -11,11 +11,63 @@ import (
 )
 
 type verifiedReviewMissingKey struct{}
+type verifiedOwnerRepairKey struct{}
+
+type verifiedOwnerRepair struct{ action, commit, effectDigest string }
+
+func verifyOwnerRepair(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, src *projectRepairSource) (context.Context, error) {
+	if run == nil || src.ID == "" || src.Seq != 0 {
+		return ctx, ErrProjectActionSubmitInvalid
+	}
+	prior, err := lastOwnerReceipt(ctx, store, task.ID, run.ID)
+	if err != nil {
+		return ctx, err
+	}
+	if prior.action != src.ID || prior.decision == nil || prior.decision.Outcome != "repair" {
+		return ctx, ErrProjectActionSubmitInvalid
+	}
+	ev, err := readOwnerEvidence(ctx, svc, store, task, run, prior)
+	if err != nil {
+		return ctx, err
+	}
+	stamp := "owner:" + ev.baseline.Commit + ":" + ev.digest
+	if prior.stamp != stamp {
+		return ctx, fmt.Errorf("%w: owner delivery version changed", ErrProjectActionSubmitInvalid)
+	}
+	return context.WithValue(ctx, verifiedOwnerRepairKey{}, verifiedOwnerRepair{prior.action, ev.baseline.Commit, prior.digest}), nil
+}
+
+func projectOwnerRepairSourceTx(ctx context.Context, tx *sql.Tx, run *Runflow, src projectRepairSource) (string, string, error) {
+	v, ok := ctx.Value(verifiedOwnerRepairKey{}).(verifiedOwnerRepair)
+	if !ok || src.ID != v.action || src.Seq != 0 {
+		return "", "", ErrProjectActionSubmitInvalid
+	}
+	var action, digest, outcome, at, current, graph string
+	var revision int
+	err := tx.QueryRowContext(ctx, `SELECT json_extract(payload_json,'$.action_id'),json_extract(payload_json,'$.digest'),json_extract(payload_json,'$.owner_outcome'),created_at FROM task_events WHERE task_id=? AND type='project_effect' AND json_extract(payload_json,'$.run_id')=? AND json_extract(payload_json,'$.owner_outcome') IS NOT NULL ORDER BY rowid DESC LIMIT 1`, run.TaskID, run.ID).Scan(&action, &digest, &outcome, &at)
+	if err != nil {
+		return "", "", err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT e.runflow_id,r.revision,r.graph_hash FROM task_execution_engines e JOIN runflows r ON r.id=e.runflow_id AND r.task_id=e.task_id WHERE e.task_id=? AND e.engine=?`, run.TaskID, EngineWorkflow).Scan(&current, &revision, &graph)
+	if err != nil {
+		return "", "", err
+	}
+	if action != v.action || digest != v.effectDigest || outcome != "repair" || current != run.ID || revision != run.Revision || graph != run.GraphHash {
+		return "", "", ErrProjectActionSubmitInvalid
+	}
+	if v.commit == "" {
+		return "", "", ErrProjectActionSubmitInvalid
+	}
+	return v.commit, at, nil
+}
 
 // The caller must invoke this before both preflight and actual dispatch.
 // Bind the exact persisted baseline to the verification performed outside the
 // SQLite writer transaction.
 func withVerifiedReviewMissing(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, src *projectRepairSource) (context.Context, error) {
+	if src != nil && src.Kind == "owner_repair" {
+		return verifyOwnerRepair(ctx, svc, store, task, run, src)
+	}
 	if src == nil || src.Kind != "review_missing" && src.Kind != "review_defect" {
 		return ctx, nil
 	}
@@ -198,6 +250,22 @@ func reviewSourceBlock(ctx context.Context, svc *Service, store *TaskStore, task
 	if run == nil || task.ArchivedAt != "" || isTerminalStatus(task.Status) {
 		return "unavailable"
 	}
+	if src.Kind == "owner_repair" {
+		prior, err := lastOwnerReceipt(ctx, store, task.ID, run.ID)
+		if err == nil && prior.action == src.ID && prior.decision != nil && prior.decision.Outcome == "repair" {
+			parts := strings.Split(prior.stamp, ":")
+			if len(parts) == 3 && parts[0] == "owner" && parts[1] != "" {
+				var consumed bool
+				err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.type=? AND json_extract(e.payload_json,'$.project_repair_fact')=?)`, task.ID, projectCorrectionFactEvent, "owner_repair:"+projectPayloadHash(parts[1])).Scan(&consumed)
+				if err != nil {
+					return "unavailable"
+				}
+				if consumed {
+					return "consumed"
+				}
+			}
+		}
+	}
 	ctx, err := withVerifiedReviewMissing(ctx, svc, store, task, run, &src)
 	if err != nil {
 		return "stale_version"
@@ -219,6 +287,8 @@ func reviewSourceBlock(ctx context.Context, svc *Service, store *TaskStore, task
 	}
 	var content, at string
 	switch src.Kind {
+	case "owner_repair":
+		content, at, err = projectOwnerRepairSourceTx(ctx, tx, run, src)
 	case "review_missing":
 		content, at, err = projectReviewMissingSourceTx(ctx, tx, run, src)
 		if errors.Is(err, errProjectRepairNoNewFact) {
@@ -254,7 +324,7 @@ func reviewSourceBlock(ctx context.Context, svc *Service, store *TaskStore, task
 	if consumed {
 		return "consumed"
 	}
-	if src.Kind == "review_defect" {
+	if src.Kind == "review_defect" || src.Kind == "owner_repair" {
 		if err = guardProjectRepairBudgetTx(ctx, tx, run); errors.Is(err, errProjectRepairNoNewFact) {
 			return "budget_exhausted"
 		} else if err != nil {

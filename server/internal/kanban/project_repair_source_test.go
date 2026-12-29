@@ -155,3 +155,48 @@ func TestProjectWorkspaceNumberMessageExplicitOnly(t *testing.T) {
 		t.Fatalf("ID substring: %v", err)
 	}
 }
+
+func TestProjectOwnerRepairWithoutReview(t *testing.T) {
+	ctx := t.Context()
+	f := ownerFixture(t, "")
+	id := f.tasks["task-a"]
+	_, err := f.store.db.ExecContext(ctx, `DELETE FROM project_delivery_reviews WHERE task_id=?`, id)
+	must(t, err, "remove review")
+	f.approve(t, f.request(t, "record_acceptance", ownerFields(t, f, "repair"), true))
+	prior, err := lastOwnerReceipt(ctx, f.store, id, f.runID)
+	must(t, err, "owner receipt")
+	src := projectRepairSource{Kind: "owner_repair", ID: prior.action}
+	out := inspectRepairReview(t, f.svc, f.store, id)
+	if out["repair_source"] != src {
+		t.Fatalf("source: %v", out)
+	}
+	assertApprovedReviewRepair(t, f, src)
+	f.approve(t, f.request(t, "record_acceptance", ownerFields(t, f, "repair"), true))
+	next, err := lastOwnerReceipt(ctx, f.store, id, f.runID)
+	must(t, err, "replacement owner receipt")
+	if next.action == prior.action {
+		t.Fatal("owner action did not change")
+	}
+	checkBlockedReview(t, inspectRepairReview(t, f.svc, f.store, id), "consumed")
+}
+
+func TestProjectOwnerRepairRejectsChangedDelivery(t *testing.T) {
+	ctx := t.Context()
+	f := ownerFixture(t, "")
+	id := f.tasks["task-a"]
+	_, err := f.store.db.ExecContext(ctx, `DELETE FROM project_delivery_reviews WHERE task_id=?`, id)
+	must(t, err, "remove review")
+	f.approve(t, f.request(t, "record_acceptance", ownerFields(t, f, "repair"), true))
+	prior, err := lastOwnerReceipt(ctx, f.store, id, f.runID)
+	must(t, err, "owner receipt")
+	src := projectRepairSource{Kind: "owner_repair", ID: prior.action}
+	tieredGitCommit(t, f.store.root.RootPath, "main.go", "package labels\nfunc Label() string { return \"red\" }\n")
+	checkBlockedReview(t, inspectRepairReview(t, f.svc, f.store, id), "stale_version")
+	task, err := f.store.GetTask(ctx, id)
+	must(t, err, "task")
+	run, _, err := f.svc.runflowForTask(ctx, f.store, id)
+	must(t, err, "run")
+	if _, err = withVerifiedReviewMissing(ctx, f.svc, f.store, task, run, &src); err == nil {
+		t.Fatal("changed delivery accepted")
+	}
+}

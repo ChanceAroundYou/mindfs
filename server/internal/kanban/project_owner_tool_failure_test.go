@@ -10,8 +10,7 @@ import (
 	"testing"
 )
 
-// The failure exception is restricted to ordinary documentation, including at
-// registration and completion; the report cannot replace an independent pass.
+// Ordinary code and documents can use owner verification; disguised source still requires review.
 func TestProjectOwnerDecisionToolFailureScope(t *testing.T) {
 	for _, mode := range []string{"document", "code", "source_name", "script_content", "source_content"} {
 		t.Run(mode, func(t *testing.T) {
@@ -66,14 +65,14 @@ func TestProjectOwnerDecisionToolFailureScope(t *testing.T) {
 			}
 			view := ownerInspect(t, f)
 			requiresReview := strings.Contains(fmt.Sprint(view["policy_questions"]), "independent_review_required")
-			if requiresReview != (mode != "document") {
+			if requiresReview != (mode != "document" && mode != "code") {
 				t.Fatalf("unexpected review policy for %s: %v", mode, view["policy_questions"])
 			}
 			fields := ownerFields(t, f, "complete")
 			if mode != "code" {
 				fields["items"] = []AcceptanceItemInput{{Text: "报告", EvidenceClass: AcceptanceArtifact, EvidenceRef: "report.md"}}
 			}
-			if mode != "document" {
+			if mode != "document" && mode != "code" {
 				f.request(t, "record_acceptance", fields, false)
 				return
 			}

@@ -64,6 +64,11 @@ func (e reviewEvidence) rejected(r ProjectDeliveryReview) bool {
 		r.Error == "" && (len(r.Findings) > 0 || e.Verdict == CompletionVerdictFail || e.Verdict == CompletionVerdictUncertain))
 }
 
+// A failed read or malformed response is not a reusable verdict.
+func (e reviewEvidence) retryable(r ProjectDeliveryReview) bool {
+	return (r.Status == "failed" || r.Status == "unknown") && !e.defect && !e.missing && !e.rejected(r)
+}
+
 func (e reviewEvidence) legacy(r ProjectDeliveryReview) bool {
 	return !e.defect && !e.missing && e.Version == 0 && !e.Refresh && (e.ownerRepair || e.rejected(r))
 }
@@ -99,7 +104,7 @@ func reviewLaunchGuard(ctx context.Context, store *TaskStore, task, run, action 
 	if err != nil {
 		return "", false, err
 	}
-	if same && e.Refresh {
+	if same && e.Refresh && !e.retryable(prior) {
 		return "", false, ErrProjectActionSubmitConflict
 	}
 	return prior.ActionID, e.legacy(prior), nil
@@ -136,6 +141,20 @@ func inspectReviewSource(ctx context.Context, svc *Service, store *TaskStore, ta
 	}
 	if run == nil {
 		return
+	}
+	prior, ownerErr := lastOwnerReceipt(ctx, store, task.ID, run.ID)
+	if ownerErr == nil && prior.decision != nil && prior.decision.Outcome == "repair" && r.Status != "running" {
+		src := projectRepairSource{Kind: "owner_repair", ID: prior.action}
+		reason := reviewSourceBlock(ctx, svc, store, task, run, src)
+		if reason == "" {
+			out["repair_source"] = src
+			return
+		}
+		if r.ActionID == "" || reason == "consumed" && !e.defect && !e.missing {
+			out["repair_blocked_reason"] = reason
+			out["repair_next"] = "核对负责人决定、当前交付版本与已有返修回执。"
+			return
+		}
 	}
 	// A successful dispatch advances the node generation. Its exact receipt
 	// explains the missing source more precisely than the resulting stale inputs.
@@ -207,7 +226,7 @@ func inspectReviewSource(ctx context.Context, svc *Service, store *TaskStore, ta
 		"mixed_evidence":      "缺证与其他发现混合，不能按纯缺证补证。逐项核实并补齐凭据，有新证据后再复核。",
 		"owner_disagreement":  "独审通过但负责人判返修。核对分歧，取得新证据前保留阻塞。",
 		"no_verified_defect":  "未核实明确缺陷。核对要求、交付范围和文件原行，有新证据后再复核。",
-		"refresh_failed":      "重新取证失败。核对执行错误，同条件重试须经用户确认并指定 retry_of。",
+		"refresh_failed":      "取证未形成结论。先核对当前交付，仍需独审且故障已排除时重新调用 project_review，不填 retry_of。",
 		"review_failed":       "复核未形成有效结论。排查执行错误后再提交独审。",
 	}[reason]
 }
