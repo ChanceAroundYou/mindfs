@@ -22,9 +22,9 @@ func (s *Service) ProjectRouterConfig(ref projectref.ProjectRef) RouterConfig {
 	if store == nil {
 		return cfg
 	}
-	var agent, model, effort string
-	err := store.db.QueryRow(`SELECT agent,model,effort FROM project_router_selection
- WHERE node_id=? AND root_id=? AND project_id=? AND root_instance=? AND revision=?`, ref.NodeID, ref.RootID, ref.ProjectID, ref.RootInstance, ref.Revision).Scan(&agent, &model, &effort)
+	var agent, model, effort, fast string
+	err := store.db.QueryRow(`SELECT agent,model,effort,fast_service FROM project_router_selection
+ WHERE node_id=? AND root_id=? AND project_id=? AND root_instance=? AND revision=?`, ref.NodeID, ref.RootID, ref.ProjectID, ref.RootInstance, ref.Revision).Scan(&agent, &model, &effort, &fast)
 	if errors.Is(err, sql.ErrNoRows) {
 		return cfg
 	}
@@ -39,21 +39,26 @@ func (s *Service) ProjectRouterConfig(ref projectref.ProjectRef) RouterConfig {
 	if effort != "" {
 		cfg.Effort = effort
 	}
-	cfg.Agent, cfg.Model = agent, model
+	cfg.Agent, cfg.Model, cfg.FastService = agent, model, fast
 	return cfg
 }
 
 func (s *Service) SelectProjectRouter(ctx context.Context, c ProjectContext, agent, model string) error {
-	return s.selectProjectRouter(ctx, c, agent, model, nil)
+	return s.SelectProjectRouterSettings(ctx, c, agent, model, nil, nil)
 }
 
 // SelectProjectRouterEffort changes only future snapshots. The current runtime
 // keeps the configuration it read at turn start, even during a long-running turn.
 func (s *Service) SelectProjectRouterEffort(ctx context.Context, c ProjectContext, agent, model, effort string) error {
-	return s.selectProjectRouter(ctx, c, agent, model, &effort)
+	return s.SelectProjectRouterSettings(ctx, c, agent, model, &effort, nil)
 }
 
-func (s *Service) selectProjectRouter(ctx context.Context, c ProjectContext, agent, model string, effort *string) error {
+// SelectProjectRouterSettings saves one atomic choice. Omitted settings survive
+// compatible changes. Reasoning belongs to the model, FAST to the agent.
+func (s *Service) SelectProjectRouterSettings(ctx context.Context, c ProjectContext, agent, model string, effort, fast *string) error {
+	if fast != nil && (agent != "codex" || (*fast != "on" && *fast != "off")) {
+		return ErrProjectInvalidRef
+	}
 	if c.ContextKey != ProjectMainContextKey || c.TaskID != "" || (agent != "claude" && agent != "codex") {
 		return ErrProjectInvalidRef
 	}
@@ -104,6 +109,12 @@ func (s *Service) selectProjectRouter(ctx context.Context, c ProjectContext, age
 			}
 		}
 	}
+	nextFast := ""
+	if fast != nil {
+		nextFast = *fast
+	} else if current.Agent == agent {
+		nextFast = current.FastService
+	}
 	nextEffort := ""
 	if effort != nil {
 		nextEffort = *effort
@@ -113,11 +124,11 @@ func (s *Service) selectProjectRouter(ctx context.Context, c ProjectContext, age
 		return err
 	}
 	result, err := store.db.ExecContext(ctx, `INSERT INTO project_router_selection
- (node_id,root_id,project_id,root_instance,revision,agent,model,effort)
- SELECT node_id,root_id,project_id,root_instance,revision,?,?,? FROM project_contexts
+ (node_id,root_id,project_id,root_instance,revision,agent,model,effort,fast_service)
+ SELECT node_id,root_id,project_id,root_instance,revision,?,?,?,? FROM project_contexts
  WHERE node_id=? AND root_id=? AND project_id=? AND root_instance=? AND revision=? AND context_key=? AND owner_id=?
- ON CONFLICT(node_id,root_id,project_id,root_instance,revision) DO UPDATE SET agent=excluded.agent,model=excluded.model,effort=excluded.effort`,
-		agent, model, nextEffort, c.NodeID, c.RootID, c.ProjectID, c.RootInstance, c.Revision, c.ContextKey, c.OwnerID)
+ ON CONFLICT(node_id,root_id,project_id,root_instance,revision) DO UPDATE SET agent=excluded.agent,model=excluded.model,effort=excluded.effort,fast_service=excluded.fast_service`,
+		agent, model, nextEffort, nextFast, c.NodeID, c.RootID, c.ProjectID, c.RootInstance, c.Revision, c.ContextKey, c.OwnerID)
 	if err != nil {
 		return err
 	}

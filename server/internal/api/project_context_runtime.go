@@ -138,6 +138,9 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 	input.Agent = agentName
 	input.Model = req.Model
 	input.Effort = req.Effort
+	if agentName == "codex" && turn.ContextKey == kanban.ProjectMainContextKey {
+		input.FastService = s.projectFastService(req.FastService)
+	}
 	input.PlanMode = &planMode
 	input.UserTimestamp = time.Now().UTC()
 	input.ConfigDir = configDir

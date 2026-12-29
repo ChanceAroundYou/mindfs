@@ -45,14 +45,22 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const key = JSON.stringify(["project", node, root]);
   const [agent, ...model] = (view?.model || "router").split(" ");
   const options = useMemo(() => (view?.agents ?? []).map(a => ({
-    name: a.name, default_model_id: a.default_model_id, installed: true, available: true, models: a.models ?? [],
+    name: a.name, default_model_id: a.default_model_id, supports_fast_service: a.supports_fast_service,
+    default_fast_service: a.default_fast_service, installed: true, available: true, models: a.models ?? [],
   })), [view?.agents]);
+  const nextAgent = w.queued?.agent ?? agent;
+  const nextModel = w.queued?.model ?? model.join(" ");
+  const fastService = w.queued?.fast_service ?? (nextAgent === agent ? view?.fast_service : undefined)
+    ?? options.find(a => a.name === nextAgent)?.default_fast_service;
   const projectAgent = options.length ? {
-    options,
+    options, fastService,
     disabled: w.busy || w.error === "load",
     queued: w.queued ? { label: t("pr.nextModel", { model: [w.queued.agent, w.queued.model, w.queued.effort].filter(Boolean).join(" ") }), cancel: w.cancelNext } : undefined,
     selectEffort: (effort = "") => {
-      if (!w.busy) w.selectNext(w.queued?.agent ?? agent, w.queued?.model ?? model.join(" "), effort);
+      if (!w.busy) w.selectNext(nextAgent, nextModel, { effort });
+    },
+    selectFastService: (fast?: "" | "on" | "off") => {
+      if (fast && !w.busy) w.selectNext(nextAgent, nextModel, { fast_service: fast });
     },
     select: (next: string, id = "") => {
       if (!w.busy) w.selectNext(next, id);
@@ -140,7 +148,9 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
           />
           <ActionBar
             currentRootId={root}
-            currentSession={{ key, session_key: view?.session_key, pending: !!w.stopId && w.replyPending && !w.sending && canSend, name, type: "chat", agent, model: session.model, effort: view?.effort, projectAgent, root_id: root, projectNodeId: node, projectCompact: w.awaiting ? view?.session_status?.compact : undefined }}
+            currentSession={{ key, session_key: view?.session_key, pending: !!w.stopId && w.replyPending && !w.sending && canSend, name, type: "chat",
+              agent: nextAgent, model: nextModel, effort: w.queued ? w.queued.effort : view?.effort,
+              projectAgent, root_id: root, projectNodeId: node, projectCompact: w.awaiting ? view?.session_status?.compact : undefined }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body).filter(body => body.trim())}

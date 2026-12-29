@@ -38,6 +38,7 @@ type ProjectWorkspace struct {
 	SessionKey   string                `json:"session_key,omitempty"`
 	Model        string                `json:"model"`
 	Effort       string                `json:"effort"`
+	FastService  string                `json:"fast_service,omitempty"`
 	Main         kanban.ProjectContext `json:"-"`
 	Store        *kanban.TaskStore     `json:"-"`
 	Access       PilotSnapshot         `json:"-"`
@@ -46,13 +47,14 @@ type ProjectWorkspace struct {
 type workspaceInput struct {
 	MessageID string `json:"message_id"`
 
-	Effort *string `json:"effort"`
-	Agent  string  `json:"agent"`
-	Model  string  `json:"model"`
-	Token  string  `json:"token"`
-	Action string  `json:"action"`
-	Body   string  `json:"body"`
-	ID     string  `json:"request_id"`
+	Effort      *string `json:"effort"`
+	FastService *string `json:"fast_service"`
+	Agent       string  `json:"agent"`
+	Model       string  `json:"model"`
+	Token       string  `json:"token"`
+	Action      string  `json:"action"`
+	Body        string  `json:"body"`
+	ID          string  `json:"request_id"`
 }
 
 func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +139,7 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 	case "stop":
 		err = svc.StopProjectDialog(ctx, v.Main, cmd.MessageID)
 	case "select_agent":
-		err = h.selectWorkspaceRouter(ctx, c, v, cmd.Agent, cmd.Model, cmd.Effort)
+		err = h.selectWorkspaceRouter(ctx, c, v, cmd.Agent, cmd.Model, cmd.Effort, cmd.FastService)
 	case "initialize":
 		if v.Enabled || v.Access.Initialize == nil {
 			conflict()
@@ -172,9 +174,10 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 }
 
 // Web 由快照令牌核对旧视图，CLI 在同一把锁内读取当前权威项目后调用。
-func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl, v ProjectWorkspace, agent, model string, effort *string) error {
+func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl, v ProjectWorkspace, agent, model string, effort, fast *string) error {
 	denied := errInvalidRequest("project selection unavailable")
-	if !validProjectSelection(h.AppContext.projectAgentOptions(), agent, model, effort) {
+	options := h.AppContext.projectAgentOptions()
+	if !validProjectSelection(options, agent, model, effort) || !validProjectFastService(options, agent, fast) {
 		return denied
 	}
 	if !v.Enabled {
@@ -187,10 +190,7 @@ func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl
 		}
 		v = next
 	}
-	if effort != nil {
-		return h.AppContext.Kanban.SelectProjectRouterEffort(ctx, v.Main, agent, model, *effort)
-	}
-	return h.AppContext.Kanban.SelectProjectRouter(ctx, v.Main, agent, model)
+	return h.AppContext.Kanban.SelectProjectRouterSettings(ctx, v.Main, agent, model, effort, fast)
 }
 
 // Web 支持未选项目时沿用原流程。CLI 显式接管调用方必须将 false 作为失败处理。

@@ -199,7 +199,10 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                     title={t("agent.model")}
                     expanded={modelSectionExpanded}
                     onToggle={() => {
-                      if (projectEffort) setEffortSectionExpanded(false);
+                      if (projectEffort) {
+                        setEffortSectionExpanded(false);
+                        setServiceTierSectionExpanded(false);
+                      }
                       setModelSectionExpanded((prev) => !prev);
                     }}
                     value={
@@ -300,7 +303,10 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                         title={t("agent.effort")}
                         expanded={effortSectionExpanded}
                         onToggle={() => {
-                          if (projectEffort) setModelSectionExpanded(false);
+                          if (projectEffort) {
+                            setModelSectionExpanded(false);
+                            setServiceTierSectionExpanded(false);
+                          }
                           setEffortSectionExpanded((prev) => !prev);
                         }}
                         topBorder={
@@ -405,14 +411,18 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
                       </span>
                     </button>
                   ) : null}
-                  {submenuSupportsServiceTier ? (
+                  {submenuSupportsServiceTier && (!projectEffort || submenuAgentStatus.name === agent) ? (
                     <>
                       <SectionHeader
                         title={t("agent.fastMode")}
                         expanded={serviceTierSectionExpanded}
-                        onToggle={() =>
-                          setServiceTierSectionExpanded((prev) => !prev)
-                        }
+                        onToggle={() => {
+                          if (projectEffort) {
+                            setModelSectionExpanded(false);
+                            setEffortSectionExpanded(false);
+                          }
+                          setServiceTierSectionExpanded((prev) => !prev);
+                        }}
                         topBorder={
                           modelSectionExpanded ||
                           submenuModels.length > 0 ||

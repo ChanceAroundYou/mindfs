@@ -8,12 +8,13 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
-// Send only the model catalogue. Provider settings, login and service
-// controls belong to ordinary sessions, not to a project selection.
+// Only expose model and turn controls. Login and provider settings stay private.
 type projectAgentOption struct {
-	DefaultModelID string            `json:"default_model_id,omitempty"`
-	Name           string            `json:"name"`
-	Models         []types.ModelInfo `json:"models"`
+	SupportsFastService bool              `json:"supports_fast_service,omitempty"`
+	DefaultFastService  string            `json:"default_fast_service,omitempty"`
+	DefaultModelID      string            `json:"default_model_id,omitempty"`
+	Name                string            `json:"name"`
+	Models              []types.ModelInfo `json:"models"`
 }
 
 func (s *AppContext) projectAgentOptions() []projectAgentOption {
@@ -45,6 +46,10 @@ func (s *AppContext) projectAgentOptions() []projectAgentOption {
 // Resolve the default in the same order as applyMessageRuntimeDefaultsFromStatus.
 func projectModelCatalog(status agent.Status) projectAgentOption {
 	item := projectAgentOption{Name: status.Name}
+	if status.Name == "codex" && status.SupportsFastService {
+		item.SupportsFastService = true
+		item.DefaultFastService = status.DefaultFastService
+	}
 	selected := status.DefaultModelID
 	if selected == "" {
 		selected = status.CurrentModelID
@@ -89,4 +94,30 @@ func validProjectSelection(options []projectAgentOption, name, model string, eff
 
 func (s *AppContext) ProjectReviewerAvailable(v kanban.RouterSelection) bool {
 	return v.Agent == "codex" && v.Model != "" && validProjectSelection(s.projectAgentOptions(), v.Agent, v.Model, &v.Effort)
+}
+
+func validProjectFastService(options []projectAgentOption, name string, fast *string) bool {
+	return fast == nil || name == "codex" && slices.Contains(agent.FastServiceValues, *fast) &&
+		slices.ContainsFunc(options, func(opt projectAgentOption) bool {
+			return opt.Name == name && opt.SupportsFastService
+		})
+}
+
+// Resolve an unset choice before opening the runtime. Explicit models skip
+// ordinary default resolution, and a previous turn may have used another tier.
+func (s *AppContext) projectFastService(override string) string {
+	if override != "" {
+		return override
+	}
+	if p := s.GetProber(); p != nil {
+		if status, ok := p.GetStatus("codex"); ok && status.SupportsFastService {
+			if prefs := s.GetPreferences(); prefs != nil {
+				status = prefs.ApplyAgentDefaults([]agent.Status{status})[0]
+			}
+			if status.DefaultFastService == "on" {
+				return "on"
+			}
+		}
+	}
+	return "off"
 }

@@ -109,13 +109,16 @@ func TestProjectEffortUpgrade(t *testing.T) {
 	if _, err = db.ExecContext(ctx, "ALTER TABLE project_router_selection DROP COLUMN effort"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.ExecContext(ctx, "ALTER TABLE project_router_selection DROP COLUMN fast_service"); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if err = ensureProjectContextSchema(ctx, db); err != nil {
 			t.Fatal(err)
 		}
 	}
 	cfg := f.svc.ProjectRouterConfig(c.Ref)
-	if cfg.Agent != "codex" || cfg.Model != "astra" || cfg.Normalized().Effort != defaultRouterEffort {
+	if cfg.Agent != "codex" || cfg.Model != "astra" || cfg.Normalized().Effort != defaultRouterEffort || cfg.FastService != "" {
 		t.Fatalf("lost old selection: %v", cfg)
 	}
 }
@@ -184,4 +187,49 @@ func TestProjectDefaultModelEffortEventContinuation(t *testing.T) {
 		t.Fatal("unexpected dispatch count or receipt")
 	}
 	t.Logf("simulated requests: first=%s/%q/%s next=%s/%q/%s same_session=%t; event=task-a/run-a/success processed; calls=%d", first.Agent, first.Model, first.Effort, next.Agent, next.Model, next.Effort, first.SessionKey == next.SessionKey, f.agent.calls.Load())
+}
+
+func TestProjectFastServiceNextTurn(t *testing.T) {
+	ctx := t.Context()
+	f := newLCDeltaFixture(t, "fast_next")
+	msg := f.post(t, lcDeltaUser("开始", "a", "user:a", "main"))
+	c, ok, err := f.svc.ResolveProjectContext(ctx, f.root, msg.ProjectID, msg.ContextKey)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	if err := f.svc.SelectProjectRouterEffort(ctx, c, "codex", "astra", "persistent"); err != nil {
+		t.Fatal(err)
+	}
+	initial := f.svc.ProjectRouterConfig(c.Ref)
+	gate := f.rs.projectGate(ProjectContextLaneKey(c.ProjectID, c.ContextKey))
+	gate <- struct{}{}
+	on, off := "on", "off"
+	err = f.svc.SelectProjectRouterSettings(ctx, c, "codex", "astra", nil, &on)
+	gate.release()
+	if err != nil || initial.FastService != "" {
+		t.Fatal("failed to change future turns independently", err)
+	}
+	reloaded := NewService(f.svc.Roots)
+	store, err := reloaded.taskStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if got := reloaded.ProjectRouterConfig(c.Ref); got.FastService != "on" || got.Effort != "persistent" {
+		t.Fatalf("lost selection: %+v", got)
+	}
+	other := c.Ref
+	other.Revision++
+	if reloaded.ProjectRouterConfig(other).FastService != "" || reloaded.ProjectRouterConfig(c.Ref).WithAgentOverride("claude").FastService != "" {
+		t.Fatal("leaked FAST")
+	}
+	if err := f.svc.SelectProjectRouterEffort(ctx, c, "codex", "astra", "high"); err != nil || f.svc.ProjectRouterConfig(c.Ref).FastService != "on" {
+		t.Fatal("effort changed FAST", err)
+	}
+	if err := f.svc.SelectProjectRouterSettings(ctx, c, "codex", "astra", nil, &off); err != nil || f.svc.ProjectRouterConfig(c.Ref).FastService != "off" {
+		t.Fatal("explicit off not saved", err)
+	}
+	if err := f.svc.SelectProjectRouter(ctx, c, "claude", "other"); err != nil || f.svc.ProjectRouterConfig(c.Ref).FastService != "" {
+		t.Fatal("retained FAST on agent change", err)
+	}
 }

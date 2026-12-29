@@ -130,7 +130,7 @@ func (h *HTTPHandler) projectSelect(w http.ResponseWriter, r *http.Request, c *P
 	defer c.mu.Unlock()
 	ctx := r.Context()
 	v, err := c.Workspace(ctx, root)
-	if err != nil || v.RootID != root || h.selectWorkspaceRouter(ctx, c, v, cmd.Agent, cmd.Model, cmd.Effort) != nil {
+	if err != nil || v.RootID != root || h.selectWorkspaceRouter(ctx, c, v, cmd.Agent, cmd.Model, cmd.Effort, nil) != nil {
 		respondError(w, 409, errInvalidRequest("project or model unavailable, or project turn active"))
 		return
 	}

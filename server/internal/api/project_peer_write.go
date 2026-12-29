@@ -40,7 +40,7 @@ func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Req
 	}
 	switch cmd.Action {
 	case agentgw.ActionProjectRouterSelect:
-		if h.selectWorkspaceRouter(ctx, c, v, write.Agent, write.Model, write.Effort) != nil {
+		if h.selectWorkspaceRouter(ctx, c, v, write.Agent, write.Model, write.Effort, nil) != nil {
 			denied()
 			return
 		}

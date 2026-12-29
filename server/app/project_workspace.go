@@ -63,8 +63,8 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 				}
 				v.Token = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%d", v.Token, v.Access.Token, v.Version))))
 				cfg := svc.ProjectRouterConfig(main.Ref).Normalized()
-				v.Effort = cfg.Effort
-				v.Token = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%q/%q/%q", v.Token, cfg.Agent, cfg.Model, cfg.Effort))))
+				v.Effort, v.FastService = cfg.Effort, cfg.FastService
+				v.Token = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%q/%q/%q/%q", v.Token, cfg.Agent, cfg.Model, cfg.Effort, cfg.FastService))))
 				v.Model = strings.TrimSpace(cfg.Agent + " " + cfg.Model)
 				v.Enabled = true
 				v.Active = v.Access.Active

@@ -310,6 +310,10 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 	if err != nil {
 		t.Skip("codex app-server unavailable")
 	}
+	effort, fast, tier := "high", "off", ""
+	if intake && !query && !vision {
+		fast, tier = "on", "priority"
+	}
 	var requests atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -322,16 +326,17 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 					Required   []string
 				}
 			}
-			Input     json.RawMessage
-			Reasoning struct{ Effort string }
+			Input       json.RawMessage
+			Reasoning   struct{ Effort string }
+			ServiceTier string `json:"service_tier"`
 		}
 		if err := json.Unmarshal(raw, &body); err != nil {
 			t.Error(err)
 			w.WriteHeader(400)
 			return
 		}
-		if intake && body.Reasoning.Effort != "high" {
-			t.Errorf("actual request effort %q, want high", body.Reasoning.Effort)
+		if intake && (body.Reasoning.Effort != effort || body.ServiceTier != tier) {
+			t.Errorf("actual request effort/tier %q/%q, want %q/%q", body.Reasoning.Effort, body.ServiceTier, effort, tier)
 		}
 		names := map[string]bool{}
 		for _, tool := range body.Tools {
@@ -458,7 +463,7 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 		if err != nil || !ok {
 			t.Fatal(err)
 		}
-		if err = svc.SelectProjectRouterEffort(t.Context(), c, "codex", "gpt-6.3-astra", "high"); err != nil {
+		if err = svc.SelectProjectRouterSettings(t.Context(), c, "codex", "gpt-6.3-astra", &effort, &fast); err != nil {
 			t.Fatal(err)
 		}
 	}

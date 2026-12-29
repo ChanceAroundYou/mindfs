@@ -238,14 +238,19 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   // Keep the SDK that owns the current turn alive. Never apply a queued
   // selection to a new binding or overwrite a newer choice on another client.
   const [basis, setBasis] = useState<string>();
-  const modelKey = JSON.stringify([view?.project_id, view?.session_key, view?.model, view?.effort]);
-  const selectNext = (agent: string, model: string, effort?: string) => {
-    const change: Selection = { action: "select_agent", agent, model, effort };
-    // Effort changes on the active model affect future snapshots only. Save
-    // them now: consecutive event turns may never expose an idle interval.
-    if (effort !== undefined && view?.model.trim() === [agent, model].filter(Boolean).join(" ")) {
+  const modelKey = JSON.stringify([view?.project_id, view?.session_key, view?.model, view?.effort, view?.fast_service]);
+  const selectNext = (agent: string, model: string, settings: Pick<Selection, "effort" | "fast_service"> = {}) => {
+    const change: Selection = { action: "select_agent", agent, model, ...settings };
+    // Settings on the active model affect future snapshots only. Save them
+    // immediately even when consecutive event turns never go idle.
+    const active = view?.model.trim() === [agent, model].filter(Boolean).join(" ");
+    if (active && (settings.effort !== undefined || settings.fast_service !== undefined)) {
       setQueued(undefined);
       return void apply(change);
+    }
+    if (queued?.agent === agent) {
+      if (queued.fast_service) change.fast_service ??= queued.fast_service;
+      if (queued.model === model && queued.effort !== undefined) change.effort ??= queued.effort;
     }
     if (!pending && !view?.internal_turn) return void apply(change);
     setBasis(modelKey);

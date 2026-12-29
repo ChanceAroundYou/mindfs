@@ -41,14 +41,15 @@ export type Workspace = Plan & {
   ready: boolean;
   managed_tasks?: { task_id: string; review?: { run_id: string; state: string } }[];
   effort?: string;
-  agents?: { name: string; default_model_id?: string; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;
+  fast_service?: "on" | "off";
+  agents?: { name: string; default_model_id?: string; supports_fast_service?: boolean; default_fast_service?: "on" | "off"; models: import("../../shared/agentTypes").AgentModelInfo[] | null }[] | null;
   model: string;
   state: string;
   tools?: Record<string, ProjectCall[]>;
   messages: Exchange[] | null;
 };
 export type WorkspaceAction =
-  | { action: "select_agent"; agent: string; model: string; effort?: string }
+  | { action: "select_agent"; agent: string; model: string; effort?: string; fast_service?: "on" | "off" }
   | { action: "initialize" }
   | { action: "stop"; message_id: string }
   | { action: "message"; body: string; request_id: string };

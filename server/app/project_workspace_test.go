@@ -114,10 +114,24 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if role == "edge" {
 		ws.Kanban.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeRoute, Agent: "codex", Model: "original"})
 		cold = get()
+		main, ok, err := ws.Kanban.ResolveProjectContext(ctx, root.ID, cold["project_id"].(string), kanban.ProjectMainContextKey)
+		if err != nil || !ok {
+			t.Fatal(err)
+		}
+		on := "on"
+		if err := ws.Kanban.SelectProjectRouterSettings(ctx, main, "codex", "original", nil, &on); err != nil {
+			t.Fatal(err)
+		}
+		post("select_agent", cold, map[string]any{"agent": "claude"}, 409)
+		cold = get()
+		if cold["fast_service"] != "on" {
+			t.Fatal("project FAST missing from workspace")
+		}
+		post("select_agent", cold, map[string]any{"agent": "claude", "fast_service": "on"}, 409)
 		post("select_agent", cold, map[string]any{"agent": "claude"}, 204)
 		post("select_agent", cold, map[string]any{"agent": "claude"}, 409)
 		cold = get()
-		if cold["model"] != "claude" || cold["active"] != true || ws.Kanban.RouterConfig().Agent != "codex" {
+		if cold["model"] != "claude" || cold["fast_service"] != nil || cold["active"] != true || ws.Kanban.RouterConfig().Agent != "codex" {
 			t.Fatal(cold)
 		}
 	}

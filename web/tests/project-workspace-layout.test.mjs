@@ -113,7 +113,7 @@ test('project selector forwards model capability, effective effort and project-o
   const workspace = read('../src/components/task/ProjectWorkspace.tsx');
   const controls = read('../src/components/action/ActionBarControls.tsx');
   expect(workspace).toContain('default_model_id: a.default_model_id');
-  expect(workspace).toContain('effort: view?.effort');
+  expect(workspace).toContain('effort: w.queued ? w.queued.effort : view?.effort');
   expect(controls).toContain('onEffortChange={currentSession.projectAgent.selectEffort}');
   expect(controls).toContain('effort={currentSession.effort}');
 });

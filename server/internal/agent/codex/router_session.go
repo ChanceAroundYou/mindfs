@@ -22,7 +22,7 @@ import (
 type routerSession struct {
 	compact                                             *proxy.Server
 	archive                                             *fold.TurnArchive
-	sessionKey, compactToken                            string
+	sessionKey, compactToken, fastService               string
 	providerErr                                         error
 	attach                                              func(int) error
 	command, endpoint, key, model, effort, instructions string
@@ -62,7 +62,7 @@ func NewRouterSession(command, base, key string, in types.OpenSessionInput, comp
 	if harnessModelArg(in.Model) == "" || strings.TrimSpace(in.DeveloperInstructions) == "" {
 		return nil, errors.New("Codex router requires model and instructions")
 	}
-	return &routerSession{compact: compact, archive: in.ProjectTurnArchive(), sessionKey: in.SessionKey, command: command, endpoint: u.JoinPath("responses").String(), key: key, model: in.Model, effort: in.Effort, instructions: in.DeveloperInstructions, tools: append([]types.ToolSpec(nil), in.Tools...)}, nil
+	return &routerSession{compact: compact, archive: in.ProjectTurnArchive(), sessionKey: in.SessionKey, command: command, endpoint: u.JoinPath("responses").String(), key: key, model: in.Model, effort: in.Effort, fastService: in.FastService, instructions: in.DeveloperInstructions, tools: append([]types.ToolSpec(nil), in.Tools...)}, nil
 }
 
 func (s *routerSession) OnProcessStart(attach func(int) error) { s.attach = attach }

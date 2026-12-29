@@ -52,6 +52,7 @@ type RouterConfig struct {
 	Model                      string
 	LocalNodeID, LocalNodeName string // Router 审批卡绑定的本机执行节点
 	Effort                     string
+	FastService                string `json:"-"` // Project main only, never a task or reviewer default.
 	TurnTimeout                time.Duration
 	IdleClose                  time.Duration
 	MaxSay                     int
@@ -129,6 +130,7 @@ func (c RouterConfig) WithSelection(agent, model, effort string) RouterConfig {
 	}
 	if agent != "" && agent != c.Agent {
 		c.Agent = agent
+		c.FastService = ""
 		if model == "" {
 			c.Model = ""
 		}

@@ -33,5 +33,5 @@ func isMaxOrUltraReasoningEffort(effort string) bool {
 // supportsMaxOrUltraEffort reports whether the model accepts the max and ultra
 // reasoning efforts. New models must be added explicitly.
 func supportsMaxOrUltraEffort(model string) bool {
-	return model == "gpt-5.6" || strings.HasPrefix(model, "gpt-5.6-") || model == "gpt-6-astra"
+	return model == "gpt-5.6" || strings.HasPrefix(model, "gpt-5.6-") || model == "gpt-6-astra" || model == "gpt-6.3-astra"
 }

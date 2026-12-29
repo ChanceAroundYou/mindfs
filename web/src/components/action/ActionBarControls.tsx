@@ -217,6 +217,8 @@ export function ActionBarControls(props: ActionBarControlsProps) {
             onAgentChange={currentSession.projectAgent.select}
             effort={currentSession.effort}
             onEffortChange={currentSession.projectAgent.selectEffort}
+            fastService={currentSession.projectAgent.fastService}
+            onFastServiceChange={currentSession.projectAgent.selectFastService}
             projectEffort
             queuedSelection={currentSession.projectAgent.queued}
             compact allowDefaultModel defaultExpandOptions viewportMenu

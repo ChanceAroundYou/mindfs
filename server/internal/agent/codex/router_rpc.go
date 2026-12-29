@@ -59,12 +59,24 @@ func (r *routerRPC) startThread() error {
 	for _, t := range r.s.tools {
 		specs = append(specs, map[string]any{"type": "function", "name": t.Name, "description": t.Description, "inputSchema": t.InputSchema, "deferLoading": false})
 	}
-	return r.request(2, "thread/start", map[string]any{
+	params := map[string]any{
 		"model": r.s.model, "allowProviderModelFallback": false, "ephemeral": true, "environments": []string{},
 		"approvalPolicy": "never", "sandbox": "read-only", "dynamicTools": specs,
 		"baseInstructions":      "Follow the supplied MindFS role instructions. Use only the provided router functions.",
 		"developerInstructions": r.s.instructions,
-	})
+	}
+	r.setServiceTier(params)
+	return r.request(2, "thread/start", params)
+}
+
+// Match the ordinary Codex SDK. An explicit null clears an inherited tier.
+func (r *routerRPC) setServiceTier(params map[string]any) {
+	switch r.s.fastService {
+	case "on":
+		params["serviceTier"] = "fast"
+	case "off":
+		params["serviceTier"] = nil
+	}
 }
 
 func (r *routerRPC) startTurn(ctx context.Context, raw json.RawMessage, content string) error {
@@ -86,6 +98,7 @@ func (r *routerRPC) startTurn(ctx context.Context, raw json.RawMessage, content 
 	}
 	r.thread = open.Thread.ID
 	params := map[string]any{"threadId": r.thread, "input": []any{map[string]string{"type": "text", "text": content}}, "environments": []string{}}
+	r.setServiceTier(params)
 	if r.s.effort != "" {
 		params["effort"] = r.s.effort
 	}

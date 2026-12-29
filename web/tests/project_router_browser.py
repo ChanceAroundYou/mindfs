@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 
 
-def open_workspace(browser, root, width, height, *, headers=False):
+def open_workspace(browser, root, width, height, *, headers=False, ordinary=False):
     page = browser.new_page(locale="zh-CN", viewport={"width": width, "height": height},
                             has_touch=width < 600, is_mobile=width < 600)
     page.set_default_timeout(6500)
@@ -33,8 +33,81 @@ def open_workspace(browser, root, width, height, *, headers=False):
             route.abort()
 
     page.route("**/*", static_only)
-    page.goto(origin + ("?headers" if headers else ""))
+    page.goto(origin + ("?headers" if headers else "?ordinary" if ordinary else ""))
     return page, errors
+
+
+def verify_ordinary_codex(browser, root, width, height):
+    page, errors = open_workspace(browser, root, width, height, ordinary=True)
+    trigger = page.locator('button[title*="astra"]').first
+    trigger.click()
+    page.get_by_text("思考等级", exact=True).click()
+    page.get_by_text("persistent", exact=True).click()
+    trigger.click()
+    page.get_by_text("Fast 模式", exact=True).click()
+    page.get_by_text("开启", exact=True).click()
+    page.locator("[data-composer-input] [contenteditable]").first.click()
+    page.keyboard.insert_text("继续")
+    page.locator("[data-composer-send]").click()
+    page.wait_for_function("writes.length === 1")
+    assert page.evaluate("writes[0]") == dict(text="继续", mode="chat", agent="codex", model="astra",
+                                              effort="persistent", fast_service="on")
+    assert not errors, errors
+    page.close()
+
+
+def verify_codex_settings(browser, root, width, height):
+    page, errors = open_workspace(browser, root, width, height)
+    page.get_by_role("button", name="项目对话", exact=True).click()
+    trigger = page.locator('fieldset button[aria-expanded]').first
+    fast = page.get_by_text("Fast 模式", exact=True)
+
+    # The first turn is still running. Each setting must survive changing the other.
+    trigger.click()
+    expect(fast.locator("..")).to_contain_text("开启")
+    fast.click()
+    page.get_by_text("关闭", exact=True).click()
+    page.wait_for_function("snapshot.fast_service === 'off'")
+    assert page.evaluate("writes[0]") == dict(root="demo", node="local", token="v1",
+        action="select_agent", agent="codex", model="astra", fast_service="off")
+    assert page.evaluate("snapshot.effort") == "high"
+    trigger.click()
+    page.get_by_text("思考等级", exact=True).click()
+    page.get_by_text("persistent", exact=True).click()
+    page.wait_for_function("snapshot.effort === 'persistent'")
+    assert page.evaluate("snapshot.fast_service") == "off"
+    trigger.click()
+    expect(fast.locator("..")).to_contain_text("关闭")
+    fast.click()
+    page.get_by_text("开启", exact=True).click()
+    page.wait_for_function("snapshot.fast_service === 'on'")
+    assert page.evaluate("snapshot.effort") == "persistent"
+    assert page.evaluate("snapshot.stop_message_id") == "m3"
+    assert page.evaluate("writes.length") == 3
+
+    # A model change is queued. Effort and FAST must travel with that choice.
+    trigger.click()
+    page.get_by_text("模型", exact=True).click()
+    page.get_by_text("Other", exact=True).click()
+    trigger.click()
+    page.get_by_text("思考等级", exact=True).click()
+    expect(page.get_by_text("persistent", exact=True)).to_have_count(0)
+    page.get_by_text("medium", exact=True).click()
+    trigger.click()
+    expect(fast.locator("..")).to_contain_text("开启")
+    fast.click()
+    page.get_by_text("关闭", exact=True).click()
+    assert page.evaluate("writes.length") == 3
+    page.evaluate("""() => {
+        snapshot.stop_message_id = "";
+        snapshot.messages[2].state = "processed";
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    page.wait_for_function("writes.length === 4 && snapshot.model === 'codex other'")
+    assert page.evaluate("writes[3]") == dict(root="demo", node="local", token="v1",
+        action="select_agent", agent="codex", model="other", effort="medium", fast_service="off")
+    assert not errors, errors
+    page.close()
 
 
 def verify_headers(browser, root, width):
@@ -316,5 +389,7 @@ if __name__ == "__main__":
             for width in (320, 390, 1280):
                 verify_headers(browser, root, width)
             for size in [(390, 844), (1280, 800)]:
+                verify_ordinary_codex(browser, root, *size)
+                verify_codex_settings(browser, root, *size)
                 verify(browser, root, *size)
             browser.close()

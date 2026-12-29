@@ -244,6 +244,7 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		Agent:                 config.Agent,
 		Model:                 config.Model,
 		Effort:                config.Effort,
+		FastService:           config.FastService,
 		Prompt:                in.Prompt,
 		DeveloperInstructions: projectRouterInstructions(),
 		PromptHash:            promptHash,

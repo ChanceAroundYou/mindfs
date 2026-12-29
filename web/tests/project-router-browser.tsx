@@ -2,6 +2,7 @@ import type { KanbanTask } from "../src/shared/taskTypes";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "../src/i18n";
 import { ToastContainer } from "../src/components/shell/ToastContainer";
+import { ActionBar } from "../src/components/action/ActionBar";
 import { ProjectWorkspace } from "../src/components/task/ProjectWorkspace";
 import { DefaultListView } from "../src/components/file/DefaultListView";
 import { SessionViewerHeader } from "../src/components/session/SessionViewerHeader";
@@ -25,8 +26,8 @@ Object.assign(window, {
     managed_tasks: [{ task_id: "b", review: { run_id: "run-b", state: "review_not_passed" } }],
     goal: "交付核验", stage: "并行验收", roadmap: "建卡 → 复核 → 验收",
     model: "codex astra", effort: "high", enabled: true, ready: true,
-    agents: [{ name: "codex", default_model_id: "astra", models: [
-      { id: "astra", name: "Astra", supportEffort: true, efforts: ["medium", "high"] },
+    agents: [{ name: "codex", default_model_id: "astra", supports_fast_service: true, default_fast_service: "on", models: [
+      { id: "astra", name: "Astra", supportEffort: true, efforts: ["medium", "high", "persistent"] },
       { id: "other", name: "Other", supportEffort: true, efforts: ["medium", "high"] },
     ] }],
     stop_message_id: "m3",
@@ -49,7 +50,15 @@ const workspace = (
 createRoot(document.getElementById("root")!).render(
   <I18nProvider>
     <ToastContainer />
-    {location.search === "?headers" ? (
+    {location.search === "?ordinary" ? (
+      <div style={{ width: "100%", alignSelf: "end" }}>
+        <ActionBar currentRootId="demo" status="connected"
+          currentSession={{ key: "ordinary", type: "chat", name: "demo", agent: "codex", model: "astra", effort: "high", fast_service: "off" }}
+          onSendMessage={(text, mode, agent, model, _, effort, fast_service) => {
+            (window as any).writes.push({ text, mode, agent, model, effort, fast_service });
+          }} />
+      </div>
+    ) : location.search === "?headers" ? (
       <ProjectNavigation.Provider value={{ projects: [project], node: project.node, choose: () => {}, chat: () => {} }}>
         <MobileSidebarToggleContext.Provider value={{ isMobile: mobile, leftOpen: false, rightOpen: false,
           leftLabel: "left", rightLabel: "right", toggle: () => {} }}>

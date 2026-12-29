@@ -17,7 +17,18 @@ await build({
   plugins: [react(), tailwindcss(), {
     name: "fixture-project-data",
     enforce: "pre",
+    resolveId(source, importer) {
+      if (importer === resolve("src/services/agent/agents.ts") && source === "../net/api") {
+        return "virtual:agent-api";
+      }
+    },
     load(id) {
+      if (id === "virtual:agent-api") return `
+        export const protectedAPIReady = () => true;
+        export const protectedJSON = async () => window.snapshot.agents.map(
+          a => ({ ...a, installed: true, available: true })
+        );
+      `;
       if (id !== service) return;
       return `
         export class WorkspaceAccessError extends Error {}
@@ -49,7 +60,8 @@ await build({
             return "m7";
           }
           if (action.action === "select_agent") {
-            window.snapshot.effort = action.effort;
+            if (action.effort !== undefined) window.snapshot.effort = action.effort;
+            if (action.fast_service !== undefined) window.snapshot.fast_service = action.fast_service;
             window.snapshot.model = [action.agent, action.model].filter(Boolean).join(" ");
           }
         }

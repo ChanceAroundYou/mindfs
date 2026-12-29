@@ -6,7 +6,7 @@ import { protectedAPIReady, protectedJSON } from "../net/api";
 import type { AgentCommandInfo, AgentLastConfigSelection, AgentModeInfo, AgentModelInfo, AgentStatus, ShellStatus } from "../../shared/agentTypes";
 export type { AgentCommandInfo, AgentLastConfigSelection, AgentModeInfo, AgentModelInfo, AgentStatus, ShellStatus } from "../../shared/agentTypes";
 
-const VALID_EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
+const VALID_EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"] as const;
 function normalizeEfforts(input: unknown): string[] | undefined {
   if (!Array.isArray(input)) {
     return undefined;

@@ -360,6 +360,7 @@ type RouterAgentRequest struct {
 	Agent                 string
 	Model                 string
 	Effort                string
+	FastService           string
 	Prompt                string // brief JSON
 	DeveloperInstructions string
 	PromptHash            string

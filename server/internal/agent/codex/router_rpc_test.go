@@ -255,3 +255,40 @@ func TestRouterBlankFinalRPC(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectCodexTurnSettings(t *testing.T) {
+	for _, choice := range []struct {
+		fast string
+		want any
+	}{{"on", "fast"}, {"off", nil}, {"", nil}} {
+		s := routerSession{model: "astra", effort: "persistent", fastService: choice.fast, tools: routerWireTestSpecs()}
+		var out bytes.Buffer
+		if err := s.exchange(t.Context(), strings.NewReader(readyRouter+doneRouter), &out, "brief"); err != nil {
+			t.Fatal(err)
+		}
+		dec := json.NewDecoder(&out)
+		seen := 0
+		for dec.More() {
+			var frame struct {
+				Method string
+				Params map[string]any
+			}
+			if err := dec.Decode(&frame); err != nil {
+				t.Fatal(err)
+			}
+			if frame.Method != "thread/start" && frame.Method != "turn/start" {
+				continue
+			}
+			seen++
+			if got, ok := frame.Params["serviceTier"]; ok != (choice.fast != "") || got != choice.want {
+				t.Fatalf("%s fast=%q tier=%v present=%v", frame.Method, choice.fast, got, ok)
+			}
+			if frame.Method == "turn/start" && frame.Params["effort"] != "persistent" {
+				t.Fatalf("effort=%v", frame.Params["effort"])
+			}
+		}
+		if seen != 2 {
+			t.Fatalf("saw %d start requests", seen)
+		}
+	}
+}

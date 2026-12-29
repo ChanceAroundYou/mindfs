@@ -12,6 +12,8 @@ export type SessionInfo = {
     options: import("../../shared/agentTypes").AgentStatus[];
     select: (agent: string, model?: string) => void;
     selectEffort: (effort?: string) => void;
+    fastService?: "on" | "off";
+    selectFastService: (fast?: "" | "on" | "off") => void;
     disabled: boolean;
     queued?: { label: string; cancel: () => void };
   };
