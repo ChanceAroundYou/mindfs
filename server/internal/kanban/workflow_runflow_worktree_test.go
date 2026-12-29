@@ -25,14 +25,10 @@ func prepareLeaseAttempt(t *testing.T, svc *Service, store *TaskStore, run *Runf
 	if !won {
 		// 唯一 Node 模型：再次执行就地重排（复位状态、推进代数），不另开行。
 		// 行 id 沿用第一次 claim 落库的那个（本次传入的 id 不会生效）。
-		existing, err := store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 0)
-		if err != nil {
-			t.Fatalf("RunflowNodeByKey: %v", err)
-		}
-		if _, err := store.db.ExecContext(ctx,
-			`UPDATE runflow_nodes SET status=?, execution_gen=execution_gen+1 WHERE id=?`,
-			RunflowNodePending, existing.ID); err != nil {
-			t.Fatalf("reset node row: %v", err)
+		// Use the real transition to retire the old start time and record
+		// the new generation while the previous workspace lease is held.
+		if changed, err := store.RequeueRunflowNode(ctx, claimed, "workspace lease retry"); err != nil || !changed {
+			t.Fatalf("requeue node: changed=%t err=%v", changed, err)
 		}
 		claimed, err = store.RunflowNodeByKey(ctx, run.ID, node.ID, "", 0)
 		if err != nil {
@@ -200,5 +196,13 @@ func TestConcurrentSharedWritersStaySerialized(t *testing.T) {
 		t.Fatalf("second shared writer: %v", err)
 	case <-time.After(150 * time.Millisecond):
 		// 串行是期望行为：第二个写者在等。
+	}
+	leaseA.Release()
+	select {
+	case <-acquired:
+	case err := <-errc:
+		t.Fatalf("second shared writer after release: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("second shared writer did not acquire the released main tree")
 	}
 }
