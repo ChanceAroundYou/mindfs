@@ -79,6 +79,7 @@ func classifyCacheSample(in cacheSampleInput) cacheSampleStatus {
 // for the same session record, generation, and compaction epoch.
 type cacheSampleRequest struct {
 	probe           *projectionProbe
+	protocol        string
 	economics       foldEconomics
 	token           string
 	owner           *sessionState
@@ -143,6 +144,7 @@ func (s *Server) bindClassifiedSample(token string, owner *sessionState, est int
 	}
 	expected := owner.live.expectCacheRebuild
 	req := &cacheSampleRequest{
+		protocol:        adapterAnthropic,
 		token:           token,
 		owner:           owner,
 		generation:      owner.generation,
@@ -195,7 +197,7 @@ func (s *Server) commitCacheSample(req *cacheSampleRequest, totals usageTotals) 
 		s.markCacheUnobservedLocked(owner, "invalid_usage")
 		return nil
 	}
-	if totals.Seen && totals.cacheFields()&(cacheFieldsRead|cacheFieldsContext) == (cacheFieldsRead|cacheFieldsContext) {
+	if req.trustworthyContext(totals) && totals.cacheFields()&(cacheFieldsRead|cacheFieldsContext) == (cacheFieldsRead|cacheFieldsContext) {
 		owner.live.feedback.observe(req, totals.ContextTokens(), totals.CacheReadInputTokens)
 	} else {
 		owner.live.feedback = foldFeedback{}
@@ -204,14 +206,25 @@ func (s *Server) commitCacheSample(req *cacheSampleRequest, totals usageTotals) 
 	return nil
 }
 
+func (req *cacheSampleRequest) trustworthyContext(t usageTotals) bool {
+	fields := t.cacheFields()
+	return t.Seen && fields&cacheFieldsContext != 0 && (req.protocol != adapterAnthropic || fields == cacheFieldsAll)
+}
+
 func (s *Server) applyCacheSampleLocked(owner *sessionState, req *cacheSampleRequest, totals usageTotals) {
 	if !totals.Seen {
 		s.markCacheUnobservedLocked(owner, totals.MissingReason)
 		return
 	}
 	fields := totals.cacheFields()
-	if fields&cacheFieldsContext != 0 && totals.ContextTokens() > 0 {
+	trustedContext := req.trustworthyContext(totals)
+	if (trustedContext && totals.ContextTokens() > 0) || (req.protocol == adapterAnthropic && fields&cacheFieldsRead != 0 && totals.CacheReadInputTokens > 0) {
 		owner.live.lastUsageAt = time.Now()
+	}
+	if req.protocol == adapterAnthropic && !trustedContext {
+		owner.live.lastCacheContext = 0
+	}
+	if trustedContext && totals.ContextTokens() > 0 {
 		owner.live.lastCacheContext = totals.ContextTokens()
 		owner.live.lastContext = totals.ContextTokens()
 		if req.forwardEst > 0 {

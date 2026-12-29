@@ -250,11 +250,17 @@ func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string, a
 // sessions never use it.
 func (s *Service) UserAgentDeveloperInstructions(sessionKey, rootID, taskID string, agentName ...string) string {
 	parts := []string{replyTips}
-	if preamble := s.RuntimePreambleForSession(sessionKey, rootID, taskID, firstAgentName(agentName)); preamble != "" {
+	name := firstAgentName(agentName)
+	if preamble := s.RuntimePreambleForSession(sessionKey, rootID, taskID, name); preamble != "" {
+		if strings.EqualFold(name, "codex") && taskID == "" && s.workerTurn == "" && s.filesBoundary == nil {
+			preamble += "\n" + codexContextReadAdvice
+		}
 		parts = append(parts, preamble)
 	}
 	return strings.Join(parts, "\n\n")
 }
+
+const codexContextReadAdvice = "Prefer path:line hits and focused reads. Aggregate large results locally, retaining needed text, failures and verification."
 
 // sessionJustCompacted reports whether the most recent exchange carries a
 // compaction notice, i.e. this turn starts from a summarized context. Errors

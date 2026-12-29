@@ -104,6 +104,9 @@ func (s *Server) foldBoundRequest(token string, binding hostBinding, body []byte
 		verdict.forwardTokens = wireEstimate
 		verdict.wireSavedBytes = len(body) - len(forward)
 		ctx.sample = s.bindClassifiedSample(token, owner, verdict.forwardTokens, resultOut.newBlocks > 0, requestCacheTTL(forward, adapter), &auxiliary)
+		if ctx.sample != nil {
+			ctx.sample.protocol = adapter
+		}
 		if ctx.sample != nil && !ctx.sample.auxiliary {
 			ctx.sample.economics = economics
 			if probe != nil {
