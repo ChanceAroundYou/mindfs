@@ -165,7 +165,7 @@ export function useSessionViewerStickinessEffect({
     // 没有任何节流 —— 在「往上翻历史」这条路径上就是连续的主线程阻塞。
     // 合并到一帧一次：滚动体感不变，但 DOM 查询从「每事件」降到「每帧」。
     let stickinessFrame: number | null = null;
-    let lastTouchY: number | null = null;
+    let origin: Touch | undefined;
     const updateStickiness = () => {
       if (stickinessFrame !== null) return;
       stickinessFrame = window.requestAnimationFrame(() => {
@@ -193,24 +193,26 @@ export function useSessionViewerStickinessEffect({
     };
     // 手势只负责「让位」（停跟随），不再碰按钮显隐 —— 单一真相源在 updateStickiness。
     const onWheel = (event: WheelEvent) => {
-      if (event.deltaY < 0) {
+      if (event.deltaY < -Math.abs(event.deltaX)) {
         shouldStickToBottomRef.current = false;
       }
     };
     const onTouchMove = (event: TouchEvent) => {
       // touchmove 向上滚动：y 增大
       const touch = event.touches?.[0];
-      if (!touch) return;
-      if (lastTouchY !== null && touch.clientY > lastTouchY) {
+      if (!touch || !origin) return;
+      if (touch.clientY - origin.clientY > Math.max(4, Math.abs(touch.clientX - origin.clientX))) {
         shouldStickToBottomRef.current = false;
+        origin = touch;
       }
-      lastTouchY = touch.clientY;
     };
     const onTouchStart = (event: TouchEvent) => {
-      lastTouchY = event.touches[0]?.clientY ?? null;
+      origin = event.touches[0];
     };
-    const resetTouch = () => { lastTouchY = null; };
+    const resetTouch = () => { origin = undefined; };
     const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       if (["PageUp", "ArrowUp", "Home"].includes(event.key)) {
         shouldStickToBottomRef.current = false;
       }

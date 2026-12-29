@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 import { alignPanelToBottom } from "./conversationScroll";
+import { findScrollContainer } from "./conversationScroll";
 
 /**
  * 键盘动画 / 面板高度过渡期间连续对齐的帧数。软键盘弹起时 visualViewport 会
@@ -28,25 +29,47 @@ export function useComposerKeyboardReveal(
     const anchor = anchorRef.current;
     if (!composer || !anchor) return;
     const view = typeof window === "undefined" ? null : window.visualViewport;
+    const scroller = findScrollContainer(anchor);
 
     let focused = false;
     let frame: number | null = null;
     let focusTimer: number | null = null;
     let lastHeight = view ? view.height : 0;
+    let canceledByScroll = false;
+    let expectedScrollTop = scroller?.scrollTop ?? 0;
 
     const reveal = () => {
+      if (canceledByScroll) return;
       if (frame !== null) window.cancelAnimationFrame(frame);
+      expectedScrollTop = scroller?.scrollTop ?? 0;
       let remaining = KEYBOARD_REVEAL_FRAMES;
       const step = () => {
         frame = null;
+        if (canceledByScroll) return;
         alignPanelToBottom(anchor);
+        if (scroller) expectedScrollTop = scroller.scrollTop;
         remaining -= 1;
         if (remaining > 0) frame = window.requestAnimationFrame(step);
       };
       frame = window.requestAnimationFrame(step);
     };
+    const cancel = () => {
+      if (!focused) return;
+      canceledByScroll = true;
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = null;
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) cancel();
+    };
+    const onScroll = () => {
+      if (!scroller || !focused) return;
+      if (scroller.scrollTop < expectedScrollTop - 1) cancel();
+      expectedScrollTop = scroller.scrollTop;
+    };
 
     const onFocusIn = () => {
+      if (!focused) canceledByScroll = false;
       focused = true;
       reveal();
     };
@@ -56,7 +79,10 @@ export function useComposerKeyboardReveal(
       focusTimer = window.setTimeout(() => {
         focusTimer = null;
         const active = document.activeElement;
-        focused = !!active && composer.contains(active);
+        if (!active || !composer.contains(active)) {
+          cancel();
+          focused = false;
+        }
       }, 0);
     };
     const onViewportResize = () => {
@@ -70,12 +96,16 @@ export function useComposerKeyboardReveal(
 
     composer.addEventListener("focusin", onFocusIn);
     composer.addEventListener("focusout", onFocusOut);
+    scroller?.addEventListener("scroll", onScroll, { passive: true });
+    scroller?.addEventListener("wheel", onWheel, { passive: true });
     view?.addEventListener("resize", onViewportResize);
     return () => {
       if (frame !== null) window.cancelAnimationFrame(frame);
       if (focusTimer !== null) window.clearTimeout(focusTimer);
       composer.removeEventListener("focusin", onFocusIn);
       composer.removeEventListener("focusout", onFocusOut);
+      scroller?.removeEventListener("scroll", onScroll);
+      scroller?.removeEventListener("wheel", onWheel);
       view?.removeEventListener("resize", onViewportResize);
     };
   }, [anchorRef, composerRef]);

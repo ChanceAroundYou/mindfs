@@ -164,4 +164,12 @@ describe("project chat history", () => {
     const changed = async (before?: number) => ({ ...await read(before), project_id: before ? "other" : "p" });
     await expect(readChatWindow(changed, "p", [rows[0]])).rejects.toThrow("project changed");
   });
+  it("rejects stalled or invalid direct pagination before merging any history", async () => {
+    for (const next_before of [42, 43, -1, 0.5]) {
+      const invalid = async () => ({ ...await read(42), next_before });
+      await expect(readChatWindow(invalid, "p", rows.slice(15), 42)).rejects.toThrow("invalid history cursor");
+    }
+    const changed = async (before?: number) => ({ ...await read(before), project_id: "new" });
+    expect((await readChatWindow(changed, "p", rows.slice(15), 42)).history).toEqual(rows.slice(-30));
+  });
 });

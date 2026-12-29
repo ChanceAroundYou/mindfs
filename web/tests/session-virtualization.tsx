@@ -4,6 +4,7 @@ import { SessionViewer } from '../src/components/session/SessionViewer';
 import { I18nProvider } from '../src/i18n';
 import { sessionService } from '../src/services/session';
 import { runScrollIntentChecks } from './session-scroll-intent-checks';
+import { projectRows } from '../src/components/task/projectChatRows';
 let requests = 0;
 sessionService.getToolCall = async (_root, _session, callId) => {
   requests++;
@@ -47,9 +48,9 @@ for (let i = 0; i < PAGING_TOTAL; i++) {
   }));
 }
 let lastPrepend: { key: string; top: number } | null = null;
-const pagingWindow = (beforeSeq?: number, latest?: number) => {
+const pagingWindow = (beforeSeq?: number, latest?: number, limit = PAGING_PAGE) => {
   const slice = beforeSeq && beforeSeq > 0
-    ? pagingExchanges.filter(e => e.seq < beforeSeq).slice(-PAGING_PAGE)
+    ? pagingExchanges.filter(e => e.seq < beforeSeq).slice(-limit)
     : pagingExchanges.slice(-(latest || PAGING_PAGE));
   if (!slice.length) return null;
   return {
@@ -109,7 +110,7 @@ sessionService.getSessionWindow = async (_root, key, opts) => {
     const el = scrollerEl();
     lastPrependAt = el ? { top: el.scrollTop, client: el.clientHeight, height: el.scrollHeight } : null;
   }
-  const result = pagingWindow(opts?.beforeSeq, opts?.latest) as any;
+  const result = pagingWindow(opts?.beforeSeq, opts?.latest, opts?.limit) as any;
   if (pagingDelayMs > 0) await new Promise(resolve => setTimeout(resolve, pagingDelayMs));
   if (opts?.beforeSeq) {
     // 回包**这一刻**的视口首行：产品若要锚定，参照系必须取自这里，不是请求发出时。
@@ -123,15 +124,20 @@ sessionService.getSessionWindow = async (_root, key, opts) => {
   }
   return result;
 };
+const projectHistory = Array.from({ length: 30 }, (_, i) => projectRows({
+  id: 'm'+i, seq:i+1, body:'Question '+i, answer:'Answer '+i, state:'processed', at:'2026-09-28T00:00:00Z',
+}, [{id:1, name:'Tool '+i, status:'complete'}])).flat();
 function Check() {
   const [session,setSession]=useState<any>({key:'virtual-test',exchanges,exchange_aux});
   const [target,setTarget]=useState(0);
+  const [request,setRequest]=useState<string>();
   const [router,setRouter] = useState<string>();
   const [older,setOlder] = useState(false);
   const [shown,setShown]=useState(true);
   Object.assign(window,{check:{requests:()=>requests,jump:(seq:number)=>setTarget(seq),toggle:()=>setShown(x=>!x),append:()=>setSession((s:any)=>({...s,exchanges:[...s.exchanges,{seq:s.exchanges.length+1,role:'agent',content:'APPENDED '+s.exchanges.length,timestamp:'2026-09-28T00:00:02Z'}]}))}});
   Object.assign((window as any).check, {
     router: (key: string, history = false) => { setRouter(key); setOlder(history); },
+    search: (seq:number, key:string) => {setRequest(key);setTarget(seq);},
     replaceSession: (next: any) => { setTarget(0); setSession(next); },
     paging: () => { setTarget(0); setSession({key:'paging-test', exchanges:[], exchange_aux:{}}); },
     prepends: () => pagingPrepends,
@@ -155,9 +161,10 @@ function Check() {
       {seq:2,line:0,toolcall:{callId:'shell',kind:'execute',status:'complete',title:'Shell',meta:{source:'userShell',command:'echo ready'},content:[{type:'text',text:'SHELL READY'}]}},
     ]}}),
   });
-  return <I18nProvider><div style={{height:'100vh',display:'flex',flexDirection:'column'}}>{shown && <SessionViewer session={router ? {key:router, exchanges: exchanges.slice(older ? 0 : 40)} : session}
+  const history = router === 'project-tools' ? projectHistory.slice(older ? 0 : 60) : exchanges.slice(older ? 0 : 40);
+  return <I18nProvider><div style={{height:'100vh',display:'flex',flexDirection:'column'}}>{shown && <SessionViewer session={router ? {key:router, exchanges: history} : session}
       externalHistory={router ? {readingKey:router, before:null, olderCursor: older ? undefined : "21",
-        loadOlder: async () => setOlder(true)} : undefined} rootId="test" targetSeq={target}/>}</div></I18nProvider>;
+        loadOlder: async () => setOlder(true)} : undefined} rootId="test" targetSeq={target} targetSeqRequestKey={request}/>}</div></I18nProvider>;
 }
 createRoot(document.getElementById('root')!).render(<Check/>);
 
@@ -452,7 +459,12 @@ Object.assign(window, { runVirtualizationChecks: async () => {
   await settle();
   api().jump(0);
   api().toggle();
-  await settle();
+  // The viewer measures virtual rows across frames. Wait for the restored
+  // view to be visible, even under CPU contention.
+  for (let i = 0; i < 50; i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    if (document.querySelector('[data-session-seq="21"]') && !document.querySelector('[data-restoring-reading]')) break;
+  }
   assert(rows() > 0 && rows() < 80, 'Re-entry should remain virtualized');
   assert(document.querySelector('[data-session-seq="21"]'), 'Re-entry should preserve the selected turn');
   document.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="ArrowUp"]')!.click();

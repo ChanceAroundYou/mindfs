@@ -177,6 +177,77 @@ with sync_playwright() as pw:
         }""")
         page.wait_for_function("visibleContent() && marker()[0]==='paging-test:p-219-9' && Math.abs(marker()[1]+29)<3")
         assert page.evaluate("check.prepends()===2")
+        # A tap is not a scroll. Keep restoring through pointer down/up.
+        mount()
+        page.evaluate("check.setPagingDelay(250); check.paging()")
+        page.wait_for_function("check.prepends()===1 && !visibleContent()")
+        page.mouse.click(140, 320)
+        page.wait_for_function("visibleContent() && marker()[0]==='paging-test:p-219-9'")
+        # A deep stale ID must not fetch 29 older windows. A real deep
+        # position must still work, and clicking latest must reach the tail.
+        for seq, row_id in [(1, "deleted"), (4, "p-3-9")]:
+            mount()
+            page.evaluate("""anchor => {
+              localStorage.setItem('mindfs.reading.v1', JSON.stringify([['test::paging-test', anchor]]));
+              check.paging();
+            }""", dict(id=row_id, seq=seq, offset=-29))
+            page.wait_for_function("check.prepends()>0 && visibleContent()")
+            if seq == 1:
+                assert page.evaluate("check.prepends()===1 && gap()<2 && !saved()")
+            else:
+                assert page.evaluate("check.prepends()<=4 && marker()[0]==='paging-test:p-3-9'"), page.evaluate("[check.prepends(),marker()]")
+                button.click()
+                page.wait_for_function("gap()<2 && scrollBox().innerText.includes('Answer 240')")
+        # An idle tab must not delete another reader's newer position on exit.
+        mount()
+        page.evaluate("check.paging()")
+        page.wait_for_function("scrollBox().scrollTop>0 && gap()<2")
+        page.evaluate("""anchor => {
+          localStorage.setItem('mindfs.reading.v1', JSON.stringify([['test::paging-test', anchor]]));
+          check.short();
+        }""", saved)
+        page.wait_for_function("scrollBox().innerText.includes('User question 0')")
+        assert page.evaluate("saved()") == saved
+        # A search request is consumed once, even if the panel remounts.
+        mount()
+        page.evaluate("check.search(21,'first')")
+        page.wait_for_function("document.querySelector('[data-session-seq=\"21\"]') && gap()>500")
+        button.click()
+        page.wait_for_function("gap()<2")
+        page.evaluate("check.toggle()")
+        page.wait_for_function("!document.querySelector('[data-mindfs-session-content-width]')")
+        page.evaluate("check.toggle()")
+        page.wait_for_timeout(600)
+        assert page.evaluate("gap()<2")
+        page.evaluate("check.search(21,'second')")
+        page.wait_for_function("document.querySelector('[data-session-seq=\"21\"]') && gap()>500")
+        # Removing a target while I/O is pending cancels the old request.
+        mount()
+        page.evaluate("localStorage.removeItem('mindfs.reading.v1');check.setPagingDelay(300);check.paging()")
+        page.wait_for_function("scrollBox().scrollTop>0 && gap()<2")
+        page.evaluate("check.search(220,'cancel')")
+        page.wait_for_function("check.prepends()===1")
+        page.evaluate("check.jump(0)")
+        page.wait_for_timeout(800)
+        assert page.evaluate("check.prepends()===1 && gap()<2")
+        page.evaluate("scrollBox().firstElementChild.style.paddingBottom='450px'")
+        page.wait_for_timeout(250)
+        assert page.evaluate("gap()<2"), "cancelled search broke following"
+        # Router tool rows have no exchange seq of their own.
+        page.evaluate("check.router('project-tools',true)")
+        page.wait_for_function("scrollBox().innerText.includes('Question 0')")
+        page.evaluate("""() => {
+          window.toolTop = () => document.querySelector('[data-reading-index="7"]').firstElementChild.getBoundingClientRect().top-scrollBox().getBoundingClientRect().top;
+          scrollBox().dispatchEvent(new WheelEvent('wheel', {deltaY:-100}));
+          scrollBox().scrollTop += toolTop()+4;
+        }""")
+        page.wait_for_function("Math.abs(toolTop()+4)<2")
+        page.evaluate("check.router('project-b')")
+        page.wait_for_function("!scrollBox().innerText.includes('Question 0')")
+        tool = page.evaluate("new Map(JSON.parse(localStorage.getItem('mindfs.reading.v1'))).get('project-tools')")
+        assert tool and tool["seq"] == 6 and tool["id"] == "project-m2-1", tool
+        page.evaluate("check.router('project-tools')")
+        page.wait_for_function("visibleContent() && scrollBox().innerText.includes('Question 0') && Math.abs(toolTop()+4)<2")
         page.close()
         print(width, "passed")
     browser.close()

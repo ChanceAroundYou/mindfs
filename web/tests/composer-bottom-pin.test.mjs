@@ -67,6 +67,12 @@ test("软键盘弹起时把输入区与下方胶囊一起滚进可视区", () =>
   assert.match(hook, /window\.visualViewport/);
   assert.match(hook, /const shrank = height < lastHeight;/);
   assert.match(hook, /if \(focused && shrank\) reveal\(\);/);
+  // 用户在键盘动画中真实上翻时立即停掉剩余帧；后续 viewport resize 不重启。
+  assert.match(hook, /scroller\?\.addEventListener\("scroll", onScroll/);
+  assert.match(hook, /canceledByScroll = true;/);
+  assert.match(hook, /if \(canceledByScroll\) return;/);
+  assert.match(hook, /scroller\.scrollTop < expectedScrollTop - 1/);
+  assert.match(hook, /if \(!focused\) canceledByScroll = false;/);
   // 目标是面板容器底部（输入框 + 执行详情/监管记录 + 收尾区），不是只看编辑器。
   assert.match(hook, /alignPanelToBottom\(anchor\)/);
   // 键盘动画期间多帧对齐；面板高度稳定后 alignPanelToBottom 是幂等的。
@@ -78,6 +84,9 @@ test("软键盘弹起时把输入区与下方胶囊一起滚进可视区", () =>
   assert.match(view, /useComposerKeyboardReveal\(composerRef, scrollAnchorRef\);/);
   assert.match(hook, /view\?\.removeEventListener\("resize", onViewportResize\)/);
   assert.match(hook, /composer\.removeEventListener\("focusin", onFocusIn\)/);
+  assert.match(hook, /scroller\?\.removeEventListener\("scroll", onScroll\)/);
+  assert.match(hook, /if \(frame !== null\) window\.cancelAnimationFrame\(frame\)/);
+  assert.match(hook, /if \(focusTimer !== null\) window\.clearTimeout\(focusTimer\)/);
 });
 
 test("对话面板固定高度 + 居中：打开第一帧就是最终尺寸，不再贴底向上长", () => {

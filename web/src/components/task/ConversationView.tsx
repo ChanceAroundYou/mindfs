@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type React from "react";
 import { useI18n } from "../../i18n/index";
 import type { Locale } from "../../i18n/types";
@@ -166,7 +166,7 @@ export function ConversationView({
   // 手机软键盘只压 visualViewport：焦点进入输入区或键盘弹起时把面板底部
   // （输入框 + 执行详情/监管记录胶囊）一起滚进可视区，避免被键盘盖住。
   useComposerKeyboardReveal(composerRef, scrollAnchorRef);
-  const initialScrollKeyRef = useRef("");
+  const firstSeq = transcript.transcript && turns.length ? turns[0]?.seq ?? 0 : null;
   // 用户上翻后才出现的「回到底部」：显隐与收敛复用会话时间线那一份。
   const { visible: jumpVisible, jumpToLatest } = useConversationJumpToLatest(scrollAnchorRef, taskId);
 
@@ -191,26 +191,21 @@ export function ConversationView({
   // 只在「这个任务的内容第一次到齐」时滚一次：以首条转录 seq 作为这一轮的身份，
   // 任务切换或首拉完成会换 key；之后的新留言/流式回复不抢滚动位置（用户可能正在
   // 上翻历史）。布局稳定前重复对齐几帧；一旦发现用户已经上翻，立即让位。
-  useEffect(() => {
-    if (!transcript.transcript || turns.length === 0) return;
-    const scrollKey = `${taskId}:${turns[0]?.seq ?? 0}`;
-    if (initialScrollKeyRef.current === scrollKey) return;
-    initialScrollKeyRef.current = scrollKey;
+  useLayoutEffect(() => {
+    if (firstSeq === null) return;
     const anchor = scrollAnchorRef.current;
     if (!anchor) return;
-    let stopped = false;
+    let handle = 0;
     let frame = 0;
     let stable = 0;
     let lastHeight = -1;
     let lastApplied = -1;
     const step = () => {
-      if (stopped) return;
       frame += 1;
       const scroller = findScrollableAncestor(anchor);
       if (scroller) {
         // 用户自己滚动了（位置不是上一次自己写下的值）：立即让位。
         if (lastApplied >= 0 && Math.abs(scroller.scrollTop - lastApplied) > 2) {
-          stopped = true;
           return;
         }
         alignPanelToBottom(anchor);
@@ -218,10 +213,11 @@ export function ConversationView({
         stable = scroller.scrollHeight === lastHeight ? stable + 1 : 0;
         lastHeight = scroller.scrollHeight;
       }
-      if (frame < 24 && stable < 3) window.requestAnimationFrame(step);
+      if (frame < 24 && stable < 3) handle = window.requestAnimationFrame(step);
     };
-    window.requestAnimationFrame(step);
-  }, [taskId, transcript.transcript, turns]);
+    step();
+    return () => window.cancelAnimationFrame(handle);
+  }, [nodeId, rootId, taskId, firstSeq]);
 
   const handleAgentSwitch = (nextAgent: string, nextModel?: string) => {
     setTurn((prev) => switchTaskAgent(prev, nextAgent, nextModel, agents));

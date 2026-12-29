@@ -4,8 +4,9 @@ import type { TimelineItem } from "../../hooks/useSessionStream";
 import type { SessionViewerProps } from "./sessionViewerTypes";
 import type { TimelineNavigation } from "./useSessionTimelineVirtualizer";
 import type { useSessionWindowApply } from "./useSessionWindowApply";
-import { adjustment, capture, readAnchor, rowElement, saveAnchor, seqOf, type Anchor } from "./readingAnchor";
-import { distanceFromBottom } from "../common/scrollToBottom";
+import { adjustment, capture, locateReadingAnchor, readAnchor, rowElement, saveAnchor, seqOf, type Anchor } from "./readingAnchor";
+import { probeReadingAnchor, readingLimit } from "./readingWindow";
+import { distanceFromBottom, STICK_REARM_PX } from "../common/scrollToBottom";
 import { useReportError } from "../../hooks/useReportError";
 import { useI18n } from "../../i18n";
 
@@ -26,13 +27,12 @@ type Context = Pick<SessionViewerProps, "rootId" | "targetSeq" | "targetSeqReque
 };
 
 type Goal = { kind: "restore"; anchor: Anchor } | { kind: "turn"; anchor: Anchor } | { kind: "search"; seq: number };
+const consumedSearches = new Set<string>();
 const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 
 function locate(rows: TimelineItem[], goal: Goal) {
   if (goal.kind === "search") return rows.findIndex(item => seqOf(item) === goal.seq);
-  let index = rows.findIndex(item => item.id === goal.anchor.id);
-  // A sequence can contain several rows; only the saved ID identifies the row.
-  if (index < 0 && goal.kind === "turn" && goal.anchor.seq) index = rows.findIndex(item => seqOf(item) === goal.anchor.seq);
+  let index = goal.kind === "restore" ? locateReadingAnchor(rows, goal.anchor) : rows.findIndex(item => item.id === goal.anchor.id);
   if (goal.kind === "turn") {
     while (index >= 0 && rows[index].type !== "user_text") index--;
   }
@@ -48,21 +48,41 @@ export function useTargetSeqScroll(ctx: Context) {
   useLayoutEffect(() => { current.current = ctx; });
   const generation = useRef(0);
   const preserveSaved = useRef(false);
+  const activeGoal = useRef<Goal["kind"] | null>(null);
+  const baseline = useRef<Anchor | undefined>(undefined);
+  const conflicted = useRef(false);
+  const writeAnchor = (value?: Anchor) => {
+    if (conflicted.current) return;
+    if (JSON.stringify(readAnchor(identity)) !== JSON.stringify(baseline.current)) {
+      conflicted.current = true;
+      return;
+    }
+    saveAnchor(identity, value);
+    baseline.current = value;
+  };
   const restoreVisibility = useRef<(() => void) | null>(null);
   const report = useReportError();
   const { t } = useI18n();
-  const cancelTargetSeqScroll = () => {
+  const cancelNavigation = () => {
     generation.current++;
     restoreVisibility.current?.();
     restoreVisibility.current = null;
     preserveSaved.current = false;
     navigating.current = false;
+    activeGoal.current = null;
   };
 
-  async function navigate(goal: Goal) {
+  const cancelTargetSeqScroll = () => {
+    baseline.current = readAnchor(identity);
+    conflicted.current = false;
+    cancelNavigation();
+  };
+
+  async function navigate(goal: Goal, searchKey?: string) {
     const el = activeScrollRef.current;
     if (!el) return;
     const token = ++generation.current;
+    activeGoal.current = goal.kind;
     const valid = () => generation.current === token && el.isConnected;
     restoreVisibility.current?.();
     restoreVisibility.current = null;
@@ -82,7 +102,7 @@ export function useTargetSeqScroll(ctx: Context) {
     navigating.current = true;
     shouldStickToBottomRef.current = false;
     const followLatest = (clear = true) => {
-      if (clear) saveAnchor(identity);
+      if (clear) writeAnchor();
       else preserveSaved.current = true;
       shouldStickToBottomRef.current = true;
       el.scrollTop = el.scrollHeight;
@@ -92,6 +112,13 @@ export function useTargetSeqScroll(ctx: Context) {
       // Wait for the initial tail and for React to commit each page before
       // reading its cursor. A gesture invalidates the token even during I/O.
       await bounded(frame());
+      if (!valid()) return;
+      if (searchKey) {
+        consumedSearches.add(searchKey);
+        if (consumedSearches.size > 500) consumedSearches.delete(consumedSearches.values().next().value!);
+        targetSeqScrollKeyRef.current = searchKey;
+      }
+      let probed = false;
       let previousCursor = "";
       let waitingForTail = true;
       while (valid()) {
@@ -114,11 +141,22 @@ export function useTargetSeqScroll(ctx: Context) {
             followLatest();
             return;
           }
+          if (goal.kind === "restore" && !externalHistory && !probed && ctx.sessionKey && windowMeta.minSeq - seq > 32) {
+            probed = true;
+            const result = await bounded(probeReadingAnchor(ctx.rootId || "", ctx.sessionKey, ctx.sessionNodeId, goal.anchor));
+            if (!valid()) return;
+            if (result === "missing") { followLatest(); return; }
+            if (result === "retry") { followLatest(false); return; }
+          }
           const older = externalHistory ? externalHistory.olderCursor :
             windowMeta.hasMore && windowMeta.minSeq > 0 ? String(windowMeta.minSeq) : "";
           const needEarlier = goal.kind === "turn" ||
             (externalHistory ? seq < Number(older) * 2 : seq < windowMeta.minSeq);
           if (older && needEarlier) {
+            if (externalHistory && (!Number.isFinite(Number(older)) || (previousCursor && Number(older) > Number(previousCursor)))) {
+              if (goal.kind === "restore") followLatest(false); else missed();
+              return;
+            }
             if (older === previousCursor || (externalHistory && !externalHistory.loadOlder)) {
               await bounded(frame());
               continue;
@@ -126,16 +164,18 @@ export function useTargetSeqScroll(ctx: Context) {
             if (previousCursor) progress();
             previousCursor = older;
             if (externalHistory) {
-              await bounded(externalHistory.loadOlder!());
+              const loaded = await bounded(externalHistory.loadOlder!());
               if (!valid()) return;
+              if (loaded === false) { if (goal.kind === "restore") followLatest(false); else missed(); return; }
             } else if (ctx.sessionKey) {
               // Do not paint each intermediate page while walking back to
               // a deep anchor. Commit the continuous batch in a single render.
               const pages = [];
               let beforeSeq = windowMeta.minSeq;
+              let previous: SessionWindowMeta | undefined;
               while (valid()) {
                 const page = await bounded(getSessionWindow(ctx.rootId || "", ctx.sessionKey, {
-                  beforeSeq, limit: SESSION_WINDOW_SIZE, nodeId: ctx.sessionNodeId,
+                  beforeSeq, limit: goal.kind === "turn" ? SESSION_WINDOW_SIZE : readingLimit(beforeSeq, seq, previous), nodeId: ctx.sessionNodeId,
                 }));
                 if (!valid()) return;
                 if (!page || !page.meta.minSeq || page.meta.minSeq >= beforeSeq) {
@@ -143,6 +183,7 @@ export function useTargetSeqScroll(ctx: Context) {
                   return;
                 }
                 pages.push(page);
+                previous = page.meta;
                 progress();
                 beforeSeq = page.meta.minSeq;
                 if (!page.meta.hasMore || (goal.kind === "turn"
@@ -205,6 +246,7 @@ export function useTargetSeqScroll(ctx: Context) {
         restoreVisibility.current?.();
         restoreVisibility.current = null;
         navigating.current = false;
+        activeGoal.current = null;
         el.dispatchEvent(new Event("scroll"));
       }
     }
@@ -214,6 +256,8 @@ export function useTargetSeqScroll(ctx: Context) {
     const el = activeScrollRef.current;
     if (!identity || !el || !visible) return;
     const saved = readAnchor(identity);
+    baseline.current = saved;
+    conflicted.current = false;
     shouldStickToBottomRef.current = !saved;
     if (saved) void navigate({ kind: "restore", anchor: saved });
     let last: Anchor | undefined;
@@ -224,43 +268,90 @@ export function useTargetSeqScroll(ctx: Context) {
       // even a small intentional scroll pauses following until the user returns.
       if (shouldStickToBottomRef.current || distanceFromBottom(el) <= el.clientHeight / 2) {
         last = undefined;
-        saveAnchor(identity);
+        writeAnchor();
       } else {
         last = capture(el, current.current.timeline) || last;
-        if (last) saveAnchor(identity, last);
+        if (last) writeAnchor(last);
       }
     };
     const schedule = () => {
       clearTimeout(timer);
       timer = window.setTimeout(remember, 180);
     };
-    const events = ["wheel", "touchstart", "pointerdown", "keydown"];
-    for (const event of events) el.addEventListener(event, cancelTargetSeqScroll, { passive: true });
+    // A wheel burst is one gesture. Don't parse every saved session for
+    // each high-frequency trackpad event.
+    let lastWheel = -Infinity;
+    const wheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      if (navigating.current || conflicted.current || event.timeStamp - lastWheel > 150) cancelTargetSeqScroll();
+      lastWheel = event.timeStamp;
+    };
+    let touch: { x: number; y: number } | undefined;
+    const touchStart = (event: TouchEvent) => {
+      const point = event.touches[0];
+      touch = point ? { x: point.clientX, y: point.clientY } : undefined;
+    };
+    const touchMove = (event: TouchEvent) => {
+      const point = event.touches[0];
+      if (!touch || !point) return;
+      const dx = point.clientX - touch.x, dy = point.clientY - touch.y;
+      if (Math.abs(dy) > Math.max(4, Math.abs(dx))) { touch = undefined; cancelTargetSeqScroll(); }
+    };
+    const pointerDown = (event: PointerEvent) => {
+      // The scrollbar sits outside the element's client box.
+      const rect = el.getBoundingClientRect();
+      if (event.pointerType === "mouse" && event.clientX >= rect.left + el.clientLeft + el.clientWidth) cancelTargetSeqScroll();
+    };
+    const keyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) cancelTargetSeqScroll();
+    };
+    el.addEventListener("wheel", wheel, { passive: true });
+    el.addEventListener("touchstart", touchStart, { passive: true });
+    el.addEventListener("touchmove", touchMove, { passive: true });
+    el.addEventListener("pointerdown", pointerDown, { passive: true });
+    el.addEventListener("keydown", keyDown);
     el.addEventListener("scroll", schedule);
     window.addEventListener("pagehide", remember);
     return () => {
       clearTimeout(timer);
       remember();
-      cancelTargetSeqScroll();
+      cancelNavigation();
       el.removeEventListener("scroll", schedule);
       window.removeEventListener("pagehide", remember);
-      for (const event of events) el.removeEventListener(event, cancelTargetSeqScroll);
+      el.removeEventListener("wheel", wheel);
+      el.removeEventListener("touchstart", touchStart);
+      el.removeEventListener("touchmove", touchMove);
+      el.removeEventListener("pointerdown", pointerDown);
+      el.removeEventListener("keydown", keyDown);
     };
   }, [identity, visible]);
 
   useLayoutEffect(() => {
     const { targetSeq, targetSeqRequestKey, sessionKey } = ctx;
-    if (!targetSeq) { targetSeqScrollKeyRef.current = ""; return; }
+    if (!targetSeq) return;
     if (!visible || !sessionKey) return;
-    targetSeqScrollKeyRef.current = `${sessionKey}:${targetSeq}:${targetSeqRequestKey}`;
-    void navigate({ kind: "search", seq: targetSeq });
+    const key = targetSeqRequestKey ? JSON.stringify([identity, targetSeqRequestKey, targetSeq]) : undefined;
+    if (key && consumedSearches.has(key)) return;
+    cancelTargetSeqScroll();
+    void navigate({ kind: "search", seq: targetSeq }, key);
+    return () => {
+      if (activeGoal.current !== "search") return;
+      cancelNavigation();
+      const el = activeScrollRef.current;
+      if (el) shouldStickToBottomRef.current = distanceFromBottom(el) <= STICK_REARM_PX;
+    };
   }, [identity, ctx.targetSeq, ctx.targetSeqRequestKey, visible]);
 
   const jumpToCurrentTurn = () => {
     const el = activeScrollRef.current;
     if (!el) return;
     const anchor = capture(el, ctx.timeline);
-    if (anchor) void navigate({ kind: "turn", anchor });
+    if (anchor) {
+      cancelTargetSeqScroll();
+      void navigate({ kind: "turn", anchor });
+    }
   };
   return { cancelTargetSeqScroll, jumpToCurrentTurn };
 }

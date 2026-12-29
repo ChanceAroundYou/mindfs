@@ -62,10 +62,16 @@ export async function readChatWindow(
   read: (before?: number) => Promise<Workspace>, project: string | undefined, loaded: Exchange[], before?: number, stoppedId?: string,
 ) {
   let view = await read(before);
-  if (before && view.project_id !== project) view = await read();
+  if (before && view.project_id !== project) {
+    view = await read();
+    before = undefined;
+  }
   const prior = view.project_id === project ? loaded : [];
   const incoming = pageMessages(view);
   let cursor = pageCursor(view);
+  if (before && (!Number.isSafeInteger(cursor) || cursor < 0 || cursor >= before)) {
+    throw new Error("invalid history cursor");
+  }
   // A reconnect may span several pages. Revisit the oldest unanswered
   // exchange too, since its answer updates the original row in place.
   const target = prior.find(m => m.id === stoppedId || awaitingReply(m)) ?? prior[prior.length - 1];
@@ -123,7 +129,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
           return fetchWorkspace(root, node, cursor);
         }, project.current, loaded.current, before, stoppedId);
         const next = result.view;
-        if (seq !== sequence.current) return;
+        if (seq !== sequence.current) return false;
         setDenied(undefined);
         const changed = next.project_id !== project.current;
         if (changed) {
@@ -149,10 +155,12 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
         }
         if (result.nextBefore !== undefined) setNextBefore(result.nextBefore);
         setError((e) => (e === "load" ? null : e));
+        return !before || !changed;
       } catch (cause) {
-        if (seq !== sequence.current) return;
+        if (seq !== sequence.current) return false;
         setDenied(cause instanceof WorkspaceAccessError ? cause.reason : undefined);
         setError("load");
+        return false;
       } finally {
         if (reading.current === seq) reading.current = 0;
       }

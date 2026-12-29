@@ -4,6 +4,11 @@ export type Anchor = {
   id: string;
   seq: number;
   offset: number;
+  /** Stable turn identity lets transient tool rows survive regrouping. */
+  turnKey?: string;
+  /** Persisted user row that owns a transient Router project tool. */
+  motherId?: string;
+  toolCallId?: string;
   block?: number;
   blockOffset?: number;
 };
@@ -66,7 +71,31 @@ export function capture(el: HTMLElement, timeline: TimelineItem[]): Anchor | und
   if (!hit) return;
   const item = timeline[hit.index];
   if (!item) return;
-  const anchor: Anchor = { id: item.id, seq: seqOf(item), offset: hit.offset };
+  let address = item;
+  const toolKind = item.type === "tool" ? String(item.toolCall.kind || "").toLowerCase()
+    : item.type === "tool_group" ? String(item.kind || "").toLowerCase() : "";
+  const isProjectTool = toolKind === "project";
+  if (isProjectTool) {
+    // Router project rows carry no turnMeta. Their owner is the nearest user
+    // message before any assistant response, bounded by the previous user.
+    for (let i = hit.index - 1; i >= 0; i--) {
+      const row = timeline[i];
+      if (row.type === "assistant_text") break;
+      if (row.type === "user_text") {
+        if (seqOf(row) > 0) address = row;
+        break;
+      }
+    }
+  }
+  const anchor: Anchor = {
+    id: item.id,
+    seq: seqOf(address),
+    offset: hit.offset,
+    turnKey: item.turnMeta?.turnKey,
+    ...(address !== item ? { motherId: address.id } : {}),
+    toolCallId: item.type === "tool" ? item.toolCall.callId :
+      item.type === "tool_group" ? item.toolCalls[0]?.callId : undefined,
+  };
   if (hit.offset < 0 && (item.type === "assistant_text" || item.type === "user_text")) {
     const top = el.getBoundingClientRect().top;
     const nodes = hit.row.querySelectorAll(blocks);
@@ -79,6 +108,34 @@ export function capture(el: HTMLElement, timeline: TimelineItem[]): Anchor | und
     }
   }
   return anchor;
+}
+
+/** Locate a saved reading position without treating a shared sequence as row identity. */
+export function locateReadingAnchor(rows: TimelineItem[], anchor: Anchor): number {
+  const exact = rows.findIndex(item => item.id === anchor.id &&
+    (!anchor.turnKey || item.turnMeta?.turnKey === anchor.turnKey));
+  if (exact >= 0) return exact;
+  if (anchor.motherId) {
+    const mother = rows.findIndex(item => item.type === "user_text" && item.id === anchor.motherId);
+    if (mother >= 0 && anchor.toolCallId) {
+      for (let i = mother + 1; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.type === "user_text" || row.type === "assistant_text") break;
+        if (row.type === "tool" && row.toolCall.callId === anchor.toolCallId) return i;
+        if (row.type === "tool_group" && row.toolCalls.some(call => call.callId === anchor.toolCallId)) return i;
+      }
+    }
+    return mother;
+  }
+  if (!anchor.turnKey || !anchor.toolCallId) return -1;
+  // Same-turn fallback is valid only when an identifiable tool call from the
+  // saved row still exists inside the newly grouped row.
+  return rows.findIndex(item => {
+    if (item.turnMeta?.turnKey !== anchor.turnKey) return false;
+    if (item.type === "tool") return item.toolCall.callId === anchor.toolCallId;
+    if (item.type === "tool_group") return item.toolCalls.some(call => call.callId === anchor.toolCallId);
+    return false;
+  });
 }
 
 export function adjustment(el: HTMLElement, row: HTMLElement, anchor: Anchor) {

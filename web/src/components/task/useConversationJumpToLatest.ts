@@ -45,6 +45,9 @@ export function useConversationJumpToLatest(
     const update = () => setVisible(distanceFromBottom(scroller) > JUMP_VISIBLE_PX);
     // 收敛期间用户自己上手 → 立刻让位，不和手势抢位置（会话侧的同一约定）。
     const cancelScroll = () => cancelRef.current?.();
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType === "mouse" && event.clientX >= scroller.getBoundingClientRect().left + scroller.clientLeft + scroller.clientWidth) cancelScroll();
+    };
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY < 0) cancelScroll();
     };
@@ -59,6 +62,7 @@ export function useConversationJumpToLatest(
     resizeObserver.observe(anchor.parentElement ?? scroller);
     resizeObserver.observe(scroller);
     scroller.addEventListener("wheel", onWheel, { passive: true });
+    scroller.addEventListener("pointerdown", onPointerDown, { passive: true });
     scroller.addEventListener("touchmove", cancelScroll, { passive: true });
     scroller.addEventListener("keydown", onKeyDown);
     // 内容可能在首屏之后才撑开（异步执行详情），每帧读一次位置直到稳定。
@@ -70,6 +74,7 @@ export function useConversationJumpToLatest(
       scroller.removeEventListener("scroll", update);
       resizeObserver.disconnect();
       scroller.removeEventListener("wheel", onWheel);
+      scroller.removeEventListener("pointerdown", onPointerDown);
       scroller.removeEventListener("touchmove", cancelScroll);
       scroller.removeEventListener("keydown", onKeyDown);
     };
