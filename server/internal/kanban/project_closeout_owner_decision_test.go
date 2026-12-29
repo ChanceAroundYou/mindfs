@@ -305,7 +305,7 @@ func TestProjectOwnerDecisionEvidencePages(t *testing.T) {
 	tieredGitCommit(t, f.store.root.RootPath, "helper.go", "package labels\n//"+strings.Repeat("逐页核实", 2000)+"\n")
 	var pages ownerEvidencePages
 	read := func(offset int) (map[string]any, error) {
-		b, err := pages.inspect(t.Context(), f.svc, f.store, f.tasks["task-a"], f.runID, offset)
+		b, err := pages.inspect(t.Context(), f.svc, f.store, f.tasks["task-a"], f.runID, offset, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -339,6 +339,12 @@ func TestProjectOwnerDecisionEvidencePages(t *testing.T) {
 	}
 	if !strings.Contains(full, strings.Repeat("逐页核实", 2000)) || !strings.Contains(full, "new requirement") {
 		t.Fatal("incomplete diff")
+	}
+	large, err := pages.inspect(t.Context(), f.svc, f.store, f.tasks["task-a"], f.runID, 0, 48000)
+	must(t, err, "large page")
+	var largePage map[string]any
+	if err = json.Unmarshal([]byte(large), &largePage); err != nil || largePage["snapshot"] == nil || largePage["next_offset"] != nil {
+		t.Fatalf("bounded large page did not finish snapshot: %v %s", err, large)
 	}
 }
 

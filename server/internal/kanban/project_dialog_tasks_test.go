@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +125,37 @@ func TestProjectObservation(t *testing.T) {
 	if _, err := f.store.SetTaskArchived(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
+	for i := 0; i < 7; i++ {
+		cardID := fmt.Sprintf("task_batch_%02d", i)
+		if _, err := f.store.CreateTask(ctx, Task{ID: cardID, TaskNumber: 300 + i, RootID: f.rootID, Status: StatusPending, Name: "batch"}, TaskEvent{ID: "event-" + cardID, TaskID: cardID, Type: "created", CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if i < 4 {
+			run := &Runflow{ID: fmt.Sprintf("run_batch_%02d", i), TaskID: cardID, Revision: 1, Graph: wfDef(wfNode("build", NodeKindAgent))}
+			if err := f.store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			statuses := []RunflowNode{{ID: fmt.Sprintf("node_batch_%02d", i), RunID: run.ID, NodeID: "build", Status: RunflowNodeRunning}}
+			if i == 1 {
+				statuses[0].Status, statuses[0].PendingReason = RunflowNodePending, RunflowNodePendingReasonAwaitingAnswer
+			}
+			if i == 2 {
+				statuses[0].Status = RunflowNodeSuccess
+			}
+			if i == 3 {
+				statuses[0].Status = RunflowNodeFail
+				statuses = append(statuses, RunflowNode{ID: "node_batch_03_pending", RunID: run.ID, NodeID: "next", Status: RunflowNodePending})
+			}
+			for _, node := range statuses {
+				if err := f.store.UpsertRunflowNode(ctx, node); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if _, err := f.store.SetTaskArchived(ctx, cardID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := f.svc.PendingAskStoreForRoot(f.rootID); err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +188,28 @@ func TestProjectObservation(t *testing.T) {
 		}
 		if got := call("project_tasks", `{"task":"foreign-card"}`); !strings.Contains(got, "not_found") {
 			t.Fatal(got)
+		}
+		batch := call("project_tasks", `{"archived":true,"progress":true}`)
+		if strings.Count(batch, `"progress":`) != 8 || !strings.Contains(batch, `"running"`) || !strings.Contains(batch, `"waiting"`) || !strings.Contains(batch, `"task_finished"`) || !strings.Contains(batch, `"blocked"`) || !strings.Contains(batch, `"no_current_run"`) || !strings.Contains(batch, `"no_record"`) {
+			t.Fatalf("missing explicit lightweight progress states: %s", batch)
+		}
+		if _, err := f.store.CreateTask(ctx, Task{ID: "task_success_pending", TaskNumber: 400, RootID: f.rootID, Status: StatusPending, Name: "success pending"}, TaskEvent{ID: "event-success-pending", TaskID: "task_success_pending", Type: "created", CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		run := &Runflow{ID: "run_success_pending", TaskID: "task_success_pending", Revision: 1, Graph: wfDef(wfNode("build", NodeKindAgent))}
+		if err := f.store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.UpsertRunflowNode(ctx, RunflowNode{ID: "node-success-pending", RunID: run.ID, NodeID: "build", Status: RunflowNodeSuccess}); err != nil {
+			t.Fatal(err)
+		}
+		card, err := f.store.GetTask(ctx, "task_success_pending")
+		if err != nil {
+			t.Fatal(err)
+		}
+		progress := projectTaskExecutionSummaries(ctx, f.store, []Task{card})[card.ID]
+		if progress["execution_state"] != "success_pending_acceptance" || progress["next_step"] != "verify delivery and acceptance evidence" {
+			t.Fatalf("success awaiting owner verification misclassified: %#v", progress)
 		}
 		if got := call("router_validate_runflow", `{"graph":{"nodes":[{"id":"notice","kind":"notify","params":{"message":"ok"}}]}}`); !strings.Contains(got, `"valid":true`) || !strings.Contains(got, `"started":false`) {
 			t.Fatal(got)

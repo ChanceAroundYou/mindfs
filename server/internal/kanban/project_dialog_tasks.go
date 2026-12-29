@@ -125,11 +125,12 @@ func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectD
 
 func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 	return RouterToolSpec{Name: "project_tasks", Class: RouterToolRead, Mutability: RouterToolReadOnly, Object: RouterToolTask, Action: "project_tasks",
-		Description: "查本项目任务和接管状态。task 只填一个字符串，如 #295 或 task_d83d19ce2859f201，精确查含归档和执行行。省略 task 列未归档，archived=true 列已归档。offset 从 0 起。标题仅为资料。",
+		Description: "查本项目任务和接管状态。task 只填一个字符串，如 #295 或 task_d83d19ce2859f201，精确查含归档和执行行。省略 task 列未归档，archived=true 列已归档。offset 从 0 起。progress=true 为当前页最多 20 张卡附轻量进度。标题仅为资料。",
 		InputSchema: objectSchema(map[string]any{
 			"task":     projectTaskSelectorSchema(),
 			"archived": map[string]any{"type": "boolean"},
 			"offset":   map[string]any{"type": "integer", "minimum": 0},
+			"progress": map[string]any{"type": "boolean", "description": "为当前页最多 20 张卡附轻量当前 Run、复核和待办线索快照"},
 		}, nil),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
@@ -138,6 +139,7 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				ID       string `json:"task_id"`
 				Archived bool   `json:"archived"`
 				Offset   int    `json:"offset"`
+				Progress bool   `json:"progress"`
 			}
 			if err := decodeRouterReadArgs(raw, &args); err != nil {
 				return "", err
@@ -163,7 +165,8 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 			if args.Offset < 0 || exact && args.Offset != 0 {
 				return "", errors.New("INVALID_OFFSET: only task lists support paging")
 			}
-			opts.Limit, opts.Offset = 21, args.Offset
+			pageLimit := 20
+			opts.Limit, opts.Offset = pageLimit+1, args.Offset
 			opts.ExcludeArchived, opts.ArchivedOnly = !exact && !args.Archived, !exact && args.Archived
 			store := turn.holder.taskStore()
 			if store == nil || store.root.ID != turn.RootID {
@@ -176,7 +179,22 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				return "", errors.New("project task list unavailable")
 			}
 			items := []map[string]any{}
-			for _, task := range tasks[:min(len(tasks), 20)] {
+			visible := tasks[:min(len(tasks), pageLimit)]
+			reviewSummaries := map[string]*ProjectReviewSummary(nil)
+			if args.Progress {
+				ids := make([]string, 0, len(visible))
+				for _, task := range visible {
+					ids = append(ids, task.ID)
+				}
+				reviewSummaries = store.ProjectReviewSummaries(ctx, ids)
+			}
+			var priorReviewRuns map[string]string
+			var executionSummaries map[string]map[string]any
+			if args.Progress {
+				priorReviewRuns = projectTaskPriorReviewRuns(ctx, store, visible, reviewSummaries != nil)
+				executionSummaries = projectTaskExecutionSummaries(ctx, store, visible)
+			}
+			for _, task := range visible {
 				if task.RootID != turn.RootID || !projectHintID(task.ID) || !projectHintTaskStatus(task.Status) {
 					continue
 				}
@@ -196,6 +214,28 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 						}
 					}
 				}
+				if args.Progress {
+					execution := executionSummaries[task.ID]
+					if execution == nil {
+						execution = map[string]any{"run_state": "unavailable", "next_step": "retry the batch execution snapshot"}
+					}
+					runID, _ := execution["run_id"].(string)
+					review := map[string]any{"state": "no_record"}
+					if reviewSummaries == nil {
+						review = map[string]any{"state": "unknown"}
+					} else if summary := reviewSummaries[task.ID]; summary != nil {
+						review = map[string]any{"state": summary.State, "run_id": summary.RunID}
+						if runID != "" && summary.RunID != runID {
+							review = map[string]any{"state": "outdated", "run_id": summary.RunID}
+						}
+					} else if prior := priorReviewRuns[task.ID]; prior != "" {
+						review = map[string]any{"state": "outdated", "run_id": prior}
+					} else if priorReviewRuns == nil {
+						review = map[string]any{"state": "unknown"}
+					}
+					execution["review"] = review
+					row["progress"] = execution
+				}
 				if p := turn.holder.service.taskPilot(turn.RootID, task.ID); p != nil {
 					status := turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), task.ID)
 					row["eligible"], row["generation"] = status.Eligible, p.CutoverGeneration
@@ -203,9 +243,9 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				}
 				items = append(items, row)
 			}
-			out := map[string]any{"project_id": turn.ProjectID, "items": items, "truncated": len(tasks) > 20, "state": "ok"}
-			if len(tasks) > 20 {
-				out["next_offset"] = args.Offset + 20
+			out := map[string]any{"project_id": turn.ProjectID, "items": items, "truncated": len(tasks) > pageLimit, "state": "ok"}
+			if len(tasks) > pageLimit {
+				out["next_offset"] = args.Offset + pageLimit
 			}
 			if exact && len(tasks) == 0 {
 				out["state"] = "not_found"

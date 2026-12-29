@@ -17,7 +17,11 @@ import (
 // A cursor belongs to this read tool's bound turn. A new version cannot
 // supply the tail of a different diff or a receipt for skipped pages.
 type ownerEvidencePages struct {
-	mu       sync.Mutex
+	mu   sync.Mutex
+	page map[string]ownerEvidenceCursor
+}
+
+type ownerEvidenceCursor struct {
 	snapshot string
 	next     int
 }
@@ -32,7 +36,13 @@ type ownerEvidence struct {
 	policy                               []string
 }
 
-func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *TaskStore, id, runID string, offset int) (string, error) {
+func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *TaskStore, id, runID string, offset int, pageSize int) (string, error) {
+	if pageSize == 0 {
+		pageSize = 12000
+	}
+	if pageSize < 1 || pageSize > 48000 {
+		return "", errors.New("INVALID_PAGE_SIZE")
+	}
 	task, err := readAcceptanceTask(ctx, store, id)
 	if err != nil {
 		return "", err
@@ -68,16 +78,24 @@ func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *T
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if offset < 0 || offset >= len(ev.body) || offset != 0 && (offset != p.next || p.snapshot != ev.snapshot) {
+	if offset < 0 || offset >= len(ev.body) {
 		return "", ErrProjectActionSubmitConflict
 	}
-	content, more := truncateRouterReadContent(ev.body[offset:], 12000)
+	key := id + "\x00" + runID
+	cursor, exists := p.page[key]
+	if offset != 0 && (!exists || offset != cursor.next || cursor.snapshot != ev.snapshot) {
+		return "", ErrProjectActionSubmitConflict
+	}
+	content, more := truncateRouterReadContent(ev.body[offset:], pageSize)
 	out := map[string]any{"task_id": id, "run_id": runID, "revision": run.Revision, "commit": ev.baseline.Commit, "base": ev.fork, "offset": offset, "content": content, "policy_questions": ev.policy, "previous_action": prior.action}
 	if more {
-		p.snapshot, p.next = ev.snapshot, offset+len(content)
-		out["next_offset"] = p.next
+		if p.page == nil {
+			p.page = make(map[string]ownerEvidenceCursor)
+		}
+		p.page[key] = ownerEvidenceCursor{snapshot: ev.snapshot, next: offset + len(content)}
+		out["next_offset"] = offset + len(content)
 	} else {
-		p.snapshot, p.next = "", 0
+		delete(p.page, key)
 		out["snapshot"] = ev.snapshot
 	}
 	if slices.Contains(ev.policy, "separate_node_workspace") {
