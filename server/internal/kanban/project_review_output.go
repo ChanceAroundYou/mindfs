@@ -30,8 +30,12 @@ func checkReviewOutput(session string, stats *agenttypes.ReviewOutput, result Ro
 	stage, shape = "parsed", "object"
 	findings, err := parseProjectReviewOutput(result.FinalText)
 	if err != nil {
-		stage = "parse_error"
-		shape = reviewOutputShape(result.FinalText)
+		if errors.Is(err, errProjectReviewRejected) {
+			stage = "rejected"
+		} else {
+			stage = "parse_error"
+			shape = reviewOutputShape(result.FinalText)
+		}
 	}
 	return findings, err
 }
@@ -66,6 +70,8 @@ func reviewOutputShape(raw string) string {
 	return "object"
 }
 
+var errProjectReviewRejected = errors.New("review did not pass")
+
 // Project receipts require one unambiguous object. Decoding directly into a
 // struct would allow a later verdict or missing field to overwrite the first.
 func parseProjectReviewOutput(raw string) ([]string, error) {
@@ -74,6 +80,7 @@ func parseProjectReviewOutput(raw string) ([]string, error) {
 		return nil, errors.New("project review: expected one JSON object")
 	}
 	var verdict string
+	hasDefect := false
 	lists := make(map[string][]string, 2)
 	for dec.More() {
 		key, err := dec.Token()
@@ -86,6 +93,13 @@ func parseProjectReviewOutput(raw string) ([]string, error) {
 			if err := dec.Decode(&verdict); err != nil || verdict == "" {
 				return nil, errors.New("project review: invalid verdict")
 			}
+		case "defect":
+			var defect json.RawMessage
+			if err := dec.Decode(&defect); err != nil || (string(defect) != "null" && !validProjectReviewDefectShape(defect)) {
+				return nil, errors.New("project review: invalid defect")
+			}
+			hasDefect = string(defect) != "null"
+			lists[name] = []string{}
 		case "findings", "missing", "evidence_missing":
 			var items []string
 			if err := dec.Decode(&items); err != nil || items == nil {
@@ -105,8 +119,11 @@ func parseProjectReviewOutput(raw string) ([]string, error) {
 	if findings == nil || missing == nil {
 		return nil, errors.New("project review: findings and missing are required")
 	}
+	if hasDefect && verdict != CompletionVerdictFail {
+		return nil, errors.New("project review: defect requires fail verdict")
+	}
 	if verdict == CompletionVerdictFail || verdict == CompletionVerdictUncertain {
-		return append(findings, missing...), errors.New("review did not pass")
+		return append(findings, missing...), errProjectReviewRejected
 	}
 	if verdict != CompletionVerdictPass {
 		return nil, errors.New("project review: invalid verdict")

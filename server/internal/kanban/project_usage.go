@@ -126,6 +126,21 @@ func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *Task
 					}
 				}
 			}
+			if run != nil && review.ActionID != "" {
+				source := projectRepairSource{Kind: "review_defect", ID: review.ActionID}
+				if projectReviewDefectAvailable(ctx, svc, store, card, run, source) {
+					out["repair_source"] = source
+				}
+			}
+			var verdictJSON string
+			if review.ActionID != "" && store.db.QueryRowContext(ctx, `SELECT verdict_json FROM project_review_verdicts WHERE action_id=?`, review.ActionID).Scan(&verdictJSON) == nil {
+				var verdict struct {
+					Verdict string `json:"verdict"`
+				}
+				if json.Unmarshal([]byte(verdictJSON), &verdict) == nil {
+					out["verdict"] = verdict.Verdict
+				}
+			}
 			review.Baseline.Root = ""
 			review.Error, _ = redactRouterReadContent(review.Error)
 			for i, text := range review.Findings {

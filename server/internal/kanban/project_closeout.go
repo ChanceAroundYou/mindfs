@@ -71,8 +71,8 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description = "负责人例外处置。先查 project_inspect(view=disposition,task) 的 disposition_version，传 disposition.version、kind、basis、evidence、risk。risk 留风险，external_verified 核对同项目另一任务的已提交报告（related_task_id、report、commit、evidence 引用包含本卡编号或 ID 的单行原文），均不代替正式验收。superseded 需 related_task_id，terminated 需明确终止依据，仅空闲任务经用户批准后按取消收尾，另行归档。禁止把暂时缺证当终止。"
 		}
 		if kind == "request_repair" {
-			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
-			description += "再次返修须提供 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。相同来源内容不能重复派发。"
+			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing", "review_defect"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
+			description += "再次返修须提供 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。独立复核发现实质缺陷时使用 project_inspect(review) 返回的 review_defect 来源。相同来源内容不能重复派发。"
 			description += "原执行已明确返回 blocked 且没有待答、审批或其他执行时，依赖解除后可携带核实依据请求原节点继续。"
 		}
 		if kind == "record_acceptance" {
@@ -113,7 +113,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 在运行中排队，节点成功后另起续聊投递，会再次调用模型；首次无来源按返修防重处理，后续须提供 repair_source，执行结果须另验。interrupt 请求打断当前回合，待节点可重试后用 resume 携指令恢复，reconcile 核对节点状态投影。"
 		}
 		if kind == "control_node" {
-			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
+			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing", "review_defect"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
 		}
 		if kind == "request_repair" || kind == "control_node" {
 			description += "纯缺证时仅使用 project_inspect(review) 返回的 repair_source（review_missing 和复核 action_id）定向补证。同卡同一缺证事实不得重复补证，新核实的不同缺证事实可补证；不计缺陷返修额度，仍须通过权限、版本和证据校验。用户消息须精确指明本卡，可用单一 #编号。"
