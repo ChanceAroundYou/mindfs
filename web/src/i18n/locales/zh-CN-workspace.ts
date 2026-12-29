@@ -304,6 +304,7 @@ export const zhCNWorkspace = {
   "upload.cancel": "取消上传",
   "action.uploadFailed": "附件上传失败",
   "download.absoluteURLRequired": "下载地址不是完整的 http/https URL，请先配置移动端 API 地址",
+  "transfer.interrupted": "文件传输中断，重试后仍未收到完整响应",
   "action.uploadReadFailed": "无法读取附件，请将文件保存到手机后重新选择",
   "download.queued": "已加入系统下载队列，请在通知栏查看进度",
   "download.readFailed": "读取下载内容失败",

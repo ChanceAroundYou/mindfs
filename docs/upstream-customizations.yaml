@@ -29088,21 +29088,34 @@ groups:
       - 'server/internal/kanban/project_owner_tool_failure_test.go:func TestProjectOwnerDecisionToolFailureScope('
 
   - id: G-WVF
-    title: 安卓附件读取与文件下载回执
+    title: 跨端项目文件传输与重试
     kind: fix
-    symptom: 安卓相册视频提交时只显示网络错误，系统下载排队时页面已经提示保存成功
-    why: 先读取选择器文件能在发送前识别失效引用。小文件沿用页面网络并核对保存结果，大文件限制内存使用并区分入队和完成。
+    symptom: 内网下载一直等待，附件上传中断后无法确认是否已经保存
+    why: 项目文件统一走节点传输。服务器确认偏移并缓存完成回执，下载校验版本与字节范围，避免重复写入或拼接不同版本。
     files:
+      - server/internal/api/appcontext.go
+      - server/internal/api/http.go
+      - server/internal/api/http_files.go
+      - server/internal/api/http_transfer.go
       - web/src/services/upload.ts
+      - web/src/services/net/fileTransfer.ts
+      - web/src/services/net/nodeFailover.ts
       - web/src/services/platform/download.ts
       - web/src/components/file/useFileViewer.ts
       - web/src/i18n/locales/zh-CN-workspace.ts
       - web/src/i18n/locales/en-US-workspace.ts
     tests:
-      - web/tests/android-transfer.test.ts
+      - server/internal/api/http_transfer_test.go
+      - web/tests/file-transfer.test.ts
     anchors:
-      - 'web/src/services/upload.ts:await snapshotPickerFile('
-      - 'web/src/services/platform/download.ts:await fetchForAndroid('
+      - 'server/internal/api/appcontext.go:uploads uploadPool'
+      - 'server/internal/api/http.go:Content-Type, Range, X-MindFS-Client-ID'
+      - 'server/internal/api/http_files.go:downloadVersion'
+      - 'server/internal/api/http_transfer.go:s.receipt = out.Files'
+      - 'web/src/services/net/fileTransfer.ts:export function fileTransfer('
+      - 'web/src/services/net/nodeFailover.ts:export function transferRoutes('
+      - 'web/src/services/upload.ts:await readPart('
+      - 'web/src/services/platform/download.ts:await readDownload('
       - 'web/src/components/file/useFileViewer.ts:size: file.size'
-      - 'web/src/i18n/locales/zh-CN-workspace.ts:"download.queued"'
-      - 'web/src/i18n/locales/en-US-workspace.ts:"download.queued"'
+      - 'web/src/i18n/locales/zh-CN-workspace.ts:"transfer.interrupted"'
+      - 'web/src/i18n/locales/en-US-workspace.ts:"transfer.interrupted"'

@@ -92,7 +92,17 @@ func (h *HTTPHandler) handleFile(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/octet-stream")
 		}
 		if r.URL.Query().Get("download") == "1" {
+			version := fmt.Sprintf("\"%x-%x\"", rawOut.Info.ModTime().UnixNano(), rawOut.Info.Size())
+			if expected := r.URL.Query().Get("downloadVersion"); expected != "" && expected != version {
+				w.Header().Del("Content-Length")
+				http.Error(w, "file changed during download", http.StatusPreconditionFailed)
+				return
+			}
+			w.Header().Set("ETag", version)
+			w.Header().Add("Access-Control-Expose-Headers", "ETag, Content-Range")
 			w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filepath.Base(rawOut.RelPath)))
+			http.ServeContent(w, r, rawOut.RelPath, rawOut.Info.ModTime(), rawOut.File)
+			return
 		}
 		w.WriteHeader(http.StatusOK)
 		io.Copy(w, rawOut.File)
@@ -141,6 +151,10 @@ func (h *HTTPHandler) handleUpload(w http.ResponseWriter, r *http.Request) {
 	rootID := strings.TrimSpace(r.URL.Query().Get("root"))
 	if rootID == "" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root required"))
+		return
+	}
+	if r.URL.Query().Has("transfer") {
+		h.handleTransfer(w, r, rootID)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadFileRequestBytes)

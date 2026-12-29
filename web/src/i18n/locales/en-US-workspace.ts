@@ -304,6 +304,7 @@ export const enUSWorkspace = {
   "upload.cancel": "Cancel upload",
   "action.uploadFailed": "Attachment upload failed",
   "download.absoluteURLRequired": "The download URL is not a full http/https URL. Configure the mobile API address first.",
+  "transfer.interrupted": "File transfer interrupted after retries",
   "action.uploadReadFailed": "Cannot read attachment. Save it on this device and select it again.",
   "download.queued": "Queued for download. Check system notifications for progress.",
   "download.readFailed": "Failed to read download content",

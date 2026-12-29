@@ -126,3 +126,11 @@ export async function fetchNodeRead(input: RequestInfo | URL, init: RequestInit,
   if (result.ok && !init.signal?.aborted) select(id, route, !relay);
   return result;
 }
+
+// 仅供可重放的分块传输使用。一次传输内记住可用线路，不改变其他会话。
+export function transferRoutes(url: string): string[] {
+  const match = matchRoute(url);
+  if (!match) return [url];
+  const { route, relay, suffix } = match;
+  return [url, (relay ? route.direct : route.relay) + suffix];
+}

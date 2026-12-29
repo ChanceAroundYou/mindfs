@@ -1,3 +1,4 @@
+import { readDownload } from "../net/fileTransfer";
 import { registerPlugin } from "@capacitor/core";
 import { appURL } from "../net/base";
 import { getRootNodeId } from "../net/rootNode";
@@ -118,7 +119,10 @@ async function fetchAsBase64(url: string): Promise<string> {
 // iOS 壳没有 NativeDownload 插件（iOS 侧刻意不写自定义 Swift 插件，见 docs/ios-shell.md），
 // 而 WKWebView 里 <a download> 根本不起作用 —— 所以走官方 @capacitor/filesystem 写进 App 的沙箱目录。
 async function downloadWithIOSShell(url: string, filename: string): Promise<DownloadResult> {
-  const dataBase64 = await fetchAsBase64(url);
+  return saveIOSBytes(await fetchAsBase64(url), filename);
+}
+
+async function saveIOSBytes(dataBase64: string, filename: string): Promise<DownloadResult> {
   const { Filesystem, Directory } = await import("@capacitor/filesystem");
   await Filesystem.writeFile({
     path: `${IOS_DOWNLOAD_DIR}${filename}`,
@@ -175,49 +179,39 @@ export async function downloadURL(url: string, filename = "download"): Promise<D
   return {};
 }
 
-// 仅用于项目文件。走页面已有的网络路径，避免系统下载器重新建立内网连接。
-// Base64 过桥会同时保留多份数据，超过上限时交给系统流式下载。
-const BRIDGE_LIMIT = 8 * 1024 * 1024;
-
-async function fetchForAndroid(url: string): Promise<Blob | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
-  try {
-    const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
-    if (!response.ok) throw new Error(translateNow("download.readFailed") + " (HTTP " + response.status + ")");
-    if (!response.body || Number(response.headers.get("Content-Length")) > BRIDGE_LIMIT) return null;
-    const reader = response.body.getReader();
-    const chunks: BlobPart[] = [];
-    let size = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > BRIDGE_LIMIT) return null;
-      chunks.push(value);
+// Project files always arrive through the shared transfer protocol.
+// Native bridges and browser APIs only receive local data.
+async function saveDownload(blob: Blob, filename: string): Promise<DownloadResult> {
+  const unified = getNativeBridge();
+  const bridge = (window as WindowWithNativeDownloadBridge).MindFSNativeDownload;
+  if (unified?.saveBase64 || bridge?.saveBase64 || isNativeShellRuntime()) {
+    const dataBase64 = await blobToBase64(blob);
+    const input = { dataBase64, filename, mimeType: blob.type || "application/octet-stream" };
+    if (unified?.saveBase64) {
+      const result = await unified.saveBase64(JSON.stringify(input));
+      if (typeof result === "string" && result) throw new Error(result);
+    } else if (bridge?.saveBase64) {
+      const error = bridge.saveBase64(dataBase64, filename, input.mimeType);
+      if (error) throw new Error(error);
+    } else if (!supportsCustomNativePlugins()) {
+      return saveIOSBytes(dataBase64, filename);
+    } else {
+      await NativeDownload.saveBase64(input);
     }
-    return new Blob(chunks, { type: response.headers.get("Content-Type") || "application/octet-stream" });
-  } catch (err) {
-    if (controller.signal.aborted || err instanceof TypeError) return null;
-    throw err;
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
+    return {savedLabelKey:"fileViewer.downloadSavedNative"};
   }
+  const local = URL.createObjectURL(blob);
+  try {
+    triggerBrowserDownload(local, filename);
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(local), 60000);
+  }
+  return {savedLabelKey:"fileViewer.downloadStarted"};
 }
 
-export async function downloadFile(params: DownloadFileParams & { nodeId?: string }): Promise<DownloadResult> {
-  params.nodeId = params.nodeId || getRootNodeId(params.rootId);
-  const filename = sanitizeDownloadName(params.path, params.name);
-  const url = toAbsoluteDownloadURL(buildDownloadURL(params.rootId, params.path, params.nodeId), params.nodeId);
-  const bridge = typeof window !== "undefined" && (window as WindowWithNativeDownloadBridge).MindFSNativeDownload;
-  if (bridge && typeof bridge.saveBase64 === "function" && (params.size ?? 0) <= BRIDGE_LIMIT) {
-    const blob = await fetchForAndroid(url);
-    if (blob) {
-      const error = bridge.saveBase64(await blobToBase64(blob), filename, blob.type);
-      if (error) throw new Error(error);
-      return { savedLabelKey: "fileViewer.downloadSavedNative" };
-    }
-  }
-  return downloadURL(url, filename);
+export async function downloadFile(params: DownloadFileParams & {signal?:AbortSignal}): Promise<DownloadResult> {
+  const nodeId = params.nodeId || getRootNodeId(params.rootId);
+  const url = toAbsoluteDownloadURL(buildDownloadURL(params.rootId, params.path, nodeId), nodeId);
+  const blob = await readDownload(url, params.signal);
+  return saveDownload(blob, sanitizeDownloadName(params.path, params.name));
 }

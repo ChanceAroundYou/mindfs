@@ -25,6 +25,8 @@ import (
 )
 
 type AppContext struct {
+	uploads uploadPool
+
 	Dirs   *fs.Registry
 	Agents *agent.Pool
 	Prober *agent.Prober

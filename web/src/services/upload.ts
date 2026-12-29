@@ -1,4 +1,4 @@
-import { isAndroidRuntime } from "./platform/runtime";
+import { fileTransfer, PART_SIZE } from "./net/fileTransfer";
 import { translateNow } from "../i18n/index";
 import { appURL } from "./net/base";
 import { getRootNodeId } from "./net/rootNode";
@@ -26,140 +26,91 @@ export async function uploadFiles(params: {
   signal?: AbortSignal;
   nodeId?: string;
 }): Promise<UploadedFile[]> {
-  params.nodeId = params.nodeId || getRootNodeId(params.rootId);
-  const formData = new FormData();
-  // 远程页面可能只有 MainActivity 注册的 Java 接口，没有 Capacitor 平台标记。
-  const androidPicker = isAndroidRuntime() ||
-    (typeof window !== "undefined" && "MindFSNativeDownload" in window);
-  for (const file of params.files) {
-    if (params.signal?.aborted) throw uploadAbortError();
-    if (androidPicker && file.size > 0) {
-      formData.append("files", await snapshotPickerFile(file, params.signal), file.name);
-    } else {
-      formData.append("files", file);
-    }
-  }
-  if (params.dir) {
-    formData.append("dir", params.dir);
-  }
-
-  const query = new URLSearchParams({ root: params.rootId });
-  const requestURL = appURL("/api/upload", query, params.nodeId);
-  const response = await uploadFormData(requestURL, formData, params.onProgress, params.signal);
-  if (!response.ok) {
-    let message = `Upload failed: ${response.status}`;
-    try {
-      const payload = (await response.json()) as { error?: string };
-      if (payload?.error) {
-        message = payload.error;
+  const { rootId, files, signal, onProgress } = params;
+  const node = params.nodeId || getRootNodeId(rootId);
+  const transfer = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  const request = fileTransfer(signal);
+  // 固定本批文件的节点和账户。切换会话不能把后续块送到另一处。
+  const base = appURL("/api/upload", new URLSearchParams({ root: rootId, transfer }), node);
+  const url = (stage: string, offset = 0) => base + "&stage=" + stage + "&offset=" + offset;
+  const post = <T>(stage: string, body?: BodyInit, offset?: number) =>
+    request<T>(url(stage, offset), { method: "POST", body }, async (res) => {
+      try {
+        return await res.json();
+      } catch {
+        throw new TypeError("Incomplete acknowledgement");
       }
-    } catch {
+    });
+  const total = files.reduce((sum, f) => sum + f.size, 0);
+  const start = performance.now();
+  let loaded = 0;
+  const report = (percent: number) =>
+    onProgress?.({
+      loaded,
+      total,
+      percent,
+      speedBps: (loaded * 1000) / Math.max(1, performance.now() - start),
+    });
+
+  const manifest = files.map(({ name, type, size }) => ({ name, type, size }));
+  report(0);
+  const ack = await post<{ offset: number }>("start", JSON.stringify({ dir: params.dir, files: manifest }));
+  if (ack.offset !== 0) throw new Error(translateNow("action.uploadFailed"));
+  let finishing = false;
+  try {
+    for (const file of files) {
+      for (let pos = 0; pos < file.size; pos += PART_SIZE) {
+        const slice = file.slice(pos, pos + PART_SIZE);
+        const part = await readPart(slice, signal);
+        const next = await post<{ offset: number }>("part", part, loaded);
+        if (next.offset !== loaded + part.size) throw new Error(translateNow("action.uploadFailed"));
+        loaded = next.offset;
+        report(Math.min(99, Math.floor((100 * loaded) / total)));
+      }
     }
-    throw new Error(message);
+    finishing = true;
+    const result = await post<UploadResponse>("finish");
+    if (
+      !Array.isArray(result.files) ||
+      result.files.length !== files.length ||
+      result.files.some((f, i) => !f.path || f.size !== files[i].size)
+    ) {
+      throw new Error(translateNow("action.uploadFailed"));
+    }
+    report(100);
+    return result.files;
+  } catch (err) {
+    if (!finishing) {
+      void fetch(url("cancel"), { method: "POST", signal: AbortSignal.timeout(5000) }).catch(() => {});
+    }
+    throw err;
   }
-  const payload = (await response.json()) as UploadResponse;
-  return Array.isArray(payload.files) ? payload.files : [];
+}
+
+async function readPart(slice: Blob, signal?: AbortSignal): Promise<Blob> {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+  signal?.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(cancel, 30000);
+  try {
+    const stream = slice.stream().pipeThrough(new TransformStream(), { signal: controller.signal });
+    const copy = await new Response(stream).blob();
+    if (copy.size !== slice.size) throw new Error("Incomplete part");
+    return copy;
+  } catch {
+    if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+    throw new Error(translateNow("action.uploadReadFailed"));
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+  }
 }
 
 export function isUploadAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
-}
-
-// Android 的相册文件可能由临时 content URI 支撑。先顺序读成独立 Blob，
-// 避免 XHR 发送 multipart 时再次打开原文件，也不在 JS 堆里保留整个视频。
-async function snapshotPickerFile(file: File, signal?: AbortSignal): Promise<Blob> {
-  try {
-    const stream = file.stream().pipeThrough(new TransformStream(), { signal });
-    const copy = await new Response(stream, { headers: { "Content-Type": file.type } }).blob();
-    if (copy.size !== file.size) throw new Error("Incomplete file");
-    return copy;
-  } catch {
-    if (signal?.aborted) throw uploadAbortError();
-    throw new Error(translateNow("action.uploadReadFailed"));
-  }
-}
-
-function uploadFormData(
-  requestURL: string,
-  formData: FormData,
-  onProgress?: (progress: UploadProgress) => void,
-  signal?: AbortSignal,
-): Promise<Response> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(uploadAbortError());
-      return;
-    }
-    const xhr = new XMLHttpRequest();
-    const startTime = performance.now();
-    let lastLoaded = 0;
-    let lastTime = startTime;
-    let lastSpeedBps = 0;
-    xhr.open("POST", requestURL, true);
-    xhr.upload.onprogress = (event) => {
-      if (!event.lengthComputable || event.total <= 0) {
-        return;
-      }
-      const now = performance.now();
-      const elapsedSeconds = Math.max((now - lastTime) / 1000, 0.001);
-      lastSpeedBps = Math.max(0, (event.loaded - lastLoaded) / elapsedSeconds);
-      lastLoaded = event.loaded;
-      lastTime = now;
-      onProgress?.({
-        loaded: event.loaded,
-        total: event.total,
-        speedBps: lastSpeedBps,
-        percent: Math.min(100, Math.max(0, Math.round((event.loaded / event.total) * 100))),
-      });
-    };
-    const cleanup = () => {
-      signal?.removeEventListener("abort", handleAbort);
-    };
-    const handleAbort = () => {
-      xhr.abort();
-    };
-    signal?.addEventListener("abort", handleAbort, { once: true });
-    xhr.onerror = () => {
-      cleanup();
-      reject(new Error("Upload failed: network error"));
-    };
-    xhr.ontimeout = () => {
-      cleanup();
-      reject(new Error("Upload failed: timeout"));
-    };
-    xhr.onabort = () => {
-      cleanup();
-      reject(uploadAbortError());
-    };
-    xhr.onload = () => {
-      cleanup();
-      onProgress?.({ loaded: 1, total: 1, percent: 100, speedBps: lastSpeedBps });
-      resolve(new Response(xhr.responseText, {
-        status: xhr.status,
-        statusText: xhr.statusText,
-        headers: parseXHRHeaders(xhr.getAllResponseHeaders()),
-      }));
-    };
-    xhr.send(formData);
-  });
-}
-
-function parseXHRHeaders(rawHeaders: string): Headers {
-  const headers = new Headers();
-  rawHeaders.trim().split(/[\r\n]+/).forEach((line) => {
-    const index = line.indexOf(":");
-    if (index <= 0) {
-      return;
-    }
-    headers.append(line.slice(0, index).trim(), line.slice(index + 1).trim());
-  });
-  return headers;
-}
-
-function uploadAbortError(): Error {
-  const error = new Error("Upload aborted");
-  error.name = "AbortError";
-  return error;
 }
 
 /**
