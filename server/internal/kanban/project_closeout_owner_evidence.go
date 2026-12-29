@@ -44,6 +44,13 @@ func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *T
 		return "", err
 	}
 	ev, err := readOwnerEvidence(ctx, svc, store, task, run, prior)
+	if errors.Is(err, errNoDistinctDelivery) && offset == 0 {
+		return marshalRouterToolJSON(map[string]any{
+			"state": "no_distinct_delivery", "task_id": id, "run_id": runID, "revision": run.Revision,
+			"commit": ev.baseline.Commit, "task_status": task.Status,
+			"reason": "任务提交已在集成历史中，无法独立还原交付范围。请核对节点状态、原提交及合并记录，不要据此自动返修或宣告完成。",
+		})
+	}
 	if err != nil {
 		return "", err
 	}
@@ -108,7 +115,10 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	if err != nil || !e.baseline.Git || e.baseline.Dirty || filepath.Clean(path) != filepath.Clean(e.baseline.Root) {
 		return e, errors.New("project delivery: owner inspection requires clean task Git root")
 	}
-	e.fork, err = projectDeliveryFork(ctx, path, run.IntegrationBranch, e.baseline.Commit)
+	e.fork, err = projectDeliveryForkForRead(ctx, path, run.IntegrationBranch, e.baseline.Commit, task.WorktreePath != "")
+	if errors.Is(err, errNoDistinctDelivery) {
+		return e, err
+	}
 	if err != nil || e.fork == "" {
 		return e, errors.New("project delivery: ambiguous delivery range")
 	}

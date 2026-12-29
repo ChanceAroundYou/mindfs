@@ -93,6 +93,50 @@ func scopeReadTarget(spec RouterToolSpec, turn *ProjectContextTurn, base *router
 	return spec
 }
 
+// WorktreeBranch stores the requested override. A generated branch lives
+// on the primary registration, not on the task. Never pick a node tree or
+// substitute a different directory when the task's own binding is stale.
+func projectPrimaryReadBranch(task Task, entries []WorktreeEntry, id string) string {
+	if task.WorktreeRootID != "" && task.WorktreeRootID != task.RootID {
+		return ""
+	}
+	var primary *WorktreeEntry
+	matchedPath := false
+	for i := range entries {
+		e := &entries[i]
+		if e.Path != task.WorktreePath {
+			continue
+		}
+		matchedPath = true
+		if e.State != WorktreeStateActive {
+			continue
+		}
+		if primary != nil || e.RunflowNodeID != "" || e.TaskID != task.ID ||
+			e.RootID != "" && e.RootID != task.RootID || e.Branch == "" {
+			return ""
+		}
+		primary = e
+	}
+	if primary != nil {
+		if id != "" && id != primary.WorktreeID || task.WorktreeBranch != "" && task.WorktreeBranch != primary.Branch {
+			return ""
+		}
+		return primary.Branch
+	}
+	if id != "" || matchedPath {
+		return ""
+	}
+	// Pre-registry rows keep their explicit branch. Only an auto-created
+	// primary without any registration may use the original naming rule.
+	if task.WorktreeBranch != "" {
+		return task.WorktreeBranch
+	}
+	if len(entries) == 0 && task.CreateWorktree && task.WorktreeBuilt && task.WorktreeBranchMode == "new" && task.WorktreeRootID == task.RootID {
+		return taskWorktreeBranchOf(task)
+	}
+	return ""
+}
+
 func projectWorktreeTarget(ctx context.Context, store *TaskStore, main *routerReadTarget, taskID, id string) (*routerReadTarget, error) {
 	denied := errors.New("WORKTREE_NOT_BOUND: require current task ownership and Git registration")
 	if store == nil || main == nil || store.root.ID != main.auth.RootID {
@@ -103,23 +147,24 @@ func projectWorktreeTarget(ctx context.Context, store *TaskStore, main *routerRe
 		return nil, denied
 	}
 	task := tasks[0]
-	path, branch := task.WorktreePath, task.WorktreeBranch
-	if id != "" {
-		entry, err := store.GetWorktreeEntry(ctx, taskID, id)
-		if err != nil || entry.State != WorktreeStateActive || entry.TaskID != taskID {
-			return nil, denied
-		}
-		if entry.RunflowNodeID == "" {
-			if path != entry.Path {
-				return nil, denied
+	entries, err := store.ListWorktreeEntries(ctx, taskID)
+	if err != nil {
+		return nil, denied
+	}
+	path, branch := task.WorktreePath, projectPrimaryReadBranch(task, entries, id)
+	if id != "" && branch == "" {
+		for _, entry := range entries {
+			if entry.WorktreeID != id || entry.RunflowNodeID == "" || entry.State != WorktreeStateActive ||
+				entry.TaskID != taskID || entry.RootID != "" && entry.RootID != task.RootID || entry.Path == task.WorktreePath {
+				continue
 			}
-		} else {
 			var current int
 			if err = store.db.QueryRowContext(ctx, `SELECT 1 FROM runflow_nodes n JOIN runflows r ON r.id=n.run_id JOIN task_execution_engines e ON e.task_id=r.task_id AND e.runflow_id=r.id WHERE r.task_id=? AND n.id=?`, taskID, entry.RunflowNodeID).Scan(&current); err != nil {
 				return nil, denied
 			}
+			path, branch = entry.Path, entry.Branch
+			break
 		}
-		path, branch = entry.Path, entry.Branch
 	}
 	if !filepath.IsAbs(path) || branch == "" || filepath.Clean(path) == main.root || !routerReadWithinRoot(main.root, path) {
 		return nil, denied

@@ -159,6 +159,12 @@ func projectCloseoutWorkspace(ctx context.Context, svc *Service, task Task) (str
 // only a unique local main/master can supply the missing fork point. A
 // sibling task branch can contain part of this delivery and hide code.
 func projectDeliveryFork(ctx context.Context, path, integration, commit string) (string, error) {
+	return projectDeliveryForkForRead(ctx, path, integration, commit, false)
+}
+
+var errNoDistinctDelivery = errors.New("project delivery: task tip already on mainline without a provable merge range")
+
+func projectDeliveryForkForRead(ctx context.Context, path, integration, commit string, inspectMerged bool) (string, error) {
 	branch, err := projectBaselineGit(ctx, path, "symbolic-ref", "--short", "HEAD")
 	if err != nil || len(branch) == 0 {
 		return "", nil
@@ -176,6 +182,30 @@ func projectDeliveryFork(ctx context.Context, path, integration, commit string) 
 	}
 	out, err := projectBaselineGit(ctx, path, "merge-base", "--all", "refs/heads/"+target, commit)
 	bases := strings.Fields(string(out))
+	if err == nil && len(bases) == 1 && bases[0] == commit && inspectMerged {
+		// Recover only the unique reachable merge of this exact task tip.
+		// Do not use HEAD^ or the current main tree as the original baseline.
+		parents, err := ownerGitOutput(ctx, path, "log", "--merges",
+			"--format=%P", "--ancestry-path", commit+"..refs/heads/"+target, "--")
+		if err != nil {
+			return "", err
+		}
+		var first string
+		for _, line := range strings.Split(string(parents), "\n") {
+			p := strings.Fields(line)
+			if len(p) == 2 && p[1] == commit {
+				if first != "" {
+					return "", nil
+				}
+				first = p[0]
+			}
+		}
+		if first == "" {
+			return "", errNoDistinctDelivery
+		}
+		out, err = projectBaselineGit(ctx, path, "merge-base", "--all", first, commit)
+		bases = strings.Fields(string(out))
+	}
 	if err != nil || len(bases) != 1 || bases[0] == commit {
 		return "", nil
 	}

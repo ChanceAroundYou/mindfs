@@ -176,14 +176,28 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 		must(os.WriteFile(filepath.Join(path, "main.go"), []byte(content), 0600))
 		git(path, "commit", "-am", id)
 		task := kanban.Task{ID: id, RootID: root.ID, Status: kanban.StatusPending, CreateWorktree: true, WorktreePath: path, WorktreeBranch: id, WorktreeBuilt: true}
+		if name == "amber" {
+			// Auto-created tasks persist the request (no branch override).
+			task.WorktreeBranchMode, task.WorktreeBranch, task.WorktreeRootID = "new", "", root.ID
+		}
 		_, err := v.Store.CreateTask(ctx, task, kanban.TaskEvent{ID: "evt-" + id, TaskID: id, Type: "task_created", Payload: `{"input":"check delivery"}`, CreatedAt: time.Now()})
 		must(err)
+		if name == "amber" {
+			_, err = v.Store.UpsertWorktreeEntry(ctx, kanban.WorktreeEntry{TaskID: id, WorktreeID: "primary", Branch: id, Path: path, RootID: root.ID})
+			must(err)
+		}
 		_, err = svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: root.ID, Ref: main.Ref, OwnerID: main.OwnerID, TaskID: id, ContextKey: kanban.ProjectTaskContextKey(id)})
 		must(err)
 		run := &kanban.Runflow{ID: "run-" + name, TaskID: id, Revision: 1, IntegrationBranch: id,
 			Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "build", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "build"}}}}}
 		must(v.Store.CreateRunflowAndSetEngine(ctx, run))
 		cards = append(cards, evidenceCard{id, run.ID, git(path, "rev-parse", "HEAD"), marker})
+	}
+	if migrated {
+		git(dir, "switch", "-c", "integration")
+		git(dir, "merge", "--no-ff", "--no-edit", cards[0].task)
+		git(dir, "switch", "main")
+		git(dir, "merge", "--no-ff", "--no-edit", "integration")
 	}
 	// Recreate the previous route input only in this fixture's private database.
 	key := sha256.Sum256([]byte(dir))
@@ -221,6 +235,12 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 		if c.task != "" {
 			args["task_id"] = c.task
 		}
+		if c.task == "task-amber" {
+			out, err := turn.call("router_git_inspect", map[string]any{"task_id": c.task, "worktree_id": "primary"})
+			if err != nil || !strings.Contains(out, c.head) {
+				t.Fatalf("explicit primary inspection failed: %v", err)
+			}
+		}
 		raw, err := turn.call("router_git_inspect", args)
 		must(err)
 		var status struct {
@@ -236,7 +256,7 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 		raw, err = turn.call("router_read_file", args)
 		must(err)
 		if c.task == "" {
-			if !strings.Contains(raw, "package base") {
+			if !strings.Contains(raw, "package base") && !(migrated && strings.Contains(raw, "only-amber")) {
 				t.Fatal("missing main content")
 			}
 			continue
@@ -333,6 +353,18 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	must(v.Store.EditRunflowGraph(ctx, a.run, 1, run.Graph))
 	if out, err := turn.page(a, cursor.Next); out != "" || !errors.Is(err, kanban.ErrProjectActionSubmitConflict) {
 		t.Fatalf("revision changed: %v", err)
+	}
+	if !migrated {
+		// A task tip on the mainline has no independently provable delivery
+		// range. The owner can inspect this fact but cannot submit a snapshot.
+		git(dir, "merge", "--ff-only", b.task)
+		out, err := turn.page(b, 0)
+		must(err)
+		var info struct{ State, Commit, Snapshot string }
+		must(json.Unmarshal([]byte(out), &info))
+		if info.State != "no_distinct_delivery" || info.Commit != b.head || info.Snapshot != "" {
+			t.Fatalf("unexpected unprovable delivery: %+v", info)
+		}
 	}
 	task, err := v.Store.GetTask(ctx, b.task)
 	must(err)
