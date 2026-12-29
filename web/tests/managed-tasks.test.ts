@@ -38,21 +38,18 @@ describe("managedTasks", () => {
       .toEqual([{ task: own, review: undefined }]);
   });
 
-  it("orders asks, actual problems, running, pending and completed while preserving each group's order", () => {
+  it("keeps Project Router tasks in stable task-number order across status and activity changes", () => {
     const tasks = [
-      task("pending-a", { project_managed: true }),
-      task("done", { project_managed: true, status: "success" }),
-      task("running-a", { project_managed: true, status: "running" }),
-      task("error-a", { project_managed: true, last_error: "failed" }),
-      task("ask-a", { project_managed: true, pending_asks: [{ id: "ask", source: "session" }] }),
-      task("pending-b", { project_managed: true }),
-      task("error-b", { project_managed: true, router_alert: { kind: "turn_stalled" } }),
-      task("running-b", { project_managed: true, status: "running" }),
-      task("ask-b", { project_managed: true, router_ask: { question: "?" } }),
-      task("cancelled", { project_managed: true, status: "cancelled", last_error: "past failure" }),
+      task("n317", { task_number: 317, status: "running", project_managed: true, updated_at: "2026-12-29T23:00:00Z" }),
+      task("n300", { task_number: 300, status: "success", project_managed: true, updated_at: "2026-12-01T00:00:00Z" }),
+      task("n315", { task_number: 315, status: "running", pending_asks: [{ id: "ask", source: "session" }], project_managed: true }),
+      task("n304", { task_number: 304, status: "fail", project_managed: true, last_error: "review" }),
+      task("n316", { task_number: 316, status: "running", project_managed: true }),
+      task("untitled-b", { project_managed: true, created_at: "2026-12-02T00:00:00Z" }),
+      task("untitled-a", { project_managed: true, created_at: "2026-12-01T00:00:00Z" }),
     ];
     expect(managedTasks("root", "node", tasks, []).map(({ task }) => task.id)).toEqual([
-      "ask-a", "ask-b", "error-a", "error-b", "running-a", "running-b", "pending-a", "pending-b", "done", "cancelled",
+      "n300", "n304", "n315", "n316", "n317", "untitled-a", "untitled-b",
     ]);
   });
 });

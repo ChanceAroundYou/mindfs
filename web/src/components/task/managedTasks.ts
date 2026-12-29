@@ -3,14 +3,15 @@ import type { KanbanTask } from "../../shared/taskTypes";
 export type ManagedTasks = { task_id: string; review?: { run_id: string; state: string } }[] | undefined;
 export type ManagedTask = { task: KanbanTask; review?: { run_id: string; state: string } };
 
-function taskPriority(task: KanbanTask): number {
-  // Finished cards stay finished even if a historical error is still present.
-  if (task.status === "success" || task.status === "cancelled") return 4;
-  if (task.pending_asks?.length || task.pending_approval || task.router_ask) return 0;
-  if (task.last_error || task.router_alert || task.workflow_retryable ||
-      task.latest_attention?.severity === "warning" || task.latest_attention?.severity === "error") return 1;
-  if (task.status === "running") return 2;
-  return 3;
+function compareTaskOrder(a: ManagedTask & { index: number }, b: ManagedTask & { index: number }) {
+  const aNumber = Number(a.task.task_number);
+  const bNumber = Number(b.task.task_number);
+  const aHasNumber = Number.isFinite(aNumber) && aNumber > 0;
+  const bHasNumber = Number.isFinite(bNumber) && bNumber > 0;
+  if (aHasNumber && bHasNumber && aNumber !== bNumber) return aNumber - bNumber;
+  if (aHasNumber !== bHasNumber) return aHasNumber ? -1 : 1;
+  const created = String(a.task.created_at || "").localeCompare(String(b.task.created_at || ""));
+  return created || String(a.task.id).localeCompare(String(b.task.id)) || a.index - b.index;
 }
 
 // The task board is authoritative. Workspace summaries annotate current tasks,
@@ -27,6 +28,6 @@ export function managedTasks(root: string, node: string, tasks: KanbanTask[], su
     seen.add(task.id);
     result.push({ task, review: reviews.get(task.id), index });
   });
-  result.sort((a, b) => taskPriority(a.task) - taskPriority(b.task) || a.index - b.index);
+  result.sort(compareTaskOrder);
   return result.map(({ task, review }) => ({ task, review }));
 }
