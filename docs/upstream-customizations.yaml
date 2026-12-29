@@ -28969,6 +28969,7 @@ groups:
       - server/internal/agent/types/project_tools.go
       - server/internal/api/project_action_approval.go
       - server/internal/api/project_context_capability_binding_test.go
+      - server/internal/api/project_delivery_review_sdk_test.go
       - server/internal/kanban/acceptance_store.go
       - server/internal/kanban/project_acceptance_recovery.go
       - server/internal/kanban/project_closeout.go
@@ -29003,6 +29004,7 @@ groups:
       - server/internal/kanban/task_store.go
     tests:
       - server/internal/api/project_context_capability_binding_test.go
+      - server/internal/api/project_delivery_review_sdk_test.go
       - server/internal/kanban/project_disposition_test.go
       - server/internal/kanban/project_message_receipt_test.go
       - server/internal/kanban/project_owner_evidence_worktrees_test.go

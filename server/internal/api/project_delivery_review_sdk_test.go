@@ -31,7 +31,7 @@ func TestProjectDeliveryReviewCodexSDK(t *testing.T) {
 	if err != nil {
 		t.Skip("codex not installed")
 	}
-	const valid = `{"verdict":"pass","findings":["result.txt contains sdk-review-evidence"],"missing":[]}`
+	const valid = `{"verdict":"pass","findings":["result.txt contains sdk-review-evidence"],"missing":[],"evidence_missing":[]}`
 	for _, tc := range []struct{ name, output, wantErr string }{
 		{"valid", valid, ""},
 		{"delayed-tool", valid, ""},
@@ -51,6 +51,7 @@ func TestProjectDeliveryReviewCodexSDK(t *testing.T) {
 		{"scalar", `{"verdict":"pass","findings":"ok","missing":[]}`, "findings must be a string array"},
 		{"mixed", `{"verdict":"pass","findings":["ok",{"path":"result.txt"}],"missing":[]}`, "findings must be a string array"},
 		{"missing-field", `{"verdict":"pass","findings":["ok"]}`, "missing"},
+		{"pass-with-evidence-gap", `{"verdict":"pass","findings":["ok"],"missing":[],"evidence_missing":["report"]}`, "pass with missing evidence"},
 		{"gap", `{"verdict":"pass","findings":["ok"],"missing":["unverified"]}`, "pass with missing evidence"},
 		{"duplicate", `{"verdict":"fail","verdict":"pass","findings":["ok"],"missing":[]}`, "duplicate field"},
 		{"partial", valid, "not fully read"},
@@ -169,9 +170,10 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 		}
 		n := calls.Add(1)
 		var schema any
-		if err := json.Unmarshal([]byte(`{"type":"object","additionalProperties":false,"required":["verdict","findings","missing"],"properties":{
+		if err := json.Unmarshal([]byte(`{"type":"object","additionalProperties":false,"required":["verdict","findings","missing","evidence_missing"],"properties":{
 			"verdict":{"type":"string","enum":["pass","fail","uncertain"]},
 			"findings":{"type":"array","items":{"type":"string"}},
+			"evidence_missing":{"type":"array","items":{"type":"string"}},
 			"missing":{"type":"array","items":{"type":"string"}}}}`), &schema); err != nil {
 			t.Error(err)
 		}
