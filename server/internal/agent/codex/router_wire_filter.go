@@ -179,6 +179,10 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 				if err := filter.checkEvent(event, payload); err != nil {
 					return err
 				}
+				switch payload["type"] {
+				case "response.output_text.delta", "response.function_call_arguments.delta", "response.reasoning_summary_text.delta", "response.output_item.done":
+					types.ObserveProjectEvent(ctx)
+				}
 				if !structured {
 					if event == "response.completed" || event == "response.output_item.done" {
 						line = "event: " + event + "\n" + line

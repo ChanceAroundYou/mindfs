@@ -107,8 +107,12 @@ func TestProjectCompactCodexAppServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sess.Close()
+	ctx, metrics := types.WithProjectMetrics(ctx, time.Now())
 	if err := sess.SendMessage(ctx, "inspect log"); err != nil {
 		t.Fatal(err)
+	}
+	if metrics.Requests() != int64(requests.Load()) || metrics.FirstEvent() <= 0 {
+		t.Fatalf("main metrics %d/%d, first %s", metrics.Requests(), requests.Load(), metrics.FirstEvent())
 	}
 	summary := p.SessionContextSaving(in.SessionKey)
 	if requests.Load() != 3 || reads.Load() != 1 || summary.Requests != 2 || summary.Latest.SavedBytes < 4096 || summary.Latest.UsageInput != 200 {

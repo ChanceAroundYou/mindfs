@@ -101,6 +101,7 @@ func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	types.CountProjectRequest(r.Context())
 	resp, err := client.Do(req)
 	if err != nil {
 		w.WriteHeader(http.StatusBadGateway)
