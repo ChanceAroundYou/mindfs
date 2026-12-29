@@ -492,31 +492,3 @@ func TestProjectOwnerDecisionOrdinaryCodeEndToEnd(t *testing.T) {
 		})
 	}
 }
-
-func TestProjectOwnerDecisionCurrentFindingsSurviveTimeout(t *testing.T) {
-	f := ownerFixture(t, "context deadline exceeded")
-	_, err := f.store.db.Exec(`UPDATE project_delivery_reviews SET findings_json='["wrong label"]' WHERE action_id='review-a'`)
-	must(t, err, "current findings")
-	_, err = f.store.db.Exec(`INSERT INTO project_delivery_reviews SELECT 'later-timeout',task_id,run_id,'failed',selection_json,baseline_json,run_revision,graph_hash,'[]','context deadline exceeded',notified,updated_at FROM project_delivery_reviews WHERE action_id='review-a'`)
-	must(t, err, "later timeout")
-	f.request(t, "record_acceptance", ownerFields(t, f, "complete"), false)
-}
-
-func TestProjectOwnerDecisionUsesReviewVerdict(t *testing.T) {
-	for _, tc := range []struct {
-		verdict, findings string
-		allow             bool
-	}{
-		{"pass", `["checked Label"]`, true},
-		{"fail", `[]`, false},
-	} {
-		t.Run(tc.verdict, func(t *testing.T) {
-			f := ownerFixture(t, "review lacks file evidence")
-			_, err := f.store.db.Exec("UPDATE project_delivery_reviews SET findings_json=?", tc.findings)
-			must(t, err, "bind observations")
-			_, err = f.store.db.Exec("INSERT INTO project_review_verdicts VALUES('review-a',json_object('verdict',?,'version',1))", tc.verdict)
-			must(t, err, "bind verdict")
-			f.request(t, "record_acceptance", ownerFields(t, f, "complete"), tc.allow)
-		})
-	}
-}

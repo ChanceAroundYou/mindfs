@@ -455,13 +455,8 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 			detail = failure
 			return
 		}
-		if defectPath != "" {
-			var page struct {
-				Path string `json:"path"`
-			}
-			if json.Unmarshal([]byte(out), &page) == nil && page.Path == defectPath {
-				defectOutputs = append(defectOutputs, out)
-			}
+		if defectPath != "" && reviewPageMatchesPath(out, defectPath) {
+			defectOutputs = append(defectOutputs, out)
 		}
 	}
 	if defectPath != "" {

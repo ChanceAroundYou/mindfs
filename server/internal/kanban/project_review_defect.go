@@ -23,6 +23,13 @@ type projectReviewDefect struct {
 	RequirementVersion string `json:"requirement_version,omitempty"`
 }
 
+func reviewPageMatchesPath(output, path string) bool {
+	var page struct {
+		Path string `json:"path"`
+	}
+	return json.Unmarshal([]byte(output), &page) == nil && page.Path == path
+}
+
 func projectReviewDefectPath(raw string) string {
 	var receipt struct {
 		Defect *projectReviewDefect `json:"defect"`
