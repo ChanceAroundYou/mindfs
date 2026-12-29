@@ -1,3 +1,4 @@
+import type { SessionItem } from "../components/session/sessionListTypes";
 import type { TaskOverviewItem } from "./taskTypes";
 
 /** Cross-node task overview item marked with the node that supplied it. */
@@ -32,6 +33,7 @@ export type WorkspaceRecentVisit = {
 export type WorkspaceRecentSession = WorkspaceRecentVisit & {
   projectName: string;
   sessionTitle: string;
+  session: SessionItem;
   taskId: string;
 };
 
@@ -41,6 +43,7 @@ export type WorkspaceSessionSummary = {
   projectName: string;
   sessionKey: string;
   sessionTitle: string;
+  session: SessionItem;
   state: "running" | "awaiting";
 };
 

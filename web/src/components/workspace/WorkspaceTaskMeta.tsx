@@ -25,22 +25,3 @@ export function TaskWorktreeIcon({ state, label }: { state: WorktreeTagState; la
     </span>
   );
 }
-
-export function WorkspaceTaskMeta({ number, project, color, state, label, children }: {
-  number: string;
-  project?: string;
-  color: string;
-  state: WorktreeTagState;
-  label: string;
-  children?: React.ReactNode;
-}) {
-  return <>
-    <span style={{ color: "color-mix(in srgb, var(--accent-color) 75%, var(--text-color))", fontWeight: 650 }}>{number}</span>
-    <TaskWorktreeIcon state={state} label={label} />
-    {children}
-    <span title={project} style={{ marginLeft: "auto", color: workspaceProjectColor(color),
-      overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 650 }}>
-      {project}
-    </span>
-  </>;
-}

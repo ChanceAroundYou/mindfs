@@ -5,7 +5,9 @@ import { useResponsive } from "../../app/appMisc";
 import { isTaskRequiringAttention } from "../../app/appTask";
 import { FloatingScroll } from "../common/FloatingScroll";
 import { SyncIcon } from "../task/taskIcons";
-import { ModeIcon } from "../agent/ModeIcon";
+import { SessionCardIcon } from "../session/SessionCardIcon";
+import { formatTime } from "../session/sessionCardHelpers";
+import { workspaceVisitKey } from "../../shared/workspaceBoardTypes";
 import type { WorkspaceBoard as WorkspaceBoardData, WorkspaceBoardFilter, WorkspaceProjectTarget, WorkspaceRecentSession, WorkspaceSessionSummary, WorkspaceTaskItem } from "../../shared/workspaceBoardTypes";
 import { ProjectNavigation, type ProjectOption } from "../../layout/ProjectNavigation";
 import { ProjectChatBadge } from "../../layout/ProjectChatBadge";
@@ -42,6 +44,10 @@ export type WorkspaceBoardProps = WorkspaceCardBindings & {
   onRefresh: () => void;
 };
 
+const sessionGrid: React.CSSProperties = {
+  display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 340px), 1fr))", gap: "3px 8px",
+};
+
 function SummarySection({ title, items, empty, isMobile, projectInfo, bindings, children }: {
   title: string;
   items: WorkspaceTaskItem[];
@@ -61,7 +67,7 @@ function SummarySection({ title, items, empty, isMobile, projectInfo, bindings, 
       <span aria-hidden="true" style={{ flex: 1, height: 1, background: "color-mix(in srgb, var(--text-secondary) 32%, transparent)" }} />
     </h3>
   );
-  const gridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(auto-fit, minmax(min(100%, max(250px, 48%)), 1fr))", alignItems: "stretch", gridAutoRows: "1fr", gap: "8px" };
+  const gridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(auto-fill, minmax(min(100%, 300px), 1fr))", alignItems: "stretch", gridAutoRows: "1fr", gap: "8px" };
   return (
     <section style={isMobile ? { display: "grid", gap: 8 } : panel}>
       <h2 style={heading}>{title} <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>{count}</span></h2>
@@ -75,7 +81,7 @@ function SummarySection({ title, items, empty, isMobile, projectInfo, bindings, 
           </>}
           {sessionCount > 0 && <>
             {groupLabel(t("view.chat"), sessionCount)}
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 2 }} data-testid="workspace-session-grid">{children}</div>
+            <div style={sessionGrid} data-testid="workspace-session-grid">{children}</div>
           </>}
         </>
       ) : <div style={workspaceEmptyTextStyle}>{empty}</div>}
@@ -85,25 +91,27 @@ function SummarySection({ title, items, empty, isMobile, projectInfo, bindings, 
 
 function WorkspaceSessionRow({ session, color, onOpenSession }: {
   color?: string | null;
-  session: WorkspaceSessionSummary;
+  session: WorkspaceSessionSummary | WorkspaceRecentSession;
   onOpenSession: WorkspaceCardBindings["onOpenSession"];
 }) {
-  const { t } = useI18n();
-  const awaiting = session.state === "awaiting";
-  const status = t(awaiting ? "task.workspaceAwaitingAnswer" : "task.workspaceRunningSession");
+  const { t, locale } = useI18n();
+  const recent = "visitedAt" in session;
+  const time = recent ? session.visitedAt : session.session.updated_at || session.session.created_at || "";
+  const status = recent ? "" : t(session.state === "awaiting" ? "task.workspaceAwaitingAnswer" : "task.workspaceRunningSession");
+  const truncate: React.CSSProperties = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
   return (
-    <button type="button" data-testid="workspace-session-summary"
-      onClick={() => onOpenSession(session.sessionKey, session.rootId, "", session.nodeId)}
+    <button type="button" data-testid={recent ? "workspace-recent-session" : "workspace-session-summary"}
+      onClick={() => onOpenSession(session.sessionKey, session.rootId, recent ? session.taskId : "", session.nodeId)}
       title={session.sessionTitle}
-      aria-label={[session.projectName, session.sessionTitle, status].join(" · ")}
-      style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0, padding: "9px 8px",
+      aria-label={[session.projectName, session.sessionTitle, status].filter(Boolean).join(" · ")}
+      style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, padding: "8px",
         cursor: "pointer", textAlign: "left", border: 0, borderRadius: 6, minHeight: 40,
         background: "color-mix(in srgb, var(--text-secondary) 7%, transparent)", color: "var(--text-color)" }}>
-      <ModeIcon type="chat" size={16} color={awaiting ? "var(--status-warn-text)" : "var(--accent-color)"} style={{ flexShrink: 0 }} />
-      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500, lineHeight: "19px",
-        whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{session.sessionTitle}</span>
-      <span style={{ maxWidth: "30%", fontSize: 11, fontWeight: 650, color: workspaceProjectColor(color),
-        whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{session.projectName}</span>
+      <SessionCardIcon session={session.session} isSubagent={!!session.session.parent_session_key}
+        isSearchResult={false} nodeColor={color || undefined} />
+      <span style={{ ...truncate, maxWidth: "30%", fontSize: 12, fontWeight: 650, color: workspaceProjectColor(color) }}>{session.projectName}</span>
+      <span style={{ ...truncate, flex: 1, fontSize: 13, fontWeight: 500 }}>{session.sessionTitle}</span>
+      <time dateTime={time} style={{ flexShrink: 0, fontSize: 11, color: "var(--text-secondary)" }}>{formatTime(time, locale, t("time.justNow"))}</time>
     </button>
   );
 }
@@ -115,7 +123,7 @@ export function WorkspaceBoard({
   const { isMobile } = useResponsive();
   const spin = useRefreshSpin(onRefresh);
   const navigation = React.useContext(ProjectNavigation);
-  const [selection, setSelection] = React.useState("");
+  const [selection, setSelection] = React.useState<Set<string> | null>(null);
   const [sheet, setSheet] = React.useState(false);
   const close = () => setSheet(false);
   useBackLayer(sheet && isMobile, close);
@@ -130,11 +138,21 @@ export function WorkspaceBoard({
       key, rootId: option.root, nodeId: option.node, rootName: option.name, color: option.color || null, tasks: [],
     });
   }
-  const selected = groups.get(selection);
-  const selectedOption = options.get(selection);
   const matches = (item: { rootId: string; nodeId: string }) =>
-    !selected || (item.rootId === selected.rootId && item.nodeId === selected.nodeId);
-  const choose = (key: string) => { setSelection(key); close(); };
+    selection === null || selection.has(scopeKey(item.nodeId, item.rootId));
+  const chosen = Array.from(groups.values()).filter(matches);
+  const selected = chosen.length === 1 ? chosen[0] : undefined;
+  const selectedOption = selected && options.get(selected.key);
+  const toggle = (key: string) => {
+    const next = new Set(selection ?? groups.keys());
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setSelection(next.size === groups.size && [...groups.keys()].every(k => next.has(k)) ? null : next);
+  };
+  const invert = () => {
+    const next = new Set([...groups.keys()].filter(key => selection && !selection.has(key)));
+    setSelection(next.size === groups.size ? null : next);
+  };
   const projectsByTask = new Map(board.projects.filter(matches).flatMap((project) =>
     project.tasks.map((item) => [item, project] as const)));
   const allTasks = [...projectsByTask.keys()];
@@ -151,15 +169,26 @@ export function WorkspaceBoard({
     return { projectName: project?.rootName || item.root_name || item.root_id, color: project?.color || null };
   };
 
+  const sessionRow = (session: WorkspaceSessionSummary | WorkspaceRecentSession) => (
+    <WorkspaceSessionRow key={workspaceVisitKey(session)} session={session}
+      color={groups.get(scopeKey(session.nodeId, session.rootId))?.color} onOpenSession={onOpenSession} />
+  );
   const picker = (
-    <section style={{ ...panel, gridTemplateColumns: "minmax(0, 1fr)", maxHeight: isMobile ? "100%" : "45vh", overflowY: "auto", gap: 4, flex: 1, boxSizing: "border-box" }}>
-      <h2 style={heading}>{t("task.workspaceProjects")}</h2>
-      <button type="button" aria-pressed={!selected} onClick={() => choose("")}
-        style={{ ...workspaceFilterButtonStyle(!selected), height: 34, textAlign: "left" }}>{t("task.workspaceAllProjects")}</button>
+    <section style={{ ...panel, gridTemplateColumns: "minmax(0, 1fr)", maxHeight: isMobile ? "75dvh" : "80dvh",
+      gridTemplateRows: "auto auto minmax(0, 1fr)", gap: 6, flex: 1, boxSizing: "border-box" }}>
+      <h2 style={heading}>{t("task.workspaceProjects")} · {chosen.length}/{groups.size}</h2>
+      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+        <button type="button" style={workspaceFilterButtonStyle(selection === null)} onClick={() => setSelection(null)}>{t("task.workspaceSelectAll")}</button>
+        <button type="button" style={workspaceFilterButtonStyle(false)} onClick={invert}>{t("task.workspaceInvert")}</button>
+        <button type="button" style={workspaceFilterButtonStyle(false)} onClick={() => setSelection(new Set())}>{t("task.workspaceClear")}</button>
+        {isMobile && <button type="button" style={workspaceFilterButtonStyle(false)} onClick={close}>{t("task.workspaceDone")}</button>}
+      </div>
+      <div style={{ overflowY: "auto" }}>
       {Array.from(groups.values(), group => (
         <WorkspaceProjectRow key={group.key} group={group} option={options.get(group.key)}
-          selected={selected?.key === group.key} onSelect={() => choose(group.key)} onOpen={onOpenProject} />
+          selected={matches(group)} onSelect={() => toggle(group.key)} onOpen={onOpenProject} />
       ))}
+      </div>
     </section>
   );
   return (
@@ -177,7 +206,7 @@ export function WorkspaceBoard({
           ))}
         </div>
         <div style={workspaceToolbarActionsStyle}>
-          <WorkspaceQuickLaunch projects={selected ? [selected] : quickLaunchProjects} onPick={onCreateTask} />
+          <WorkspaceQuickLaunch projects={selection === null ? quickLaunchProjects : chosen} onPick={onCreateTask} />
           <button
             type="button"
             title={t("common.refresh")}
@@ -206,7 +235,7 @@ export function WorkspaceBoard({
           <button type="button" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}
             style={{ ...workspaceFilterButtonStyle(false), height: 36, minWidth: 0, border: 0, display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-              {selected ? selectedOption?.nodeName || t("task.workspaceSelectProject") : t("task.workspaceAllProjects")}
+              {selection === null ? t("task.workspaceAllProjects") : t("task.workspaceSelectedCount", { count: chosen.length })}
             </span>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
           </button>
@@ -219,29 +248,18 @@ export function WorkspaceBoard({
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1fr) clamp(244px, 28%, 330px)", alignItems: "start", gap: 16 }}>
         <div style={{ display: "grid", minWidth: 0, gap: 16 }}>
           <SummarySection title={t("task.workspaceAttention")} items={attentionTasks} empty={t("task.workspaceNoAttention")} isMobile={isMobile} projectInfo={projectInfo} bindings={bindings}>
-            {awaitingSessions.map((session) => <WorkspaceSessionRow key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} session={session} color={groups.get(scopeKey(session.nodeId, session.rootId))?.color} onOpenSession={onOpenSession} />)}
+            {awaitingSessions.map(sessionRow)}
           </SummarySection>
           <SummarySection title={t("task.workspaceRunning")} items={runningTasks} empty={t("task.workspaceNoRunning")} isMobile={isMobile} projectInfo={projectInfo} bindings={bindings}>
-            {runningSessions.map((session) => <WorkspaceSessionRow key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} session={session} color={groups.get(scopeKey(session.nodeId, session.rootId))?.color} onOpenSession={onOpenSession} />)}
+            {runningSessions.map(sessionRow)}
           </SummarySection>
-        </div>
-        <aside style={{ display: "grid", gap: 16, minWidth: 0 }}>
-          {!isMobile && picker}
-          <section style={panel}>
-            <h2 style={heading}>{t("task.workspaceRecentSessions")}</h2>
-            {recent.length ? (
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "6px" }}>
-                {recent.map((session) => (
-                  <button key={`${session.nodeId}::${session.rootId}::${session.sessionKey}`} type="button" data-testid="workspace-recent-session" onClick={() => onOpenSession(session.sessionKey, session.rootId, session.taskId, session.nodeId)}
-                    style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "3px", padding: "8px 10px", border: "1px solid var(--border-color)", borderRadius: "8px", background: "var(--panel-bg)", color: "var(--text-primary)", textAlign: "left", cursor: "pointer" }}>
-                    <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "12px", fontWeight: 700 }}>{session.sessionTitle}</span>
-                    <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-secondary)", fontSize: "10px" }}>{session.projectName}</span>
-                  </button>
-                ))}
-              </div>
-            ) : <div style={workspaceEmptyTextStyle}>{t("task.workspaceNoRecentSessions")}</div>}
+          <section style={isMobile ? { display: "grid", gap: 8 } : panel}>
+            <h2 style={heading}>{t("task.workspaceRecentSessions")} {recent.length}</h2>
+            {recent.length ? <div style={sessionGrid}>{recent.map(sessionRow)}</div>
+              : <div style={workspaceEmptyTextStyle}>{t("task.workspaceNoRecentSessions")}</div>}
           </section>
-        </aside>
+        </div>
+        {!isMobile && <aside style={{ minWidth: 0 }}>{picker}</aside>}
       </div>
     </FloatingScroll>
   );

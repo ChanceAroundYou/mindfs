@@ -28933,12 +28933,18 @@ groups:
       - 'web/src/components/action/ComposerTopChips.tsx:aria-pressed={createWorktree}'
       - 'web/src/components/app/SessionMainContent.tsx:onOpenProjectFiles: openProjectFiles'
   - id: G-WUY
-    title: "工作台与看板紧凑任务卡、通栏会话行和移动端看板顶栏"
+    title: "工作台与看板紧凑任务卡、多列会话行和移动端看板顶栏"
     kind: feature
     symptom: "分区内重复状态，提醒和结果把卡片撑高，活跃会话与任务难以区分。"
     why: "任务卡保留看板动作和状态边框，顶部显示编号、工作树图标与节点色项目名，错误和报警从左下角集中查看。"
-    boundary: "看板和工作台复用工作树三态图标，操作行不加分割线。移动端保留侧栏开关并交由系统返回，看板项目选择和视图切换组等高。仅工作台收起正文，审批和提问标记独立保留。活跃会话单列，用分组标题和分隔线区分。"
+    boundary: "看板和工作台复用工作树三态图标，操作行不加分割线。移动端保留侧栏开关并交由系统返回，看板项目选择和视图切换组等高。仅工作台收起正文，审批和提问标记独立保留。编号后按需插入项目名，工作树图标靠右，底部会话先于提醒。宽屏按可用宽度排卡。最近访问在执行中下方，两者复用侧栏会话图标和时间格式。项目选择器按节点和项目多选，支持全选、反选和清空。"
     files:
+      - web/src/components/workspace/WorkspaceProjectRow.tsx
+      - web/src/layout/ProjectChatBadge.tsx
+      - web/src/app/useAppWorkspaceBoardComposition.ts
+      - web/src/shared/workspaceBoardTypes.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/layout/ViewHeader.tsx
       - web/src/layout/ProjectNavigation.tsx
       - web/src/components/file/DefaultListView.tsx
@@ -28951,6 +28957,9 @@ groups:
       - web/src/components/workspace/WorkspaceTaskRow.tsx
       - web/src/components/workspace/WorkspaceBoard.tsx
     tests:
+      - web/tests/workspace-project-toggle.test.ts
+      - web/tests/workspace-board.test.mjs
+      - web/tests/workspace-dashboard.test.ts
       - web/tests/project-workspace-layout.test.mjs
       - web/tests/task-board-view.test.mjs
       - web/tests/worktree-badge.test.mjs

@@ -46,7 +46,7 @@ describe("workspace dashboard model", () => {
         { key: "child-session", parent_session_key: "session-a", awaiting_answer: true },
       ]),
       group("fn", "docs · fn", [
-        { key: "session-a", session_key: "session-a", title: "FN session", awaiting_answer: true },
+        { key: "session-a", session_key: "session-a", title: "FN session", agent: "codex", updated_at: "2026-01-03T00:00:00Z", awaiting_answer: true },
       ]),
     ] as MultiProjectSessionGroup[];
 
@@ -55,6 +55,8 @@ describe("workspace dashboard model", () => {
     expect(recent[0]).toMatchObject({ nodeId: "fn", projectName: "docs · fn", sessionTitle: "FN session" });
 
     const summaries = resolveWorkspaceSessionSummaries(groups);
+    expect(summaries[1].session).toMatchObject({ agent: "codex", updated_at: "2026-01-03T00:00:00Z" });
+    expect(recent[0].session).toBe(summaries[1].session);
     expect(summaries.map(({ nodeId, sessionKey, state, projectName }) => ({ nodeId, sessionKey, state, projectName }))).toEqual([
       { nodeId: "pc", sessionKey: "session-a", state: "running", projectName: "docs · pc" },
       { nodeId: "fn", sessionKey: "session-a", state: "awaiting", projectName: "docs · fn" },

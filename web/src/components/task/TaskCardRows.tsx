@@ -30,7 +30,7 @@ import {
   taskReplyPulseStyle,
   type WorktreeTagState,
 } from "./taskIcons";
-import { TaskWorktreeIcon, WorkspaceTaskMeta } from "../workspace/WorkspaceTaskMeta";
+import { TaskWorktreeIcon, workspaceProjectColor } from "../workspace/WorkspaceTaskMeta";
 import { HumanGateNodeIcon } from "./WorkflowNodeIcons";
 
 /**
@@ -95,27 +95,24 @@ function TaskCardHeading({ task, taskName, projectName, statusText, children, wo
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {workspaceColor !== undefined ? (
-          <WorkspaceTaskMeta number={numberLabel} project={projectName} color={workspaceColor}
-            state={worktreeTagState} label={worktreeTagTitle}>{children}</WorkspaceTaskMeta>
-        ) : <>
-          {projectName && (
-            <span title={projectName} style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>
-              {projectName}
+        {numberLabel ? <span style={{ flexShrink: 0, color: "color-mix(in srgb, var(--accent-color) 75%, var(--text-color))", fontWeight: 650 }}>{numberLabel}</span> : null}
+        {projectName && (
+          <span title={projectName} data-task-project style={{ minWidth: 0, color: workspaceProjectColor(workspaceColor),
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 650 }}>
+            {projectName}
+          </span>
+        )}
+        <span aria-hidden="true" style={{ marginLeft: "auto" }} />
+        {statusText && (
+          <span style={taskMetaPairStyle}>
+            {(numberLabel || projectName) && <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>}
+            <span data-status={task.status} style={{ color: taskStatusColor(task.status || ""), fontWeight: 500 }}>
+              {statusText}
             </span>
-          )}
-          {numberLabel ? <span style={{ color: "color-mix(in srgb, var(--accent-color) 75%, var(--text-color))", fontWeight: 650 }}>{numberLabel}</span> : null}
-          {statusText && (
-            <span style={taskMetaPairStyle}>
-              {(numberLabel || projectName) && <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>}
-              <span data-status={task.status} style={{ color: taskStatusColor(task.status || ""), fontWeight: 500 }}>
-                {statusText}
-              </span>
-            </span>
-          )}
-          {children}
-          <TaskWorktreeIcon state={worktreeTagState} label={worktreeTagTitle} />
-        </>}
+          </span>
+        )}
+        {children}
+        <TaskWorktreeIcon state={worktreeTagState} label={worktreeTagTitle} />
       </span>
       <span
         title={taskName}
@@ -286,7 +283,7 @@ export function TaskCardRows({
         />
       ) : null}
       <TaskCardHeading task={task} taskName={taskName} projectName={projectName} workspaceColor={workspace ? nodeColor : undefined} statusText={showStatus ? statusText : undefined}>
-        {workspace && markers}
+        {markers}
         {showStatus && task.status === "cancelled" && sessionError ? (
           <button
             type="button"
@@ -373,13 +370,6 @@ export function TaskCardRows({
       ) : null}
       <div style={{ marginTop: "4px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", flexWrap: "wrap", ...(workspace && { gap: 0, flexWrap: "nowrap", minHeight: 22 }) }}>
         <div style={{ display: "flex", alignItems: "center", gap: workspace ? 0 : "4px", flexWrap: workspace ? "nowrap" : "wrap", minWidth: 0 }}>
-          {noticeText && (
-            <button type="button" title={noticeText} aria-label={t("task.activity.type.attention")}
-              onClick={event => { event.stopPropagation(); reportTaskNotice(taskName, noticeText); }}
-              style={{ ...taskCardIconButtonStyle("warning"), flexShrink: 0 }}>
-              <TaskSessionErrorIcon />
-            </button>
-          )}
           {sessionKeys.length > 0 ? (
             sessionKeys.map((sessionKey, sessionIndex) => {
               const session = sessionByKey[sessionKey] || null;
@@ -432,6 +422,13 @@ export function TaskCardRows({
               );
             })
           ) : null}
+          {noticeText && (
+            <button type="button" title={noticeText} aria-label={t("task.activity.type.attention")}
+              onClick={event => { event.stopPropagation(); reportTaskNotice(taskName, noticeText); }}
+              style={{ ...taskCardIconButtonStyle("warning"), flexShrink: 0 }}>
+              <TaskSessionErrorIcon />
+            </button>
+          )}
           {!workspace && sessionError && !hideSessionError ? (
             <button
               type="button"
@@ -446,7 +443,6 @@ export function TaskCardRows({
               <TaskSessionErrorIcon />
             </button>
           ) : null}
-          {!workspace && markers}
         </div>
         {/* 动作行与详情 header 同源：键序来自 taskActionButtons，文案与配色来自
             TASK_ACTION_BUTTON_META。未结束 → 收尾/暂停/恢复/完成/取消；

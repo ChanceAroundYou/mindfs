@@ -26,13 +26,13 @@ const projects = data.map(([rootId, nodeId, color, ...titles], i) => ({
   })),
 }));
 const recent = projects.map(({nodeId, rootId}, i) => ({
-  nodeId, rootId, projectName: rootId, sessionKey: nodeId, taskId: "", visitedAt: "",
+  nodeId, rootId, projectName: rootId, sessionKey: nodeId, taskId: "", visitedAt: new Date().toISOString(), session: { key: nodeId, session_key: nodeId, agent: "codex" },
   sessionTitle: ["前端修改", "背部重建皮肤样张评审", "场景渲染"][i],
 }));
 const activeSessions = [
   { nodeId: "hasee-wsl", rootId: "AIS", projectName: "AIS", sessionKey: "long-session", sessionTitle: "背部重建皮肤样张评审和后续验收", state: "running" as const },
   { nodeId: "pc-wsl", rootId: "AIS", projectName: "AIS", sessionKey: "awaiting-session", sessionTitle: "等待确认的会话", state: "awaiting" as const },
-];
+].map(item => ({ ...item, session: { key: item.sessionKey, session_key: item.sessionKey, agent: "codex", updated_at: new Date().toISOString() } }));
 const record = (...args: unknown[]) => { document.body.dataset.target = JSON.stringify(args); };
 const mobile = innerWidth < 768;
 const navigation = {

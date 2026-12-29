@@ -18,13 +18,16 @@ describe("workspace project summary", () => {
     expect(onOpen.mock.calls).toEqual([["same-root", "pc"], ["same-root", "fn"]]);
   });
 
-  it("keeps long project names available while clipping them to the row", () => {
+  it("wraps the full project name next to a checked project selector", () => {
     const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
-      React.createElement(WorkspaceProjectRow, { group: group("node"), onOpen: () => {} }),
+      React.createElement(WorkspaceProjectRow, { group: group("node"), selected: true, onSelect: () => {}, onOpen: () => {} }),
     ));
     expect(html).toContain('data-testid="workspace-project-summary"');
     expect(html).toContain(`title="${longName}"`);
     expect(html).toContain(longName);
-    expect(html).toContain("text-overflow:ellipsis");
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('checked=""');
+    expect(html).toContain("overflow-wrap:anywhere");
+    expect(html).not.toContain("text-overflow:ellipsis");
   });
 });

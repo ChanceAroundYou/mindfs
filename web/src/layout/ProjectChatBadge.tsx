@@ -4,12 +4,13 @@ import { rootBadgeButtonStyle } from "../shared/rootBadgeStyle";
 import { ProjectNavigation } from "./ProjectNavigation";
 import { ModeIcon } from "../components/agent/ModeIcon";
 
-export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, onRootClick, maxWidth = "100%" }: {
+export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, onRootClick, wrapName, maxWidth = "100%" }: {
   rootId: string;
   nodeId?: string;
   rootColor?: string | null;
   rootDisplayName?: string;
   onRootClick?: (rootId: string) => void;
+  wrapName?: boolean;
   maxWidth?: string;
 }) {
   const projects = React.useContext(ProjectNavigation);
@@ -30,7 +31,7 @@ export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, o
         cursor: projects || onRootClick ? "pointer" : "default",
       }}
     >
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rootDisplayName || rootId}</span>
+      <span style={wrapName ? { whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "left" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rootDisplayName || rootId}</span>
       {projects && <ModeIcon type="chat" size={14} color={String(rootColor || "").trim() || "var(--text-primary)"} style={{ flexShrink: 0 }} />}
     </button>
   );

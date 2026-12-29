@@ -18,7 +18,7 @@ def run(page, width, output):
     assert sessions.nth(0).locator('svg').count() == 1
     for theme in ("light", "dark"):
         page.evaluate("theme => document.documentElement.dataset.theme=theme", theme)
-        assert sessions.evaluate_all("cards=>cards.every(c=>c.scrollWidth<=c.clientWidth+1 && getComputedStyle(c).borderTopWidth==='0px' && c.clientWidth===c.parentElement.clientWidth)")
+        assert sessions.evaluate_all("cards=>cards.every(c=>c.scrollWidth<=c.clientWidth+1 && getComputedStyle(c).borderTopWidth==='0px' && c.clientWidth<=c.parentElement.clientWidth)")
     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--menu-bg').trim()") == "#0f172a"
     if output:
         page.screenshot(path=output/f"workspace-dark-{width}.png")
@@ -27,10 +27,18 @@ def run(page, width, output):
     assert not cards.locator("[data-status], [data-testid=task-card-attention], [data-testid=task-card-result]").count()
     assert set(cards.locator("[data-worktree]").evaluate_all("els=>els.map(e=>e.dataset.worktree)")) == {"enabled","none","finished"}
     assert "worktree" not in cards.first.inner_text()
-    colors = cards.evaluate_all("""els=>els.map(card=>getComputedStyle(card.querySelector('[data-worktree] ~ [title]')).color)""")
+    colors = cards.evaluate_all("""els=>els.map(card=>getComputedStyle(card.querySelector('[data-task-project]')).color)""")
     assert colors[0] == colors[2] and len(set(colors)) == 3
     notice = cards.first.get_by_role("button", name="提醒", exact=True)
     assert "测试错误" in notice.get_attribute("title") and "测试告警" in notice.get_attribute("title")
+    assert notice.bounding_box()["x"] > cards.first.get_by_role("button").first.bounding_box()["x"]
+    assert cards.first.locator("[data-task-project]").bounding_box()["x"] < cards.first.locator("[data-worktree]").bounding_box()["x"]
+    recent = page.get_by_test_id("workspace-recent-session")
+    assert recent.first.bounding_box()["y"] > sessions.last.bounding_box()["y"]
+    assert sessions.first.locator("time").inner_text() and recent.first.locator("time").inner_text()
+    if width >= 1800:
+        assert len(set(recent.evaluate_all("els=>els.map(e=>e.offsetLeft)"))) == 3
+        assert len(set(page.get_by_test_id("workspace-task-grid").last.locator("article").evaluate_all("els=>els.map(e=>e.offsetLeft)"))) >= 3
     notice.click()
     assert not page.locator("body").get_attribute("data-target")
     page.evaluate("document.documentElement.dataset.theme='light'")
@@ -53,7 +61,16 @@ def run(page, width, output):
         page.screenshot(path=output/("workspace-sheet.png" if mobile else "workspace-desktop.png"))
     rows.nth(1).locator("..").get_by_test_id("workspace-open-board").click()
     assert json.loads(page.locator("body").get_attribute("data-target")) == ["AIS", "hasee-wsl"]
+    assert all(row.is_checked() for row in rows.all())
+    page.get_by_role("button", name="反选", exact=True).click()
+    assert not any(row.is_checked() for row in rows.all())
+    assert cards.count() == 0
+    page.get_by_role("button", name="全选", exact=True).click()
+    assert all(row.is_checked() for row in rows.all())
+    page.get_by_role("button", name="清空", exact=True).click()
     rows.nth(1).click()
+    if mobile:
+        page.get_by_role("button", name="完成", exact=True).click()
     page.wait_for_function("document.querySelectorAll('article').length===2")
     assert page.get_by_test_id("workspace-session-summary").count() == 1
     assert page.get_by_test_id("workspace-recent-session").count() == 1
@@ -68,6 +85,8 @@ def run(page, width, output):
     if mobile:
         page.locator('[aria-haspopup=dialog]').click()
     rows.nth(2).click()
+    assert cards.count() == 3
+    rows.nth(1).click()
     page.wait_for_function("document.querySelectorAll('article').length===1")
     assert "物理渲染基准" in page.locator("article").inner_text()
     print(width, "passed")
@@ -79,7 +98,7 @@ if __name__ == "__main__":
                     "--define:import.meta.env={}", f"--outfile={bundle}", "--log-level=error"], check=True)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        for width in (1360, 390, 320):
+        for width in (1920, 1360, 390, 320):
             tab = browser.new_page(viewport={"width": width, "height": 810}, locale="zh-CN")
             run(tab, width, Path(sys.argv[1]) if len(sys.argv)>1 else None)
             tab.close()

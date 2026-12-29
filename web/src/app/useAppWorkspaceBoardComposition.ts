@@ -42,6 +42,7 @@ export function resolveWorkspaceRecentSessions(
     const item = available.get(workspaceVisitKey(visit));
     return item ? [{
       ...visit,
+      session: item.session,
       projectName: item.projectName,
       sessionTitle: String(item.session.title || item.session.name || item.session.key || item.session.session_key),
       taskId: String(item.session.task_id || ""),
@@ -67,6 +68,7 @@ export function resolveWorkspaceSessionSummaries(groups: MultiProjectSessionGrou
         nodeId,
         projectName: getProjectLabel?.(group.rootId, nodeId) || group.rootName || group.rootId,
         sessionKey,
+        session,
         sessionTitle: String(session.title || session.name || session.key || session.session_key),
         state,
       });
