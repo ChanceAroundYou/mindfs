@@ -77,7 +77,8 @@ func TestProjectRetiredRouterRecovery(t *testing.T) {
 	}
 	agent.mu.Lock()
 	defer agent.mu.Unlock()
-	if len(agent.sessions) != 2 || agent.sessions[0] != f.main.SessionKey || agent.sessions[1] != f.main.SessionKey {
+	eventKey := (&ProjectContextTurn{ProjectID: f.main.ProjectID, ContextKey: f.main.ContextKey, Ref: f.main.Ref, background: true}).RuntimeSessionKey()
+	if len(agent.sessions) != 2 || agent.sessions[0] != f.main.SessionKey || agent.sessions[1] != eventKey || eventKey == f.main.SessionKey {
 		t.Fatalf("expected only project session calls, got %v", agent.sessions)
 	}
 	if len(agent.prompts) != 2 || !strings.Contains(agent.prompts[0], msg.Body) || !strings.Contains(agent.prompts[1], "original worker result") {

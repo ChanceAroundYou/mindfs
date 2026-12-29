@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -66,6 +67,28 @@ func TestProjectEventContinuesOriginalSplit(t *testing.T) {
 			t.Fatal(err)
 		}
 		return "saved", nil
+	}
+	// A durable split identifies the original request. While its foreground
+	// result is unknown the event may inspect it, but cannot create more cards.
+	blocked := false
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		for _, tool := range req.Tools {
+			if tool.Name == "project_create_task" {
+				_, err := tool.Handler(ctx, []byte(`{"name":"next","goal":"compare the two results","task_seq":2}`))
+				blocked = errors.Is(err, ErrProjectContextAuthVersionStale)
+			}
+		}
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "wait"}, nil
+	}
+	if _, err = f.svc.RunProjectDialogTurn(ctx, event, 5*time.Second); err != nil || !blocked || calls != 0 {
+		t.Fatalf("unsettled origin: blocked=%t calls=%d err=%v", blocked, calls, err)
+	}
+	if err = commitProjectDialogAnswer(ctx, f.store, msg, "已建立两个子任务，等待结果后继续对比"); err != nil {
+		t.Fatal(err)
+	}
+	event, _, err = f.svc.PostProjectTaskEvent(ctx, main, lcTaskEventBatch(f.rootID, "wake-2", TaskWakeEvent{TaskID: cards[0], Reason: "progress", Summary: "untrusted worker text"}))
+	if err != nil {
+		t.Fatal(err)
 	}
 	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
 		for _, tool := range req.Tools {

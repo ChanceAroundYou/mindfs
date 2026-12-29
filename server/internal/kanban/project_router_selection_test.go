@@ -176,7 +176,8 @@ func TestProjectDefaultModelEffortEventContinuation(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("event not dispatched")
 	}
-	if next.Agent != "claude" || next.Model != "" || next.Effort != "high" || next.SessionKey != first.SessionKey {
+	eventKey := (&ProjectContextTurn{ProjectID: binding.ProjectID, ContextKey: binding.ContextKey, Ref: binding.Ref, background: true}).RuntimeSessionKey()
+	if next.Agent != "claude" || next.Model != "" || next.Effort != "high" || first.SessionKey != binding.SessionKey || next.SessionKey != eventKey || next.SessionKey == first.SessionKey {
 		t.Fatalf("next request: %+v", next)
 	}
 	if !strings.Contains(next.Prompt, "task-a") || !strings.Contains(next.Prompt, "run-a") {

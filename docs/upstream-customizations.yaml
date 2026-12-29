@@ -29266,6 +29266,9 @@ groups:
       - web/src/components/task/ProjectWorkspace.tsx
       - web/tests/project_router_browser.py
       - server/internal/kanban/router_user_message_truth.go
+      - server/internal/kanban/project_event_intake_test.go
+      - server/internal/kanban/project_retired_router_test.go
+      - server/internal/kanban/project_router_selection_test.go
     tests:
       - server/internal/kanban/project_delivery_review_test.go
       - server/internal/api/project_context_capability_binding_test.go
@@ -29294,6 +29297,9 @@ groups:
       - server/internal/kanban/project_review_defect_test.go
       - server/internal/kanban/project_router_usage_test.go
       - web/tests/project_router_browser.py
+      - server/internal/kanban/project_event_intake_test.go
+      - server/internal/kanban/project_retired_router_test.go
+      - server/internal/kanban/project_router_selection_test.go
     anchors:
       - 'server/internal/kanban/project_closeout_diagnosis_test.go:different gap consumed'
       - 'server/internal/kanban/project_closeout_owner_decision_test.go:func TestProjectOwnerEvidenceSplitGoalAndSnapshot('
