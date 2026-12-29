@@ -17968,7 +17968,7 @@ groups:
       - 'web/src/components/session/sessionViewerFormat.ts:export function collectCompletedTurnEndIndices'
       - 'web/src/components/session/sessionViewerFormat.ts:export function findLatestCompletedTurnIndex'
       - 'web/src/components/session/sessionViewerFormat.ts:export function selectSessionTail'
-      - 'web/src/components/session/sessionViewerFormat.ts:skipActionsIndex: actionsIndex,'
+      - 'web/src/components/session/sessionViewerFormat.ts:skipActionsIndex: suppressTailActions && followsActions ? latest : actionsIndex,'
       - 'web/tests/session-bottom-bar.test.mjs:等待、流式和回复完成之间切换，每轮只有一组复制和 Fork'
       - 'web/src/components/session/sessionViewerFormat.ts:export function turnFooterMarginTop'
       - 'web/src/components/session/sessionViewerFormat.ts:case "user_text":'
@@ -17976,7 +17976,7 @@ groups:
       - 'web/src/components/session/useTurnCopyAction.ts:export function useTurnCopyAction'
       - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:marginTop: string'
       - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:testId="session-bottom-bar"'
-      - 'web/src/components/session/SessionViewer.tsx:const tail = selectSessionTail(timeline, showWaiting)'
+      - 'web/src/components/session/SessionViewer.tsx:const tail = selectSessionTail(timeline, showWaiting, !isAwaiting'
       - 'web/src/components/session/SessionViewer.tsx:const tailStatus = ('
       - 'web/src/components/session/SessionViewer.tsx:const showTailRow = !(loading && !hasVisibleTimeline)'
       - 'web/src/components/session/SessionViewer.tsx:showWaiting ? ('
@@ -22423,7 +22423,7 @@ groups:
       - 'server/internal/api/http_sessions_create.go:func (h *HTTPHandler) handleSessionCreate'
       - 'server/internal/api/http_session_message.go:target_is_task_session'
       - 'server/internal/api/usecase/session_sender.go:func FormatAgentMessagePrefix'
-      - 'web/src/components/session/AgentSenderBadge.tsx:data-testid="agent-sender-badge"'
+      - 'web/src/components/session/AgentSenderBadge.tsx:testId="agent-sender-badge"'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -28257,7 +28257,7 @@ groups:
       - 'server/internal/agent/claude/session_chat_steer.go:func (s *session) handleChatSteerBatch'
       - 'server/internal/agent/claude/session_open.go:HookTypePostToolBatch'
       - 'server/internal/api/stream_hub_steer.go:func (s *SessionPendingState) withdrawBatchSteer'
-      - 'web/src/app/useQueuedSteer.ts:action.queueSteerClaudeConfirm'
+      - 'web/src/app/useQueuedSteer.ts:ticket?.steer_token !== token || ticket.steer_mode !== steerMode || ticket.steer_state'
       - "web/src/services/session/sessionConnectionManager.ts:const queueRevisions = new Map"
       - "web/src/services/session/sessionSteerResult.ts:export function mergeSteerHistory"
 
