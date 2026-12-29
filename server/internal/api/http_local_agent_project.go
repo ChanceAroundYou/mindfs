@@ -49,6 +49,11 @@ func (h *HTTPHandler) localProject(w http.ResponseWriter, r *http.Request, actio
 		respondError(w, 409, errInvalidRequest("project workspace unavailable"))
 		return nil, "", false
 	}
+	// Project refs use the stable node ID. Canonicalize the authenticated
+	// local caller only after peer forwarding and root checks.
+	if id.NodeName != "" && id.NodeName == h.NodeName && h.NodeID != "" {
+		id.NodeName = h.NodeID
+	}
 	pin := agentgw.PolicyInput{Caller: id, Action: action, TargetRootID: root, TargetSessionKey: id.SessionKey, Reason: q.Get("reason")}
 	if _, ok := h.enforceLocalAgentPolicy(w, r, pin, string(action), map[string]any{"root_id": root}); !ok {
 		return nil, "", false

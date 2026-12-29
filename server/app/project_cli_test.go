@@ -45,10 +45,11 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mgr.SetNodeIdentity(lcGrantNodeID, "主控")
 	h := mgr.NewHTTPHandler(ws, "test")
 	wireApprovalLedger(ws, h)
 	test := &lifecycleAuthorityFixture{t: t, handler: h}
-	caller := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, RootID: root.ID, SessionKey: chat.Key, Role: agentgw.RoleChat})
+	caller := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: "主控", RootID: root.ID, SessionKey: chat.Key, Role: agentgw.RoleChat})
 	send := func(verb, sub, body string, want int) map[string]any {
 		t.Helper()
 		rec := test.do(verb, "/local/api/agent/project"+sub+"?root="+root.ID, caller, body)
@@ -130,8 +131,8 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	missingSession := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, RootID: root.ID, SessionKey: "missing", Role: agentgw.RoleChat})
-	forged := reg.Issue(agentgw.CallerIdentity{UserID: "another-user", NodeName: lcGrantNodeID, RootID: root.ID, SessionKey: "forged", Role: agentgw.RoleChat})
+	missingSession := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: "主控", RootID: root.ID, SessionKey: "missing", Role: agentgw.RoleChat})
+	forged := reg.Issue(agentgw.CallerIdentity{UserID: "another-user", NodeName: "主控", RootID: root.ID, SessionKey: "forged", Role: agentgw.RoleChat})
 	for _, tc := range []struct{ token, path string }{
 		{caller, "/local/api/agent/tasks?root=" + other.ID},
 		{caller, "/local/api/agent/tasks?root=" + root.ID + "&node=other-node"},
@@ -172,7 +173,7 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if response.Code != 401 {
 		t.Fatalf("revoked session token: %d %s", response.Code, response.Body)
 	}
-	caller = reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, RootID: root.ID, SessionKey: chat.Key, Role: agentgw.RoleChat})
+	caller = reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: "主控", RootID: root.ID, SessionKey: chat.Key, Role: agentgw.RoleChat})
 	response = test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"revoked"}`)
 	if response.Code != 403 {
 		t.Fatalf("revoked: %d %s", response.Code, response.Body)

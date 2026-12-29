@@ -43,6 +43,8 @@ func prmBuildWorkspaceRole(t *testing.T, ctx context.Context, shared sharedServi
 	if err != nil {
 		t.Fatalf("Workspace: %v", err)
 	}
+	// Join the supervisor before TempDir teardown can trigger missing-root writes.
+	t.Cleanup(ws.Kanban.StopProjectDialogSupervisor)
 	return mgr, ws
 }
 
