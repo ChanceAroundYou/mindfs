@@ -341,16 +341,39 @@ func looksLikeTestBuildOutput(text, inputSummary string) bool {
 		}
 	}
 	markers := 0
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
+	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
 			continue
 		}
-		for _, marker := range testBuildMarkers {
-			if strings.Contains(trimmed, marker) {
+		// Documentation can quote real result lines without being test output.
+		if strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "## ") ||
+			strings.HasPrefix(line, "### ") || strings.HasPrefix(line, "#### ") ||
+			strings.HasPrefix(line, "##### ") || strings.HasPrefix(line, "###### ") ||
+			strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			return false
+		}
+		switch {
+		case line == "PASS", line == "FAIL", line == "BUILD SUCCESS", line == "BUILD SUCCESSFUL", line == "BUILD FAILED", line == "BUILD FAILURE":
+			markers++
+		case strings.HasPrefix(line, "--- PASS: "), strings.HasPrefix(line, "--- FAIL: "), strings.HasPrefix(line, "--- SKIP: "),
+			strings.HasPrefix(line, "Tests: "), strings.HasPrefix(line, "Test Suites: "), strings.HasPrefix(line, "Test Files "),
+			strings.HasPrefix(line, "exit status "):
+			markers++
+		case strings.HasPrefix(line, "ok\t") || strings.HasPrefix(line, "ok  "):
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && (fields[2] == "(cached)" || strings.HasSuffix(fields[2], "s")) {
 				markers++
-				break
 			}
+		case strings.HasPrefix(line, "coverage: "):
+			fields := strings.Fields(line)
+			if len(fields) == 4 && strings.HasSuffix(fields[1], "%") && fields[2] == "of" && fields[3] == "statements" {
+				if _, err := strconv.ParseFloat(strings.TrimSuffix(fields[1], "%"), 64); err == nil {
+					markers++
+				}
+			}
+		case strings.HasPrefix(line, "===") && strings.HasSuffix(line, "===") && strings.Contains(line, " passed"):
+			markers++
 		}
 	}
 	if commandHint && markers >= 1 {
@@ -365,15 +388,6 @@ var testBuildHints = []string{
 	"make ", "cargo test", "cargo build", "mvn ", "gradle", "tsc", "eslint",
 	"ruff", "gcc", "clang", "cmake", "dotnet build", "dotnet test", "bazel",
 	"rustc", "test", "build", "compile", "unit test",
-}
-
-var testBuildMarkers = []string{
-	"--- PASS", "--- FAIL", "--- SKIP", "PASS", "FAIL", "ok  ",
-	"BUILD SUCCESS", "BUILD FAILED", "BUILD SUCCESSFUL", "BUILD FAILURE",
-	"Tests:", "Test Suites:", "PASSED", "FAILED", "Test Files", "passed",
-	"failed", "✓", "✗", "coverage:", "Compiling ", "Downloading ",
-	"Finished ", "Running ", "error:", "warning:", "SyntaxError",
-	"AssertionError", "panic:", "exit status",
 }
 
 func looksLikeListingTool(toolName, inputSummary string) bool {
