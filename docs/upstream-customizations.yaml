@@ -7010,7 +7010,7 @@ groups:
     anchors:
       - 'web/src/components/session/useSessionViewerScroll.ts:STICK_REARM_PX'
       - 'web/src/components/session/useSessionViewerScroll.ts:el.addEventListener("scroll", updateStickiness'
-      - 'web/src/components/session/useSessionViewerScroll.ts:setShowJumpToLatest(distanceFromBottom > STICK_REARM_PX)'
+      - 'web/src/components/session/useSessionViewerScroll.ts:setShowJumpToLatest(bottomDistance > STICK_REARM_PX)'
       - 'web/src/components/session/useSessionWindowing.ts:data-timeline-key'
       - 'web/src/components/session/useSessionWindowing.ts:const captureAnchor = () => {'
       - 'web/src/components/session/useSessionWindowing.ts:if (el.scrollTop - lastScrollTop < -SETTLE_PX) {'
