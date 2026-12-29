@@ -10,7 +10,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
 import { PanelShell } from "../shell/PanelShell";
-import { WorktreeIcon } from "../task/WorkflowNodeIcons";
+import { WorktreeIcon } from "../common/WorktreeIcon";
 import {
   confirmPurgeWorktree,
   mergeWorktreeConflictPrompt,

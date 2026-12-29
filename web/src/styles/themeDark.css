@@ -59,6 +59,7 @@ html {
     --status-warn: #fbbf24;
     --status-bad: #f87171;
     --status-ok-text: #4ade80;
+    --ink-teal: #32988d;
     --status-warn-text: #fbbf24;
     --status-bad-text: #f87171;
     --danger-fill: #dc2626;
@@ -125,6 +126,7 @@ html {
   --status-warn: #fbbf24;
   --status-bad: #f87171;
   --status-ok-text: #4ade80;
+  --ink-teal: #32988d;
   --status-warn-text: #fbbf24;
   --status-bad-text: #f87171;
   --danger-fill: #dc2626;

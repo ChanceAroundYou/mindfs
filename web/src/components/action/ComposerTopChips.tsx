@@ -2,7 +2,7 @@ import { GlobalPendingAskCenter } from "../ask/GlobalPendingAskCenter";
 import React from "react";
 import { WorktreeBranchSelector } from "../task/WorktreeBranchSelector";
 import { worktreePillStyle } from "../task/taskStyles";
-import { WorktreeIcon } from "../task/WorkflowNodeIcons";
+import { WorktreeIcon } from "../common/WorktreeIcon";
 import { CodexRateLimitIndicator } from "../agent/CodexRateLimitIndicator";
 import { AntigravityQuotaIndicator } from "../agent/AntigravityQuotaIndicator";
 import { ContextSavingIndicator } from "../agent/ContextSavingIndicator";
@@ -119,13 +119,13 @@ export function ComposerTopChips({
                 title={createWorktree ? t("task.worktreeTitle") : t("task.noWorktreeTitle")}
                 onMouseDown={event => event.preventDefault()}
                 style={{
-                  ...worktreePillStyle(createWorktree ? "enabled" : "finished"),
-                  height: "20px", padding: "0 8px", borderRadius: "999px", flexShrink: 0,
+                  ...worktreePillStyle(createWorktree ? "enabled" : "none"),
+                  height: "20px", padding: "0 6px", borderRadius: "999px", flexShrink: 0,
                   fontSize: COMPOSER_CHIP_FONT_SIZE, fontWeight: 700, lineHeight: 1,
                   display: "inline-flex", alignItems: "center", gap: "4px",
                   cursor: sending ? "not-allowed" : "pointer",
                 }}>
-                <WorktreeIcon size={12} />worktree
+                <WorktreeIcon state={createWorktree ? "enabled" : "none"} size={15} />
               </button>
               {createWorktree ? <><WorktreeBranchSelector branchMode={worktreeBranchMode} branch={worktreeBranch} branches={worktreeBranches.branches} disabled={sending} maxWidth={isMobile ? 150 : 240} menuAlign={isMobile ? "left" : "right"} menuPlacement="top" onChange={onWorktreeBranchChange} />{worktreeBranchesLoading ? <span style={{ fontSize: "11px", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>{t("common.loading")}</span> : worktreeBranchError ? <span title={worktreeBranchError} style={{ fontSize: "11px", color: "#b45309", whiteSpace: "nowrap" }}>{t("common.loadingFailed")}</span> : null}</> : null}
             </>

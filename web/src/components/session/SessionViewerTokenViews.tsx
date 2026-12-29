@@ -99,7 +99,7 @@ export function ContextWindowBadge({
       ? "#dc2626"
       : metrics.percent >= 75
         ? "#ea580c"
-        : "#0f766e";
+        : "var(--ink-teal)";
   return (
     <span
       title={`Context Window ${metrics.percent}% used (${metrics.usedTokens}/${contextWindow?.modelContextWindow} used)`}

@@ -327,7 +327,7 @@ test("物理删除走二次确认并带确认词", () => {
 // worktree 图标是一棵连通的分支树：右上节点 (18,6) 经弧线连到底部节点 (6,18)。
 // 旧图标第三个圆停在 (18,9)，弧线却从 (16,12) 拐走，视觉上就是一根断树杈。
 test("WorktreeIcon 的分支两端都落在节点上", () => {
-  const icons = readFileSync(new URL("../src/components/task/WorkflowNodeIcons.tsx", import.meta.url), "utf8");
+  const icons = readFileSync(new URL("../src/components/common/WorktreeIcon.tsx", import.meta.url), "utf8");
   const block = icons.match(/export function WorktreeIcon[\s\S]*?\n}\n/)?.[0];
   assert.ok(block, "找不到 WorktreeIcon");
   assert.ok(block.includes('cx="18" cy="6" r="3"'), "右上节点要在 (18,6)");

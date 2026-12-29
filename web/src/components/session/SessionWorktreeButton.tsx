@@ -4,7 +4,7 @@
 // 其它情况（普通主 checkout、仅 work_dir 非空、会话运行中）都不再点亮按钮。
 import React, { useState } from "react";
 import { useI18n } from "../../i18n/index";
-import { WorktreeIcon } from "../task/WorkflowNodeIcons";
+import { WorktreeIcon } from "../common/WorktreeIcon";
 import { SessionWorktreePanel, type SessionWorktreeControl } from "./SessionWorktreePanel";
 
 export function SessionWorktreeButton({
@@ -29,7 +29,7 @@ export function SessionWorktreeButton({
           borderRadius: "8px",
           border: "none",
           background: open ? "var(--selection-bg)" : "transparent",
-          color: "var(--text-secondary)",
+          color: inWorktree ? "var(--ink-teal)" : "var(--text-secondary)",
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",

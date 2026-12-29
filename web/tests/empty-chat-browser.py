@@ -41,6 +41,7 @@ with sync_playwright() as pw:
         files.click()
         assert page.locator("body").get_attribute("data-target") == "files-demo/pc"
         chip = page.get_by_role("button", name="worktree", exact=True)
+        assert chip.inner_text() == "" and chip.locator("svg").count() == 1
         assert chip.bounding_box()["height"] == page.locator(".mindfs-agent-memory-badge").bounding_box()["height"]
         assert chip.get_attribute("aria-pressed") == "false"
         chip.click()

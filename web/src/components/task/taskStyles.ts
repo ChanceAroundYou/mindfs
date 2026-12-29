@@ -113,14 +113,16 @@ export function taskAuxIconScaleStyle(): React.CSSProperties {
 // 任务状态自己就是 running；再点一次收尾是幂等的，不会再点出第二份活。
 export type WorktreeTagState = "enabled" | "finished" | "none";
 
-// 会话与任务共用三态配色。开关只复用胶囊外观，保留各自的触控尺寸。
+export const worktreeTone = {
+  enabled: "var(--ink-teal)",
+  none: "var(--text-secondary)",
+  finished: "var(--accent-color)",
+};
+
 export function worktreePillStyle(state: WorktreeTagState): React.CSSProperties {
-  const fill = state === "enabled" ? "var(--status-ok)"
-    : state === "finished" ? "var(--text-secondary)" : "var(--status-warn)";
-  const text = state === "enabled" ? "var(--status-ok-text)"
-    : state === "finished" ? "var(--text-secondary)" : "var(--status-warn-text)";
+  const fill = worktreeTone[state];
   return {
-    color: text,
+    color: fill,
     border: `1px solid color-mix(in srgb, ${fill} 34%, transparent)`,
     background: `color-mix(in srgb, ${fill} 10%, transparent)`,
     borderRadius: "4px",
@@ -132,14 +134,12 @@ export function taskWorktreeTagStyle(state: WorktreeTagState): React.CSSProperti
   return {
     ...worktreePillStyle(state),
     flex: "0 0 auto",
-    marginLeft: "auto",
     display: "inline-flex",
     alignItems: "center",
-    gap: "1px",
-    fontSize: "10px",
-    fontWeight: 700,
+    justifyContent: "center",
     lineHeight: "12px",
-    padding: state === "enabled" ? "0 4px" : "0 3px 0 2px",
+    padding: "0 3px",
+    pointerEvents: "auto",
   };
 }
 

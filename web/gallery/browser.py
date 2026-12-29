@@ -48,6 +48,12 @@ with sync_playwright() as pw:
             page.wait_for_timeout(350)
             assert page.locator("article").count() == 6
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            badge = page.locator('[data-gallery="session-worktree"] [role="img"]')
+            saving = page.get_by_role("button", name="请求缩减 32K")
+            enabled = page.locator('[data-worktree="enabled"]').first
+            for icon in (badge, enabled):
+                assert icon.inner_text() == "" and icon.locator("svg").count() == 1
+                assert icon.evaluate("el => getComputedStyle(el).color") == saving.evaluate("el => getComputedStyle(el).color")
             colors=page.locator("[data-tone]").evaluate_all("""spans => spans.map(el=>{
                 const rgb=s=>s.match(/[0-9]+/g).map(Number);
                 return [rgb(getComputedStyle(el).color),rgb(getComputedStyle(el.closest("section")).backgroundColor)];

@@ -1,3 +1,4 @@
+import { WorktreeIcon } from "../common/WorktreeIcon";
 import React from "react";
 import type { GitBranchesPayload, GitWorktreeItem } from "../../shared/gitTypes";
 import { Select } from "../common/Select";
@@ -103,7 +104,7 @@ export function WorktreeLifecycleOverlays({
         gap: "10px",
       }}
     >
-      <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-primary)" }}>worktree</div>
+      <div style={{ color: "var(--ink-teal)", display: "flex" }} role="img" aria-label={t("worktree.create")} title={t("worktree.create")}><WorktreeIcon size={16} /></div>
       <input
         value={creatingRootName}
         disabled={creatingRootBusy}

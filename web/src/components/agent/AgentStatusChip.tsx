@@ -7,7 +7,7 @@ type Props = ComponentPropsWithoutRef<"button"> & {
 
 export function AgentStatusChip({ tone = "accent", ...props }: Props) {
   const color = tone === "warning" ? "var(--status-warn-text)"
-    : tone === "saving" ? "light-dark(#0f766e, #75bcb3)"
+    : tone === "saving" ? "var(--ink-teal)"
     : tone === "muted" ? "var(--text-secondary)" : "var(--accent-color)";
   const tint = `color-mix(in srgb, ${color} 10%, transparent)`;
   return <button {...props} type="button" aria-haspopup="dialog" style={{

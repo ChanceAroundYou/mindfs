@@ -4,6 +4,7 @@ import { I18nProvider } from "../src/i18n";
 import { Button, IconButton } from "../src/components/common/Button";
 import { CloseIcon, EditIcon, PlusIcon, TrashIcon } from "../src/components/common/ActionIcons";
 import { Select } from "../src/components/common/Select";
+import { SessionWorktreeTag } from "../src/components/session/SessionWorktreeTag";
 import { AgentStatusChip } from "../src/components/agent/AgentStatusChip";
 import { TaskComposerControls } from "../src/components/task/TaskComposerControls";
 import { AgentStatusDialog } from "../src/components/agent/AgentStatusDialog";
@@ -71,6 +72,7 @@ function Gallery() {
       </section>
       <section><h2>会话与设置</h2>
         <div className="samples">
+          <span data-gallery="session-worktree"><SessionWorktreeTag worktreeActive /></span>
           <AgentStatusChip tone="saving" onClick={()=>setOpen(true)}>请求缩减 32K</AgentStatusChip>
           <TaskComposerControls choice="empty" versionId="" menuPlacement="top" agent="" model="" mode="" fastService="" effort="" longContext={false} onWorkflowChange={()=>{}}/>
           <ModeSelector mode={mode} onModeChange={setMode} viewportMenu/>

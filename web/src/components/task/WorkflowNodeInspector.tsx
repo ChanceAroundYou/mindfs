@@ -1,3 +1,5 @@
+import { WorktreeIcon } from "../common/WorktreeIcon";
+import { worktreePillStyle } from "./taskStyles";
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import { panelButtonStyle, panelInputStyle, panelSurfaceStyle } from "../shell/PanelShell";
@@ -15,7 +17,7 @@ import {
 } from "../../shared/workflowModel";
 import { AgentSelector } from "../agent/AgentSelector";
 import type { AgentStatus } from "../../shared/agentTypes";
-import { WorkflowNodeIcon, CloseIcon, LoopNodeIcon, PlanModeIcon, NewSessionIcon, WorktreeIcon } from "./WorkflowNodeIcons";
+import { WorkflowNodeIcon, CloseIcon, LoopNodeIcon, PlanModeIcon, NewSessionIcon } from "./WorkflowNodeIcons";
 import { inspectorFrame, type InspectorLayout } from "./workflowEditorLayout";
 
 // 节点属性浮动窗口。从 WorkflowCanvas 拆出来只为守住 500 行硬线，
@@ -30,7 +32,7 @@ function NodeToggle({ testId, active, label, short, hint, icon, onToggle }: {
   testId: string;
   active: boolean;
   label: string;
-  short: string;
+  short?: string;
   hint: string;
   icon: React.ReactNode;
   onToggle: () => void;
@@ -45,6 +47,7 @@ function NodeToggle({ testId, active, label, short, hint, icon, onToggle }: {
       onClick={onToggle}
       style={{
         ...panelButtonStyle(active ? "primary" : "secondary"),
+        ...(!short && worktreePillStyle(active ? "enabled" : "none")),
         minWidth: 0,
         height: 28,
         padding: "0 4px",
@@ -55,7 +58,7 @@ function NodeToggle({ testId, active, label, short, hint, icon, onToggle }: {
       }}
     >
       {icon}
-      <span style={{ fontSize: 11, fontWeight: 600, lineHeight: 1 }}>{short}</span>
+      {short && <span style={{ fontSize: 11, fontWeight: 600, lineHeight: 1 }}>{short}</span>}
     </button>
   );
 }
@@ -279,9 +282,8 @@ export function WorkflowNodeInspector({
               testId="workflow-node-independent-worktree"
               active={workflowNodeUsesOwnWorktree(selected)}
               label={t("task.workflowCanvas.independentWorktree")}
-              short={t("task.workflowCanvas.independentWorktreeShort")}
               hint={t("task.workflowCanvas.independentWorktreeHint")}
-              icon={<WorktreeIcon size={14} />}
+              icon={<WorktreeIcon size={16} state={workflowNodeUsesOwnWorktree(selected) ? "enabled" : "none"} />}
               onToggle={() => patchSelected({ params: setWorkflowNodeUsesOwnWorktree(selected.params, !workflowNodeUsesOwnWorktree(selected)) })}
             />
           </div>

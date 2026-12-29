@@ -6,7 +6,7 @@ import { composerInputStyle } from "../action/composerStyles";
 import { findTaskProjectRoot, taskProjectScopeKey } from "../../app/appTask";
 import { WorktreeBranchSelector } from "../task/WorktreeBranchSelector";
 import { worktreePillStyle } from "../task/taskStyles";
-import { NoWorktreeIcon } from "../common/NoWorktreeIcon";
+import { WorktreeIcon } from "../common/WorktreeIcon";
 import { PromptEditor } from "../editor/PromptEditor";
 import { useCandidateKeyboard } from "../editor/useCandidateKeyboard";
 import { Select } from "../common/Select";
@@ -173,6 +173,7 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                         if (!taskWorktreeControlsEditable) return;
                         setTaskInlineEdit((prev) => prev ? { ...prev, createWorktree: !prev.createWorktree } : prev);
                       }}
+                      aria-pressed={taskInlineEdit.createWorktree}
                       disabled={taskInlineSaving || !taskWorktreeControlsEditable}
                       aria-label={taskInlineEdit.createWorktree ? t("task.worktreeTitle") : t("task.noWorktreeTitle")}
                       title={taskInlineEdit.createWorktree ? t("task.worktreeTitle") : t("task.noWorktreeTitle")}
@@ -189,12 +190,7 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                         flexShrink: 0,
                       }}
                     >
-                      {taskInlineEdit.createWorktree ? "worktree" : (
-                        <>
-                          <NoWorktreeIcon size={12} />
-                          worktree
-                        </>
-                      )}
+                      <WorktreeIcon size={16} state={taskInlineEdit.createWorktree ? "enabled" : "none"} />
                     </button>
                   ) : null}
                   {showTaskWorktreeControls && taskInlineEdit.createWorktree ? (

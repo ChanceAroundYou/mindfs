@@ -1,5 +1,6 @@
+import { WorktreeIcon } from "../common/WorktreeIcon";
 import { useI18n } from "../../i18n/index";
-import { taskWorktreeTagStyle } from "../task/taskIcons";
+import { taskWorktreeTagStyle } from "../task/taskStyles";
 
 /**
  * 会话行的绿 worktree 标签（G-AD）：只在**有活树**时出现。
@@ -10,29 +11,17 @@ import { taskWorktreeTagStyle } from "../task/taskIcons";
  * 无 worktree 与已收尾一律不渲染：「没有树」不是会话进展，每行挂个灰标签只是噪声。
  * 任务卡那套三态（enabled/finished/none）在会话行只留 enabled。
  *
- * 样式复用任务卡的 taskWorktreeTagStyle（会话域引用任务域图标的先例见
- * SessionViewer* 引 stream 图标），不自己画第二套。
+ * 使用共享工作树图标与状态配色。
  */
 export function SessionWorktreeTag({ worktreeActive }: { worktreeActive?: boolean }) {
   const { t } = useI18n();
   if (!isWorktreeActive(worktreeActive)) {
     return null;
   }
+  const label = t("task.worktreeTitle");
   return (
-    <span
-      title={t("task.worktreeTitle")}
-      aria-label={t("task.worktreeTitle")}
-      style={{
-        ...taskWorktreeTagStyle("enabled"),
-        // 任务卡的标签靠 marginLeft:auto 顶到行尾；在上方这排里它排第一，
-        // 留着 auto 会把后面的徽标一起推到右边去。
-        marginLeft: 0,
-        // 整排容器是 pointerEvents:none（悬在上一行留白上，不该挡点击），
-        // 标签自己要收回来，否则 title 提示不出来。
-        pointerEvents: "auto",
-      }}
-    >
-      worktree
+    <span role="img" title={label} aria-label={label} style={taskWorktreeTagStyle("enabled")}>
+      <WorktreeIcon size={12} />
     </span>
   );
 }

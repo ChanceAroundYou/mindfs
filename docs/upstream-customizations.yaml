@@ -744,6 +744,24 @@ groups:
     symptom: "会话列表切换项目后闪一下再出现；归档会话找不到入口；搜索跳不到命中片段；会话在等你回答时，名字上方的问号徽标不亮；答完问题徽标不立刻灭，要等这一轮会话结束才更新（跨节点还要等 5s 轮询）；选中带徽标的会话时，它的底色向上拓进上一行，与任务分组头的悬停底色叠成一道横带（2026-11-28 用户报的「会话列表相互覆盖」）。"
     why: "sessionListMerge/sessionTree/sessionGroupDisplay 把多节点多项目的会话合并、建树、分组显示收敛成纯函数，便于测试；归档面板挂在列表侧栏。上游没有这些，退回上游实现会让列表在切项目/切节点时塌掉。问号徽标要实时，必须两条通道都在：aux 写入后广播 session.meta.updated（同节点毫秒级），答题那一刻直接清会话行的 ask_user_waiting（原来只等 tool_call_update complete 才清，徽标会亮到这一轮结束）；跨节点再靠 5s 轮询的 awaiting_answer 覆盖（轮询里出现过的会话记显式 false，缺席=不知情，不能拿来清徽标）。"
     files:
+      - web/src/components/common/WorktreeIcon.tsx
+      - web/src/components/agent/AgentStatusChip.tsx
+      - web/src/components/session/SessionViewerTokenViews.tsx
+      - web/src/components/session/SessionWorktreeButton.tsx
+      - web/src/components/session/SessionWorktreePanel.tsx
+      - web/src/components/file/WorktreeLifecycleOverlays.tsx
+      - web/src/components/task/WorkflowNodeIcons.tsx
+      - web/src/components/task/WorkflowNodeInspector.tsx
+      - web/src/components/workspace/WorkspaceTaskMeta.tsx
+      - web/src/styles/tokens.css
+      - web/src/styles/themeDark.css
+      - web/gallery/main.tsx
+      - web/gallery/browser.py
+      - web/tests/empty-chat-browser.py
+      - web/tests/worktree-badge.test.mjs
+      - web/tests/session-worktree-panel.test.mjs
+      - web/tests/css-entry-hub.test.mjs
+      - docs/design/frontend-visual-guidelines.md
       - web/src/components/session/ArchivedSessionsPanel.tsx
       - server/internal/api/appcontext_task_flags.go
       - web/src/services/session/sessionListMerge.ts
@@ -783,6 +801,11 @@ groups:
       - web/src/components/action/ComposerTopChips.tsx
       - web/src/components/app/TaskInlineEditPanel.tsx
     anchors:
+      # 工作树各入口统一图标；启用状态与请求缩减、上下文用量共用主题墨绿色。
+      - 'web/src/components/common/WorktreeIcon.tsx:export function WorktreeIcon'
+      - 'web/src/components/task/taskStyles.ts:enabled: "var(--ink-teal)"'
+      - 'web/src/components/agent/AgentStatusChip.tsx:: tone === "saving" ? "var(--ink-teal)"'
+      - 'web/gallery/browser.py:for icon in (badge, enabled):'
       # 会话、看板、工作台与编辑开关共用带底色和边框的 worktree 胶囊，随主题调整三态颜色。
       - 'web/src/components/task/taskStyles.ts:export function worktreePillStyle'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:...worktreePillStyle(taskInlineEdit.createWorktree'
@@ -18412,7 +18435,7 @@ groups:
       - 'server/internal/api/usecase/session_worktree_test.go:TestPurgeSessionWorktreeRemovesDirectoryBranchAndBinding'
       - 'server/internal/api/usecase/session_worktree_test.go:TestPurgeSessionWorktreeRefusesOtherOwner'
       - 'server/internal/api/usecase/session_worktree_test.go:TestPurgeSessionWorktreeClearsMetadataWhenCwdIsElsewhere'
-      - 'web/src/components/task/WorkflowNodeIcons.tsx:d="M18 9a9 9 0 0 1-9 9"'
+      - 'web/src/components/common/WorktreeIcon.tsx:d="M18 9a9 9 0 0 1-9 9"'
       - 'web/src/components/shell/DialogHost.tsx:createPortal('
       - 'web/src/components/session/sessionWorktreeView.ts:export function worktreePathSegments'
       - 'web/src/components/session/sessionWorktreeView.ts:export function worktreeMergeMode'

@@ -179,7 +179,7 @@ assert.match(
 assert.doesNotMatch(card, /worktreeTagState === "missing"/, "the red missing state must be gone");
 // 三档都要有各自的颜色，不能并档。
 assert.match(icons, /export type WorktreeTagState = "enabled" \| "finished" \| "none"/);
-for (const tone of ["var(--text-secondary)", "var(--status-ok-text)", "var(--status-warn-text)"]) {
+for (const tone of ["var(--text-secondary)", "var(--ink-teal)", "var(--accent-color)"]) {
   assert.ok(icons.includes(tone), `missing tone ${tone}: finished/disabled must not share a colour`);
 }
 // 收尾进行中徽标不换文字、不加动效（2026-10-07 用户要求去掉脉冲）：它只回答
