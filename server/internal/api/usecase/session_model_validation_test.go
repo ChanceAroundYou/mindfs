@@ -5,7 +5,10 @@ import (
 	"testing"
 
 	"mindfs/internal/dispatch"
+	"mindfs/server/internal/agent"
 	agenttypes "mindfs/server/internal/agent/types"
+	"mindfs/server/internal/preferences"
+	"mindfs/server/internal/session"
 )
 
 func TestValidateModelAgainstModelsAcceptsCustomCatalogEntry(t *testing.T) {
@@ -104,6 +107,33 @@ func TestSessionValidationAliasCanonicalizationComesFromDispatch(t *testing.T) {
 		}
 		if got := claudeModelBaseForValidate(tc.in); got != tc.base {
 			t.Errorf("base(%q) = %q, want %q", tc.in, got, tc.base)
+		}
+	}
+}
+
+func TestResetDefaultModelUsesConfigBeforePreviousSession(t *testing.T) {
+	store, err := preferences.NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := agent.Status{
+		Name: "codex", DefaultModelID: "configured",
+		Models: []agenttypes.ModelInfo{{ID: "configured"}, {ID: "astra"}},
+	}
+	current := &session.Session{Model: "astra"}
+	for _, tc := range []struct{ pin, request, want string }{
+		{"astra", "", "astra"},
+		{"", "", "configured"},
+		{"", "astra", "astra"},
+	} {
+		if err := store.SetAgentDefaultModel("codex", tc.pin); err != nil {
+			t.Fatal(err)
+		}
+		status := store.ApplyAgentDefaults([]agent.Status{probe})[0]
+		in := SendMessageInput{Agent: "codex", Model: tc.request}
+		applyMessageRuntimeDefaultsFromStatus(&in, status, true)
+		if got := resolveRuntimeModel(current, nil, in.Model); got != tc.want {
+			t.Fatalf("pin %q, request %q: got %q, want %q", tc.pin, tc.request, got, tc.want)
 		}
 	}
 }

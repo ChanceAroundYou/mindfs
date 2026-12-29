@@ -49,6 +49,22 @@ afterEach(() => {
   console.warn = originalWarn;
 });
 
+test("明确恢复默认模型时不复用上轮模型，省略参数仍然继承", () => {
+  const session = { key: "a", root_id: root, agent: "codex", model: "astra" };
+  for (const queued of [false, true]) {
+    const params = makeParams({
+      boundSessionByRootRef: { current: { [scopeKeyFn(root)]: session.key } },
+      currentSessionRef: { current: session },
+      resolvePendingForSession: () => queued,
+    });
+    assert.equal(prepareSendMessageTarget(params, input).effectiveModel, "astra");
+    const reset = prepareSendMessageTarget(params, { ...input, model: "" });
+    assert.equal(reset.effectiveModel, "");
+    assert.equal(reset.session.model, queued ? "astra" : "");
+    assert.equal(prepareSendMessageTarget(params, { ...input, model: "other" }).effectiveModel, "other");
+  }
+});
+
 test("绑定丢失时续接主面板显示的会话，并回写绑定", () => {
   const rebound = [];
   const displayed = { key: "sess-a", session_key: "sess-a", root_id: root, agent: "codex" };

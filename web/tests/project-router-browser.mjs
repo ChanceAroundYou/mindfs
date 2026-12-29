@@ -18,11 +18,27 @@ await build({
     name: "fixture-project-data",
     enforce: "pre",
     resolveId(source, importer) {
+      if (importer === resolve("src/services/prefs/preferences.ts") && source === "../net/api") {
+        return "virtual:preferences-api";
+      }
       if (importer === resolve("src/services/agent/agents.ts") && source === "../net/api") {
         return "virtual:agent-api";
       }
     },
     load(id) {
+      if (id === "virtual:preferences-api") return `
+        export const protectedJSON = async (url, options) => {
+          if (!url.endsWith("/api/preferences/agent-defaults") || options.method !== "PUT") throw Error(url);
+          const change = JSON.parse(options.body);
+          (window.preferences ??= []).push(change);
+          if (window.delayReset && !change.model) await new Promise(resolve => { window.releaseReset = resolve });
+          if (window.failReset && !change.model) throw Error("reset failed");
+          const agent = window.snapshot.agents.find(a => a.name === change.agent);
+          agent.default_model_source = change.model ? "user" : "config";
+          agent.default_model_id = change.model || "other";
+          return change;
+        };
+      `;
       if (id === "virtual:agent-api") return `
         export const protectedAPIReady = () => true;
         export const protectedJSON = async () => window.snapshot.agents.map(

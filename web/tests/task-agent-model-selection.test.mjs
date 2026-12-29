@@ -3,6 +3,7 @@ import { test } from "vitest";
 import fs from "./source-map-fs.mjs";
 import path from "node:path";
 import {
+  taskSelectedModel,
   switchTaskAgent,
   toggleTaskLongContext,
 } from "../src/components/task/taskTurnSelection.ts";
@@ -78,7 +79,7 @@ test("task message request carries model and execution tiers", () => {
 
 test("create panel and createTask carry model and execution tiers", () => {
   const panel = read("src/components/app/TaskInlineEditPanel.tsx");
-  assert.match(panel, /model=\{taskInlineEdit\.model\}/);
+  assert.match(panel, /model=\{taskSelectedModel\(taskInlineEdit\)\}/);
   assert.match(panel, /effort=\{taskInlineEdit\.effort\}/);
   assert.match(panel, /longContext=\{taskInlineEdit\.longContext\}/);
   assert.match(panel, /fastService=\{taskInlineEdit\.fastService\}/);
@@ -115,6 +116,18 @@ test("create panel and createTask carry model and execution tiers", () => {
   assert.match(crud, /\.\.\.\(options\?\.fastService \? \{ fast_service: options\.fastService \} : \{\}\),/);
   assert.match(crud, /\.\.\.\(options\?\.mode \? \{ agent_mode: options\.mode \} : \{\}\),/);
 });
+test("任务中点选默认模型撤销本轮覆盖，直接切换 Agent 仍采用其偏好", () => {
+  const agents = [{ name: "codex", default_model_id: "astra", models: [
+    { id: "astra", efforts: ["persistent"] },
+  ] }];
+  const prev = { agent: "codex", model: "other", effort: "persistent", fastService: "off" };
+  const reset = switchTaskAgent(prev, "codex", "", agents);
+  assert.equal(reset.model, "");
+  assert.equal(reset.effort, "persistent");
+  assert.equal(reset.fastService, "off");
+  assert.equal(switchTaskAgent({ agent: "claude" }, "codex", undefined, agents).model, "astra");
+});
+
 test("turn selection preserves 1m across model switches and toggles it explicitly", () => {
   const agents = [
     {
@@ -129,6 +142,12 @@ test("turn selection preserves 1m across model switches and toggles it explicitl
     { name: "codex", default_model_id: "gpt-5", models: [] },
   ];
   const prev = { agent: "claude", model: "sonnet[1m]", longContext: true, effort: "high" };
+  const reset = switchTaskAgent({ ...prev, model: "haiku[1m]" }, "claude", "", agents);
+  assert.equal(reset.model, "sonnet[1m]");
+  assert.equal(taskSelectedModel(reset), "");
+  assert.equal(toggleTaskLongContext(reset, false, agents).model, "");
+  const pinned = switchTaskAgent(reset, "claude", "sonnet", agents);
+  assert.equal(taskSelectedModel(pinned), "sonnet[1m]");
   const switched = switchTaskAgent(prev, "claude", "haiku", agents);
   assert.equal(switched.model, "haiku[1m]", "switching model under claude keeps 1m");
   assert.equal(switched.longContext, true);

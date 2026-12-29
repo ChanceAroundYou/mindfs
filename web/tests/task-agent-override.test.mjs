@@ -45,7 +45,7 @@ test("task agent override wiring", () => {
     "send forwards model with the 1m suffix resolved at the call site",
   );
   assert.match(conv, /agent=\{turn\.agent \|\| ""\}/, "input receives controlled agent value");
-  assert.match(conv, /model=\{turn\.model \|\| ""\}/, "input receives controlled model value");
+  assert.match(conv, /model=\{taskSelectedModel\(turn\)\}/, "input receives controlled model value");
   assert.match(conv, /effort=\{turn\.effort \|\| ""\}/, "input receives controlled effort value");
   assert.match(conv, /longContext=\{!!turn\.longContext\}/, "input receives controlled 1m value");
 

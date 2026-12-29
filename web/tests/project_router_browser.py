@@ -56,6 +56,80 @@ def verify_ordinary_codex(browser, root, width, height):
     page.close()
 
 
+def verify_default_model(browser, root, width, height):
+    page, errors = open_workspace(browser, root, width, height, ordinary=True)
+    trigger = page.locator('button[title*="astra"]').first
+    trigger.click()
+    page.get_by_text("codex", exact=True).click()
+    assert page.evaluate("window.preferences === undefined")
+    trigger.click()
+    page.evaluate("window.delayReset = true")
+    page.get_by_role("button", name="默认模型").click()
+    page.wait_for_function("window.releaseReset !== undefined")
+    assert page.evaluate("preferences") == [dict(agent="codex", model="")]
+    # Reopen before the preference write completes, then immediately send.
+    trigger = page.locator('button[title^="codex ·"]').first
+    trigger.click()
+    expect(page.get_by_text("模型", exact=True).locator("..")).to_contain_text("默认模型")
+    trigger.click()
+    page.locator("[data-composer-input] [contenteditable]").first.click()
+    page.keyboard.insert_text("按默认模型继续")
+    page.locator("[data-composer-send]").click()
+    assert page.evaluate("writes.length") == 0
+    page.evaluate("releaseReset()")
+    page.wait_for_function("writes.length === 1")
+    assert page.evaluate("writes[0]") == dict(text="按默认模型继续", mode="chat", agent="codex",
+                                              model="", effort="high", fast_service="off")
+    trigger.click()
+    expect(page.get_by_text("模型", exact=True).locator("..")).to_contain_text("默认模型")
+    # Explicitly pinning the configured model must highlight the named row.
+    page.get_by_text("Other", exact=True).click()
+    page.wait_for_function("preferences.length === 2")
+    assert page.evaluate("preferences[1]") == dict(agent="codex", model="other")
+    expect(trigger).to_have_attribute("title", "codex · other")
+    trigger.click()
+    expect(page.get_by_text("模型", exact=True).locator("..")).to_contain_text("other")
+    assert not errors, errors
+    page.close()
+
+
+def verify_rapid_selection(browser, root):
+    page, errors = open_workspace(browser, root, 1280, 800, ordinary=True)
+    trigger = page.locator('button[title^="codex ·"]').first
+    trigger.click()
+    page.evaluate("window.delayReset = true")
+    page.get_by_role("button", name="默认模型").click()
+    page.wait_for_function("window.releaseReset !== undefined")
+    trigger.click()
+    page.get_by_text("Astra", exact=True).click()
+    assert page.evaluate("preferences.length") == 1
+    page.evaluate("releaseReset()")
+    page.wait_for_function("preferences.length === 2 && snapshot.agents[0].default_model_source === 'user'")
+    assert page.evaluate("preferences.map(p => p.model)") == ["", "astra"]
+    expect(trigger).to_have_attribute("title", "codex · astra")
+    assert not errors, errors
+    page.close()
+
+
+def verify_failed_reset(browser, root):
+    page, errors = open_workspace(browser, root, 390, 844, ordinary=True)
+    trigger = page.locator('button[title^="codex ·"]').first
+    trigger.click()
+    page.evaluate("window.delayReset = window.failReset = true")
+    page.get_by_role("button", name="默认模型").click()
+    expect(trigger).to_have_attribute("title", "codex · 默认模型")
+    editor = page.locator("[data-composer-input] [contenteditable]").first
+    editor.click()
+    page.keyboard.insert_text("保留草稿")
+    page.locator("[data-composer-send]").click()
+    page.evaluate("releaseReset()")
+    expect(trigger).to_have_attribute("title", "codex · astra")
+    expect(editor).to_contain_text("保留草稿")
+    assert page.evaluate("writes.length") == 0
+    assert not errors, errors
+    page.close()
+
+
 def verify_codex_settings(browser, root, width, height):
     page, errors = open_workspace(browser, root, width, height)
     page.get_by_role("button", name="项目对话", exact=True).click()
@@ -408,9 +482,12 @@ if __name__ == "__main__":
                            check=True, cwd=Path(__file__).resolve().parents[1])
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
+            verify_failed_reset(browser, root)
+            verify_rapid_selection(browser, root)
             for width in (320, 390, 1280):
                 verify_headers(browser, root, width)
             for size in [(390, 844), (1280, 800)]:
+                verify_default_model(browser, root, *size)
                 verify_ordinary_codex(browser, root, *size)
                 verify_codex_settings(browser, root, *size)
                 verify(browser, root, *size)

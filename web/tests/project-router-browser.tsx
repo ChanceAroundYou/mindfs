@@ -1,4 +1,5 @@
 import type { KanbanTask } from "../src/shared/taskTypes";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "../src/i18n";
 import { ToastContainer } from "../src/components/shell/ToastContainer";
@@ -38,6 +39,21 @@ Object.assign(window, {
     ],
   },
 });
+function OrdinaryChat() {
+  const [model, setModel] = useState("astra");
+  return (
+    <div style={{ width: "100%", alignSelf: "end" }}>
+      <ActionBar currentRootId="demo" status="connected"
+        currentSession={{ key: "ordinary", type: "chat", name: "demo", agent: "codex", model, effort: "high", fast_service: "off" }}
+        onSendMessage={(text, mode, agent, model, _, effort, fast_service) => {
+          (window as any).writes.push({ text, mode, agent, model, effort, fast_service });
+          // Session metadata echoes the resolved ID, even after clearing the override.
+          setModel(model || (window as any).snapshot.agents[0].default_model_id);
+        }} />
+    </div>
+  );
+}
+
 const mobile = innerWidth < 600;
 const project = { root: "demo", name: "mindfs", node: "local", nodeName: "本地", color: "#357ad3" };
 const workspace = (
@@ -51,13 +67,7 @@ createRoot(document.getElementById("root")!).render(
   <I18nProvider>
     <ToastContainer />
     {location.search === "?ordinary" ? (
-      <div style={{ width: "100%", alignSelf: "end" }}>
-        <ActionBar currentRootId="demo" status="connected"
-          currentSession={{ key: "ordinary", type: "chat", name: "demo", agent: "codex", model: "astra", effort: "high", fast_service: "off" }}
-          onSendMessage={(text, mode, agent, model, _, effort, fast_service) => {
-            (window as any).writes.push({ text, mode, agent, model, effort, fast_service });
-          }} />
-      </div>
+      <OrdinaryChat />
     ) : location.search === "?headers" ? (
       <ProjectNavigation.Provider value={{ projects: [project], node: project.node, choose: () => {}, chat: () => {} }}>
         <MobileSidebarToggleContext.Provider value={{ isMobile: mobile, leftOpen: false, rightOpen: false,
