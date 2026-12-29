@@ -9161,7 +9161,7 @@ groups:
       - 'server/internal/kanban/activity_service.go:func (s *ActivityService) QueueUserActivityWithSelection(ctx context.Context, taskID, body, choice string, versionID *string, selection TurnSelection) (*TaskActivity, error) {'
       - 'server/internal/kanban/service_tasks.go:activitySvc.PostTaskMessage(ctx, TaskMessageInput{'
       - 'web/src/components/task/TaskComposerControls.tsx:<AgentSelector'
-      - 'web/src/components/app/TaskInlineEditPanel.tsx:model={taskInlineEdit.model}'
+      - 'web/src/components/app/TaskInlineEditPanel.tsx:model={taskSelectedModel(taskInlineEdit)}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:effort={taskInlineEdit.effort}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:longContext={taskInlineEdit.longContext}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:fastService={taskInlineEdit.fastService}'
