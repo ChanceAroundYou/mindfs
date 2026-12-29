@@ -26665,7 +26665,8 @@ groups:
       - server/internal/kanban/project_dispatch_status.go:rejectDialogBeforeSend
       - server/internal/kanban/project_tool_history.go:ProjectToolHistory
       - server/internal/kanban/project_dispatch_status_test.go:TestProjectDispatchStatus
-      - server/internal/kanban/project_closeout_recovery.go:settleUnstartedReview
+      - server/internal/kanban/project_closeout_recovery.go:settleUnappliedAction
+      - server/internal/kanban/project_closeout_recovery.go:if ordinaryReview && (!ok
       - server/internal/kanban/project_dialog_event_late.go:prepareLateProjectTaskEvent
       - server/internal/kanban/project_closeout_owner_evidence.go:currentPassedCoverage
       - server/app/project_session_review_authority_test.go:TestControllerProjectSessionReviewAuthority
