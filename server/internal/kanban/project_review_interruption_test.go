@@ -76,7 +76,7 @@ func TestProjectReviewInterruptedBeforeLaunch(t *testing.T) {
 			var stamp projectReviewSnapshot
 			must(t, json.Unmarshal([]byte(proposal.Stamp), &stamp), "original stamp")
 			// Simulate the original process resuming after the other process settled the attempt.
-			err = f.svc.startProjectDeliveryReview(ctx, a.RootID, a.TaskID, f.runID, proposal.actionID(), *proposal.Args.Reviewer, stamp.Baseline, &a)
+			err = f.svc.startProjectDeliveryReview(ctx, a.RootID, a.TaskID, f.runID, proposal.actionID(), *proposal.Args.Reviewer, stamp.Baseline, &a, "")
 			if !errors.Is(err, ErrPendingAskNotOpen) {
 				t.Fatalf("late launch crossed recovery: %v", err)
 			}
