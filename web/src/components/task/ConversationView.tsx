@@ -14,6 +14,7 @@ import { visibleTranscriptTurns } from "../../shared/taskMessages";
 import { with1MSuffix } from "../../shared/modelName";
 import { TaskMessageInput } from "./TaskMessageInput";
 import {
+  taskSelectedModel,
   switchTaskAgent,
   toggleTaskLongContext,
   type TaskTurnChoice,
@@ -373,7 +374,7 @@ export function ConversationView({
             resetKey={composerResetKey}
             agents={agents}
             agent={turn.agent || ""}
-            model={turn.model || ""}
+            model={taskSelectedModel(turn)}
             effort={turn.effort || ""}
             longContext={!!turn.longContext}
             fastService={turn.fastService || ""}

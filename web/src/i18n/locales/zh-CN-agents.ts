@@ -1,7 +1,7 @@
 export const zhCNAgents = {
   "agent.defaultEffort": "恢复默认",
   "agent.defaultModel": "默认模型",
-  "agent.defaultModelDescription": "交给 harness 自动选择",
+  "agent.defaultModelDescription": "跟随默认配置",
   "agentConfig.chooseBackupAgent": "选择要备份配置的 agent",
   "agentConfig.chooseSwitchAgent": "选择要切换配置的 agent",
   "agentConfig.chooseConfigAgent": "选择 Agent 配置",

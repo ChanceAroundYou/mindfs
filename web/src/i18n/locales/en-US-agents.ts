@@ -1,7 +1,7 @@
 export const enUSAgents = {
   "agent.defaultEffort": "Reset to default",
   "agent.defaultModel": "Default model",
-  "agent.defaultModelDescription": "Let the harness choose",
+  "agent.defaultModelDescription": "Use the configured default",
   "agentConfig.chooseBackupAgent": "Choose an agent to back up config",
   "agentConfig.chooseSwitchAgent": "Choose an agent to switch config",
   "agentConfig.chooseConfigAgent": "Choose Agent config",

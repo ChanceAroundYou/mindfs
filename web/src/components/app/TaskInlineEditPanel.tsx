@@ -22,7 +22,7 @@ import { ManagedRootPayload } from "../../app/appMisc";
 import { TaskInlineEditState } from "../../app/appTask";
 import { TaskInlineCandidateMenu } from "./TaskInlineCandidateMenu";
 import { RunImmediatelyControl } from "../task/RunImmediatelyControl";
-import { switchTaskAgent, toggleTaskLongContext } from "../task/taskTurnSelection";
+import { taskSelectedModel, switchTaskAgent, toggleTaskLongContext } from "../task/taskTurnSelection";
 
 export interface TaskInlineEditPanelProps {
   PanelShell: any;
@@ -270,7 +270,7 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                         <TaskComposerControls
                           before={<RunImmediatelyControl active={taskInlineEdit.startImmediately} disabled={taskInlineSaving}
                             onToggle={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, startImmediately: next } : prev)} />}
-                          agents={agents} agent={taskInlineEdit.agent} model={taskInlineEdit.model} effort={taskInlineEdit.effort}
+                          agents={agents} agent={taskInlineEdit.agent} model={taskSelectedModel(taskInlineEdit)} effort={taskInlineEdit.effort}
                           longContext={taskInlineEdit.longContext} fastService={taskInlineEdit.fastService} mode={taskInlineEdit.mode}
                           onAgentChange={(next, nextModel) => setTaskInlineEdit((prev) => prev ? switchTaskAgent(prev, next, nextModel, agents) : prev)}
                           onEffortChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, effort: next || "" } : prev)}

@@ -150,8 +150,9 @@ export function prepareSendMessageTarget(
       agent ||
       previousAgent ||
       "";
+    // 空串明确撤销本轮模型覆盖。只有未提供模型的调用才继承上轮。
     effectiveModel =
-      model ||
+      model ??
       (effectiveAgent === previousAgent ? session.model || "" : "");
     effectiveModel = canonicalModelForAgent(effectiveAgent, effectiveModel);
     effectiveAgentMode =

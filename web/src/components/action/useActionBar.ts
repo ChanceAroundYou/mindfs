@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchAgents, fetchShells, restartAgent, type AgentStatus } from "../../services/agents";
 import { getRootNodeId } from "../../services/net/rootNode";
-import { updateAgentDefaultModel } from "../../services/prefs/preferences";
+import { useAgentModelPreference } from "./useAgentModelPreference";
 import type { UploadProgress } from "../../services/upload";
 import type { TokenEditorHandle } from "../../shared/actionBarTypes";
 import { useI18n, type MessageKey } from "../../i18n/index";
@@ -26,7 +26,6 @@ import {
   has1MSuffix,
   isClaudeAgentName,
   modelBaseForAgent,
-  strip1MSuffix,
   with1MSuffix,
 } from "./modelUtils";
 import { type ActionBarProps } from "./actionTypes";
@@ -182,16 +181,19 @@ export function useActionBar(props: ActionBarProps) {
     }
   }, [currentSession?.key, currentSession?.session_key, currentSession?.pending]);
 
+  const agentNodeId = getRootNodeId(currentRootId || "", currentRootNodeId || undefined);
   useEffect(() => {
     if (currentSession?.projectNodeId) return;
-    const nid = getRootNodeId(currentRootId || "") as any;
-    Promise.all([fetchAgents(true, nid), fetchShells(true, nid)])
+    let active = true;
+    Promise.all([fetchAgents(true, agentNodeId), fetchShells(true, agentNodeId)])
       .then(([nextAgents, nextShells]) => {
+        if (!active) return;
         setAgents(nextAgents);
         setShells(nextShells);
       })
       .catch((err) => console.error("Failed to fetch agents:", err));
-  }, [agentsVersion, currentRootId, currentSession?.projectNodeId]);
+    return () => { active = false; };
+  }, [agentsVersion, agentNodeId, currentRootId, currentSession?.projectNodeId]);
 
   useEffect(() => {
     if (mode !== "command" || shells.length === 0) {
@@ -251,14 +253,27 @@ export function useActionBar(props: ActionBarProps) {
   const supportsEffort =
     availableEfforts.length > 0 && !!selectedModelInfo?.supportEffort;
   const supportsServiceTier = !!selectedAgent?.supports_fast_service;
-  const supportsLongContext = isClaudeAgentName(selectedAgent?.name);
-  const effectiveModelForSend = supportsLongContext ? with1MSuffix(model, longContext) : model;
+  const supportsLongContext = isClaudeAgentName(agent);
+  const { handleExplicitModelSelect, pending } = useAgentModelPreference(
+    agentNodeId, draftKey, agent, model, setModel, setAgents,
+  );
+  // 回执记录实际运行的型号。配置默认命中时仍在菜单选中默认项，用户固定的同名型号则保留。
+  const defaultId = getAgentDefaults(selectedAgent).model;
+  const followsConfig = !pending && selectedAgent?.default_model_source === "config"
+    && modelBaseForAgent(agent, model) === modelBaseForAgent(agent, defaultId);
+  const selectedModel = followsConfig ? "" : model;
+  const effectiveModelForSend = supportsLongContext
+    ? with1MSuffix(selectedModel || (longContext ? defaultId : ""), longContext) : selectedModel;
+  const pendingReset = !selectedModel && pending?.model === "" && !currentSession?.projectNodeId
+    ? pending.saved : undefined;
   const planModeActive = (!!currentSession?.plan_mode || pendingPlanMode) && mode !== "command";
   const planSessionKey = currentSession?.key || currentSession?.session_key || "";
   const planRootId = currentSession?.root_id || currentRootId || "";
   const sessionHistoryKey = currentSession?.key || currentSession?.session_key || "";
 
   useEffect(() => {
+    // 目录尚在加载，不能据此清掉会话回填的档位。
+    if (!selectedAgent) return;
     if (!supportsEffort) {
       if (effort) {
         setEffort("");
@@ -345,7 +360,7 @@ export function useActionBar(props: ActionBarProps) {
     pendingAttachments, clearPendingAttachments, removePendingAttachment, appendPendingAttachments,
     draftKey, currentDraftKeyRef,
     sending, setSending, cancelling, setCancelling, uploadAbortRef, setUploadProgress,
-    isMobile, isConnected, effectiveModelForSend, agentMode, supportsEffort, effort,
+    isMobile, isConnected, effectiveModelForSend, pendingReset, longContext, agentMode, supportsEffort, effort,
     supportsServiceTier, fastService, shell, planSessionKey, planRootId,
     createWorktree, worktreeBranchMode, worktreeBranch, setCreateWorktree,
     setWorktreeBranchMode, setWorktreeBranch, resetEditorHeight, syncEditorHeight,
@@ -385,29 +400,14 @@ export function useActionBar(props: ActionBarProps) {
   );
   const editorMinHeight = 44;
   const handleAgentRestart = useCallback(async (targetAgent: string) => {
-    const nodeId = getRootNodeId(currentRootId || "");
-    await restartAgent(targetAgent, nodeId);
-    const nextAgents = await fetchAgents(true, nodeId);
-    setAgents(nextAgents);
-  }, [currentRootId]);
-
-  // 用户在选择器里显式点选模型时才写全局默认；空值/"default" 表示回到配置默认。
-  const handleExplicitModelSelect = useCallback(async (targetAgent: string, nextModel: string) => {
-    const model = nextModel.trim() === "default" ? "" : nextModel.trim();
-    try {
-      await updateAgentDefaultModel(targetAgent, model);
-      const nodeId = getRootNodeId(currentRootId || "");
-      const nextAgents = await fetchAgents(true, nodeId);
-      setAgents(nextAgents);
-    } catch (err) {
-      console.error("Failed to update agent default model:", err);
-    }
-  }, [currentRootId]);
+    await restartAgent(targetAgent, agentNodeId);
+    setAgents(await fetchAgents(true, agentNodeId));
+  }, [agentNodeId]);
 
   return {
     mode, setMode,
     agent, setAgent,
-    model, setModel,
+    model: selectedModel, setModel,
     agentMode, setAgentMode,
     effort, setEffort,
     fastService, setFastService,

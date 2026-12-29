@@ -9,7 +9,7 @@ import { fileTokenPath, formatFileToken, isUploadAbortError, uploadFiles, type U
 import { matchesSendShortcut } from "../../services/prefs/sendShortcut";
 import { resolveEnterIntent } from "../../shared/sendShortcut";
 import type { PendingAttachment, SessionMode, TokenEditorHandle } from "../../shared/actionBarTypes";
-import { getAgentDefaults, has1MSuffix } from "./modelUtils";
+import { getAgentDefaults, has1MSuffix, with1MSuffix } from "./modelUtils";
 import { replaceActiveTokenText } from "./inputTransforms";
 import { agentSendText } from "../editor/tokenEditorUtils";
 import { getClipboardImageFiles } from "../editor/pasteSupport";
@@ -74,6 +74,8 @@ type UseActionBarHandlersParams = Pick<ActionBarProps,
   isMobile: boolean;
   isConnected: boolean;
   effectiveModelForSend: string;
+  pendingReset?: Promise<string | null>;
+  longContext: boolean;
   agentMode: string;
   supportsEffort: boolean;
   effort: string;
@@ -109,7 +111,7 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
     pendingAttachments, clearPendingAttachments, removePendingAttachment, appendPendingAttachments,
     draftKey, currentDraftKeyRef,
     sending, setSending, cancelling, setCancelling, uploadAbortRef, setUploadProgress,
-    isMobile, isConnected, effectiveModelForSend, agentMode, supportsEffort, effort,
+    isMobile, isConnected, effectiveModelForSend, pendingReset, longContext, agentMode, supportsEffort, effort,
     supportsServiceTier, fastService, shell, planSessionKey, planRootId,
     createWorktree, worktreeBranchMode, worktreeBranch, setCreateWorktree,
     setWorktreeBranchMode, setWorktreeBranch, resetEditorHeight, syncEditorHeight,
@@ -237,6 +239,15 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
     setCandidates([]);
     setActiveCandidateIndex(0);
     try {
+      let modelForSend = effectiveModelForSend;
+      if (pendingReset && mode !== "command") {
+        const configured = await pendingReset;
+        if (configured === null || currentDraftKeyRef.current !== draftKey) {
+          releaseDraft(draftKey, submittedVersion);
+          return;
+        }
+        modelForSend = longContext ? with1MSuffix(configured, true) : "";
+      }
       let attachmentTokens = "";
       if (pendingAttachments.length > 0) {
         if (!currentRootId) {
@@ -258,7 +269,7 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
       const payload = [messageText, attachmentTokens].filter(Boolean).join("\n");
       if (!payload) { releaseDraft(draftKey, submittedVersion); return; }
       await onSendMessage?.(
-        payload, mode, mode === "command" ? "" : agent, effectiveModelForSend || undefined,
+        payload, mode, mode === "command" ? "" : agent, mode === "command" ? undefined : modelForSend,
         agentMode || undefined, supportsEffort ? effort || undefined : undefined,
         supportsServiceTier ? fastService : undefined, mode === "command" ? shell || undefined : undefined,
         !currentSession && mode !== "command" && currentRootIsGitRepo
@@ -285,7 +296,7 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
       setUploadProgress(null);
       if (!isMobile) requestAnimationFrame(() => editorRef.current?.focus());
     }
-  }, [agent, agentMode, clearPendingAttachments, removePendingAttachment, draftKey, currentDraftKeyRef, createWorktree, currentRootId, currentRootIsGitRepo, currentSession, editorRef, effectiveModelForSend, effort, fastService, inputHistoryDraftRef, isConnected, isMobile, mode, onSendMessage, onSetPlanMode, pendingAttachments, planRootId, planSessionKey, resetEditorHeight, sending, serializedInput, setActiveCandidateIndex, setActiveToken, setCandidates, setCreateWorktree, setInputHistoryIndex, setSending, setSerializedInput, setUploadProgress, setWorktreeBranch, setWorktreeBranchMode, shell, supportsEffort, supportsServiceTier, t, uploadAbortRef, worktreeBranch, worktreeBranchMode]);
+  }, [agent, agentMode, clearPendingAttachments, removePendingAttachment, draftKey, currentDraftKeyRef, createWorktree, currentRootId, currentRootIsGitRepo, currentSession, editorRef, effectiveModelForSend, pendingReset, longContext, effort, fastService, inputHistoryDraftRef, isConnected, isMobile, mode, onSendMessage, onSetPlanMode, pendingAttachments, planRootId, planSessionKey, resetEditorHeight, sending, serializedInput, setActiveCandidateIndex, setActiveToken, setCandidates, setCreateWorktree, setInputHistoryIndex, setSending, setSerializedInput, setUploadProgress, setWorktreeBranch, setWorktreeBranchMode, shell, supportsEffort, supportsServiceTier, t, uploadAbortRef, worktreeBranch, worktreeBranchMode]);
 
   const handleCancel = useCallback(async () => {
     const sessionKey = currentSession?.key;

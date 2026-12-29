@@ -183,6 +183,7 @@ export type TaskInlineEditState = {
   agent?: string;
   /** 首条留言显式选择的模型；空表示沿用 agent / Router 默认。 */
   model?: string;
+  usingDefaultModel?: boolean;
   /** 首条留言显式选择的执行档位；空 / false 表示沿用默认。 */
   effort?: string;
   longContext?: boolean;

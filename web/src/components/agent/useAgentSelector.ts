@@ -141,11 +141,11 @@ export function useAgentSelector({
     if (warnUnavailable) {
       return t("agent.currentUnavailable", { name: agent });
     }
-    if (agent && model) {
-      return `${agent} · ${model}`;
+    if (agent && (model || allowDefaultModel)) {
+      return `${agent} · ${model || t("agent.defaultModel")}`;
     }
     return undefined;
-  }, [agent, model, t, warnUnavailable]);
+  }, [agent, model, allowDefaultModel, t, warnUnavailable]);
 
   useEffect(() => {
     onOpenChange?.(isOpen);
@@ -252,8 +252,9 @@ export function useAgentSelector({
     (entry: AgentStatus) => {
       handleAgentSelect(
         entry.name,
+        // 未点选模型时交给调用方继承偏好。空字符串只用于显式恢复默认。
         allowDefaultModel
-          ? ""
+          ? undefined
           : entry.default_model_id || entry.current_model_id || "",
       );
     },

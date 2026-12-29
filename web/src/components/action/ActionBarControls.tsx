@@ -154,15 +154,18 @@ export function ActionBarControls(props: ActionBarControlsProps) {
               onAgentChange={(nextAgent, nextModel) => {
                 const nextStatus = agents.find((item) => item.name === nextAgent);
                 const defaults = getAgentDefaults(nextStatus);
-                const explicitModel = String(nextModel || "").trim();
-                const nextBaseModel = explicitModel || defaults.model;
+                const nextBaseModel = nextModel?.trim() ?? defaults.model;
+                const capabilityModel = nextBaseModel || defaults.model;
                 const nextModelInfo = nextStatus?.models?.find(
-                  (item) => item.id === nextBaseModel || strip1MSuffix(item.id) === strip1MSuffix(nextBaseModel),
+                  (item) => strip1MSuffix(item.id) === strip1MSuffix(capabilityModel),
                 );
                 const nextAvailableEfforts = nextModelInfo?.efforts ?? nextStatus?.efforts ?? [];
                 setAgent(nextAgent);
                 setModel(nextBaseModel);
-                setAgentMode("");
+                if (nextAgent !== agent) {
+                  setAgentMode("");
+                  setFastService(defaults.fastService);
+                }
                 setEffort(
                   resolveEffortOnSwitch({
                     nextAgent,
@@ -172,7 +175,6 @@ export function ActionBarControls(props: ActionBarControlsProps) {
                     availableEfforts: nextAvailableEfforts,
                   }),
                 );
-                setFastService(defaults.fastService);
                 // 1M 跟着用户走：下拉传回的是不带后缀的裸 id，不能据此判定"用户关了 1M"。
                 setLongContext(
                   resolveLongContextOnSwitch({
