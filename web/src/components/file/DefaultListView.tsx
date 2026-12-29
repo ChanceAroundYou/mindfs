@@ -142,6 +142,7 @@ export function DefaultListView({
   // 看板/工作台的内边距跟着设备走：移动端底部贴着输入区，再留 24px 会多出一道
   // 永远用不上的空带；顶部反而要加大（8px → 16px）才和左右侧的 16px 对齐。
   const { isMobile } = useResponsive();
+  const mobileBoard = isMobile && showTaskKanban && !workspaceMode;
   const sortLabel = (value: DirectorySortControlValue): string => {
     if (value === "inherit") return t("directory.followGlobal");
     const key = sortLabelKeys[value];
@@ -229,6 +230,7 @@ export function DefaultListView({
             alignItems: "center",
             overflow: "hidden",
             flex: 1,
+            ...(mobileBoard && { "--board-control-height": "26px", "--board-project-width": "100%", marginRight: 8 }),
           }}
         >
           {/* 跨项目工作台不属于任何项目，面包屑（项目名 + 路径）在它是错的：
@@ -277,7 +279,7 @@ export function DefaultListView({
           style={{
             display: editingRoot || renamePath ? "none" : "flex",
             alignItems: "center",
-            gap: showFileBrowser ? "8px" : "10px",
+            gap: mobileBoard ? "4px" : showFileBrowser ? "8px" : "10px",
             flexShrink: 0,
           }}
         >

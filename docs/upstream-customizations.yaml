@@ -28923,17 +28923,28 @@ groups:
       - 'web/src/components/action/ComposerTopChips.tsx:aria-pressed={createWorktree}'
       - 'web/src/components/app/SessionMainContent.tsx:onOpenProjectFiles: openProjectFiles'
   - id: G-WUY
-    title: "工作台等高任务卡与通栏会话行"
+    title: "工作台与看板紧凑任务卡、通栏会话行和移动端看板顶栏"
     kind: feature
     symptom: "分区内重复状态，提醒和结果把卡片撑高，活跃会话与任务难以区分。"
     why: "任务卡保留看板动作和状态边框，顶部显示编号、工作树图标与节点色项目名，错误和报警从左下角集中查看。"
-    boundary: "仅工作台收起正文，审批和提问标记独立保留。活跃会话单列，用分组标题和分隔线区分。"
+    boundary: "看板和工作台复用工作树三态图标，操作行不加分割线。移动端保留侧栏开关并交由系统返回，看板项目选择和视图切换组等高。仅工作台收起正文，审批和提问标记独立保留。活跃会话单列，用分组标题和分隔线区分。"
     files:
+      - web/src/layout/ViewHeader.tsx
+      - web/src/layout/ProjectNavigation.tsx
+      - web/src/components/file/DefaultListView.tsx
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/task/projectWorkspace.css
+      - web/src/components/task/taskStyles.ts
+      - web/src/components/task/TaskBoardView.tsx
       - web/src/components/task/TaskCardRows.tsx
       - web/src/components/workspace/WorkspaceTaskMeta.tsx
       - web/src/components/workspace/WorkspaceTaskRow.tsx
       - web/src/components/workspace/WorkspaceBoard.tsx
     tests:
+      - web/tests/project-workspace-layout.test.mjs
+      - web/tests/task-board-view.test.mjs
+      - web/tests/worktree-badge.test.mjs
+      - web/tests/task-card-wrap.test.mjs
       - web/tests/task-card-parity.test.mjs
       - web/tests/fixtures/workspace-projects.tsx
       - web/tests/workspace_projects_browser.py

@@ -298,7 +298,7 @@ assert.equal(
 //    标题行/操作行已抽进 TaskCardRows（看板和工作台共用），契约跟着文件走。
 const cardRows = readFileSync(new URL("../src/components/task/TaskCardRows.tsx", import.meta.url), "utf8");
 assert.equal(
-  (cardRows.match(/style=\{taskWorktreeTagStyle\(worktreeTagState\)\}/g) || []).length,
+  (cardRows.match(/<TaskWorktreeIcon state=\{worktreeTagState\} label=\{worktreeTagTitle\}/g) || []).length,
   1,
   "worktree badge 在卡片里只应渲染一次",
 );
@@ -316,7 +316,8 @@ assert.match(
   /worktreeTagState === "finished"\s*\?\s*t\("task\.worktreeFinishedTitle"\)/,
   "已收尾态要有自己的 tooltip，别复用「已开启 worktree」",
 );
-assert.match(cardRows, /style=\{taskWorktreeTagStyle\(worktreeTagState\)\}/, "标题条应保留 worktree badge");
+assert.doesNotMatch(cardRows, /task\.worktreeFinishedLabel|"worktree"/, "工作树状态仅显示图标");
+assert.doesNotMatch(cardRows, /borderTop:/, "卡片操作行不另画分割线");
 // 已收尾**不给重建入口**（2026-10-06 用户要求）：重建键原本只在 worktree_missing
 // （= 目录已经不在）时出现，而目录不在就等于已收尾 —— 收完尾的任务没有树可执行、
 // 也没有树可拆，「点重建恢复后再执行」是一句兑现不了的承诺。
@@ -412,7 +413,7 @@ assert.match(
 assert.match(laneCSS, /@container \(max-width: 599px\)\s*\{\s*\.pr-lane\s*\{[^}]*padding-inline: 3px/);
 assert.match(
   board,
-  /<FloatingScroll scrollKey=\{JSON\.stringify\(\["board", projectNodeId \|\| "", currentRootId, column\.index\]\)\} style=\{\{ padding: "2px", display: "flex", flexDirection: "column", gap: "8px" \}\}>/,
+  /<FloatingScroll scrollKey=\{JSON\.stringify\(\["board", projectNodeId \|\| "", currentRootId, column\.index\]\)\} style=\{\{ padding: "2px", display: "flex", flexDirection: "column", gap: "6px" \}\}>/,
 );
 assert.match(
   readFileSync(new URL("../src/components/common/FloatingScroll.tsx", import.meta.url), "utf8"),

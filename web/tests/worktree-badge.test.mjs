@@ -157,7 +157,7 @@ assert.match(
   /const worktreeTagState: WorktreeTagState = worktreeGone\s*\n\s*\? "finished"\s*\n\s*: hasWorktreePath\s*\n\s*\? "enabled"\s*\n\s*: "none"/,
   "the card must derive a three-state badge from the directory itself",
 );
-assert.match(card, /style=\{taskWorktreeTagStyle\(worktreeTagState\)\}/, "the tag must be styled by that state");
+assert.match(card, /<TaskWorktreeIcon state=\{worktreeTagState\} label=\{worktreeTagTitle\}/, "the tag must be styled by that state");
 assert.doesNotMatch(
   card,
   /style=\{taskWorktreeTagStyle\(worktreeEnabled, worktreeMissing\)\}/,

@@ -162,3 +162,14 @@ test("项目概览与会话正文对齐，等待提示复用普通尾行", () =>
   expect(viewer).toMatch(/externalHistory \? \{ paddingTop: "10px" \}/);
   expect(css).not.toContain(".pr-feedback");
 });
+
+test('mobile board leaves room for the project and delegates back to the system', () => {
+  const header = read('../src/components/file/DefaultListView.tsx');
+  const picker = read('../src/layout/ProjectNavigation.tsx');
+  expect(read('../src/layout/ViewHeader.tsx')).toContain('!isMobile && showToggles && canReturn');
+  expect(header).toContain('isMobile && showTaskKanban && !workspaceMode');
+  expect(header).toContain('"--board-control-height": "26px", "--board-project-width": "100%", marginRight: 8');
+  expect(picker).toContain('var(--board-control-height');
+  expect(picker).toContain('var(--board-project-width');
+  expect(read('../src/components/task/projectWorkspace.css')).toContain('.pr-tabs[data-mobile] button { padding-inline: 5px; }');
+});

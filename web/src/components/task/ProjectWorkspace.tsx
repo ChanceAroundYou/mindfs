@@ -76,7 +76,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const input = projectInputLabel(view?.session_status);
   const canSend = Boolean(view) && !w.busy && w.error !== "load";
   const controls = (
-    <div className="pr-tabs">
+    <div className="pr-tabs" data-mobile={mobile || undefined}>
       <div role="group" aria-label={t("pr.display")}>
         <button type="button" aria-pressed={mode === "board"} onClick={() => setSelected("board")}>
           {t("pr.board")}

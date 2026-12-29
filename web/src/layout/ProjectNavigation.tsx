@@ -35,7 +35,8 @@ export function ProjectPicker({ root, children }: { root: string; children: Reac
   const selected = context.projects.find(p => p.node === context.node && p.root === root);
   return <>
     <button type="button" aria-expanded={open} aria-haspopup="dialog" title={t("nav.chooseProject")}
-      style={{ ...rootBadgeButtonStyle, cursor: "pointer", maxWidth: "min(35vw, 260px)", minWidth: 0,
+      style={{ ...rootBadgeButtonStyle, height: "var(--board-control-height, auto)", cursor: "pointer",
+        maxWidth: "var(--board-project-width, min(35vw, 260px))", minWidth: 0,
         display: "inline-flex", alignItems: "center", gap: 4, color: selected?.color || "var(--text-color)", background: "var(--node-badge-bg)" }}
       onClick={event => {
         const rect = event.currentTarget.getBoundingClientRect();

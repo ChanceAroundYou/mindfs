@@ -223,7 +223,7 @@ export function TaskBoardView({
                 <TaskGroupChevronIcon collapsed={columnCollapsed} />
               </button>
                 {columnCollapsed ? null : (
-                <FloatingScroll scrollKey={JSON.stringify(["board", projectNodeId || "", currentRootId, column.index])} style={{ padding: "2px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                <FloatingScroll scrollKey={JSON.stringify(["board", projectNodeId || "", currentRootId, column.index])} style={{ padding: "2px", display: "flex", flexDirection: "column", gap: "6px" }}>
                   {column.tasks.length === 0 ? (
                     <div style={{ padding: "10px 4px", fontSize: "12px", color: "var(--text-secondary)", textAlign: "center" }}>{t("task.empty")}</div>
                       ) : taskSections.map((section) => {

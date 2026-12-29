@@ -3,7 +3,6 @@ import { useI18n } from "../../i18n/index";
 import { parseTaskSessionErrorDetails, parseTaskSessionErrorMessage, taskStatusColor, taskStatusLabel } from "../../app/appTask";
 import { AgentIcon } from "../agent/AgentIcon";
 import { ModeIcon } from "../agent/ModeIcon";
-import { NoWorktreeIcon } from "../common/NoWorktreeIcon";
 import { renderToolIcon } from "../stream/toolCallIcons";
 import { summaryPlainText } from "../../shared/summaryText";
 import { formatCompactTime } from "../../shared/datetime";
@@ -29,10 +28,9 @@ import {
   taskAuxIconScaleStyle,
   taskCardIconButtonStyle,
   taskReplyPulseStyle,
-  taskWorktreeTagStyle,
   type WorktreeTagState,
 } from "./taskIcons";
-import { WorkspaceTaskMeta } from "../workspace/WorkspaceTaskMeta";
+import { TaskWorktreeIcon, WorkspaceTaskMeta } from "../workspace/WorkspaceTaskMeta";
 import { HumanGateNodeIcon } from "./WorkflowNodeIcons";
 
 /**
@@ -116,14 +114,7 @@ function TaskCardHeading({ task, taskName, projectName, statusText, children, wo
             </span>
           )}
           {children}
-          <span
-            title={worktreeTagTitle}
-            aria-label={worktreeTagTitle}
-            style={taskWorktreeTagStyle(worktreeTagState)}
-          >
-            {worktreeTagState === "enabled" ? null : <NoWorktreeIcon />}
-            {worktreeTagState === "finished" ? t("task.worktreeFinishedLabel") : "worktree"}
-          </span>
+          <TaskWorktreeIcon state={worktreeTagState} label={worktreeTagTitle} />
         </>}
       </span>
       <span
@@ -380,7 +371,7 @@ export function TaskCardRows({
           {resultSummary}
         </div>
       ) : null}
-      <div style={{ marginTop: "8px", paddingTop: "6px", borderTop: "1px solid color-mix(in srgb, var(--text-secondary) 14%, transparent)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", flexWrap: "wrap", ...(workspace && { gap: 0, flexWrap: "nowrap", minHeight: 22 }) }}>
+      <div style={{ marginTop: "4px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", flexWrap: "wrap", ...(workspace && { gap: 0, flexWrap: "nowrap", minHeight: 22 }) }}>
         <div style={{ display: "flex", alignItems: "center", gap: workspace ? 0 : "4px", flexWrap: workspace ? "nowrap" : "wrap", minWidth: 0 }}>
           {noticeText && (
             <button type="button" title={noticeText} aria-label={t("task.activity.type.attention")}

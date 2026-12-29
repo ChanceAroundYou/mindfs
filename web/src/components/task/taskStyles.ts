@@ -15,7 +15,7 @@ export function workspaceCardSurfaceStyle(tone: string, selected = false): React
   return {
     position: "relative",
     minWidth: 0,
-    padding: "10px 10px 7px",
+    padding: "8px 10px 5px",
     border: `1px solid color-mix(in srgb, ${tone} 36%, var(--menu-bg))`,
     borderRadius: "8px",
     background: `color-mix(in srgb, var(--accent-color) ${selected ? 10 : 4}%, var(--menu-bg))`,

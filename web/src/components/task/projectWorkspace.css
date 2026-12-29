@@ -58,6 +58,7 @@
   color: light-dark(#5e6b80, var(--text-secondary));
   cursor: pointer;
 }
+.pr-tabs[data-mobile] button { padding-inline: 5px; }
 /* Keep the whole header height tappable without filling it visually. */
 .pr-tabs button::after {
   content: "";
