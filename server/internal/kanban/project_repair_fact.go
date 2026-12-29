@@ -40,6 +40,8 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 	if src.Kind != "" || src.ID != "" || src.Seq != 0 {
 		var content, at string
 		switch src.Kind {
+		case "review_missing":
+			content, at, err = projectReviewMissingSourceTx(ctx, tx, run, src)
 		case "user_message":
 			if src.ID == "" || src.Seq != 0 {
 				return ErrProjectActionSubmitInvalid
@@ -176,7 +178,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 		}
 		fact = src.Kind + ":" + projectPayloadHash(strings.TrimSpace(content))
 		var consumed int
-		if src.Kind == "failure" {
+		if src.Kind == "failure" || src.Kind == "review_missing" {
 			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.type=? AND json_extract(e.payload_json,'$.project_repair_fact')=?`, run.TaskID, projectCorrectionFactEvent, fact).Scan(&consumed)
 		} else {
 			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND e.node_id=? AND e.type=? AND json_extract(e.payload_json,'$.project_repair_fact')=?`, run.TaskID, row.NodeID, projectCorrectionFactEvent, fact).Scan(&consumed)
@@ -208,7 +210,9 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 		operation = "repair"
 	}
 	category := "defect"
-	if projectDependencyBlocked(row) {
+	if src.Kind == "review_missing" {
+		category = "evidence_missing"
+	} else if projectDependencyBlocked(row) {
 		category = "dependency"
 	}
 	if category == "defect" {

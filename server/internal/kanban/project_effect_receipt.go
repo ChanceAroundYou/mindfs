@@ -18,6 +18,9 @@ func (r *projectActionResume) effect(p projectCloseoutProposal) projectEffect {
 	if p.Kind == "record_acceptance" && strings.Contains(p.Stamp, ":tier-routine:") {
 		e.routineStamp = p.Stamp
 	}
+	if p.Kind == "disposition" {
+		e.operator, e.decidedBy = r.ask.UserID, string(r.ask.DecidedBy)
+	}
 	if d := p.Args.OwnerDecision; d != nil {
 		e.ownerOutcome, e.operator, e.decidedBy = d.Outcome, r.ask.UserID, string(r.ask.DecidedBy)
 	}
@@ -42,6 +45,9 @@ func recordProjectEffect(ctx context.Context, tx *sql.Tx, task, run, kind string
 	}
 	if e.kind != kind || e.task != task || e.run != run {
 		return ErrProjectActionSubmitConflict
+	}
+	if err := checkReviewFence(ctx, tx, task); err != nil {
+		return err
 	}
 	return insertTaskEvent(ctx, tx, e.event())
 }

@@ -3,6 +3,7 @@ package kanban
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"strings"
@@ -63,4 +64,58 @@ func reviewOutputShape(raw string) string {
 		return "multiple_objects"
 	}
 	return "object"
+}
+
+// Project receipts require one unambiguous object. Decoding directly into a
+// struct would allow a later verdict or missing field to overwrite the first.
+func parseProjectReviewOutput(raw string) ([]string, error) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if first, err := dec.Token(); err != nil || first != json.Delim('{') || !utf8.ValidString(raw) || !json.Valid([]byte(raw)) {
+		return nil, errors.New("project review: expected one JSON object")
+	}
+	var verdict string
+	lists := make(map[string][]string, 2)
+	for dec.More() {
+		key, err := dec.Token()
+		name, ok := key.(string)
+		if err != nil || !ok || lists[name] != nil || name == "verdict" && verdict != "" {
+			return nil, errors.New("project review: invalid or duplicate field")
+		}
+		switch name {
+		case "verdict":
+			if err := dec.Decode(&verdict); err != nil || verdict == "" {
+				return nil, errors.New("project review: invalid verdict")
+			}
+		case "findings", "missing", "evidence_missing":
+			var items []string
+			if err := dec.Decode(&items); err != nil || items == nil {
+				return nil, fmt.Errorf("project review: %s must be a string array", name)
+			}
+			for i, item := range items {
+				if strings.TrimSpace(item) == "" {
+					return nil, fmt.Errorf("project review: %s[%d] must be a nonempty string", name, i)
+				}
+			}
+			lists[name] = items
+		default:
+			return nil, errors.New("project review: unexpected field")
+		}
+	}
+	findings, missing := lists["findings"], lists["missing"]
+	if findings == nil || missing == nil {
+		return nil, errors.New("project review: findings and missing are required")
+	}
+	if verdict == CompletionVerdictFail || verdict == CompletionVerdictUncertain {
+		return append(findings, missing...), errors.New("review did not pass")
+	}
+	if verdict != CompletionVerdictPass {
+		return nil, errors.New("project review: invalid verdict")
+	}
+	if len(missing) != 0 || len(lists["evidence_missing"]) != 0 {
+		return append(findings, missing...), errors.New("project review: pass with missing evidence")
+	}
+	if len(findings) == 0 {
+		return nil, errors.New("project review: pass requires findings")
+	}
+	return findings, nil
 }

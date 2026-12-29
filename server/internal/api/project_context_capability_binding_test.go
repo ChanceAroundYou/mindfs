@@ -192,7 +192,7 @@ func TestProjectReviewToolClassification(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		class kanban.RouterToolClass
-	}{{"router_readonly_shell", kanban.RouterToolRead}, {"project_session_review_status", kanban.RouterToolRead}, {"project_session_review", kanban.RouterToolWrite}} {
+	}{{"project_disposition", kanban.RouterToolWrite}, {"router_readonly_shell", kanban.RouterToolRead}, {"project_session_review_status", kanban.RouterToolRead}, {"project_session_review", kanban.RouterToolWrite}} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := kanban.RouterToolSpec{Name: tc.name, Class: tc.class, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}
 			if err := checkProjectTools([]kanban.RouterToolSpec{spec}, routerAgentToolSpecs([]kanban.RouterToolSpec{spec})); err != nil {

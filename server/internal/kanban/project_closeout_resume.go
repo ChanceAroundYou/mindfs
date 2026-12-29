@@ -32,7 +32,7 @@ func (p projectCloseoutProposal) actionID() string {
 }
 func isCloseoutScope(scope string) bool {
 	switch scope {
-	case "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run":
+	case "disposition", "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run":
 		return true
 	}
 	return false
@@ -67,6 +67,10 @@ func (snap projectActionSnapshot) closeoutApproval(i ProjectActionIntent) TaskAp
 	case "schedule_check":
 		title = "单次定时检查"
 		detail = p.Args.At + " " + p.Args.Reason
+	case "disposition":
+		title = "负责人处置"
+		b, _ := json.Marshal(p.Args.Disposition)
+		detail = string(b)
 	case "record_acceptance":
 		title = "登记验收产物"
 		if d := p.Args.OwnerDecision; d != nil {
@@ -122,6 +126,9 @@ func (r *projectActionResume) readCloseout(ctx context.Context) (projectCloseout
 	if err != nil {
 		return p, err
 	}
+	if p.Kind == "disposition" && i.PilotExpiresNS >= 0 {
+		return p, ErrProjectActionNotAuthorized
+	}
 	if !found || i.ActorID != a.UserID || i.RequestID != a.DecisionID || i.ActionID != p.actionID() ||
 		i.TaskID != a.TaskID || i.ActionSeq != *p.Args.ActionSeq || i.Scope != p.Kind ||
 		i.CutoverGeneration != p.Generation || i.GraphDigest != projectPayloadHash(snap.Payload) ||
@@ -148,7 +155,7 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return zero, err
 	}
 	a := p.Args
-	if (a.DirectReply || a.RetryOf != "") && r.ask.DecidedBy != PendingAskActorUser {
+	if (a.DirectReply || a.RetryOf != "" || a.Disposition != nil && a.Disposition.terminal()) && r.ask.DecidedBy != PendingAskActorUser {
 		return zero, ErrProjectActionNotAuthorized
 	}
 	result := ProjectActionSubmitResult{ActionID: p.actionID(), RunID: a.RunID, Recorded: true, Processed: true, State: ProjectActionSubmitProcessed}
@@ -187,6 +194,11 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 	if p.Kind == "complete_task" {
 		ctx = context.WithValue(ctx, projectCompletionClaimKey{}, projectCompletionClaim{r.ask.ID, r.ask.ExecutionClaimToken})
 	}
+	ctx = context.WithValue(ctx, dispositionAskKey{}, r.ask.ID)
+	ctx, err = bindReviewFence(ctx, r.store, p)
+	if err != nil {
+		return zero, err
+	}
 	task, run, stamp, err := checkProjectCloseout(ctx, r.svc, r.store, p.Ref.RootID, p.Kind, a)
 	if err != nil {
 		return zero, err
@@ -197,6 +209,10 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		}
 	} else if stamp != p.Stamp {
 		return zero, fmt.Errorf("%w: changed run evidence or attempt", ErrProjectActionSubmitConflict)
+	}
+	ctx, err = withVerifiedReviewMissing(ctx, r.svc, r.store, task, run, a.RepairSource)
+	if err != nil {
+		return zero, err
 	}
 	own := NewProjectOwnership(r.store, p.Ref.NodeID, nil)
 	base, err := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
@@ -242,10 +258,12 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return result, nil
 	}
 	switch p.Kind {
-	case "archive_task", "request_repair", "record_acceptance":
+	case "disposition", "archive_task", "request_repair", "record_acceptance":
 		ctx = context.WithValue(ctx, projectEffectKey{}, r.effect(p))
 	}
 	switch p.Kind {
+	case "disposition":
+		err = r.applyDisposition(ctx, p, task)
 	case "control_run":
 		err = r.applyRunControl(ctx, p, task, run)
 	case "review", "schedule_check":

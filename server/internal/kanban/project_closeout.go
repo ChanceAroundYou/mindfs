@@ -15,6 +15,7 @@ import (
 
 // A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
+	Disposition     *projectDisposition   `json:"disposition,omitempty"`
 	RepairSource    *projectRepairSource  `json:"repair_source,omitempty"`
 	OwnerDecision   *ownerDecision        `json:"owner_decision,omitempty"`
 	DeliveryFiles   []string              `json:"delivery_files,omitempty"`
@@ -37,12 +38,15 @@ type projectCloseoutArgs struct {
 }
 
 func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot) error {
-	for _, kind := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run"} {
+	for _, kind := range []string{"disposition", "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run"} {
 		name := "project_" + kind
 		for _, existing := range in.Tools {
 			if existing.Name == name {
 				return fmt.Errorf("project closeout: duplicate tool %s", name)
 			}
+		}
+		if kind == "disposition" && !hasDispositionTarget(turn, pilot) {
+			continue
 		}
 		properties := map[string]any{
 			"action_seq": map[string]any{"type": "integer", "minimum": 0},
@@ -60,8 +64,13 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			required = append(required, "items")
 		}
 		description := "对指定任务和当前 Run 执行" + kind + "。验收与完成必须有可核验的证据，归档只允许终态。"
+		if kind == "disposition" {
+			properties["disposition"] = dispositionSchema()
+			required = append(required[:2], "disposition")
+			description = "负责人例外处置。先查 project_inspect(view=disposition,task) 的 disposition_version，传 disposition.version、kind、basis、evidence、risk。risk 留风险，external_verified 核对同项目另一任务的已提交报告（related_task_id、report、commit、evidence 引用包含本卡编号或 ID 的单行原文），均不代替正式验收。superseded 需 related_task_id，terminated 需明确终止依据，仅空闲任务经用户批准后按取消收尾，另行归档。禁止把暂时缺证当终止。"
+		}
 		if kind == "request_repair" {
-			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
+			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
 			description += "再次返修须提供 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。相同来源内容不能重复派发。"
 			description += "原执行已明确返回 blocked 且没有待答、审批或其他执行时，依赖解除后可携带核实依据请求原节点继续。"
 		}
@@ -102,9 +111,10 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description = "先查 project_inspect(nodes)，对当前 Run 中指定的节点执行一项操作。send 在运行中排队，节点成功后另起续聊投递，会再次调用模型；首次无来源按返修防重处理，后续须提供 repair_source，执行结果须另验。interrupt 请求打断当前回合，待节点可重试后用 resume 携指令恢复，reconcile 核对节点状态投影。"
 		}
 		if kind == "control_node" {
-			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
+			properties["repair_source"] = objectSchema(map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"user_message", "dependency", "failure", "review_missing"}}, "id": map[string]any{"type": "string"}, "seq": map[string]any{"type": "integer"}}, []string{"kind", "id"})
 		}
 		if kind == "request_repair" || kind == "control_node" {
+			description += "纯缺证时仅使用 project_inspect(review) 返回的 repair_source（review_missing 和复核 action_id）定向补证。每个 Run 最多一次，不计缺陷返修。用户消息须精确指明本卡，可用单一 #编号。"
 			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
 			properties["instruction"] = map[string]any{"type": "string", "description": "发送给 Worker 的完整指令或操作原因，用户审批时可见"}
 			required = append(required, "node_run_id", "instruction")
@@ -136,7 +146,7 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	if err := dec.Decode(&args); err != nil {
 		return "", err
 	}
-	if dec.Decode(new(any)) != io.EOF || args.ActionSeq == nil || *args.ActionSeq < 0 || strings.TrimSpace(args.TaskID) == "" || (strings.TrimSpace(args.RunID) == "" && !directReviewScope(kind)) {
+	if dec.Decode(new(any)) != io.EOF || args.ActionSeq == nil || *args.ActionSeq < 0 || strings.TrimSpace(args.TaskID) == "" || (strings.TrimSpace(args.RunID) == "" && kind != "disposition" && !directReviewScope(kind)) {
 		return "", errors.New("project closeout: action_seq, task_id and run_id required")
 	}
 	turn.actionMu.Lock()
@@ -163,6 +173,9 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 		return "", err
 	}
 	if !turn.hasApprovalFor(ctx, pilot) {
+		return "", ErrProjectActionNotAuthorized
+	}
+	if kind == "disposition" && !durableDispositionTarget(pilot) {
 		return "", ErrProjectActionNotAuthorized
 	}
 	if err := normalizeProjectCloseout(kind, &args); err != nil {
@@ -253,8 +266,25 @@ func closeoutResponse(ask *projectApprovalRequested, state string, processed boo
 }
 
 func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
-	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || a.RunID != strings.TrimSpace(a.RunID) || a.RunID == "" && !directReviewScope(kind) || (kind != "review" || a.RunID != "") && (a.DirectFiles != nil || a.DirectReply) || a.DirectReply && a.DirectFiles != nil || !isCloseoutScope(kind) {
+	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || a.RunID != strings.TrimSpace(a.RunID) || a.RunID == "" && kind != "disposition" && !directReviewScope(kind) || (kind != "review" || a.RunID != "") && (a.DirectFiles != nil || a.DirectReply) || a.DirectReply && a.DirectFiles != nil || !isCloseoutScope(kind) {
 		return ErrProjectActionSubmitInvalid
+	}
+	if (kind == "disposition") != (a.Disposition != nil) {
+		return ErrProjectActionSubmitInvalid
+	}
+	if a.Disposition != nil {
+		if err := a.Disposition.validate(a.TaskID); err != nil {
+			return err
+		}
+	}
+	if a.RepairSource != nil && a.RepairSource.Kind == "review_missing" {
+		const limit = "仅补充核验所需的证据或报告，禁止修改交付内容、扩大范围或重跑业务动作。若无法仅补证，请停止并说明。\n"
+		if strings.TrimSpace(a.Instruction) == "" {
+			return ErrProjectActionSubmitInvalid
+		}
+		if !strings.HasPrefix(a.Instruction, limit) {
+			a.Instruction = limit + a.Instruction
+		}
 	}
 	if a.RepairSource != nil && kind != "request_repair" && (kind != "control_node" || a.Operation != "send" && a.Operation != "resume") {
 		return ErrProjectActionSubmitInvalid
@@ -325,11 +355,13 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		return fail(err)
 	}
 	direct := !current && run == nil && a.RunID == "" && directReviewScope(kind)
-	if direct {
+	if kind == "disposition" && run == nil && !current && a.RunID == "" {
+		direct = true
+	} else if direct && !(kind == "archive_task" && hasDispositionCancellation(ctx, store, task)) {
 		if _, err := projectDirectExchange(ctx, store, task); err != nil {
 			return fail(err)
 		}
-	} else if !current || run == nil || run.ID != a.RunID || run.TaskID != task.ID {
+	} else if !direct && (!current || run == nil || run.ID != a.RunID || run.TaskID != task.ID) {
 		return fail(errors.New("project closeout: run is not current for task"))
 	}
 	if kind == "archive_task" {
@@ -340,6 +372,14 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	}
 	if isTerminalStatus(task.Status) {
 		return fail(ErrProjectActionSubmitRevoked)
+	}
+	if kind == "disposition" {
+		stamp, err := checkProjectDisposition(ctx, svc, store, task, run, a.Disposition)
+		return task, run, stamp, err
+	}
+	ctx, err = withVerifiedReviewMissing(ctx, svc, store, task, run, a.RepairSource)
+	if err != nil {
+		return fail(err)
 	}
 	if kind == "control_node" {
 		row, stamp, err := projectControlTarget(ctx, store, run, a)

@@ -144,6 +144,9 @@ func (s *TaskStore) extendProjectAcceptance(ctx context.Context, taskID, runID s
 		return err
 	}
 	defer tx.Rollback()
+	if err = checkReviewFence(ctx, tx, taskID); err != nil {
+		return err
+	}
 	var count int
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM task_acceptance_items WHERE task_id=? AND run_id=?", taskID, runID).Scan(&count); err != nil {
 		return err

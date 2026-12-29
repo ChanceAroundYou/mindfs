@@ -59,6 +59,8 @@ func routineProjectAction(i ProjectActionIntent, snap projectActionSnapshot) boo
 		return false
 	}
 	switch i.Scope {
+	case "disposition":
+		return p.Args.Disposition != nil && !p.Args.Disposition.terminal()
 	case "record_acceptance", "request_repair", "complete_task", "archive_task", "schedule_check", "review", "control_node":
 		return true
 	case "control_run":

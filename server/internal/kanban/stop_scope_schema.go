@@ -272,6 +272,10 @@ func loadStopScope(ctx context.Context, db *sql.DB, scopeID string) (StopScope, 
 }
 
 func writeStopScope(ctx context.Context, db *sql.DB, s StopScope) error {
+	return writeGuardedScope(ctx, db, s)
+}
+
+func persistStopScope(ctx context.Context, db sqlExec, s StopScope) error {
 	now := time.Now().UTC()
 	if s.CreatedAt.IsZero() {
 		s.CreatedAt = now

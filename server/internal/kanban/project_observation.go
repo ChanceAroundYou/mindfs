@@ -84,7 +84,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		sort.Strings(ids)
 		statuses := make([]targetStatus, 0, len(ids))
 		var status ProjectDialogActionPilotStatus
-		var anyEligible, anyAvailable, anyDelegated bool
+		var anyEligible, anyAvailable, anyDelegated, anyOwner bool
 		for _, id := range ids {
 			s := svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), id)
 			// A replacement grant is not part of this turn's authority.
@@ -99,6 +99,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			}
 			statuses = append(statuses, targetStatus{id, eligible, available, s.CutoverGeneration, policy})
 			if args.Task == "" || args.Task == id {
+				anyOwner = anyOwner || available && durableDispositionTarget(targets[id])
 				anyEligible = anyEligible || eligible
 				anyAvailable = anyAvailable || available
 				anyDelegated = anyDelegated || (eligible && policy == "timed_delegation")
@@ -155,10 +156,21 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			}
 		}
 		describe("router_read_node_session", workerReason, false)
-		for _, name := range []string{projectActionToolName, "project_record_acceptance", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_complete_task", "project_archive_task"} {
-			describe(name, reason, anyDelegated)
+		for _, name := range []string{projectActionToolName, "project_disposition", "project_record_acceptance", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_complete_task", "project_archive_task"} {
+			if name == "project_disposition" {
+				why := reason
+				if why == "" && !anyOwner {
+					why = "durable_project_owner_required"
+				}
+				describe(name, why, false)
+			} else {
+				describe(name, reason, anyDelegated)
+			}
 			row := rows[name]
 			row.ApprovalPolicy = "owner_routine_auto; high_risk_requires_approval; timed_delegation_requires_approval"
+			if name == "project_disposition" {
+				row.ApprovalPolicy = "owner_risk_and_external_evidence_auto; superseded_and_terminated_require_approval"
+			}
 			if name == "project_review" {
 				row.ApprovalPolicy += "; direct_reply_requires_approval"
 			}
@@ -197,24 +209,28 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	var pages ownerEvidencePages
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（task + run_id，按 next_offset 顺序读到 snapshot 后用 project_record_acceptance 裁决），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。message_receipt 传 message_id 核对项目主对话答复存档或内部唤醒处理，不能推断用户送达或批准。disposition 查询当前任务处置版本和最后记录；plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（task + run_id，按 next_offset 顺序读到 snapshot 后用 project_record_acceptance 裁决），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
-			"view":   map[string]any{"type": "string", "enum": []string{"plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
-			"run_id": map[string]any{"type": "string"}, "node_id": map[string]any{"type": "string"}, "task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0},
+			"view":       map[string]any{"type": "string", "enum": []string{"message_receipt", "disposition", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
+			"message_id": map[string]any{"type": "string"}, "run_id": map[string]any{"type": "string"}, "node_id": map[string]any{"type": "string"}, "task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0},
 		}, []string{"view"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var a struct {
-				View   string `json:"view"`
-				RunID  string `json:"run_id"`
-				NodeID string `json:"node_id"`
-				Task   string `json:"task"`
-				Offset int    `json:"offset"`
+				View      string `json:"view"`
+				MessageID string `json:"message_id"`
+				RunID     string `json:"run_id"`
+				NodeID    string `json:"node_id"`
+				Task      string `json:"task"`
+				Offset    int    `json:"offset"`
 			}
 			if err := decodeRouterReadArgs(raw, &a); err != nil {
 				return "", err
 			}
-			if (a.RunID != "" || a.NodeID != "") && a.View != "check_report" && a.View != "check_status" && a.View != "owner_evidence" {
+			if (a.RunID != "" || a.NodeID != "") && a.View != "check_report" && a.View != "check_status" && a.View != "owner_evidence" && !(a.View == "disposition" && a.NodeID == "") {
 				return "", errors.New("INVALID_CHECK_SELECTOR")
+			}
+			if (a.MessageID != "") != (a.View == "message_receipt") || a.View == "message_receipt" && (a.Task != "" || a.Offset != 0) {
+				return "", ErrProjectDialogResultInvalid
 			}
 			if a.Offset < 0 {
 				return "", errors.New("INVALID_OFFSET")
@@ -250,6 +266,31 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			var query string
 			params := []any{turn.RootID, taskID, taskID}
 			switch a.View {
+			case "message_receipt":
+				if err := projectMessageReceipt(ctx, turn.holder.service, store, projectDialogMainBinding(turn), a.MessageID, out); err != nil {
+					return "", err
+				}
+				return marshalRouterToolJSON(out)
+			case "disposition":
+				if taskID == "" || a.NodeID != "" || a.Offset != 0 {
+					return "", ErrProjectActionSubmitInvalid
+				}
+				task, err := store.GetTask(ctx, taskID)
+				if err != nil {
+					return "", err
+				}
+				run, _, err := turn.holder.service.runflowForTask(ctx, store, taskID)
+				if err != nil {
+					return "", err
+				}
+				if a.RunID != "" && a.RunID != runIDOf(run) {
+					return "", ErrProjectCutoverTargetMismatch
+				}
+				out["run_id"] = runIDOf(run)
+				if err := projectDispositionReadout(ctx, store, task, run, out); err != nil {
+					return "", err
+				}
+				return marshalRouterToolJSON(out)
 			case "owner_evidence":
 				if taskID == "" || a.RunID == "" || a.NodeID != "" || !turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), taskID).Eligible {
 					return "", ErrProjectDialogActionNotPiloted
@@ -334,6 +375,15 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				}
 				query += ` ORDER BY a.created_at DESC,a.id DESC`
 			case "wake":
+				if taskID != "" && a.Offset == 0 {
+					deliveries, err := projectReviewDeliveryAudit(ctx, store, taskID)
+					if err != nil {
+						out["review_delivery_state"] = "unknown"
+					} else {
+						out["review_deliveries"] = deliveries[:min(20, len(deliveries))]
+						out["review_deliveries_truncated"] = len(deliveries) > 20
+					}
+				}
 				// Use only the inbox of this exact main binding. Do not read other chat subscribers.
 				params = []any{turn.RootID, turn.ProjectID, projectDialogMainBinding(turn).SessionKey, turn.Ref.Revision, turn.Ref.RootInstance, turn.OwnerID, taskID, taskID}
 				query = `SELECT i.request_id,i.turn_id,i.state receipt_state,i.received_at,i.consumed_at,i.processed_at,

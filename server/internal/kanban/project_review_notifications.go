@@ -86,11 +86,7 @@ func (s *Service) flushProjectDeliveryReviewNotifications(ctx context.Context, s
 		return err
 	}
 	for _, v := range all {
-		_, err := s.AppendWorkerRequestEvent(ctx, store.root.ID, v.task, v.run, "project-review:"+v.action, WorkerRequestPayload{WorkerSessionKey: projectReviewSessionKey(v.action), RequestedAction: "project_review_result", Reason: "Independent review " + v.status + ": " + v.detail, Target: map[string]any{"action_id": v.action, "status": v.status}})
-		if err != nil {
-			return err
-		}
-		if _, err = store.db.ExecContext(ctx, `UPDATE project_delivery_reviews SET notified=1 WHERE action_id=? AND status=?`, v.action, v.status); err != nil {
+		if _, err := persistProjectReviewDelivery(ctx, s, store, projectReviewDelivery{ActionID: v.action, TaskID: v.task, RunID: v.run, Status: v.status, Detail: v.detail}); err != nil {
 			return err
 		}
 	}

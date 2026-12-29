@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	agenttypes "mindfs/server/internal/agent/types"
 )
@@ -37,6 +36,12 @@ func projectReviewSchema(ctx context.Context, store *TaskStore) error {
  status TEXT NOT NULL, selection_json TEXT NOT NULL, baseline_json TEXT NOT NULL,
  run_revision INTEGER NOT NULL, graph_hash TEXT NOT NULL, findings_json TEXT NOT NULL DEFAULT '[]',
  error TEXT NOT NULL DEFAULT '', notified INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`)
+	if err != nil {
+		return err
+	}
+	_, err = store.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS project_review_evidence_missing (
+ action_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, run_id TEXT NOT NULL,
+ missing_json TEXT NOT NULL, created_at TEXT NOT NULL)`)
 	return err
 }
 func scanProjectReview(row scanner) (ProjectDeliveryReview, error) {
@@ -168,11 +173,15 @@ func (s *Service) startProjectDeliveryReview(ctx context.Context, rootID, taskID
 	b, _ := json.Marshal(base)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	query := `INSERT OR IGNORE INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,updated_at)
- SELECT ?,?,?,'running',?,?,?,?,?`
-	args := []any{actionID, taskID, runID, string(sel), string(b), revision, graphHash, now}
+ SELECT ?,?,?,'running',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM tasks WHERE id=? AND root_id=? AND archived_at='' AND status NOT IN ('success','cancelled'))
+ AND NOT EXISTS(SELECT 1 FROM stop_scopes WHERE task_id=? AND state IN ('sealed','confirmed') AND (terminal=1 OR kind='cancel_task'))`
+	args := []any{actionID, taskID, runID, string(sel), string(b), revision, graphHash, now, taskID, rootID, taskID}
+	if err = ensureStopScopeSchema(ctx, store.db); err != nil {
+		return err
+	}
 	if ask != nil {
 		// Serialize the durable launch with recovery in another process.
-		query += ` WHERE EXISTS (SELECT 1 FROM pending_asks WHERE id=? AND decision_id=? AND root_id=? AND task_id=?
+		query += ` AND EXISTS (SELECT 1 FROM pending_asks WHERE id=? AND decision_id=? AND root_id=? AND task_id=?
  AND action_kind='project.review' AND status='executing' AND execution_claim_token=? AND execution_claim_token<>''
  AND json_extract(action_payload_json,'$.action_id')=?)`
 		args = append(args, ask.ID, ask.DecisionID, rootID, taskID, ask.ExecutionClaimToken, actionID)
@@ -349,11 +358,11 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 			prompt += "必查文件 " + string(raw)
 		}
 	}
-	instructions += "\n只返回一个 JSON 对象，恰含 verdict、findings、missing 三个字段。verdict 只能是 pass、fail、uncertain。findings 和 missing 必须是字符串数组，每项为一条非空的具体证据或缺口，禁止对象或单个字符串。无缺口时 missing 为 []。只有 findings 有证据且 missing 为空时才可 pass。"
+	instructions += "\n只返回一个 JSON 对象，含 verdict、findings、missing、evidence_missing。verdict 只能是 pass、fail、uncertain。各列表均为字符串数组，每项非空；无内容用 []。evidence_missing 仅列交付已存在但缺少核验凭据的缺口，功能缺陷、未完成交付、错误和不能确定的事项绝不能列入。只有全部缺口均属纯缺证且无实质发现时，verdict 使用 uncertain，findings 必须为 []，missing 与 evidence_missing 完全相同；否则 evidence_missing 为 []。只有 findings 有证据且 missing 为空时才可 pass。"
 	reviewCtx := agenttypes.WithRouterOutputSchema(ctx, json.RawMessage(`{
-		"type":"object","additionalProperties":false,"required":["verdict","findings","missing"],"properties":{
+		"type":"object","additionalProperties":false,"required":["verdict","findings","missing","evidence_missing"],"properties":{
 		"verdict":{"type":"string","enum":["pass","fail","uncertain"]},
-		"findings":{"type":"array","items":{"type":"string"}},"missing":{"type":"array","items":{"type":"string"}}}}`))
+		"findings":{"type":"array","items":{"type":"string"}},"missing":{"type":"array","items":{"type":"string"}},"evidence_missing":{"type":"array","items":{"type":"string"}}}}`))
 	var stats agenttypes.ReviewOutput
 	reviewCtx = agenttypes.WithReviewOutput(reviewCtx, &stats)
 	result, err := agent.RunRouterTurn(reviewCtx, RouterAgentRequest{RootID: task.RootID, TaskID: task.ID, SessionKey: session, Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort, ReadOnly: true, Timeout: completionVerifierIdleTimeout, Tools: withRouterToolMetadata(tools), ToolPolicy: DefaultRouterToolPolicy(), Prompt: prompt, DeveloperInstructions: instructions})
@@ -365,9 +374,12 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	checked := append([]observed(nil), reads...)
 	mu.Unlock()
 	findings, err = checkReviewOutput(session, &stats, result, err)
+	missing := projectPureEvidenceMissing(result.FinalText)
 	if err != nil {
 		detail = err.Error()
-		return
+		if len(missing) == 0 || detail != "review did not pass" {
+			return
+		}
 	}
 	if baseline.Git && !baseline.DirectReply && len(checked) == 0 {
 		detail = "review lacks file evidence"
@@ -422,64 +434,18 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		detail = err.Error()
 		return
 	}
+	if len(missing) > 0 {
+		raw, _ := json.Marshal(missing)
+		_, err := store.db.ExecContext(ctx, `INSERT INTO project_review_evidence_missing(action_id,task_id,run_id,missing_json,created_at) VALUES(?,?,?,?,?)`, actionID, task.ID, runIDOf(run), string(raw), time.Now().UTC().Format(time.RFC3339Nano))
+		if err != nil {
+			detail = err.Error()
+		}
+		return
+	}
 	status, detail = "passed", ""
 }
 
 func projectReviewSessionKey(actionID string) string {
 	sum := sha256.Sum256([]byte(actionID))
 	return fmt.Sprintf("project-review-%x", sum[:16])
-}
-
-// Project receipts require one unambiguous object. Decoding directly into a
-// struct would allow a later verdict or missing field to overwrite the first.
-func parseProjectReviewOutput(raw string) ([]string, error) {
-	dec := json.NewDecoder(strings.NewReader(raw))
-	if first, err := dec.Token(); err != nil || first != json.Delim('{') || !utf8.ValidString(raw) || !json.Valid([]byte(raw)) {
-		return nil, errors.New("project review: expected one JSON object")
-	}
-	var verdict string
-	lists := make(map[string][]string, 2)
-	for dec.More() {
-		key, err := dec.Token()
-		name, ok := key.(string)
-		if err != nil || !ok || lists[name] != nil || name == "verdict" && verdict != "" {
-			return nil, errors.New("project review: invalid or duplicate field")
-		}
-		switch name {
-		case "verdict":
-			if err := dec.Decode(&verdict); err != nil || verdict == "" {
-				return nil, errors.New("project review: invalid verdict")
-			}
-		case "findings", "missing":
-			var items []string
-			if err := dec.Decode(&items); err != nil || items == nil {
-				return nil, fmt.Errorf("project review: %s must be a string array", name)
-			}
-			for i, item := range items {
-				if strings.TrimSpace(item) == "" {
-					return nil, fmt.Errorf("project review: %s[%d] must be a nonempty string", name, i)
-				}
-			}
-			lists[name] = items
-		default:
-			return nil, errors.New("project review: unexpected field")
-		}
-	}
-	findings, missing := lists["findings"], lists["missing"]
-	if findings == nil || missing == nil {
-		return nil, errors.New("project review: findings and missing are required")
-	}
-	if verdict == CompletionVerdictFail || verdict == CompletionVerdictUncertain {
-		return append(findings, missing...), errors.New("review did not pass")
-	}
-	if verdict != CompletionVerdictPass {
-		return nil, errors.New("project review: invalid verdict")
-	}
-	if len(missing) != 0 {
-		return append(findings, missing...), errors.New("project review: pass with missing evidence")
-	}
-	if len(findings) == 0 {
-		return nil, errors.New("project review: pass requires findings")
-	}
-	return findings, nil
 }

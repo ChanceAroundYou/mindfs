@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -127,15 +129,85 @@ func projectUserMessageTx(ctx context.Context, tx *sql.Tx, taskID, messageID str
 	if messageID != "" {
 		// A repair may explicitly cite a workspace instruction naming this
 		// card. Never pick a generic project message as an implicit restart.
-		query += ` OR (m.context_key=? AND m.source='workspace' AND m.timeline='project-main' AND instr(m.body,t.id)>0)) AND m.id=?`
-		args = append(args, ProjectMainContextKey, messageID)
+		query += `) AND m.id=?`
+		args = append(args, messageID)
 	} else {
 		query += ")"
 	}
 	query += ` ORDER BY m.created_at DESC,m.seq DESC LIMIT 1`
 	var body, at string
 	err := tx.QueryRowContext(ctx, query, args...).Scan(&body, &at)
+	if errors.Is(err, sql.ErrNoRows) && messageID != "" {
+		var number int
+		err = tx.QueryRowContext(ctx, `SELECT m.body,m.created_at,t.task_number FROM project_dialog_messages m
+ JOIN project_contexts c ON c.project_id=m.project_id AND c.root_id=m.root_id AND c.owner_id=m.owner_id
+ JOIN tasks t ON t.id=c.task_id AND t.root_id=c.root_id
+ WHERE c.task_id=? AND c.context_key='task-'||t.id AND m.id=? AND m.origin=?
+ AND m.context_key=? AND m.source='workspace' AND m.timeline='project-main'`, taskID, messageID, ProjectDialogOriginUser, ProjectMainContextKey).Scan(&body, &at, &number)
+		if err == nil && !projectMessageNamesOnlyTask(body, taskID, number) {
+			return "", "", sql.ErrNoRows
+		}
+	}
 	return body, at, err
+}
+
+var projectTaskNumberReference = regexp.MustCompile(`#([0-9]+)`)
+var projectFullTaskReference = regexp.MustCompile(`task_[A-Za-z0-9_-]+`)
+
+func projectMessageNamesOnlyTask(body, taskID string, number int) bool {
+	ids := projectFullTaskReference.FindAllStringIndex(body, -1)
+	hasID := false
+	for _, loc := range ids {
+		if loc[0] > 0 && (body[loc[0]-1] >= 'a' && body[loc[0]-1] <= 'z' || body[loc[0]-1] >= 'A' && body[loc[0]-1] <= 'Z' || body[loc[0]-1] >= '0' && body[loc[0]-1] <= '9' || body[loc[0]-1] == '_') {
+			return false
+		}
+		if body[loc[0]:loc[1]] != taskID {
+			return false
+		}
+		hasID = true
+	}
+	// Historical task IDs may not have the task_ prefix. Require complete
+	// ASCII token boundaries, never a substring of a sibling identifier.
+	if len(ids) == 0 && taskID != "" {
+		for _, loc := range regexp.MustCompile(regexp.QuoteMeta(taskID)).FindAllStringIndex(body, -1) {
+			word := func(b byte) bool {
+				return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-'
+			}
+			if (loc[0] == 0 || !word(body[loc[0]-1])) && (loc[1] == len(body) || !word(body[loc[1]])) {
+				hasID = true
+			}
+		}
+	}
+	numbers := projectTaskNumberReference.FindAllStringIndex(body, -1)
+	if len(numbers) > 0 && !projectMessageNamesOnlyTaskNumber(body, number) {
+		return false
+	}
+	return hasID || len(numbers) > 0
+}
+
+// A workspace message can name a card by number only when every explicit
+// number in it resolves to that same card. Never infer an implicit restart.
+func projectMessageNamesOnlyTaskNumber(body string, number int) bool {
+	if number <= 0 {
+		return false
+	}
+	matches := projectTaskNumberReference.FindAllStringSubmatchIndex(body, -1)
+	if len(matches) == 0 {
+		return false
+	}
+	for _, m := range matches {
+		if m[0] > 0 && ((body[m[0]-1] >= '0' && body[m[0]-1] <= '9') || body[m[0]-1] == '#') {
+			return false
+		}
+		if m[1] < len(body) && ((body[m[1]] >= 'a' && body[m[1]] <= 'z') || (body[m[1]] >= 'A' && body[m[1]] <= 'Z') || body[m[1]] == '_') {
+			return false
+		}
+		n, err := strconv.Atoi(body[m[2]:m[3]])
+		if err != nil || n != number || body[m[2]:m[3]] != strconv.Itoa(number) {
+			return false
+		}
+	}
+	return true
 }
 
 // Check the actual delivery outside the SQLite writer lock. The transaction

@@ -12,7 +12,7 @@ import (
 func (r *projectActionResume) verifyCloseoutReceipt(ctx context.Context, p projectCloseoutProposal) error {
 	missing := func(reason string) error { return fmt.Errorf("%w: %s", ErrProjectActionSubmitUnknown, reason) }
 	switch p.Kind {
-	case "archive_task", "request_repair", "record_acceptance":
+	case "disposition", "archive_task", "request_repair", "record_acceptance":
 		return r.verifyProjectEffect(ctx, p)
 	case "schedule_check":
 		var ok bool
@@ -156,7 +156,7 @@ func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a Pen
 		// All resolved claims are persisted only after successful application,
 		// with the original immutable proposal. Review and completion also
 		// have independent receipts which must agree with that claim.
-		if p.Kind == "review" || p.Kind == "complete_task" {
+		if p.Kind == "review" || p.Kind == "complete_task" || p.Kind == "disposition" {
 			if err = r.verifyCloseoutReceipt(ctx, p); err != nil {
 				return err
 			}

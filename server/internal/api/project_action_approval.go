@@ -18,7 +18,7 @@ func projectApprovalScope(kind string) (string, bool) {
 	switch kind {
 	case projectStartApproval:
 		return "start_workflow", true
-	case "project.record_acceptance", "project.complete_task", "project.archive_task", "project.request_repair", "project.control_node", "project.review", "project.schedule_check", "project.control_run":
+	case "project.disposition", "project.record_acceptance", "project.complete_task", "project.archive_task", "project.request_repair", "project.control_node", "project.review", "project.schedule_check", "project.control_run":
 		return strings.TrimPrefix(kind, "project."), true
 	default:
 		return "", false
@@ -81,7 +81,7 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 	}
 	allowNoRun := false
 	switch a.ActionKind {
-	case "project.review", "project.record_acceptance", "project.complete_task", "project.archive_task":
+	case "project.disposition", "project.review", "project.record_acceptance", "project.complete_task", "project.archive_task":
 		allowNoRun = true
 	}
 	validResult := result.ActionID == intent.ActionID && (allowNoRun || strings.TrimSpace(result.RunID) != "")

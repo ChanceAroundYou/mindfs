@@ -59,6 +59,11 @@ func TestProjectPrimaryAutoBranch(t *testing.T) {
 	if b := projectPrimaryReadBranch(task, []WorktreeEntry{active}, "missing"); b != "" {
 		t.Fatal("accepted wrong id")
 	}
+	wrongPrimary := active
+	wrongPrimary.Path = filepath.Join(task.WorktreePath, "elsewhere")
+	if b := projectPrimaryReadBranch(task, []WorktreeEntry{wrongPrimary}, ""); b != "" {
+		t.Fatal("bypassed a stale registration using the legacy auto-branch fallback")
+	}
 	task.WorktreeBranchMode = "existing"
 	if b := projectPrimaryReadBranch(task, nil, ""); b != "" {
 		t.Fatal("guessed an existing branch")

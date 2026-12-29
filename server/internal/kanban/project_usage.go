@@ -109,6 +109,23 @@ func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *Task
 					out["completion_gap"], _ = truncateRouterReadContent(detail, 2000)
 				}
 			}
+			if review.ActionID != "" {
+				var missing string
+				if err := store.db.QueryRowContext(ctx, `SELECT missing_json FROM project_review_evidence_missing WHERE action_id=? AND task_id=? AND run_id=?`, review.ActionID, task, runIDOf(run)).Scan(&missing); err == nil {
+					var items []string
+					if json.Unmarshal([]byte(missing), &items) == nil && len(items) > 0 {
+						for i := range items {
+							items[i], _ = redactRouterReadContent(items[i])
+							items[i], _ = truncateRouterReadContent(items[i], 1000)
+						}
+						out["evidence_missing"] = items
+						source := projectRepairSource{Kind: "review_missing", ID: review.ActionID}
+						if run != nil && projectReviewMissingAvailable(ctx, svc, store, card, run, source) {
+							out["repair_source"] = source
+						}
+					}
+				}
+			}
 			review.Baseline.Root = ""
 			review.Error, _ = redactRouterReadContent(review.Error)
 			for i, text := range review.Findings {

@@ -151,7 +151,7 @@ func (s *Service) openAcceptanceAction(ctx context.Context, store *TaskStore, ta
 	}
 	a, err := scanPendingAsk(store.db.QueryRowContext(ctx, `SELECT `+pendingAskColumns+` FROM pending_asks
  WHERE root_id=? AND task_id=? AND user_id=? AND kind='approval'
- AND action_kind IN ('project.complete_task','project.review','project.record_acceptance','project.archive_task')
+ AND action_kind IN ('project.disposition','project.complete_task','project.review','project.record_acceptance','project.archive_task')
  AND status IN ('pending','approved','executing','execution_unknown')
  ORDER BY status='execution_unknown' DESC,status='executing' DESC,created_at DESC,id DESC LIMIT 1`, task.RootID, task.ID, user))
 	if errors.Is(err, sql.ErrNoRows) {

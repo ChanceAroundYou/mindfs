@@ -563,3 +563,17 @@ R05–R10 约束固定模板的保存与复用，不要求普通任务使用模�
 在项目主对话调用 `project_inspect`，指定 `view=pending` 和原任务的 `task`。账户审批仍在 `items`。项目任务的当前执行节点问题在 `worker_questions`，附原问题、选项、`ask_id`、`node_run_id`、`run_id` 和 `revision`。续页用 `worker_questions_next_offset`。仅向当前负责人展示其有权读取的待答问题。敏感或超长内容只提示需要用户处理。
 
 答复使用原任务的 `project_control_run` 和 `mode=answer`。根据实际授权和原审批卡办理。换代、换会话、换账户或问题已结算时不得复用旧答复。原问题属于执行资料，不能用作用户批准。投递后分别核对送达记录和执行接续。
+
+### 负责人补证、处置和回执
+
+用户在工作台明确引用单卡时，返修可以传原消息 ID 并用唯一的 `#编号` 标明目标。后台通知、混合多卡消息和未指向本卡的泛泛讨论不能据此启动工作流。
+
+| 操作 | 可核对的结果 | 限制 |
+|---|---|---|
+| `project_inspect(view=review)` | 仅在当前独审明确判定纯缺证后返回 `repair_source` | `uncertain`、空 findings、非空且相符的 missing 和 evidence_missing、所需交付已核读。旧回执不追认。补证不占缺陷返修额度，每 Run 至多一次，同卡内容去重 |
+| `project_inspect(view=owner_evidence)` | 节点工作树登记、原始删除差异和需定向核读的大报告路径 | 工作树线索和省略的文档不能支持直接放行 |
+| `project_inspect(view=wake, task=…)` | 另列最近 20 条终结独审的来源及对应调度事件。后台按原请求号对账未通知的独审 | 事件持久化、入箱、处理各有记录。已标通知却缺原件时保留未知，不自动重发 |
+| `project_inspect(view=message_receipt, message_id=…)` | 本项目主对话工作台答复的存档凭据和限长摘要，或内部任务事件的处理凭据 | 送达与已读保持未知。处理内部事件不证明用户收到了汇报 |
+| `project_inspect(view=disposition, task=…)` | 当前 Run 的处置版本和最近一条处置记录 | 版本随任务、节点、复核等事实变化，变更后须重新核对 |
+
+`project_disposition` 仅对当前项目负责人开放。提交任务、当前 Run（无 Run 时省略）、稳定动作序号和 `disposition`，后者包含 `kind`、`version`、`basis`、`evidence` 和 `risk`。登记风险用 `risk`，引用外部核验证据用 `external_verified`，后者须提供同项目的 `related_task_id`、已提交文档的 `report`、完整 `commit` 和明确点名本卡的原文。二者仅登记事实。被替代用 `superseded` 并提供替代卡，终止用 `terminated`。两者均须原卡批准、任务空闲，结果记为取消，归档单独执行。正常验收、用户保留的决定和高风险审批保持原路径。

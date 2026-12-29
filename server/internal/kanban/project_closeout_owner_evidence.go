@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -26,6 +27,7 @@ type ownerEvidence struct {
 	fork, branch, body, digest, snapshot string
 	files                                []string
 	reports                              map[string]string
+	omittedDocuments                     []string
 	reviews                              []ProjectDeliveryReview
 	policy                               []string
 }
@@ -45,10 +47,20 @@ func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *T
 	}
 	ev, err := readOwnerEvidence(ctx, svc, store, task, run, prior)
 	if errors.Is(err, errNoDistinctDelivery) && offset == 0 {
+		nodes, nodeErr := store.ListRunflowNodes(ctx, run.ID)
+		if nodeErr != nil {
+			return "", nodeErr
+		}
+		worktrees, nodeErr := ownerRunNodeWorktreeClues(ctx, store, task, run, nodes)
+		if nodeErr != nil {
+			return "", nodeErr
+		}
 		return marshalRouterToolJSON(map[string]any{
 			"state": "no_distinct_delivery", "task_id": id, "run_id": runID, "revision": run.Revision,
 			"commit": ev.baseline.Commit, "task_status": task.Status,
-			"reason": "任务提交已在集成历史中，无法独立还原交付范围。请核对节点状态、原提交及合并记录，不要据此自动返修或宣告完成。",
+			"node_worktrees": worktrees,
+			"next_step":      "逐项核对 node_worktrees 中的当前 Run 节点行与 worktree 登记、分支 HEAD 及合并/冲突记录；这些登记线索不构成任务交付快照。无法证明范围时，补充可独立核查的提交或文件证据后再登记验收。",
+			"reason":         "任务提交已在集成历史中，无法独立还原交付范围。",
 		})
 	}
 	if err != nil {
@@ -67,6 +79,12 @@ func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *T
 	} else {
 		p.snapshot, p.next = "", 0
 		out["snapshot"] = ev.snapshot
+	}
+	if slices.Contains(ev.policy, "separate_node_workspace") {
+		out["next_step"] = "核对 node_worktrees 中登记匹配的节点树与当前分支提交；未匹配或提交未验证的条目先修复登记/补齐可复查证据。节点树线索不能替代任务交付快照或直接验收。"
+	}
+	if len(ev.omittedDocuments) > 0 {
+		out["document_notice"] = "omitted_documents 中的文档及其差异未纳入核读。请按指定提交逐份核查，不能据此认定已验证。"
 	}
 	return marshalRouterToolJSON(out)
 }
@@ -171,6 +189,10 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 		return e, err
 	}
 	var outputs []any
+	worktrees, err := ownerRunNodeWorktreeClues(ctx, store, task, run, nodes)
+	if err != nil {
+		return e, err
+	}
 	for _, n := range run.Graph.Nodes {
 		if prompt, ok := n.Params["prompt"].(string); ok && (projectExplicitReviewDemand(prompt) || ownerSensitiveChange(prompt)) {
 			e.policy = append(e.policy, "workflow_review_required")
@@ -224,7 +246,7 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 			e.policy = append(e.policy, reviewDisplayState(task.RootID, r))
 		}
 	}
-	meta := map[string]any{"requirements": requests, "completion": run.Graph.Completion, "nodes": outputs, "reviews": summaries, "review_states": signals, "files": e.files, "documents": e.reports}
+	meta := map[string]any{"requirements": requests, "completion": run.Graph.Completion, "nodes": outputs, "node_worktrees": worktrees, "reviews": summaries, "review_states": signals, "files": e.files, "documents": e.reports, "omitted_documents": e.omittedDocuments}
 	e.digest = projectIntakeDigest([]any{binding, task.RootID, task.ID, run.ID, run.Revision, run.GraphHash, run.IntegrationBranch, e.baseline, e.branch, e.fork, meta, e.reviews, patch})
 	meta["registered"] = saved
 	meta["previous_decision"] = prior.decision
@@ -270,27 +292,45 @@ func (e *ownerEvidence) readPatch(ctx context.Context, target *routerReadTarget)
 		}
 		e.files = append(e.files, name)
 	}
-	diff, err := ownerGitOutput(ctx, path, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--full-index", "--text", e.fork, e.baseline.Commit, "--")
-	if err != nil || !utf8.Valid(diff) || strings.ContainsRune(string(diff), 0) || len(diff) > 2<<20 {
-		return "", errors.New("project delivery: full text diff unavailable")
-	}
-	if ownerSensitiveChange(string(diff)) {
-		e.policy = append(e.policy, "sensitive_change")
-	}
+	// Diff the entire range once, including deletions. Only explicitly
+	// omitted reports are excluded, with literal Git pathspecs.
+	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--full-index", "--text", e.fork, e.baseline.Commit, "--"}
 	e.reports = map[string]string{}
-	size := len(diff)
+	remaining := 2 << 20
 	for _, name := range e.files {
 		if !projectRoutineDocRef(name) {
 			continue
 		}
-		doc, err := ownerGitOutput(ctx, path, "cat-file", "blob", e.baseline.Commit+":"+name)
-		size += len(doc)
-		if err != nil || size > 2<<20 || !utf8.Valid(doc) || bytes.IndexByte(doc, 0) >= 0 {
-			return "", errors.New("project delivery: complete verification documents unavailable")
+		ref := e.baseline.Commit + ":" + name
+		rawSize, sizeErr := ownerGitOutput(ctx, path, "cat-file", "-s", ref)
+		size, parseErr := strconv.ParseInt(strings.TrimSpace(string(rawSize)), 10, 64)
+		if sizeErr != nil || parseErr != nil || size < 0 {
+			return "", errors.New("project delivery: verification document size unavailable")
+		}
+		if size > 256<<10 || size > int64(remaining) {
+			args = append(args, ":(exclude,literal)"+name)
+			e.omittedDocuments = append(e.omittedDocuments, name)
+			continue
+		}
+		doc, docErr := ownerGitOutput(ctx, path, "cat-file", "blob", ref)
+		if docErr != nil || int64(len(doc)) != size || !utf8.Valid(doc) || bytes.IndexByte(doc, 0) >= 0 {
+			return "", errors.New("project delivery: verification document unavailable")
 		}
 		e.reports[name] = string(doc)
+		remaining -= len(doc)
 	}
-	return string(diff), nil
+	if len(e.omittedDocuments) > 0 {
+		e.policy = append(e.policy, "long_document_requires_targeted_read")
+	}
+	patch, err := ownerGitOutput(ctx, path, args...)
+	if err != nil || !utf8.Valid(patch) || bytes.IndexByte(patch, 0) >= 0 || len(patch) > remaining {
+		return "", errors.New("project delivery: full text diff unavailable")
+	}
+	diff := string(patch)
+	if ownerSensitiveChange(diff) {
+		e.policy = append(e.policy, "sensitive_change")
+	}
+	return diff, nil
 }
 
 // Preserve trailing whitespace in the patch and cap the subprocess output

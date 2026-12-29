@@ -244,6 +244,9 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 		released = strings.TrimSpace(taskID)
 	}
 	stamp := now.Format(time.RFC3339Nano)
+	if status == StatusCancelled && ctx.Value(dispositionContextKey{}) != nil {
+		return s.commitDispositionCancel(ctx, strings.TrimSpace(taskID), stamp)
+	}
 	set := []string{"status = ?", "updated_at = ?"}
 	args := []any{status, stamp}
 	if completed {
