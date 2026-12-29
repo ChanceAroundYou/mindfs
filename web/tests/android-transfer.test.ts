@@ -2,13 +2,14 @@ import { afterEach, expect, it, vi } from "vitest";
 import { uploadFiles } from "../src/services/upload";
 import { downloadFile } from "../src/services/platform/download";
 
+const platform = vi.hoisted(() => vi.fn(() => true));
 vi.mock("../src/services/platform/runtime", () => ({
-  isAndroidRuntime: () => true, isNativeShellRuntime: () => true,
+  isAndroidRuntime: platform, isNativeShellRuntime: platform,
   supportsCustomNativePlugins: () => true,
 }));
 vi.mock("../src/services/net/base", () => ({ appURL: (path: string) => "https://node.test" + path }));
 vi.mock("../src/i18n/index", () => ({ translateNow: (key: string) => key }));
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { platform.mockReturnValue(true); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function captureUpload() {
   const send = vi.fn();
@@ -106,4 +107,17 @@ it("keeps HTTP errors out of the system download queue", async () => {
   vi.stubGlobal("fetch", async () => new Response("", {status:404}));
   await expect(downloadFile(params)).rejects.toThrow("404");
   expect(bridge.download).not.toHaveBeenCalled();
+});
+it("uses the Android bridge on a remote page without Capacitor platform flags", async () => {
+  platform.mockReturnValue(false);
+  const bridge = android();
+  const send = captureUpload();
+  const file = new File(["video"], "clip.mp4");
+  await uploadFiles({...params, files: [file]});
+  expect(send.mock.calls[0][0].get("files")).not.toBe(file);
+  vi.stubGlobal("fetch", async () => new Response("a"));
+  await downloadFile({...params, path: "LICENSE", size: 34523});
+  expect(bridge.saveBase64).toHaveBeenCalledWith("YQ==", "LICENSE", "text/plain;charset=utf-8");
+  await downloadFile({...params, size: 9000000});
+  expect(bridge.download).toHaveBeenCalledOnce();
 });

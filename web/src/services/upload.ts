@@ -28,9 +28,12 @@ export async function uploadFiles(params: {
 }): Promise<UploadedFile[]> {
   params.nodeId = params.nodeId || getRootNodeId(params.rootId);
   const formData = new FormData();
+  // 远程页面可能只有 MainActivity 注册的 Java 接口，没有 Capacitor 平台标记。
+  const androidPicker = isAndroidRuntime() ||
+    (typeof window !== "undefined" && "MindFSNativeDownload" in window);
   for (const file of params.files) {
     if (params.signal?.aborted) throw uploadAbortError();
-    if (isAndroidRuntime() && file.size > 0) {
+    if (androidPicker && file.size > 0) {
       formData.append("files", await snapshotPickerFile(file, params.signal), file.name);
     } else {
       formData.append("files", file);

@@ -2,7 +2,7 @@ import { registerPlugin } from "@capacitor/core";
 import { appURL } from "../net/base";
 import { getRootNodeId } from "../net/rootNode";
 import { getNativeBridge } from "./nativeBridge";
-import { getApiBaseURL, isAndroidRuntime, isNativeShellRuntime, supportsCustomNativePlugins } from "./runtime";
+import { getApiBaseURL, isNativeShellRuntime, supportsCustomNativePlugins } from "./runtime";
 import { translateNow } from "../../i18n/index";
 import type { MessageKey } from "../../i18n/types";
 import { BRAND } from "../../shared/brand";
@@ -167,7 +167,7 @@ export async function downloadURL(url: string, filename = "download"): Promise<D
 
   const safeFilename = sanitizeDownloadName(filename, filename);
   const absoluteURL = toAbsoluteDownloadURL(url);
-  if (isNativeShellRuntime()) {
+  if (isNativeShellRuntime() || typeof (window as WindowWithNativeDownloadBridge).MindFSNativeDownload?.download === "function") {
     return downloadWithNativeShell(absoluteURL, safeFilename);
   }
 
@@ -210,7 +210,7 @@ export async function downloadFile(params: DownloadFileParams & { nodeId?: strin
   params.nodeId = params.nodeId || getRootNodeId(params.rootId);
   const filename = sanitizeDownloadName(params.path, params.name);
   const url = toAbsoluteDownloadURL(buildDownloadURL(params.rootId, params.path, params.nodeId), params.nodeId);
-  const bridge = isAndroidRuntime() && (window as WindowWithNativeDownloadBridge).MindFSNativeDownload;
+  const bridge = typeof window !== "undefined" && (window as WindowWithNativeDownloadBridge).MindFSNativeDownload;
   if (bridge && typeof bridge.saveBase64 === "function" && (params.size ?? 0) <= BRIDGE_LIMIT) {
     const blob = await fetchForAndroid(url);
     if (blob) {
