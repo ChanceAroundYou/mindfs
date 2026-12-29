@@ -349,6 +349,13 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 			}
 			r.s.emit(event, tool)
 		}
+	case "contextCompaction":
+		// Native compaction is a boundary inside this turn. The summary
+		// belongs to the model, never to the user-facing final answer.
+		if !started {
+			r.window = types.ContextWindow{}
+			r.s.emit(types.EventTypeCompact, types.CompactNotice{ID: item.ID, Status: "complete"})
+		}
 	case "userMessage", "reasoning":
 	default:
 		return false, fmt.Errorf("unexpected Codex router item %q", item.Type)
@@ -375,7 +382,7 @@ func (r *routerRPC) restoreTerminalItem(items []json.RawMessage) {
 				return
 			}
 			final, found = item.Text, true
-		case "dynamicToolCall":
+		case "dynamicToolCall", "contextCompaction":
 			if found {
 				return
 			}
