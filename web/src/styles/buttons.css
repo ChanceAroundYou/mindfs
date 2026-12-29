@@ -67,3 +67,16 @@
   justify-content: center;
   flex-shrink: 0;
 }
+
+/* 顶栏按钮的透明热区只向上下延伸，左右仍按各自的可见宽度命中。 */
+header .project-header-action {
+  position: relative;
+}
+
+header .project-header-action::after {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  height: var(--control-height-md);
+  transform: translateY(-50%);
+}

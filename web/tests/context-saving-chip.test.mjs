@@ -365,3 +365,12 @@ test("缩减状态切换不会同时写入 border 简写和冲突的长属性", 
   assert.match(chip, /hygieneBand \? "warning" : "saving"/);
   assert.doesNotMatch(chip + shared, /border(?:Width|Color|Style):/);
 });
+
+test("请求缩减高水位的胶囊、提示底色和压缩按钮共用橙黄，常态保留墨绿", () => {
+  const shared = read("../src/components/agent/AgentStatusChip.tsx");
+  assert.match(shared, /tone === "warning" \? "var\(--status-amber\)"/);
+  assert.match(shared, /tone === "saving" \? "var\(--ink-teal\)"/);
+  assert.match(indicator, /background: "color-mix\(in srgb, var\(--status-amber\)/);
+  assert.match(indicator, /disabled=\{compactBusy\}[\s\S]*?color: "var\(--status-amber\)"/);
+  assert.doesNotMatch(indicator + shared, /--status-warn-text|rgba?\(180, 83, 9/);
+});

@@ -50,6 +50,10 @@ with sync_playwright() as pw:
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
             badge = page.locator('[data-gallery="session-worktree"] [role="img"]')
             saving = page.get_by_role("button", name="请求缩减 32K")
+            pressure = page.get_by_role("button", name="请求缩减 57.3K")
+            amber = pressure.evaluate("el => getComputedStyle(el).color")
+            assert amber == "rgb(245, 158, 11)", (theme, amber)
+            assert pressure.bounding_box()["height"] == saving.bounding_box()["height"]
             enabled = page.locator('[data-worktree="enabled"]').first
             for icon in (badge, enabled):
                 assert icon.inner_text() == "" and icon.locator("svg").count() == 1

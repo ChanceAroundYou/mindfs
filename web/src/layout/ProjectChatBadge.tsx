@@ -20,12 +20,13 @@ export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, o
   return (
     <button
       type="button"
+      className="project-header-action"
       title={projectChatLabel}
       aria-label={projectChatLabel}
       onClick={() => projects ? projects.chat(rootId, nodeId ?? projects.node) : onRootClick?.(rootId)}
       style={{
         ...rootBadgeButtonStyle,
-        background: grouped ? "transparent" : "var(--node-badge-bg)",
+        ...(grouped && { background: "transparent" }),
         minWidth: 0,
         color: String(rootColor || "").trim() || "var(--text-primary)",
         flexShrink: 1,

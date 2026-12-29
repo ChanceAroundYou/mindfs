@@ -27,12 +27,12 @@ export function WorkspaceProjectRow({ group, onOpen, selected, onSelect, option 
         aria-label={t("task.workspaceSelectProject") + " · " + group.rootName + " · " + (option?.nodeName || group.nodeId)}
         style={{ gridRow: "span 2", margin: 0, width: 16, height: 16, cursor: "pointer", accentColor: group.color || "auto" }} />
       <div style={{ display: "inline-flex", justifySelf: "start", minWidth: 0, maxWidth: "100%",
-        background: "var(--node-badge-bg)", borderRadius: 6 }}>
+        background: "var(--node-badge-bg)", borderRadius: "var(--project-control-radius)" }}>
         <ProjectChatBadge rootId={group.rootId} nodeId={group.nodeId} rootDisplayName={option?.name || group.rootName} rootColor={group.color} wrapName grouped />
         <button type="button" data-testid="workspace-open-board" title={t("view.board")} aria-label={group.rootName + " · " + t("view.board")}
           onClick={() => openWorkspaceProjectTarget(group, onOpen)}
           style={{ display: "grid", placeItems: "center", border: 0, padding: 0, flexShrink: 0,
-            width: 24, minHeight: 22, background: "transparent", color: group.color || "var(--text-secondary)", cursor: "pointer" }}>
+            width: 24, background: "transparent", color: group.color || "var(--text-secondary)", cursor: "pointer" }}>
           <BoardIcon size={15} />
         </button>
       </div>

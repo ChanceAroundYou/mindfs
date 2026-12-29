@@ -53,7 +53,8 @@ export function Breadcrumbs({
         gap: "4px",
         fontSize: "13px",
         color: "var(--text-secondary)",
-        overflow: "hidden",
+        minWidth: 0,
+        overflow: "clip visible",
         whiteSpace: "nowrap",
         flex: 1,
         justifyContent: "flex-start",
@@ -68,6 +69,7 @@ export function Breadcrumbs({
           ) : (
             <RootPicker root={root} enabled={kind !== "diff"}><button
               type="button"
+              className="project-header-action"
               onClick={() => onPathClick?.(".")}
               style={{
                 ...rootBadgeButtonStyle,

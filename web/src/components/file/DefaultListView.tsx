@@ -228,9 +228,10 @@ export function DefaultListView({
           style={{
             display: "flex",
             alignItems: "center",
-            overflow: "hidden",
+            minWidth: 0,
+            overflow: "clip visible",
             flex: 1,
-            ...(mobileBoard && { "--board-control-height": "26px", "--board-project-width": "100%", marginRight: 8 }),
+            ...(mobileBoard && { "--board-project-width": "100%", marginRight: 8 }),
           }}
         >
           {/* 跨项目工作台不属于任何项目，面包屑（项目名 + 路径）在它是错的：

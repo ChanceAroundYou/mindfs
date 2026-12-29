@@ -257,7 +257,7 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
           </details>
         ) : null}
         {hygieneBand && hygiene ? (
-          <div style={{ marginTop: "8px", padding: "10px 12px", borderRadius: "10px", background: "rgba(180, 83, 9, 0.08)", color: "var(--text-secondary)", fontSize: "12px", lineHeight: 1.6 }}>
+          <div style={{ marginTop: "8px", padding: "10px 12px", borderRadius: "10px", background: "color-mix(in srgb, var(--status-amber) 10%, transparent)", color: "var(--text-secondary)", fontSize: "12px", lineHeight: 1.6 }}>
             {hygiene.state === "hint"
               ? t("contextSaving.hygieneHintNotice")
               : t("contextSaving.hygieneNoticeNotice")}
@@ -276,7 +276,10 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
               type="button"
               onClick={() => void compact()}
               disabled={compactBusy}
-              style={{ height: "34px", padding: "0 14px", borderRadius: "9px", border: "1px solid rgba(180, 83, 9, 0.32)", background: "rgba(180, 83, 9, 0.1)", color: "var(--status-warn-text)", cursor: compactBusy ? "default" : "pointer", fontWeight: 650, opacity: compactBusy ? 0.6 : 1 }}
+              style={{ height: "34px", padding: "0 14px", borderRadius: "9px", color: "var(--status-amber)",
+                border: "1px solid color-mix(in srgb, currentColor 24%, transparent)",
+                background: "color-mix(in srgb, currentColor 10%, transparent)",
+                cursor: compactBusy ? "default" : "pointer", fontWeight: 650, opacity: compactBusy ? 0.6 : 1 }}
             >
               {compactBusy ? t("contextSaving.compacting") : t("contextSaving.compactNow")}
             </button>

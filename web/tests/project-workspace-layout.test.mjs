@@ -78,9 +78,10 @@ test('project view switch fits the header and follows the breadcrumb node color'
   const header = read('../src/components/file/DefaultListView.tsx');
   const css = read('../src/components/task/projectWorkspace.css');
   expect(header).toMatch(/"--pr-accent":\s*rootColor\?\.trim\(\)/);
-  expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*height:\s*26px/);
+  expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*min-height: var\(--project-control-height\);[^}]*padding: 1px;/);
+  expect(read('../src/shared/rootBadgeStyle.ts')).toContain('minHeight: "var(--project-control-height)"');
   expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*color: var\(--pr-accent\);/);
-  expect(css).toMatch(/\.pr-tabs button::after\s*\{[^}]*inset:\s*-6px 0/);
+  expect(read('../src/styles/buttons.css')).toMatch(/header \.project-header-action::after\s*\{[^}]*height: var\(--control-height-md\);/);
 });
 
 test('inactive view labels use muted blue-grey while the selected label carries the emphasis', () => {
@@ -168,8 +169,8 @@ test('mobile board leaves room for the project and delegates back to the system'
   const picker = read('../src/layout/ProjectNavigation.tsx');
   expect(read('../src/layout/ViewHeader.tsx')).toContain('!isMobile && showToggles && canReturn');
   expect(header).toContain('isMobile && showTaskKanban && !workspaceMode');
-  expect(header).toContain('"--board-control-height": "26px", "--board-project-width": "100%", marginRight: 8');
-  expect(picker).toContain('var(--board-control-height');
+  expect(header).toContain('"--board-project-width": "100%", marginRight: 8');
+  expect(header + picker).not.toContain('--board-control-height');
   expect(picker).toContain('var(--board-project-width');
   expect(read('../src/components/task/projectWorkspace.css')).toContain('.pr-tabs[data-mobile] button { padding-inline: 5px; }');
 });

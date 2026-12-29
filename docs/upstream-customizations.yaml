@@ -12783,14 +12783,18 @@ groups:
   - id: G-PG
     title: 超长会话提示与手动压缩
     kind: feature
-    symptom: 长时间高水位曾由 MindFS 主动派发摘要，提前打断工作并使缓存失效。
+    symptom: 长时间高水位曾由 MindFS 主动派发摘要，提前打断工作并使缓存失效。高水位胶囊套用告警正文色时偏暗棕。
     why: |
       按活跃时间和窗口比例展示提示。正常回合结束不调度 /compact。
       保留手动压缩和已溢出后的有界恢复，等待空闲并以 harness 压缩事件判定成功。
       手动入口按真实 pending 禁用，错误展示在胶囊，压缩事件重置持久活跃时长。
       旧客户端的倒计时固定为 -1。Live Compact 的工具结果折叠不重置活跃时长。
       只有会话实际报告窗口才显示容量、占用率和剩余空间。占比按原值计算，状态栏取整，弹窗保留精度。
+      高水位胶囊与手动压缩入口共用橙黄色，和常态墨绿区分。普通告警正文继续使用高对比度文字色。
     files:
+      - web/src/styles/tokens.css
+      - web/src/components/agent/AgentStatusChip.tsx
+      - web/gallery/main.tsx
       - web/src/components/session/SessionViewerTokenViews.tsx
       - server/internal/api/usecase/session_hygiene.go
       - server/internal/api/usecase/session_hygiene_store.go
@@ -12828,6 +12832,7 @@ groups:
       - web/src/components/agent/tokenAmount.ts
       - web/tests/token-amount.test.mjs
     tests:
+      - web/gallery/browser.py
       - web/tests/context-saving-window.test.mjs
       - web/tests/session-status-bar.test.mjs
       - server/internal/api/usecase/session_hygiene_test.go
@@ -12839,6 +12844,7 @@ groups:
       - server/internal/api/usecase/session_compact_context_test.go
       - web/tests/token-amount.test.mjs
     anchors:
+      - 'web/src/components/agent/AgentStatusChip.tsx:tone === "warning" ? "var(--status-amber)"'
       - 'server/internal/api/usecase/session_hygiene_test.go:func TestHygieneWindowSourceAndReminderAreIndependent('
       - 'web/src/components/session/SessionViewerTokenViews.tsx:const limit = contextWindow.modelContextWindow;'
       - 'web/src/components/agent/tokenAmount.ts:export function formatWindowAmount('
@@ -29015,14 +29021,21 @@ groups:
   - id: G-WUY
     title: "工作台与看板紧凑任务卡、多列会话行和移动端看板顶栏"
     kind: feature
-    symptom: "分区内重复状态，提醒和结果把卡片撑高，活跃会话与任务难以区分。"
-    why: "任务卡保留看板动作和状态边框，顶部显示编号、工作树图标与节点色项目名，错误和报警从左下角集中查看。"
+    symptom: "分区内重复状态，提醒和结果把卡片撑高，活跃会话与任务难以区分。切换会话和看板时项目名灰底忽高忽低，叠色后深浅不一。"
+    why: "任务卡保留看板动作和状态边框，顶部显示编号、工作树图标与节点色项目名，错误和报警从左下角集中查看。项目名与看板切换组共用实色灰底、单行高度和圆角，顶栏可点击高度独立保留。"
     boundary: "看板和工作台复用工作树三态图标，操作行不加分割线。移动端保留侧栏开关并交由系统返回，看板项目选择和视图切换组等高。仅工作台收起正文，审批和提问标记独立保留。编号后按需插入项目名，工作树图标靠右，底部会话先于提醒。宽屏按可用宽度排卡。最近访问在执行中下方，两者复用侧栏会话图标和时间格式。项目选择器按节点和项目多选，支持全选、反选和清空。项目名使用节点原色，编号使用主题色，任务图标使用状态标记色。项目筛选行的主控与看板入口共用灰底，看板图标复用切页栏。"
     files:
       - web/src/components/common/ActionIcons.tsx
       - web/src/components/shell/MainViewSwitcher.tsx
       - web/src/components/workspace/WorkspaceProjectRow.tsx
       - web/src/layout/ProjectChatBadge.tsx
+      - web/src/components/file/Breadcrumbs.tsx
+      - web/src/shared/rootBadgeStyle.ts
+      - web/src/styles/tokens.css
+      - web/src/styles/buttons.css
+      - web/src/styles/themeDark.css
+      - web/src/styles/themeMeadow.css
+      - web/src/styles/themeMoss.css
       - web/src/app/useAppWorkspaceBoardComposition.ts
       - web/src/shared/workspaceBoardTypes.ts
       - web/src/i18n/locales/en-US-tasks.ts
@@ -29044,6 +29057,8 @@ groups:
       - web/tests/workspace-board.test.mjs
       - web/tests/workspace-dashboard.test.ts
       - web/tests/project-workspace-layout.test.mjs
+      - web/tests/project-router-browser.tsx
+      - web/tests/project_router_browser.py
       - web/tests/task-board-view.test.mjs
       - web/tests/worktree-badge.test.mjs
       - web/tests/task-card-wrap.test.mjs
@@ -29051,6 +29066,9 @@ groups:
       - web/tests/fixtures/workspace-projects.tsx
       - web/tests/workspace_projects_browser.py
     anchors:
+      - 'web/src/shared/rootBadgeStyle.ts:minHeight: "var(--project-control-height)"'
+      - 'web/src/components/task/projectWorkspace.css:min-height: var(--project-control-height);'
+      - 'web/tests/project_router_browser.py:def verify_headers('
       - 'web/src/components/workspace/WorkspaceProjectRow.tsx:<BoardIcon size={15}'
       - 'web/src/components/shell/MainViewSwitcher.tsx:<BoardIcon size={15}'
       - 'web/src/components/task/taskStyles.ts:enabled: taskIconColors.success'

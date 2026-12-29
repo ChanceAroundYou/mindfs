@@ -69,7 +69,8 @@ def run(page, width, output):
       const transparent = "rgba(0, 0, 0, 0)";
       return bg(group) !== transparent && bg(chat) === transparent && bg(b) === transparent
         && Math.abs(group.getBoundingClientRect().right - b.getBoundingClientRect().right) < 1
-        && chat.offsetHeight === b.offsetHeight && chat.offsetLeft + chat.offsetWidth === b.offsetLeft;
+        && group.offsetHeight === 20 && chat.offsetHeight === b.offsetHeight
+        && chat.offsetLeft + chat.offsetWidth === b.offsetLeft;
     }""")
     board.click()
     assert json.loads(page.locator("body").get_attribute("data-target")) == ["AIS", "hasee-wsl"]
@@ -91,7 +92,7 @@ def run(page, width, output):
         if output and width == 390:
             page.screenshot(path=output/"workspace-mobile.png")
     badge = page.locator("button[title*='AIS']:has(svg[width='14'])").first
-    assert badge.bounding_box()["height"] <= 22
+    assert badge.bounding_box()["height"] == 20
     badge.click()
     assert json.loads(page.locator("body").get_attribute("data-target")) == ["chat", "AIS", "hasee-wsl"]
     if mobile:

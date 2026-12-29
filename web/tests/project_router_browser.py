@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 
 
-def open_workspace(browser, root, width, height):
+def open_workspace(browser, root, width, height, *, headers=False):
     page = browser.new_page(locale="zh-CN", viewport={"width": width, "height": height},
                             has_touch=width < 600, is_mobile=width < 600)
     page.set_default_timeout(6500)
@@ -33,8 +33,44 @@ def open_workspace(browser, root, width, height):
             route.abort()
 
     page.route("**/*", static_only)
-    page.goto(origin)
+    page.goto(origin + ("?headers" if headers else ""))
     return page, errors
+
+
+def verify_headers(browser, root, width):
+    page, errors = open_workspace(browser, root, width, 844, headers=True)
+    page.locator('header .pr-tabs [role="group"]').wait_for()
+    controls = page.locator('header h1 button, header button[aria-haspopup="dialog"], header .pr-tabs [role="group"]')
+    for theme, scale in (("light", 1.4), ("light", 1), ("dark", 1), ("meadow", 1), ("moss", 1)):
+        page.evaluate("t => document.documentElement.dataset.theme = t", theme)
+        page.locator('.mindfs-font-scale-region').evaluate(
+            "(el, scale) => el.style.setProperty('--mindfs-font-scale', scale)", scale)
+        boxes = controls.evaluate_all("""els =>
+          els.map(el => {
+            const rect = el.getBoundingClientRect(), s = getComputedStyle(el);
+            return [rect.height, rect.bottom - el.closest('header').getBoundingClientRect().top,
+                    s.backgroundColor, s.borderRadius];
+          })""")
+        assert len(boxes) == 3 and boxes[0] == boxes[1] == boxes[2], (width, theme, scale, boxes)
+        height, _, bg, radius = boxes[0]
+        assert (height == 20 if scale == 1 else height > 20) and radius == "6px", boxes
+        assert not bg.startswith("rgba") and "/" not in bg and bg != "transparent", boxes
+    for button in page.locator('header h1 button, header button[aria-haspopup="dialog"], header .pr-tabs button').all():
+        assert button.evaluate("""el => {
+          const {x, y, width, height} = el.getBoundingClientRect();
+          return [-16, 16].every(dy => el.contains(document.elementFromPoint(x + width/2, y + height/2 + dy)));
+        }"""), button.inner_text()
+    page.locator('header button[aria-haspopup="dialog"]').click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.get_by_role("searchbox").press("Escape")
+    expect(page.get_by_role("dialog")).not_to_be_visible()
+    page.get_by_role("button", name="项目对话", exact=True).click()
+    expect(page.get_by_text("答复证据不完整")).to_be_visible()
+    page.get_by_role("button", name="任务看板", exact=True).click()
+    expect(page.get_by_text("测试看板", exact=True)).to_be_visible()
+    assert not errors, errors
+    page.close()
+    print(f"{width}px headers passed")
 
 
 def verify(browser, root, width, height):
@@ -255,6 +291,8 @@ if __name__ == "__main__":
                            check=True, cwd=Path(__file__).resolve().parents[1])
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
+            for width in (320, 390, 1280):
+                verify_headers(browser, root, width)
             for size in [(390, 844), (1280, 800)]:
                 verify(browser, root, *size)
             browser.close()

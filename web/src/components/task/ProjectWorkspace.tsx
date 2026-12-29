@@ -78,15 +78,15 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const controls = (
     <div className="pr-tabs" data-mobile={mobile || undefined}>
       <div role="group" aria-label={t("pr.display")}>
-        <button type="button" aria-pressed={mode === "board"} onClick={() => setSelected("board")}>
+        <button type="button" className="project-header-action" aria-pressed={mode === "board"} onClick={() => setSelected("board")}>
           {t("pr.board")}
         </button>
         {!mobile && (
-          <button type="button" aria-pressed={mode === "split"} onClick={() => setSelected("split")}>
+          <button type="button" className="project-header-action" aria-pressed={mode === "split"} onClick={() => setSelected("split")}>
             {t("pr.split")}
           </button>
         )}
-        <button type="button" aria-pressed={mode === "chat" || (mobile && visible)} onClick={() => setSelected("chat")}>
+        <button type="button" className="project-header-action" aria-pressed={mode === "chat" || (mobile && visible)} onClick={() => setSelected("chat")}>
           {t("pr.chat")}
         </button>
       </div>

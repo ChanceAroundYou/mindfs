@@ -38,13 +38,12 @@
 .pr-tabs [role="group"] {
   display: flex;
   box-sizing: border-box;
-  height: 26px;
-  padding: 2px;
-  border-radius: 8px;
+  min-height: var(--project-control-height);
+  padding: 1px;
+  border-radius: var(--project-control-radius);
   background: var(--node-badge-bg);
 }
 .pr-tabs button {
-  position: relative;
   font: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -52,19 +51,13 @@
   white-space: nowrap;
   padding: 0 clamp(8px, 1vw, 13px);
   border: 0;
-  border-radius: 6px;
+  border-radius: calc(var(--project-control-radius) - 1px);
   background: transparent;
   color: var(--text-secondary);
   color: light-dark(#5e6b80, var(--text-secondary));
   cursor: pointer;
 }
 .pr-tabs[data-mobile] button { padding-inline: 5px; }
-/* Keep the whole header height tappable without filling it visually. */
-.pr-tabs button::after {
-  content: "";
-  position: absolute;
-  inset: -6px 0;
-}
 .pr-tabs button[aria-pressed="true"] {
   font-weight: 600;
   color: var(--pr-accent);
@@ -74,8 +67,10 @@
 .pr-tabs button:focus-visible {
   outline: 2px solid var(--pr-accent);
 }
-.pr-tabs button[aria-pressed="false"]:hover {
-  background-color: var(--node-badge-bg);
+@media (hover: hover) {
+  .pr-tabs button[aria-pressed="false"]:hover {
+    color: var(--pr-accent);
+  }
 }
 .pr-panel:not([hidden]) {
   flex: 0 1 auto;

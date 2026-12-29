@@ -42,7 +42,9 @@
   --menu-active-bg: rgba(148, 163, 184, 0.16);
   --accent-color: #3b82f6;
   --selection-bg: rgba(148, 163, 184, 0.16);
-  --node-badge-bg: rgba(148, 163, 184, 0.14);
+  /* 固定在主题实色上合成，顶栏、侧栏和浮层里的项目名不会再透出不同底色。 */
+  --node-badge-bg: color-mix(in srgb, #94a3b8 var(--node-badge-tint, 14%), var(--mobile-overlay-bg));
+  --project-control-radius: 6px;
   --node-row-selected-bg: rgba(148, 163, 184, 0.16);
   /* 任务状态色：看板卡、工作台卡、任务详情面板共用一份定义。
      浅色值在 :root 给，两个浅色主题（meadow/moss）自动继承；深色值见下方两个块。 */
@@ -51,6 +53,7 @@
   --status-bad: #dc2626;
   --status-ok-text: #166534;
   --ink-teal: #0f766e;
+  --status-amber: #f59e0b;
   --status-warn-text: #854d0e;
   --status-bad-text: #b91c1c;
   --danger-fill: #dc2626;
@@ -81,5 +84,10 @@
   --bg-primary: var(--panel-bg);
   /* 次要按钮底色：半透明灰在深浅主题下都成立。 */
   --button-bg: rgba(100, 116, 139, 0.12);
+}
+
+/* 跟随各区域的字号设置，给项目名的一行文字留出上下各 1px。 */
+:root, .mindfs-font-scale-region {
+  --project-control-height: max(20px, calc(16px * var(--mindfs-font-scale, 1) + 2px));
 }
 

@@ -53,7 +53,7 @@ html {
     --menu-active-bg: rgba(148, 163, 184, 0.20);
     --accent-color: #3b82f6;
     --selection-bg: rgba(148, 163, 184, 0.20);
-    --node-badge-bg: rgba(148, 163, 184, 0.18);
+    --node-badge-tint: 18%;
     --node-row-selected-bg: rgba(148, 163, 184, 0.20);
     --status-ok: #4ade80;
     --status-warn: #fbbf24;
@@ -120,7 +120,7 @@ html {
   --menu-active-bg: rgba(148, 163, 184, 0.20);
   --accent-color: #3b82f6;
   --selection-bg: rgba(148, 163, 184, 0.20);
-  --node-badge-bg: rgba(148, 163, 184, 0.18);
+  --node-badge-tint: 18%;
   --node-row-selected-bg: rgba(148, 163, 184, 0.20);
   --status-ok: #4ade80;
   --status-warn: #fbbf24;

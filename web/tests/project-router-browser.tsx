@@ -2,6 +2,10 @@ import type { KanbanTask } from "../src/shared/taskTypes";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "../src/i18n";
 import { ProjectWorkspace } from "../src/components/task/ProjectWorkspace";
+import { DefaultListView } from "../src/components/file/DefaultListView";
+import { SessionViewerHeader } from "../src/components/session/SessionViewerHeader";
+import { MobileSidebarToggleContext } from "../src/layout/ViewHeader";
+import { ProjectNavigation } from "../src/layout/ProjectNavigation";
 import "../src/index.css";
 
 const tasks = [
@@ -32,12 +36,28 @@ Object.assign(window, {
     ],
   },
 });
+const mobile = innerWidth < 600;
+const project = { root: "demo", name: "mindfs", node: "local", nodeName: "本地", color: "#357ad3" };
+const workspace = (
+  <ProjectWorkspace root="demo" node="local" mobile={mobile} name="demo"
+    tasks={tasks as KanbanTask[]} counts={{ done: 1, total: 3 }}
+    onOpenTask={task => { document.body.dataset.opened = task.id; (window as any).openCount++; }}>
+    <div>测试看板</div>
+  </ProjectWorkspace>
+);
 createRoot(document.getElementById("root")!).render(
   <I18nProvider>
-    <ProjectWorkspace root="demo" node="local" mobile={innerWidth < 600} name="demo"
-      tasks={tasks as KanbanTask[]} counts={{ done: 1, total: 3 }}
-      onOpenTask={task => { document.body.dataset.opened = task.id; (window as any).openCount++; }}>
-      <div>测试看板</div>
-    </ProjectWorkspace>
+    {location.search === "?headers" ? (
+      <ProjectNavigation.Provider value={{ projects: [project], node: project.node, choose: () => {}, chat: () => {} }}>
+        <MobileSidebarToggleContext.Provider value={{ isMobile: mobile, leftOpen: false, rightOpen: false,
+          leftLabel: "left", rightLabel: "right", toggle: () => {} }}>
+          <div className="mindfs-font-scale-region" style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
+            <SessionViewerHeader rootId={project.root} rootDisplayName={project.name} rootColor={project.color} displayName="前端修改" />
+            <DefaultListView root={project.root} rootColor={project.color} entries={[]} sortMode="name-asc"
+              sortControlValue="name-asc" topContent={workspace} />
+          </div>
+        </MobileSidebarToggleContext.Provider>
+      </ProjectNavigation.Provider>
+    ) : workspace}
   </I18nProvider>,
 );

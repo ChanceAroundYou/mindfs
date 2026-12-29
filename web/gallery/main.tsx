@@ -74,6 +74,7 @@ function Gallery() {
         <div className="samples">
           <span data-gallery="session-worktree"><SessionWorktreeTag worktreeActive /></span>
           <AgentStatusChip tone="saving" onClick={()=>setOpen(true)}>请求缩减 32K</AgentStatusChip>
+          <AgentStatusChip tone="warning" onClick={()=>setOpen(true)}>请求缩减 57.3K</AgentStatusChip>
           <TaskComposerControls choice="empty" versionId="" menuPlacement="top" agent="" model="" mode="" fastService="" effort="" longContext={false} onWorkflowChange={()=>{}}/>
           <ModeSelector mode={mode} onModeChange={setMode} viewportMenu/>
           <ProviderModelSelect models={["Standard","Extended"]} value={model} label="模型" onChange={setModel}/>

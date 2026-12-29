@@ -6,7 +6,7 @@ type Props = ComponentPropsWithoutRef<"button"> & {
 };
 
 export function AgentStatusChip({ tone = "accent", ...props }: Props) {
-  const color = tone === "warning" ? "var(--status-warn-text)"
+  const color = tone === "warning" ? "var(--status-amber)"
     : tone === "saving" ? "var(--ink-teal)"
     : tone === "muted" ? "var(--text-secondary)" : "var(--accent-color)";
   const tint = `color-mix(in srgb, ${color} 10%, transparent)`;
