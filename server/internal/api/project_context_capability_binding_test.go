@@ -19,11 +19,20 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
+type workspaceOwnerGrant struct {
+	grant *kanban.ProjectDialogReadGrant
+}
+
+func (g workspaceOwnerGrant) ResolveProjectDialogReadGrant(context.Context, kanban.ProjectDialogReadGrantRequest) (*kanban.ProjectDialogReadGrant, error) {
+	return g.grant, nil
+}
+
 // The actual dialog binding must be accepted as a whole by the send boundary.
 func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 	for _, adapter := range []string{"claude", "codex"} {
-		for _, writable := range []bool{false, true} {
-			t.Run(adapter+map[bool]string{false: "/read", true: "/write"}[writable], func(t *testing.T) {
+		for _, mode := range []string{"read", "write", "workspace-owner"} {
+			writable, owner := mode != "read", mode == "workspace-owner"
+			t.Run(adapter+"/"+mode, func(t *testing.T) {
 				dir := t.TempDir()
 				t.Setenv("HOME", dir)
 				t.Setenv("CODEX_HOME", dir)
@@ -55,7 +64,19 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 				defer svc.RouterServiceForRoot(root.ID).Close()
 				ref := projectref.ProjectRef{ProjectID: "project", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
 				grant := &kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: kanban.RouterReadCapability{Adapter: adapter, Verified: true, VerifiedAt: time.Now(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}}
-				svc.SetProjectDialogReadGrant(grant)
+				setGrant := func(g *kanban.ProjectDialogReadGrant) {
+					if owner {
+						svc.SetProjectDialogReadGrantSource(workspaceOwnerGrant{g})
+					} else {
+						svc.SetProjectDialogReadGrant(g)
+					}
+				}
+				if owner {
+					grant.WorkspaceOwner = true
+					grant.ActorID = kanban.ProjectMainContextKey
+					grant.RootID, grant.Revision = root.ID, ref.Revision
+				}
+				setGrant(grant)
 				svc.SetProjectSessionReviewWriter(func(context.Context, *kanban.ProjectContextTurn, kanban.ProjectSessionReviewWrite, string, func(context.Context) error) ([]byte, error) {
 					return []byte(`{}`), nil
 				})
@@ -88,7 +109,7 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 					for _, spec := range req.Tools {
 						names[spec.Name] = true
 					}
-					if !names["project_session_review_status"] || names["project_session_review"] != writable {
+					if names["router_readonly_shell"] != owner || !names["project_session_review_status"] || names["project_session_review"] != writable {
 						t.Errorf("unexpected bound tools: %v", names)
 					}
 					cfg, work, err := app.projectContextDirs(turn.ProjectID, turn.ContextKey)
@@ -100,6 +121,15 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 						return kanban.RouterAgentResult{}, err
 					}
 					for _, spec := range req.Tools {
+						if spec.Name == "router_readonly_shell" {
+							if spec.Class != kanban.RouterToolRead || spec.Mutability != kanban.RouterToolReadOnly {
+								t.Fatal("shell must remain read-only")
+							}
+							if _, err := spec.Handler(ctx, json.RawMessage(`{"argv":["ls"]}`)); err != nil {
+								t.Fatalf("bound shell: %v", err)
+							}
+							continue
+						}
 						if spec.Name != "project_session_review_status" {
 							continue
 						}
@@ -112,9 +142,9 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 								t.Errorf("foreign status %s exposed: %s", id, out)
 							}
 						}
-						svc.SetProjectDialogReadGrant(nil)
+						setGrant(nil)
 						_, err := spec.Handler(ctx, json.RawMessage(`{"request_id":"valid"}`))
-						svc.SetProjectDialogReadGrant(grant)
+						setGrant(grant)
 						if err == nil {
 							t.Error("revoked status grant accepted")
 						}
@@ -162,7 +192,7 @@ func TestProjectReviewToolClassification(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		class kanban.RouterToolClass
-	}{{"project_session_review_status", kanban.RouterToolRead}, {"project_session_review", kanban.RouterToolWrite}} {
+	}{{"router_readonly_shell", kanban.RouterToolRead}, {"project_session_review_status", kanban.RouterToolRead}, {"project_session_review", kanban.RouterToolWrite}} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := kanban.RouterToolSpec{Name: tc.name, Class: tc.class, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}
 			if err := checkProjectTools([]kanban.RouterToolSpec{spec}, routerAgentToolSpecs([]kanban.RouterToolSpec{spec})); err != nil {
