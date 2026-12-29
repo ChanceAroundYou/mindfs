@@ -2,7 +2,7 @@ import { registerPlugin } from "@capacitor/core";
 import { appURL } from "../net/base";
 import { getRootNodeId } from "../net/rootNode";
 import { getNativeBridge } from "./nativeBridge";
-import { getApiBaseURL, isNativeShellRuntime, supportsCustomNativePlugins } from "./runtime";
+import { getApiBaseURL, isAndroidRuntime, isNativeShellRuntime, supportsCustomNativePlugins } from "./runtime";
 import { translateNow } from "../../i18n/index";
 import type { MessageKey } from "../../i18n/types";
 import { BRAND } from "../../shared/brand";
@@ -11,6 +11,7 @@ type DownloadFileParams = {
   rootId: string;
   path: string;
   name?: string;
+  size?: number;
   nodeId?: string;
 };
 
@@ -148,7 +149,7 @@ async function downloadWithNativeShell(url: string, filename: string): Promise<D
     if (errorMessage) {
       throw new Error(errorMessage);
     }
-    return {};
+    return { savedLabelKey: "download.queued" };
   }
 
   if (!supportsCustomNativePlugins()) {
@@ -156,7 +157,7 @@ async function downloadWithNativeShell(url: string, filename: string): Promise<D
   }
 
   await NativeDownload.download({ url, filename });
-  return { savedLabelKey: "fileViewer.downloadSavedNative" };
+  return { savedLabelKey: "download.queued" };
 }
 
 export async function downloadURL(url: string, filename = "download"): Promise<DownloadResult> {
@@ -174,9 +175,49 @@ export async function downloadURL(url: string, filename = "download"): Promise<D
   return {};
 }
 
+// 仅用于项目文件。走页面已有的网络路径，避免系统下载器重新建立内网连接。
+// Base64 过桥会同时保留多份数据，超过上限时交给系统流式下载。
+const BRIDGE_LIMIT = 8 * 1024 * 1024;
+
+async function fetchForAndroid(url: string): Promise<Blob | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+    if (!response.ok) throw new Error(translateNow("download.readFailed") + " (HTTP " + response.status + ")");
+    if (!response.body || Number(response.headers.get("Content-Length")) > BRIDGE_LIMIT) return null;
+    const reader = response.body.getReader();
+    const chunks: BlobPart[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > BRIDGE_LIMIT) return null;
+      chunks.push(value);
+    }
+    return new Blob(chunks, { type: response.headers.get("Content-Type") || "application/octet-stream" });
+  } catch (err) {
+    if (controller.signal.aborted || err instanceof TypeError) return null;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
 export async function downloadFile(params: DownloadFileParams & { nodeId?: string }): Promise<DownloadResult> {
   params.nodeId = params.nodeId || getRootNodeId(params.rootId);
   const filename = sanitizeDownloadName(params.path, params.name);
   const url = toAbsoluteDownloadURL(buildDownloadURL(params.rootId, params.path, params.nodeId), params.nodeId);
+  const bridge = isAndroidRuntime() && (window as WindowWithNativeDownloadBridge).MindFSNativeDownload;
+  if (bridge && typeof bridge.saveBase64 === "function" && (params.size ?? 0) <= BRIDGE_LIMIT) {
+    const blob = await fetchForAndroid(url);
+    if (blob) {
+      const error = bridge.saveBase64(await blobToBase64(blob), filename, blob.type);
+      if (error) throw new Error(error);
+      return { savedLabelKey: "fileViewer.downloadSavedNative" };
+    }
+  }
   return downloadURL(url, filename);
 }

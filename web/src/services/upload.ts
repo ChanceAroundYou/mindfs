@@ -1,3 +1,5 @@
+import { isAndroidRuntime } from "./platform/runtime";
+import { translateNow } from "../i18n/index";
 import { appURL } from "./net/base";
 import { getRootNodeId } from "./net/rootNode";
 import type { UploadProgress } from "../shared/uploadTypes";
@@ -26,9 +28,14 @@ export async function uploadFiles(params: {
 }): Promise<UploadedFile[]> {
   params.nodeId = params.nodeId || getRootNodeId(params.rootId);
   const formData = new FormData();
-  params.files.forEach((file) => {
-    formData.append("files", file);
-  });
+  for (const file of params.files) {
+    if (params.signal?.aborted) throw uploadAbortError();
+    if (isAndroidRuntime() && file.size > 0) {
+      formData.append("files", await snapshotPickerFile(file, params.signal), file.name);
+    } else {
+      formData.append("files", file);
+    }
+  }
   if (params.dir) {
     formData.append("dir", params.dir);
   }
@@ -53,6 +60,20 @@ export async function uploadFiles(params: {
 
 export function isUploadAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
+}
+
+// Android 的相册文件可能由临时 content URI 支撑。先顺序读成独立 Blob，
+// 避免 XHR 发送 multipart 时再次打开原文件，也不在 JS 堆里保留整个视频。
+async function snapshotPickerFile(file: File, signal?: AbortSignal): Promise<Blob> {
+  try {
+    const stream = file.stream().pipeThrough(new TransformStream(), { signal });
+    const copy = await new Response(stream, { headers: { "Content-Type": file.type } }).blob();
+    if (copy.size !== file.size) throw new Error("Incomplete file");
+    return copy;
+  } catch {
+    if (signal?.aborted) throw uploadAbortError();
+    throw new Error(translateNow("action.uploadReadFailed"));
+  }
 }
 
 function uploadFormData(

@@ -291,6 +291,7 @@ export function useFileViewer({
         rootId: file.root,
         path: file.path,
         name: file.name,
+        size: file.size,
       });
       // 落盘位置由各条下载路径回报（安卓 = 系统下载目录，iOS = 「文件」App 里的 MindFS 目录），
       // 只有浏览器下载没有落点可报。
