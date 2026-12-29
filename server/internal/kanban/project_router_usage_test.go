@@ -31,8 +31,8 @@ func TestProjectRouterUsage(t *testing.T) {
 		if !slices.Equal(base.Reads, full.Reads) || len(base.Reads) != 1 {
 			t.Fatalf("event %d: acceptance reads changed", i)
 		}
-		if (full.Prompt != base.Prompt) != (i >= 1 && i <= 5) {
-			t.Fatalf("event %d: unexpected history fallback", i)
+		if full.Prompt == base.Prompt {
+			t.Fatalf("event %d: event unexpectedly replays full history", i)
 		}
 		shared := results["shared"][i]
 		wantPrompt := base.Prompt
@@ -136,12 +136,17 @@ func replayProjectUsage(t *testing.T, mode string) []projectUsageSample {
 		full.BusinessOpening, full.TechnicalRebuild, full.CurrentScene = env.BusinessOpening, env.TechnicalRebuild, env.CurrentScene
 		want := append([]ProjectDialogMessage{msg, user}, events...)
 		checkUsageBackgrounds(t, full, want)
-		if i < 6 {
-			want = want[:2]
+		// Each fresh event session receives the current event and the still
+		// unanswered cross-timeline input, never prior events from the user lane.
+		if env.Kind != RouterPromptKindEvent || env.RawInput != "" || len(env.Backgrounds) != 2 {
+			t.Fatalf("event %d backgrounds: %+v", i, env.Backgrounds)
 		}
-		checkUsageBackgrounds(t, env, want)
-		if (env.BusinessOpening != "") != (i == 0) || (env.TechnicalRebuild != "") != (i == 0 || i >= 6) {
-			t.Fatalf("event %d: opening/rebuild", i)
+		current, pendingBG := env.Backgrounds[0], env.Backgrounds[1]
+		if current.Ref != msg.ID || current.Body != msg.Body || pendingBG.Ref != "continuity:"+user.ID || pendingBG.Source != user.Source || pendingBG.Timeline != user.Timeline || !strings.Contains(pendingBG.Body, question) || !strings.Contains(pendingBG.Body, "尚待答复") {
+			t.Fatalf("event %d lost current event or pending constraint: %+v", i, env.Backgrounds)
+		}
+		if env.BusinessOpening == "" || env.TechnicalRebuild == "" {
+			t.Fatalf("event %d: opening=%q rebuild=%q", i, env.BusinessOpening, env.TechnicalRebuild)
 		}
 		events = append(events, msg)
 		ids = append(ids, msg.ID, fmt.Sprintf("pmsg_%016d", i+1))
@@ -157,7 +162,7 @@ func replayProjectUsage(t *testing.T, mode string) []projectUsageSample {
 			acceptPath, accept = path, summary
 		}
 		scope := [2]string{event.TaskID, event.RunID}
-		if env.TechnicalRebuild != "" {
+		if i >= 6 {
 			clear(seen)
 		}
 		hit := seen[scope] == summary && (mode == "ref" || (mode == "shared" && path == acceptPath))
@@ -182,7 +187,11 @@ func replayProjectUsage(t *testing.T, mode string) []projectUsageSample {
 			if req.Agent != "claude" || req.Model != "" || req.Effort != "low" {
 				t.Fatalf("event %d: fixture selection changed", i)
 			}
-			if req.Prompt != prompt || req.SessionKey != b.SessionKey || req.TaskID != "" || req.DeveloperInstructions != projectRouterInstructions() {
+			turn, ok := ProjectContextTurnFromContext(ctx)
+			if !ok {
+				t.Fatalf("event %d: missing turn", i)
+			}
+			if req.Prompt != prompt || req.SessionKey != turn.RuntimeSessionKey() || req.TaskID != "" || req.DeveloperInstructions != projectRouterInstructions() {
 				t.Fatalf("event %d: agent boundary drift", i)
 			}
 			sample := projectUsageSample{Prompt: normalize.Replace(RenderRouterPromptEnvelope(projection))}

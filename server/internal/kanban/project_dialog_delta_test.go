@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -81,6 +82,15 @@ func (f *lcDeltaFixture) prompt(t *testing.T, msg ProjectDialogMessage) RouterPr
 	if err != nil {
 		t.Fatalf("ProjectDialogTurnPrompt(%s): %v", msg.ID, err)
 	}
+	// These tests exercise the delta projection independently of the bounded
+	// continuity handoff, which has its own receipt and watermark tests.
+	filtered := env.Backgrounds[:0]
+	for _, b := range env.Backgrounds {
+		if !strings.HasPrefix(b.Ref, "continuity:") {
+			filtered = append(filtered, b)
+		}
+	}
+	env.Backgrounds = filtered
 	return env
 }
 
@@ -191,6 +201,9 @@ func TestLCProjectDialogDelta(t *testing.T) {
 		}
 		var order []int64
 		for _, b := range env.Backgrounds {
+			if strings.HasPrefix(b.Ref, "continuity:") {
+				continue
+			}
 			order = append(order, b.Order)
 		}
 		if len(order) != 2 || order[0] != newEvent.Sequence || order[1] != secondEvent.Sequence {

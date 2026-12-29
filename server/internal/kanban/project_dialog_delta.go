@@ -28,6 +28,7 @@ JOIN router_pending_user_inputs q
   ON q.root_id = p.root_id AND q.message_id = p.id AND q.scope_key = ?
 WHERE p.root_id = ? AND p.project_id = ? AND p.context_key = ?
   AND q.state = 'pending' AND p.origin = ? AND p.timeline <> ? AND p.seq <= ?
+  AND NOT EXISTS (SELECT 1 FROM project_inbox_messages i WHERE i.request_id='dialog:' || p.id AND i.state='revoked')
 ORDER BY p.seq ASC`
 
 // projectDialogTurnMessageID 只有活动且提示版本匹配的项目上下文会话才算可信游标。
@@ -73,8 +74,8 @@ func projectDialogDeltaMessages(ctx context.Context, db *sql.DB, rootID, project
 	return queryProjectDialogMessages(ctx, db, projectDialogSelect+`
  WHERE root_id = ? AND project_id = ? AND context_key = ? AND seq > ? AND seq < ?
  AND NOT EXISTS (SELECT 1 FROM project_inbox_messages i WHERE i.request_id='dialog:' || project_dialog_messages.id
-    AND i.state='revoked' AND i.revoke_reason IN (?,?,?,?,?))
- ORDER BY seq ASC`, rootID, projectID, contextKey, afterSeq, beforeSeq, projectDialogUserStop, dialogRejectedTools, dialogRejectedPreparation, dialogRejectedSend, dialogEmptyReply)
+    AND i.state='revoked')
+ ORDER BY seq ASC`, rootID, projectID, contextKey, afterSeq, beforeSeq)
 }
 
 // projectDialogPendingCrossTimelineMessages 取仍未答复的跨时间线用户原文。

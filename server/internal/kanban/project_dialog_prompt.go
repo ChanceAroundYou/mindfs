@@ -104,11 +104,16 @@ func projectDialogScene(context ProjectContext) string {
 
 // ProjectDialogTurnPrompt 只读预览。执行时在上下文锁内重新渲染，成功后才确认开场。
 func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialogMessage) (RouterPromptEnvelope, string, error) {
+	env, prompt, _, err := s.projectDialogTurnPrompt(ctx, msg)
+	return env, prompt, err
+}
+
+func (s *Service) projectDialogTurnPrompt(ctx context.Context, msg ProjectDialogMessage) (RouterPromptEnvelope, string, int64, error) {
 	if s == nil {
-		return RouterPromptEnvelope{}, "", errors.New("kanban service not initialized")
+		return RouterPromptEnvelope{}, "", 0, errors.New("kanban service not initialized")
 	}
 	if strings.TrimSpace(msg.ProjectID) == "" || strings.TrimSpace(msg.RootID) == "" {
-		return RouterPromptEnvelope{}, "", errors.New("project dialog: message identity incomplete")
+		return RouterPromptEnvelope{}, "", 0, errors.New("project dialog: message identity incomplete")
 	}
 	contextKey := strings.TrimSpace(msg.ContextKey)
 	if contextKey == "" {
@@ -116,41 +121,50 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 	}
 	context, found, err := s.ResolveProjectContext(ctx, msg.RootID, msg.ProjectID, contextKey)
 	if err != nil {
-		return RouterPromptEnvelope{}, "", err
+		return RouterPromptEnvelope{}, "", 0, err
 	}
 	if !found {
-		return RouterPromptEnvelope{}, "", errors.New("project dialog: project context not found")
+		return RouterPromptEnvelope{}, "", 0, errors.New("project dialog: project context not found")
 	}
 	store, err := s.taskStore(msg.RootID)
 	if err != nil {
-		return RouterPromptEnvelope{}, "", err
+		return RouterPromptEnvelope{}, "", 0, err
 	}
 	opened, _, err := projectDialogBusinessOpened(ctx, store, msg.RootID, msg.ProjectID, contextKey)
 	if err != nil {
-		return RouterPromptEnvelope{}, "", err
+		return RouterPromptEnvelope{}, "", 0, err
 	}
 	var rec *RouterSessionRecord
 	if opened {
 		rec, err = s.RouterSessionForProjectContext(ctx, msg.RootID, msg.ProjectID, contextKey)
 		if err != nil {
-			return RouterPromptEnvelope{}, "", err
+			return RouterPromptEnvelope{}, "", 0, err
 		}
 	}
 	reopened := opened && (rec == nil || rec.Status != RouterSessionActive || rec.PromptHash != projectRouterPromptHash())
-	prior, err := s.projectDialogPriorMessages(ctx, store, msg, contextKey, rec)
-	if err != nil {
-		return RouterPromptEnvelope{}, "", err
+	var prior []ProjectDialogMessage
+	if msg.Origin != ProjectDialogOriginEvent {
+		prior, err = s.projectDialogPriorMessages(ctx, store, msg, contextKey, rec)
 	}
+	if err != nil {
+		return RouterPromptEnvelope{}, "", 0, err
+	}
+	prior = projectDialogLimitPriorEvents(prior)
 	prior, err = projectTaskEventPriorProjection(ctx, store, context, prior)
 	if err != nil {
-		return RouterPromptEnvelope{}, "", err
+		return RouterPromptEnvelope{}, "", 0, err
 	}
 	opts := ProjectDialogPromptOptions{FirstTurn: !opened, IncludeOpening: !opened, Reopened: reopened, IncludeTechInfo: !opened || reopened}
 	env := BuildProjectDialogPromptEnvelope(msg, context, prior, opts)
+	continuity, watermark, err := projectDialogContinuity(ctx, store.db, msg, context)
+	if err != nil {
+		return RouterPromptEnvelope{}, "", 0, err
+	}
+	env.Backgrounds = append(env.Backgrounds, continuity...)
 	env.CurrentScene += projectInstructionSelectionHint(ctx, store, msg)
 	plan, err := store.ProjectPlan(ctx, context)
 	if err != nil {
-		return RouterPromptEnvelope{}, "", err
+		return RouterPromptEnvelope{}, "", 0, err
 	}
 	if body := plan.background(); body != "" {
 		env.Backgrounds = append(env.Backgrounds, RouterPromptBackground{Source: "project_plan", Origin: ProjectDialogOriginSourceBackground, Ref: fmt.Sprintf("%s/plan/%d", msg.ProjectID, plan.Version), Body: body})
@@ -162,7 +176,7 @@ func (s *Service) ProjectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 {"goals":[{"title":"目标","status":"状态（可选）"}],"stages":[{"title":"阶段","status":"状态（可选）"}],"roadmap":"路线图"}
 </project-workspace-plan>`
 	}
-	return env, RenderRouterPromptEnvelope(env), nil
+	return env, RenderRouterPromptEnvelope(env), watermark, nil
 }
 
 // RunProjectDialogTurn 通过 2a 的项目上下文授权回合执行一条项目主对话消息。
