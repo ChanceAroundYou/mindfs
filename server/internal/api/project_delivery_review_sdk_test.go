@@ -311,7 +311,7 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 	if err != nil || !reflect.DeepEqual(status, replay) || calls.Load() != wantRequests {
 		t.Fatalf("replay=%+v err=%v provider requests=%d", replay, err, calls.Load())
 	}
-	records.check(t, scenario, wantRequests)
+	records.check(t, scenario, wantRequests, len(output))
 	manager, err := app.GetSessionManager(rootID)
 	if err != nil {
 		t.Fatal(err)
@@ -337,7 +337,7 @@ func (l *reviewLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (l *reviewLog) check(t *testing.T, scenario string, requests int32) {
+func (l *reviewLog) check(t *testing.T, scenario string, requests int32, outputBytes int) {
 	t.Helper()
 	l.Lock()
 	defer l.Unlock()
@@ -351,19 +351,19 @@ func (l *reviewLog) check(t *testing.T, scenario string, requests int32) {
 		}
 	}
 	want := map[string][]string{
-		"delayed-tool":      {"completed=4", "stream_errors=0", "turn_done=1", "rpc=1/86", "chunks=1/86", "stage=parsed"},
+		"delayed-tool":      {"completed=4", "stream_errors=0", "turn_done=1", fmt.Sprintf("rpc=1/%d", outputBytes), fmt.Sprintf("chunks=1/%d", outputBytes), "stage=parsed"},
 		"cancel":            {"error_request=2", "error_phase=turn", "error_kind=canceled", "stage=turn_error", "shape=unavailable"},
 		"broken-tail":       {"error_request=2", "error_phase=tail", "error_kind=truncated", "truncated=1", "stage=turn_error"},
 		"delayed-invalid":   {"error_request=2", "error_phase=tail", "error_kind=protocol", "stream_errors=1", "stage=turn_error", "shape=unavailable"},
 		"truncated":         {"error_request=2", "error_phase=stream", "error_kind=truncated", "completed=1", "stream_errors=1", "truncated=1", "deltas=1/12", "turn_done=0", "shape=unavailable", "stage=turn_error"},
-		"valid":             {"done=1/86", "terminal=1/86", "restored=0", "rpc=1/86", "chunks=1/86", "turn_done=1", "shape=object"},
-		"terminal-only":     {"done=0/0", "terminal=1/86", "restored=1", "rpc=1/86", "chunks=1/86", "bytes=86", "shape=object"},
+		"valid":             {fmt.Sprintf("done=1/%d", outputBytes), fmt.Sprintf("terminal=1/%d", outputBytes), "restored=0", fmt.Sprintf("rpc=1/%d", outputBytes), fmt.Sprintf("chunks=1/%d", outputBytes), "turn_done=1", "shape=object"},
+		"terminal-only":     {"done=0/0", fmt.Sprintf("terminal=1/%d", outputBytes), "restored=1", fmt.Sprintf("rpc=1/%d", outputBytes), fmt.Sprintf("chunks=1/%d", outputBytes), fmt.Sprintf("bytes=%d", outputBytes), "shape=object"},
 		"terminal-absent":   {"terminal=0/0", "restored=0", "rpc=0/0", "chunks=0/0", "shape=empty"},
 		"terminal-empty":    {"terminal=1/0", "restored=1", "shape=empty"},
 		"terminal-extra":    {"shape=invalid"},
 		"terminal-multiple": {"shape=multiple_objects"},
 		"terminal-missing":  {"shape=object", "stage=parse_error"},
-		"split-items":       {"error_request=2", "error_phase=stream", "error_kind=protocol", "done=2/86", "stage=turn_error", "shape=unavailable", "stream_errors=1"},
+		"split-items":       {"error_request=2", "error_phase=stream", "error_kind=protocol", fmt.Sprintf("done=2/%d", outputBytes), "stage=turn_error", "shape=unavailable", "stream_errors=1"},
 		"commentary":        {"rpc=0/0", "shape=empty", "commentary=1"},
 	}
 	for _, field := range append(want[scenario], fmt.Sprintf("requests=%d", requests), fmt.Sprintf("strict=%d", requests)) {
