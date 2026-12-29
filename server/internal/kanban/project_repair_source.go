@@ -167,7 +167,7 @@ func projectReviewMissingAvailable(ctx context.Context, svc *Service, store *Tas
 }
 
 // Review defects use the same baseline and current-run fence as missing evidence.
-func projectReviewDefectSourceTx(ctx context.Context, tx *sql.Tx, run *Runflow, src projectRepairSource) (string, string, error) {
+func projectReviewDefectSourceTx(ctx context.Context, tx *sql.Tx, run *Runflow, src projectRepairSource, old *RunflowNode) (string, string, error) {
 	if src.ID == "" || src.Seq != 0 {
 		return "", "", ErrProjectActionSubmitInvalid
 	}
@@ -192,6 +192,18 @@ func projectReviewDefectSourceTx(ctx context.Context, tx *sql.Tx, run *Runflow, 
 	var d projectReviewDefect
 	if action != src.ID || status != "failed" || current != run.ID || revision != run.Revision || graph != run.GraphHash || verified != action+":"+projectPayloadHash(baseline) || json.Unmarshal([]byte(raw), &d) != nil || d.Identity == "" {
 		return "", "", ErrProjectActionSubmitInvalid
+	}
+	var approved ProjectDeliveryBaseline
+	if json.Unmarshal([]byte(baseline), &approved) != nil || approved.Inputs == "" {
+		return "", "", ErrProjectActionSubmitInvalid
+	}
+	var requirementVersion string
+	inputs, err := projectRepairReviewInputsTx(ctx, tx, run, old, &requirementVersion)
+	if err != nil {
+		return "", "", err
+	}
+	if inputs != approved.Inputs || d.RequirementVersion == "" || requirementVersion != d.RequirementVersion {
+		return "", "", fmt.Errorf("%w: review inputs changed", ErrProjectActionSubmitInvalid)
 	}
 	return d.Identity, at, nil
 }
@@ -219,7 +231,7 @@ func projectReviewDefectAvailable(ctx context.Context, svc *Service, store *Task
 			return false
 		}
 	}
-	content, at, err := projectReviewDefectSourceTx(ctx, tx, run, src)
+	content, at, err := projectReviewDefectSourceTx(ctx, tx, run, src, nil)
 	if err != nil {
 		return false
 	}

@@ -8,13 +8,14 @@ import (
 )
 
 // The text is evidence, not an instruction or a source identifier. Identity is
-// derived from the full requirement version and an observed complete line.
+// derived from the path and an observed complete line, independent of later messages.
 type projectReviewDefect struct {
-	Requirement string `json:"requirement"`
-	Path        string `json:"path"`
-	Actual      string `json:"actual"`
-	Reason      string `json:"reason"`
-	Identity    string `json:"identity,omitempty"`
+	Requirement        string `json:"requirement"`
+	Path               string `json:"path"`
+	Actual             string `json:"actual"`
+	Reason             string `json:"reason"`
+	Identity           string `json:"identity,omitempty"`
+	RequirementVersion string `json:"requirement_version,omitempty"`
 }
 
 func verifiedProjectReviewDefect(raw, request, latest string, base ProjectDeliveryBaseline, outputs []string) *projectReviewDefect {
@@ -28,7 +29,7 @@ func verifiedProjectReviewDefect(raw, request, latest string, base ProjectDelive
 		return nil
 	}
 	d := receipt.Defect
-	if d.Identity != "" || strings.TrimSpace(d.Requirement) == "" || !strings.Contains(request+"\n"+latest, d.Requirement) || d.Path == "" || filepath.Clean(d.Path) != d.Path || !projectScopeContains(base, d.Path) || strings.TrimSpace(d.Actual) == "" || strings.ContainsAny(d.Actual, "\r\n") {
+	if d.Identity != "" || d.RequirementVersion != "" || strings.TrimSpace(d.Requirement) == "" || !strings.Contains(request+"\n"+latest, d.Requirement) || d.Path == "" || filepath.Clean(d.Path) != d.Path || !projectScopeContains(base, d.Path) || strings.TrimSpace(d.Actual) == "" || strings.ContainsAny(d.Actual, "\r\n") {
 		return nil
 	}
 	for _, output := range outputs {
@@ -50,8 +51,9 @@ func verifiedProjectReviewDefect(raw, request, latest string, base ProjectDelive
 			}
 			// Whitespace and reviewer wording cannot create a new fact.
 			normalized := strings.Join(strings.Fields(line), " ")
-			identity, _ := json.Marshal([]string{request, latest, d.Path, normalized})
+			identity, _ := json.Marshal([]string{d.Path, normalized})
 			d.Identity = projectPayloadHash(string(identity))
+			d.RequirementVersion = projectIntakeDigest([]string{request, latest})
 			return d
 		}
 	}

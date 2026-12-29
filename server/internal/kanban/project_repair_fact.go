@@ -43,7 +43,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 		case "review_missing":
 			content, at, err = projectReviewMissingSourceTx(ctx, tx, run, src)
 		case "review_defect":
-			content, at, err = projectReviewDefectSourceTx(ctx, tx, run, src)
+			content, at, err = projectReviewDefectSourceTx(ctx, tx, run, src, &row)
 		case "user_message":
 			if src.ID == "" || src.Seq != 0 {
 				return ErrProjectActionSubmitInvalid

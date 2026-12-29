@@ -35,7 +35,7 @@ func TestProjectReviewDefectEvidenceIdentity(t *testing.T) {
 		t.Fatal("valid counterexample rejected")
 	}
 	alternate := strings.Replace(receipt, "wrong value", "different explanation", 1)
-	second := verifiedProjectReviewDefect(alternate, "result must be 1", "", base, []string{output})
+	second := verifiedProjectReviewDefect(alternate, "result must be 1", "继续", base, []string{output})
 	if second == nil || second.Identity != first.Identity {
 		t.Fatal("wording changed identity")
 	}
@@ -164,6 +164,39 @@ func TestProjectReviewDefectRealReviewAndFence(t *testing.T) {
 	}
 	verified, err := withVerifiedReviewMissing(ctx, svc, store, task, run, &src)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.db.ExecContext(ctx, `UPDATE tasks SET name=? WHERE id=?`, "changed requirement", task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = preflightProjectRepairFact(verified, store, run, row, &src); !errors.Is(err, ErrProjectActionSubmitInvalid) {
+		t.Fatalf("changed inputs accepted inside transaction: %v", err)
+	}
+	if _, err = store.db.ExecContext(ctx, `UPDATE tasks SET name=? WHERE id=?`, task.Name, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.db.ExecContext(ctx, `UPDATE task_events SET payload_json=? WHERE id='origin'`, `{"input":"different request"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err = preflightProjectRepairFact(verified, store, run, row, &src); !errors.Is(err, ErrProjectActionSubmitInvalid) {
+		t.Fatalf("changed original requirement accepted: %v", err)
+	}
+	if _, err = store.db.ExecContext(ctx, `UPDATE task_events SET payload_json=? WHERE id='origin'`, `{"input":"result must be 1"}`); err != nil {
+		t.Fatal(err)
+	}
+	// Reopen clears the row after comparing its old snapshot and before the guard.
+	checkTx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = checkTx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?, output_json='{}', execution_gen=execution_gen+1 WHERE id=?`, RunflowNodePending, row.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkCtx := context.WithValue(verified, projectRepairSourceKey{}, src)
+	if err = guardProjectRepairFactTx(checkCtx, checkTx, run, row, time.Now().UTC()); err != nil {
+		t.Fatalf("transaction-verified old node: %v", err)
+	}
+	if err = checkTx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := store.db.BeginTx(ctx, nil)
