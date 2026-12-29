@@ -70,9 +70,18 @@ assert.doesNotMatch(
 // ── 服务端：顺序不可换 ──
 // 先合后拆。反过来会先把分支删掉，合的就不是那份活 —— 这种顺序错了测试全绿、
 // 线上丢代码，所以钉死源码里的先后。
-const mergeAt = kanbanFinish.indexOf("gitview.MergeBranch(ctx,");
-const removeAt = kanbanFinish.indexOf("gitview.RemoveWorktree(ctx,");
-const branchAt = kanbanFinish.indexOf("gitview.DeleteBranch(ctx,");
+// 只比较同一函数内的调用次序，避免另一个合并入口的文件排序干扰断言。
+function kanbanFunction(signature) {
+  const start = kanbanFinish.indexOf("func " + signature + "(");
+  assert.ok(start >= 0, "missing Go function " + signature);
+  const end = kanbanFinish.indexOf("\n}", start);
+  assert.ok(end > start, "missing end of " + signature);
+  return kanbanFinish.slice(start, end);
+}
+const finishBody = kanbanFunction("(s *Service) FinishTaskWorktree");
+const mergeAt = finishBody.indexOf("gitview.MergeBranch(ctx,");
+const removeAt = finishBody.indexOf("gitview.RemoveWorktree(ctx,");
+const branchAt = finishBody.indexOf("gitview.DeleteBranch(ctx,");
 assert.ok(mergeAt > 0 && removeAt > mergeAt, "the merge must happen before the worktree is removed");
 assert.ok(branchAt > removeAt, "the branch can only be deleted after the worktree stops holding it");
 
@@ -94,13 +103,23 @@ assert.match(
 // 拆 worktree 之前必须核对「这个目录还挂在那个分支上」：任务记的是建树时的
 // 目录 + 分支，目录被手工 checkout 到别处时拆它就是拆别人的活。
 assert.match(
-  kanbanFinish,
+  finishBody,
   /if err := s\.assertWorktreeMatches\(ctx, mainDir, worktreePath, branch\); err != nil \{/,
   "the worktree's registered branch must be verified before anything is removed",
 );
-const mergeCallAt = kanbanFinish.indexOf("gitview.MergeBranch(ctx,");
-const identityAt = kanbanFinish.indexOf("s.assertWorktreeMatches(ctx,");
-assert.ok(identityAt > 0 && identityAt < mergeCallAt, "the identity check must run before the merge, not after");
+const identityAt = finishBody.indexOf("s.assertWorktreeMatches(ctx,");
+assert.ok(identityAt > 0 && identityAt < mergeAt, "the identity check must run before the merge, not after");
+
+// 负责人在锁内重新取快照，分支身份和原审批版本都必须在操作前复查。
+const snapshot = kanbanFunction("projectIntegrationRead");
+assert.match(snapshot, /if err = svc\.assertWorktreeMatches\(ctx, root, path, branch\); err != nil \{/);
+const integrate = kanbanFunction("applyLockedIntegration");
+const readAt = integrate.indexOf("projectIntegrationRead(ctx,");
+const stampAt = integrate.indexOf("projectIntegrationSnapshotStamp(s, operation) != stamp");
+assert.ok(readAt > 0 && stampAt > readAt);
+for (const call of ["gitview.MergeBranch(ctx,", "gitview.RemoveWorktree(ctx,"]) {
+  assert.ok(integrate.indexOf(call) > stampAt, "check the approved snapshot before " + call);
+}
 
 // 收尾与执行必须互斥：查完「没在跑」到拆目录之间有几秒，中间起 agent 的话
 // 它的 cwd 就是那个即将被拆掉的目录。
@@ -222,8 +241,8 @@ assert.match(
   /MigrateWorktreeUploads\(worktreePath, mainDir\)/,
   "the migration must run before the teardown, not after",
 );
-const migrateAt = kanbanFinish.indexOf("MigrateWorktreeUploads(worktreePath, mainDir)");
-const removeDirAt = kanbanFinish.indexOf("RemoveWorktreeDir(worktreePath)");
+const migrateAt = finishBody.indexOf("MigrateWorktreeUploads(worktreePath, mainDir)");
+const removeDirAt = finishBody.indexOf("RemoveWorktreeDir(worktreePath)");
 assert.ok(migrateAt > 0, "FinishTaskWorktree must call the upload migration");
 assert.ok(migrateAt > 0 && removeDirAt > migrateAt, "uploads must be moved before the directory is deleted");
 assert.match(kanbanFinish, /MigratedUploads = migrated/, "migrated uploads must be reported back");
