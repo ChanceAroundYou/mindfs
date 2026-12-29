@@ -1,6 +1,7 @@
 package kanban
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // projectCloseoutTier 由服务端事实推导收尾等级，调用方不能自报或降级：
@@ -229,8 +231,16 @@ func projectRoutineDeliveryDocsOnly(ctx context.Context, path, integration, comm
 	}
 	for i := 0; i+1 < len(fields); i += 2 {
 		modes := strings.Fields(fields[i])
-		if len(modes) != 5 || (modes[0] != ":100644" && modes[0] != ":000000") || (modes[1] != "100644" && modes[1] != "000000") || !projectRoutineDocRef(fields[i+1]) {
+		if len(modes) != 5 || (modes[0] != ":100644" && modes[0] != ":000000") || (modes[1] != "100644" && modes[1] != "000000") || !projectRoutineDocRef(fields[i+1]) || ownerCodeDisguisedAsDocument(fields[i+1]) {
 			return false, nil
+		}
+		if modes[1] == "100644" {
+			// Inspect the same Git object as the delivery, even if the
+			// checkout has changed or skip-worktree hides local edits.
+			doc, err := ownerGitOutput(ctx, path, "cat-file", "blob", commit+":"+fields[i+1])
+			if err != nil || ownerDocumentLooksLikeCode(doc) || !utf8.Valid(doc) || bytes.IndexByte(doc, 0) >= 0 {
+				return false, nil
+			}
 		}
 	}
 	return true, nil
@@ -302,6 +312,24 @@ func verifyProjectRoutineArtifactsCommitted(ctx context.Context, svc *Service, s
 		}
 	}
 	return nil
+}
+
+// A source filename with a document suffix is not an ordinary document.
+func ownerCodeDisguisedAsDocument(name string) bool {
+	base := strings.TrimSuffix(strings.ToLower(name), strings.ToLower(filepath.Ext(name)))
+	return slices.Contains([]string{".go", ".ts", ".tsx", ".js", ".jsx", ".css", ".py", ".rs", ".java", ".kt", ".swift", ".sh", ".bash", ".sql"}, filepath.Ext(base))
+}
+
+// Source files sometimes use a document extension. Recognize common source
+// headers even when no interpreter line or source suffix is present.
+func ownerDocumentLooksLikeCode(doc []byte) bool {
+	text := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(string(doc), "\ufeff")))
+	for _, prefix := range []string{"#!", "package ", "import ", "def ", "class ", "function ", "const ", "let ", "var ", "<?php", "<script"} {
+		if strings.HasPrefix(text, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 var projectRoutineDocExts = []string{".md", ".markdown", ".txt", ".rst", ".adoc"}

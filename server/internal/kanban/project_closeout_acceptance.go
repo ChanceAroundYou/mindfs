@@ -11,6 +11,13 @@ import (
 // Use the same evidence gate for display and submission. The projection must
 // not settle an orphan or materialize task badges.
 func checkProjectAcceptance(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, kind string, a projectCloseoutArgs, review ProjectDeliveryReview) (string, bool, error) {
+	// A later receipt cannot supersede an older review which is still
+	// executing locally or durably running. Allow a hold to be recorded.
+	if a.OwnerDecision == nil || a.OwnerDecision.Outcome == "complete" {
+		if err := requireSettledReviews(ctx, store, task, run); err != nil {
+			return "", false, err
+		}
+	}
 	if run == nil {
 		if a.OwnerDecision != nil {
 			return "", false, ErrProjectActionSubmitInvalid

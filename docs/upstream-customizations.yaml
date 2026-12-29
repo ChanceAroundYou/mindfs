@@ -28986,19 +28986,29 @@ groups:
       - server/internal/kanban/acceptance_store.go
       - server/internal/kanban/project_acceptance_recovery.go
       - server/internal/kanban/project_closeout.go
+      - server/internal/kanban/project_closeout_acceptance.go
+      - server/internal/kanban/project_closeout_diagnosis.go
+      - server/internal/kanban/project_closeout_diagnosis_test.go
+      - server/internal/kanban/project_closeout_evidence.go
+      - server/internal/kanban/project_closeout_owner_audit_test.go
+      - server/internal/kanban/project_closeout_owner_decision_test.go
       - server/internal/kanban/project_closeout_owner_evidence.go
       - server/internal/kanban/project_closeout_recovery.go
       - server/internal/kanban/project_closeout_resume.go
+      - server/internal/kanban/project_delivery_baseline.go
       - server/internal/kanban/project_delivery_review.go
+      - server/internal/kanban/project_dialog_result.go
       - server/internal/kanban/project_disposition.go
       - server/internal/kanban/project_disposition_test.go
       - server/internal/kanban/project_effect_receipt.go
+      - server/internal/kanban/project_extra.go
       - server/internal/kanban/project_message_receipt.go
       - server/internal/kanban/project_message_receipt_test.go
       - server/internal/kanban/project_observation.go
       - server/internal/kanban/project_owner_evidence_worktrees.go
       - server/internal/kanban/project_owner_evidence_worktrees_test.go
       - server/internal/kanban/project_owner_policy.go
+      - server/internal/kanban/project_owner_tool_failure_test.go
       - server/internal/kanban/project_primary_tree_test.go
       - server/internal/kanban/project_repair_fact.go
       - server/internal/kanban/project_repair_source.go
@@ -29010,6 +29020,9 @@ groups:
       - server/internal/kanban/project_review_fence_test.go
       - server/internal/kanban/project_review_notifications.go
       - server/internal/kanban/project_review_output.go
+      - server/internal/kanban/project_review_report.go
+      - server/internal/kanban/project_review_report_test.go
+      - server/internal/kanban/project_review_scope.go
       - server/internal/kanban/project_router_prompt.md
       - server/internal/kanban/project_run_restart.go
       - server/internal/kanban/project_usage.go
@@ -29018,14 +29031,19 @@ groups:
     tests:
       - server/internal/api/project_context_capability_binding_test.go
       - server/internal/api/project_delivery_review_sdk_test.go
+      - server/internal/kanban/project_closeout_diagnosis_test.go
+      - server/internal/kanban/project_closeout_owner_audit_test.go
+      - server/internal/kanban/project_closeout_owner_decision_test.go
       - server/internal/kanban/project_disposition_test.go
       - server/internal/kanban/project_message_receipt_test.go
       - server/internal/kanban/project_owner_evidence_worktrees_test.go
+      - server/internal/kanban/project_owner_tool_failure_test.go
       - server/internal/kanban/project_primary_tree_test.go
       - server/internal/kanban/project_repair_source_integration_test.go
       - server/internal/kanban/project_repair_source_test.go
       - server/internal/kanban/project_review_delivery_test.go
       - server/internal/kanban/project_review_fence_test.go
+      - server/internal/kanban/project_review_report_test.go
     anchors:
       - 'server/internal/agent/types/project_tools.go:"project_disposition"'
       - 'server/internal/api/project_action_approval.go:"project.disposition"'
@@ -29040,3 +29058,10 @@ groups:
       - 'server/internal/kanban/project_review_delivery.go:func projectReviewDeliveryAudit('
       - 'server/internal/kanban/project_owner_evidence_worktrees.go:func ownerRunNodeWorktreeClues('
       - 'server/internal/kanban/project_closeout_owner_evidence.go:long_document_requires_targeted_read'
+      - 'server/internal/kanban/project_closeout_diagnosis.go:func projectCloseoutDiagnosis('
+      - 'server/internal/kanban/project_closeout_diagnosis_test.go:func TestProjectCloseoutDiagnosisTool('
+      - 'server/internal/kanban/project_review_report.go:func checkCurrentReportTx('
+      - 'server/internal/kanban/project_review_report_test.go:func TestProjectReviewReport('
+      - 'server/internal/kanban/project_review_fence_test.go:func TestProjectReviewFenceChecksFactsBeyondTimestamp('
+      - 'server/internal/kanban/project_review_delivery_test.go:func TestProjectReviewDeliveryPageUsesStableRowIDCursor('
+      - 'server/internal/kanban/project_owner_tool_failure_test.go:func TestProjectOwnerDecisionToolFailureScope('

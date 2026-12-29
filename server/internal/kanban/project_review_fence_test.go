@@ -36,3 +36,30 @@ func TestProjectReviewFenceRejectsStaleWriters(t *testing.T) {
 		t.Fatalf("running: %v", err)
 	}
 }
+
+func TestProjectReviewFenceChecksFactsBeyondTimestamp(t *testing.T) {
+	for _, change := range []string{"baseline_json='{\"commit\":\"changed\"}'", "graph_hash='changed'", "run_revision=9", "selection_json='{\"model\":\"new\"}'", "notified=1"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := t.Context()
+			f := newLCCloseout(t)
+			id := f.tasks["task-a"]
+			tieredReviewRow(t, f, "first", id, f.runID, "passed", 1, "[]", "")
+			p := projectCloseoutProposal{Kind: "complete_task", Args: projectCloseoutArgs{TaskID: id, RunID: f.runID}}
+			bound, err := bindReviewFence(ctx, f.store, p)
+			must(t, err, "bind before change")
+			_, err = f.store.db.ExecContext(ctx, "UPDATE project_delivery_reviews SET "+change+" WHERE action_id='first'")
+			must(t, err, "change")
+			tx, err := f.store.db.BeginTx(ctx, nil)
+			must(t, err, "tx")
+			defer tx.Rollback()
+			err = checkReviewFence(bound, tx, id)
+			if change == "notified=1" {
+				must(t, err, "notification not evidence")
+				return
+			}
+			if !errors.Is(err, ErrProjectActionSubmitConflict) {
+				t.Fatalf("stale writer: %v", err)
+			}
+		})
+	}
+}

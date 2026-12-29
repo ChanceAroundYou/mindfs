@@ -12,6 +12,8 @@ type reviewFenceKey struct{}
 type projectReviewFence struct {
 	task, run, revision string
 	active              bool
+	root                string
+	guardReport         bool
 }
 
 func readReviewFence(ctx context.Context, q queryRower, id, run string) (projectReviewFence, error) {
@@ -22,7 +24,7 @@ func readReviewFence(ctx context.Context, q queryRower, id, run string) (project
 	}
 	var receipts string
 	err = q.QueryRowContext(ctx, `SELECT COALESCE(group_concat(entry,''),''),COALESCE(MAX(active),0) FROM (
- SELECT json_array(action_id,status,updated_at,error,findings_json) entry,status='running' active
+ SELECT json_array(action_id,status,updated_at,error,findings_json,baseline_json,run_revision,graph_hash,selection_json) entry,status='running' active
  FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid)`, id, run).Scan(&receipts, &f.active)
 	if receipts != "" {
 		f.revision = projectPayloadHash(receipts)
@@ -43,6 +45,8 @@ func bindReviewFence(ctx context.Context, s *TaskStore, p projectCloseoutProposa
 	if f.active && !(p.Kind == "disposition" && !p.Args.Disposition.terminal()) && !(p.Kind == "record_acceptance" && p.Args.OwnerDecision != nil && p.Args.OwnerDecision.Outcome != "complete") {
 		return ctx, fmt.Errorf("%w: independent review in progress", ErrWorkflowTurnActive)
 	}
+	f.root = s.root.ID
+	f.guardReport = p.Kind == "complete_task" || p.Kind == "record_acceptance" && (p.Args.OwnerDecision == nil || p.Args.OwnerDecision.Outcome == "complete")
 	return context.WithValue(ctx, reviewFenceKey{}, f), nil
 }
 
@@ -55,8 +59,11 @@ func checkReviewFence(ctx context.Context, tx *sql.Tx, id string) error {
 	if err != nil {
 		return err
 	}
-	if got != want {
+	if got.task != want.task || got.revision != want.revision || got.active != want.active {
 		return fmt.Errorf("%w: independent review changed, inspect current evidence", ErrProjectActionSubmitConflict)
+	}
+	if want.guardReport && got.revision != "" {
+		return checkCurrentReportTx(ctx, tx, want.root, id, want.run)
 	}
 	return nil
 }
@@ -84,4 +91,26 @@ func writeGuardedScope(ctx context.Context, db *sql.DB, scope StopScope) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func requireSettledReviews(ctx context.Context, s *TaskStore, t Task, run *Runflow) error {
+	exists, err := projectExecTablePresent(ctx, s.db, "project_delivery_reviews")
+	if err != nil || !exists {
+		return err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT action_id,status FROM project_delivery_reviews WHERE task_id=? AND run_id=? AND status<>'passed'`, t.ID, runIDOf(run))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var action, status string
+		if err := rows.Scan(&action, &status); err != nil {
+			return err
+		}
+		if _, live := runningProjectDeliveryReviews.Load(t.RootID + "\x00" + action); status == "running" || live {
+			return fmt.Errorf("%w: independent review required (status=running), wait for the original receipt", ErrWorkflowTurnActive)
+		}
+	}
+	return rows.Err()
 }

@@ -15,6 +15,7 @@ import (
 
 // A model can propose one action. Only the separately claimed approval may apply it.
 type projectCloseoutArgs struct {
+	ReportMessageID string                `json:"report_message_id,omitempty"`
 	Disposition     *projectDisposition   `json:"disposition,omitempty"`
 	RepairSource    *projectRepairSource  `json:"repair_source,omitempty"`
 	OwnerDecision   *ownerDecision        `json:"owner_decision,omitempty"`
@@ -78,7 +79,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description += "逐卡先读 project_inspect(view=owner_evidence)。owner_decision 给出 snapshot、依据、分歧和逐项核实结论。complete 登记产物和验证报告 report、报告中命令和结果原行 command/result，checks 各项 status 须为 verified 并填写 basis，仍须 project_complete_task。supplement 补证、repair 返修、block 保留阻塞使用空 items，实际返修另走 project_request_repair。非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
 		}
 		if kind == "complete_task" || kind == "record_acceptance" {
-			description += "交付声明与真实变更范围全为已提交文档、且卡片未要求独立复核时，登记证据并经负责人核实后可完成；常规代码仅在明确超时或格式故障时可凭负责人有据裁决登记，强制复核仍须通过。"
+			description += "交付声明与真实变更范围全为已提交文档、且卡片未要求独立复核时，登记证据并经负责人核实后可完成；代码交付必须经有效独审。超时和格式错误需核对原回执，不得据此自动返修或判通过。"
 		}
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
@@ -86,6 +87,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description = "按当前 run_id 和 revision 操作。 pause 暂停、resume 恢复已暂停运行、edit 修改未执行部分（提供完整 graph）、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
 		}
 		if kind == "review" {
+			properties["report_message_id"] = map[string]any{"type": "string", "description": "可选。当前 Run 的单卡工作台汇报原消息号。仅作答复已存档的辅助证据，不证明送达或批准。须先核对 message_receipt。"}
 			properties["delivery_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "当前 Run 的完整 Git 交付文件相对路径，须含全部 file_exists。范围不清时省略，按整个提交复核。"}
 			properties["dependency_files"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "交付所依赖的其他文件，逐项复核，不登记为产物。"}
 			properties["retry_of"] = map[string]any{"type": "string", "description": "仅用于经用户确认的同条件重试，传已确认失败的原复核 action_id。未知回执或工具失败需要新复核时，直接按当前范围再次调用 project_review，不传 retry_of。"}
@@ -268,6 +270,12 @@ func closeoutResponse(ask *projectApprovalRequested, state string, processed boo
 func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || a.RunID != strings.TrimSpace(a.RunID) || a.RunID == "" && kind != "disposition" && !directReviewScope(kind) || (kind != "review" || a.RunID != "") && (a.DirectFiles != nil || a.DirectReply) || a.DirectReply && a.DirectFiles != nil || !isCloseoutScope(kind) {
 		return ErrProjectActionSubmitInvalid
+	}
+	if a.ReportMessageID != "" {
+		a.ReportMessageID = strings.TrimPrefix(a.ReportMessageID, "dialog:")
+		if kind != "review" || a.RunID == "" || !projectHintID(a.ReportMessageID) {
+			return ErrProjectActionSubmitInvalid
+		}
 	}
 	if (kind == "disposition") != (a.Disposition != nil) {
 		return ErrProjectActionSubmitInvalid

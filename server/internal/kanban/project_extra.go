@@ -64,7 +64,18 @@ func projectExtraStamp(ctx context.Context, svc *Service, store *TaskStore, kind
 		if err != nil {
 			return "", err
 		}
+		if a.ReportMessageID != "" {
+			baseline.ReportID = a.ReportMessageID
+			report, err := readReviewReport(ctx, store, task, run, baseline.ReportID)
+			if err != nil {
+				return "", err
+			}
+			baseline.ReportDigest = projectIntakeDigest(report)
+		}
 		baseline.NonfileDigest = projectNonfileDigest(projectNonfileCandidates(ctx, store, task.ID, run.ID))
+	}
+	if baseline.ReportID != "" && (!baseline.Git || baseline.NonfileDigest != "") {
+		return "", errReviewReport
 	}
 	if baseline.NonfileDigest != "" && !baseline.Git {
 		baseline.Root = path
@@ -112,6 +123,9 @@ func projectReviewLabel(stamp string) string {
 	var expected struct{ Baseline ProjectDeliveryBaseline }
 	if json.Unmarshal([]byte(stamp), &expected) != nil {
 		return "invalid snapshot"
+	}
+	if expected.Baseline.ReportID != "" {
+		return fmt.Sprintf("commit %s 交付 %s 核验范围 %s 附工作台答复 %s", expected.Baseline.Commit, expected.Baseline.DeliveryFiles, expected.Baseline.Scope, expected.Baseline.ReportID)
 	}
 	if expected.Baseline.DeliveryFiles != "" {
 		return fmt.Sprintf("commit %s 交付 %s 核验范围 %s", expected.Baseline.Commit, expected.Baseline.DeliveryFiles, expected.Baseline.Scope)

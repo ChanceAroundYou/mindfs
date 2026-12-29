@@ -88,7 +88,7 @@ func (s *Service) acceptanceRecovery(ctx context.Context, store *TaskStore, task
 					v.State = "owner_" + d.Outcome
 					return v, nil
 				}
-				_, err = ownerAcceptance(ctx, s, store, task, run, "complete_task", projectCloseoutArgs{TaskID: task.ID, RunID: run.ID}, prior, review)
+				_, _, err = checkProjectAcceptance(ctx, s, store, task, run, "complete_task", projectCloseoutArgs{TaskID: task.ID, RunID: run.ID}, review)
 				v.State = "ready"
 				if err != nil {
 					v.State = acceptanceGapState(err)
@@ -129,6 +129,8 @@ func (s *Service) acceptanceRecovery(ctx context.Context, store *TaskStore, task
 func acceptanceGapState(err error) string {
 	msg := err.Error()
 	switch {
+	case errors.Is(err, ErrWorkflowTurnActive):
+		return "review_running"
 	case strings.HasPrefix(msg, "project delivery:"), strings.HasPrefix(msg, "project review: task requirements"), strings.HasPrefix(msg, "project closeout: independent review required"), strings.HasPrefix(msg, "project closeout: current independent direct review required"), strings.HasPrefix(msg, "project closeout: reviewed non-file evidence changed"):
 		return "review_stale"
 	case strings.HasPrefix(msg, "project closeout: existing evidence outside reviewed scope"), strings.HasPrefix(msg, "project closeout: acceptance files differ"), strings.HasPrefix(msg, "project closeout: artifacts differ"):

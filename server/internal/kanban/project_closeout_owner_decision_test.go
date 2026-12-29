@@ -125,8 +125,7 @@ func ownerFields(t *testing.T, f *lcCloseoutFixture, outcome string) map[string]
 
 func TestProjectOwnerDecisionOutcomes(t *testing.T) {
 	for _, tc := range []struct{ choice, reason, state string }{
-		{"complete", "context deadline exceeded", "ready"},
-		{"complete", "project review: expected one JSON object", "ready"},
+		{"complete", "", "ready"},
 		{"supplement", "review lacks file evidence", "owner_supplement"},
 		{"repair", "", "owner_repair"},
 		{"block", "context deadline exceeded", "owner_block"},
@@ -170,7 +169,7 @@ func TestProjectOwnerDecisionOutcomes(t *testing.T) {
 				t.Fatalf("completion: %s %v", task.Status, err)
 			}
 			r, err := f.svc.ProjectDeliveryReviewStatus(ctx, f.rootID, id, f.runID)
-			if err != nil || r.Status != "failed" || r.Error != tc.reason {
+			if err != nil || r.Status != "passed" {
 				t.Fatalf("changed machine verdict: %+v %v", r, err)
 			}
 		})
@@ -180,7 +179,12 @@ func TestProjectOwnerDecisionOutcomes(t *testing.T) {
 func TestProjectOwnerDecisionGuards(t *testing.T) {
 	for _, mode := range []string{"risk", "explicit_cn", "explicit_en", "unknown", "missing", "findings", "missing_check", "unresolved", "wrong_report", "no_code", "cross_run", "stale_snapshot", "incomplete_review"} {
 		t.Run(mode, func(t *testing.T) {
-			f := ownerFixture(t, "context deadline exceeded")
+			reason := "context deadline exceeded"
+			switch mode {
+			case "missing_check", "unresolved", "wrong_report", "no_code", "cross_run", "stale_snapshot":
+				reason = ""
+			}
+			f := ownerFixture(t, reason)
 			id := f.tasks["task-a"]
 			switch mode {
 			case "risk":
@@ -226,7 +230,7 @@ func TestProjectOwnerDecisionRecheck(t *testing.T) {
 	for _, mode := range []string{"revoked", "read_revoked", "revision", "run", "git", "original", "approval_actor", "evidence", "prior_decision", "late_review"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			f := ownerFixture(t, "context deadline exceeded")
+			f := ownerFixture(t, "")
 			id := f.tasks["task-a"]
 			fields := ownerFields(t, f, "complete")
 			ask := f.request(t, "record_acceptance", fields, true)
@@ -270,7 +274,7 @@ func TestProjectOwnerDecisionRecheck(t *testing.T) {
 func TestProjectOwnerDecisionConcurrentLateReceipt(t *testing.T) {
 	for _, choice := range []string{"complete", "repair"} {
 		t.Run(choice, func(t *testing.T) {
-			f := ownerFixture(t, "context deadline exceeded")
+			f := ownerFixture(t, "")
 			id := f.tasks["task-a"]
 			ctx := t.Context()
 			f.approve(t, f.request(t, "record_acceptance", ownerFields(t, f, choice), true))
@@ -353,7 +357,7 @@ func TestProjectOwnerDecisionClassifiesEvidence(t *testing.T) {
 func TestProjectOwnerDecisionAfterRegistration(t *testing.T) {
 	for _, what := range []string{"commit", "items", "review", "revoked"} {
 		t.Run(what, func(t *testing.T) {
-			f := ownerFixture(t, "context deadline exceeded")
+			f := ownerFixture(t, "")
 			ctx := t.Context()
 			id := f.tasks["task-a"]
 			f.approve(t, f.request(t, "record_acceptance", ownerFields(t, f, "complete"), true))

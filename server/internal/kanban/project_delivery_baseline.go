@@ -12,6 +12,8 @@ import (
 // ProjectDeliveryBaseline is the Git identity that reviewers and closeout can
 // bind to. Non-Git workspaces have Git=false and retain their existing flow.
 type ProjectDeliveryBaseline struct {
+	ReportID      string `json:"report_id,omitempty"`
+	ReportDigest  string `json:"report_digest,omitempty"`
 	DeliveryFiles string `json:"delivery_files,omitempty"`
 	Inputs        string `json:"inputs,omitempty"`
 	Scope         string `json:"scope,omitempty"`

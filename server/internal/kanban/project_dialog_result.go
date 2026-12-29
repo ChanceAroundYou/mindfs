@@ -107,6 +107,10 @@ func (s *Service) loadProjectDialogResult(ctx context.Context, tx *sql.Tx, targe
 
 func (s *Service) readProjectDialogResult(ctx context.Context, tx *sql.Tx, target ProjectContext,
 	out *ProjectDialogResult, includeActions bool) error {
+	return readProjectAnswerLedger(ctx, tx, target, out, includeActions)
+}
+
+func readProjectAnswerLedger(ctx context.Context, tx *sql.Tx, target ProjectContext, out *ProjectDialogResult, includeActions bool) error {
 	msg, err := scanProjectDialogMessage(tx.QueryRowContext(ctx,
 		projectDialogSelect+` WHERE id = ?`, strings.TrimSpace(out.MessageID)))
 	if errors.Is(err, sql.ErrNoRows) {

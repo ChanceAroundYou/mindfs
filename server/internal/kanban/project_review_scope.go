@@ -80,6 +80,11 @@ func projectReviewInputs(ctx context.Context, store *TaskStore, task Task, run *
 }
 
 func verifyProjectReviewInputs(ctx context.Context, store *TaskStore, task Task, run *Runflow, base ProjectDeliveryBaseline) error {
+	if base.ReportID != "" || base.ReportDigest != "" {
+		if _, err := verifyReviewReport(ctx, store, task, run, base); err != nil {
+			return err
+		}
+	}
 	if base.Inputs == "" {
 		return nil
 	}

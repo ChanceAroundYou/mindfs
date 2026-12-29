@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -101,6 +102,13 @@ func TestAuditUnknownReplacementGuards(t *testing.T) {
 				key := f.rootID + "\x00review-a"
 				runningProjectDeliveryReviews.Store(key, struct{}{})
 				t.Cleanup(func() { runningProjectDeliveryReviews.Delete(key) })
+				task, err := readAcceptanceTask(t.Context(), f.store, f.tasks["task-a"])
+				must(t, err, "task")
+				run, _, err := f.svc.runflowForTask(t.Context(), f.store, task.ID)
+				must(t, err, "current run")
+				if err := requireSettledReviews(t.Context(), f.store, task, run); !errors.Is(err, ErrWorkflowTurnActive) {
+					t.Fatalf("active previous review: %v", err)
+				}
 			case "current_active":
 				history, err := ownerReviewHistory(ctx, f.store, id, f.runID)
 				must(t, err, "history")
@@ -135,12 +143,14 @@ func TestAuditUnknownReplacementGuards(t *testing.T) {
 }
 
 func TestAuditMergedToolFailureOwnerDecision(t *testing.T) {
-	for _, mode := range []string{"valid", "active_review", "active_workspace", "wrong_merge", "findings", "stale", "risk", "required_review", "missing_report"} {
+	for _, mode := range []string{"timeout", "active_review", "active_workspace", "wrong_merge", "findings", "stale", "risk", "required_review", "missing_report"} {
 		t.Run(mode, func(t *testing.T) {
 			f := ownerMergedFixture(t, true)
-			ctx := t.Context()
-			_, err := f.store.db.Exec(`UPDATE project_delivery_reviews SET baseline_json=(SELECT baseline_json FROM project_delivery_reviews WHERE status='passed'), status='failed', error='context deadline exceeded', findings_json='[]'`)
-			must(t, err, "tool failures")
+			var err error
+			if mode == "timeout" || mode == "findings" || mode == "risk" || mode == "required_review" {
+				_, err = f.store.db.Exec(`UPDATE project_delivery_reviews SET baseline_json=(SELECT baseline_json FROM project_delivery_reviews WHERE status='passed'), status='failed', error='context deadline exceeded', findings_json='[]'`)
+				must(t, err, "tool failures")
+			}
 			switch mode {
 			case "active_review":
 				key := f.rootID + "\x00review-a"
@@ -164,17 +174,7 @@ func TestAuditMergedToolFailureOwnerDecision(t *testing.T) {
 			if mode == "missing_report" {
 				fields["owner_decision"].(*ownerDecision).Result = "invented result"
 			}
-			if mode != "valid" {
-				f.request(t, "record_acceptance", fields, false)
-				return
-			}
-			fields["owner_decision"].(*ownerDecision).Result = "PASS TestContrast"
-			f.approve(t, f.request(t, "record_acceptance", fields, true))
-			f.approve(t, f.request(t, "complete_task", map[string]any{"summary": "verified"}, true))
-			task, err := f.store.GetTask(ctx, f.tasks["task-a"])
-			if err != nil || task.Status != StatusSuccess {
-				t.Fatalf("completion: %s %v", task.Status, err)
-			}
+			f.request(t, "record_acceptance", fields, false)
 		})
 	}
 }

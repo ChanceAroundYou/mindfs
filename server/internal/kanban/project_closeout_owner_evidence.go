@@ -283,12 +283,12 @@ func (e *ownerEvidence) readPatch(ctx context.Context, target *routerReadTarget)
 		if err != nil || resolved.Rel != name {
 			return "", ErrRouterReadSensitive
 		}
+		if (!projectRoutineDocRef(name) || ownerCodeDisguisedAsDocument(name)) && !slices.Contains(e.policy, "independent_review_required") {
+			e.policy = append(e.policy, "independent_review_required")
+		}
 		if deleted {
 			e.policy = append(e.policy, "deleted_file")
 			continue
-		}
-		if !projectRoutineDocRef(name) && !slices.Contains([]string{".go", ".ts", ".tsx", ".js", ".jsx", ".css", ".py", ".rs", ".java", ".kt", ".swift"}, filepath.Ext(name)) {
-			e.policy = append(e.policy, "unclassified_file")
 		}
 		e.files = append(e.files, name)
 	}
@@ -315,6 +315,9 @@ func (e *ownerEvidence) readPatch(ctx context.Context, target *routerReadTarget)
 		doc, docErr := ownerGitOutput(ctx, path, "cat-file", "blob", ref)
 		if docErr != nil || int64(len(doc)) != size || !utf8.Valid(doc) || bytes.IndexByte(doc, 0) >= 0 {
 			return "", errors.New("project delivery: verification document unavailable")
+		}
+		if ownerDocumentLooksLikeCode(doc) && !slices.Contains(e.policy, "independent_review_required") {
+			e.policy = append(e.policy, "independent_review_required")
 		}
 		e.reports[name] = string(doc)
 		remaining -= len(doc)
