@@ -166,11 +166,31 @@ func projectPriorReview(ctx context.Context, svc *Service, root string, a projec
 		return "", nil
 	case !same:
 		return "", nil
-	case v.Status == "failed":
-		// This is a fresh, explicit review action. It does not erase the prior
-		// result or relax acceptance; the new action carries its own snapshot.
-		return "", nil
-	case v.Status == "passed" && v.Selection == *a.Reviewer:
+	case a.RunID != "" && (v.Status == "failed" || v.Status == "passed"):
+		store, err := svc.taskStore(root)
+		if err != nil {
+			return "", err
+		}
+		evidence, err := readReviewEvidence(ctx, store, v)
+		if err != nil {
+			return "", err
+		}
+		switch {
+		case evidence.legacy(v):
+			return "", nil
+		case v.Status == "failed":
+			if !evidence.Refresh && !evidence.defect && !evidence.missing && !evidence.rejected(v) {
+				return "", nil
+			}
+			state, next = "review_reused", "本版本已有复核结论。查询 project_inspect(view=review)，仅使用返回的 repair_source；无来源时按 repair_next 处理。"
+		case evidence.ownerRepair:
+			state, next = "review_reused", "负责人仍判返修。核对分歧和新证据，不得直接完成或重复复核。"
+		case a.Reviewer != nil && v.Selection == *a.Reviewer || evidence.Refresh:
+			state, next = "review_reused", "沿用原回执，直接尝试 project_complete_task。"
+		default:
+			return "", nil
+		}
+	case v.Status == "passed" && a.Reviewer != nil && v.Selection == *a.Reviewer:
 		state, next = "review_reused", "沿用原回执，直接尝试 project_complete_task。"
 	default:
 		return "", nil

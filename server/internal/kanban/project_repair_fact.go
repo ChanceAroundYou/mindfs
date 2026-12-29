@@ -208,6 +208,12 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			}
 		}
 	} else {
+		// The first unstructured correction is not an escape hatch for a
+		// rejected review or an owner disagreement. Repeat this under the
+		// writer lock, including when a review arrived after preflight.
+		if err := guardUnsourcedReviewRepairTx(ctx, tx, run); err != nil {
+			return err
+		}
 		// A renamed node or a fresh Run is not evidence. Without a source,
 		// permit only one unstructured dispatch across the task.
 		var taskPrevious int

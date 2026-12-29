@@ -80,10 +80,10 @@ var runningProjectDeliveryReviews sync.Map
 // StartProjectDeliveryReview must only be called after approval of actionID and
 // the exact selection. A fresh approval/actionID permits retry after failure.
 func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID, runID, actionID string, selection RouterSelection, expected ProjectDeliveryBaseline) error {
-	return s.startProjectDeliveryReview(ctx, rootID, taskID, runID, actionID, selection, expected, nil)
+	return s.startProjectDeliveryReview(ctx, rootID, taskID, runID, actionID, selection, expected, nil, "")
 }
 
-func (s *Service) startProjectDeliveryReview(ctx context.Context, rootID, taskID, runID, actionID string, selection RouterSelection, expected ProjectDeliveryBaseline, ask *PendingAsk) error {
+func (s *Service) startProjectDeliveryReview(ctx context.Context, rootID, taskID, runID, actionID string, selection RouterSelection, expected ProjectDeliveryBaseline, ask *PendingAsk, retry string) error {
 	if strings.TrimSpace(actionID) == "" || strings.TrimSpace(selection.Agent) != "codex" || strings.TrimSpace(selection.Model) == "" {
 		return errors.New("project review: approved Codex reviewer and model required")
 	}
@@ -166,6 +166,13 @@ func (s *Service) startProjectDeliveryReview(ctx context.Context, rootID, taskID
 	if err = ensureStopScopeSchema(ctx, store.db); err != nil {
 		return err
 	}
+	prior, refresh, err := reviewLaunchGuard(ctx, store, taskID, runID, actionID, projectReviewSnapshot{revision, graphHash, base}, retry)
+	if err != nil {
+		return err
+	}
+	query += ` AND NOT EXISTS(SELECT 1 FROM project_delivery_reviews WHERE task_id=? AND run_id=? AND status='running')
+ AND COALESCE((SELECT action_id FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1),'')=?`
+	args = append(args, taskID, runID, taskID, runID, prior)
 	if ask != nil {
 		// Serialize the durable launch with recovery in another process.
 		query += ` AND EXISTS (SELECT 1 FROM pending_asks WHERE id=? AND decision_id=? AND root_id=? AND task_id=?
@@ -173,17 +180,16 @@ func (s *Service) startProjectDeliveryReview(ctx context.Context, rootID, taskID
  AND json_extract(action_payload_json,'$.action_id')=?)`
 		args = append(args, ask.ID, ask.DecisionID, rootID, taskID, ask.ExecutionClaimToken, actionID)
 	}
-	res, err := store.db.ExecContext(ctx, query, args...)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
+	n, err := insertReviewLaunch(ctx, store.db, query, args, actionID, refresh)
 	if err != nil {
 		return err
 	}
 	if n == 0 {
 		old, err := scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews WHERE action_id=?`, actionID))
-		if ask != nil && errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
+			if ask == nil {
+				return ErrProjectActionSubmitConflict
+			}
 			return ErrPendingAskNotOpen
 		}
 		if err != nil {
@@ -204,12 +210,12 @@ func (s *Service) startProjectDeliveryReview(ctx context.Context, rootID, taskID
 	runningProjectDeliveryReviews.Store(jobKey, struct{}{})
 	go func() {
 		defer runningProjectDeliveryReviews.Delete(jobKey)
-		s.runProjectDeliveryReview(store, task, run, actionID, selection, base, path, agent)
+		s.runProjectDeliveryReview(store, task, run, actionID, selection, base, path, agent, refresh)
 	}()
 	return nil
 }
 
-func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Runflow, actionID string, selection RouterSelection, baseline ProjectDeliveryBaseline, path string, agent RouterAgent) {
+func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Runflow, actionID string, selection RouterSelection, baseline ProjectDeliveryBaseline, path string, agent RouterAgent, refresh bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), completionVerifierMaxRuntime)
 	defer cancel()
 	status, detail := "failed", "review did not complete"
@@ -381,15 +387,14 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	findings, err = checkReviewOutput(session, &stats, result, err)
 	rejected := errors.Is(err, errProjectReviewRejected)
 	if err == nil || rejected {
-		var verdict struct {
-			Verdict string `json:"verdict"`
+		raw, _ := json.Marshal(reviewOutputReceipt(result.FinalText, refresh))
+		query := `INSERT INTO project_review_verdicts(verdict_json,action_id) VALUES(?,?)`
+		if refresh {
+			query = `UPDATE project_review_verdicts SET verdict_json=? WHERE action_id=?`
 		}
-		if json.Unmarshal([]byte(result.FinalText), &verdict) == nil {
-			raw, _ := json.Marshal(verdict)
-			if _, e := store.db.ExecContext(ctx, `INSERT INTO project_review_verdicts(action_id,verdict_json) VALUES(?,?)`, actionID, string(raw)); e != nil {
-				detail = e.Error()
-				return
-			}
+		if _, e := store.db.ExecContext(ctx, query, string(raw), actionID); e != nil {
+			detail = e.Error()
+			return
 		}
 	}
 	missing := projectPureEvidenceMissing(result.FinalText)
