@@ -663,8 +663,8 @@ groups:
       - 'web/src/app/useAppTaskDrawer.ts:CUSTOM(G-Z)'
       # 新建任务后新卡补进工作台：applyTaskDetails 只能更新已在板上的卡。
       - 'web/src/app/useTaskComposer.ts:refreshWorkspaceBoard();'
-      # 「全部」筛选不收已取消的任务：取消是明确终止，工作台只回答「各项目现在在干什么」。
-      - 'web/src/app/useWorkspaceBoard.ts:return task.status !== "cancelled" || isTaskRequiringAttention(task);'
+      # 工作台只统计执行中与待处理，普通取消不显示，需要处理的失败仍进入待处理。
+      - 'web/src/app/useWorkspaceBoard.ts:return !task.archived_at && (task.status === "running" || isTaskRequiringAttention(task));'
     files:
       - web/src/App.tsx
       - web/src/app/sessionJump.ts
@@ -673,6 +673,7 @@ groups:
       - web/src/app/useAppTaskDrawer.ts
       - web/src/app/useAppSessionSnapshots.ts
     tests:
+      - web/tests/workspace-dashboard.test.ts
       - web/tests/task-session-jump-root.test.mjs
       - web/tests/workspace-board.test.mjs
       - web/tests/workspace-node-fanout.test.mjs
