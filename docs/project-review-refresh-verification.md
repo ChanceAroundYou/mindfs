@@ -112,3 +112,111 @@ $ go test -race . -run '^TestProjectReviewRefresh' -count=3 -v
 PASS
 ok  	mindfs/server/internal/kanban	45.262s
 ```
+
+## #319 首次返修 · 本卡拆分目标
+
+首版 `5225658f163d9930ec21c50375114d9dc9ab25bd`，本次验证的代码版本为 `510ccd1378dd02e91e35729870e43ecb619a3f0c`。下列测试继续使用隔离库。#314、#318 的只读权限限制仍在，未重新访问或改动真实卡片。
+
+### 反例与结果
+
+模拟两张卡共用同一条拆分消息。当前卡原始输入只有“动手修复吧”，最近留言是“请继续”，只有本卡目标写明“将 Label 的返回值设为 red”。只读独审通过工具实际读取 `main.go`，文件原行是 `func Label() string { return "blue" }`。
+
+首版提示包含本卡目标，校验却只在原始输入与最近留言拼接后的字符串中查找，导致合法引用丢失、跨字段引用通过。缺陷校验只排除了 `evidence_missing`，普通 `missing` 非空时也能产生来源。
+
+| 隔离用例 | 本次结果 |
+| --- | --- |
+| 只引用本卡拆分目标 | 审批后执行只读独审，返回新 action 的 `review_defect`。无来源请求被拒。返修审批前节点未变，批准及重放后同一节点只推进一代，写入一条事实，查询显示 `consumed`。 |
+| 另一张卡的目标、三种跨字段拼接、仅在 findings 内放入缺陷 JSON | 返回 `no_verified_defect`，缺陷表没有写入。原始要求、本卡目标和最近留言仍各自支持字段内逐字引用。 |
+| 缺陷与 missing 或 evidence_missing 并存 | 返回 `mixed_evidence`，不发布返修或补证来源。 |
+| 事务内模拟历史跨字段引用、已标混合的旧缺陷、目标追加约束 | 三者均被拒绝。目标追加约束后原引用仍存在，完整输入摘要能识别版本变化。每次模拟均回滚。 |
+
+实现沿用消息摘要和文件行去重规则。拆分目标及其身份由原有 `baseline.Inputs` 绑定。历史回执若只保留合并文本，无法从中恢复混合缺证的原始字段。
+
+### 命令与结果原行节选
+
+在 `server/internal/kanban` 执行。首版加入复现用例后，以下三项失败。行号对应复现时的测试文件。
+
+```console
+$ go test . -run '^TestProjectReviewSplitDefect$' -count=1 -v
+    project_review_split_defect_test.go:93: goal-only requirement lost source: no_verified_defect
+    project_review_split_defect_test.go:84: want no_verified_defect and next step, got reason=<nil> next=<nil> source={review_defect pact-37aa98d1148d11878bd95a6a85edb595 0}
+    project_review_split_defect_test.go:88: invalid defect persisted
+    project_review_split_defect_test.go:84: want mixed_evidence and next step, got reason=<nil> next=<nil> source={review_defect pact-1e16841b4f4cbde20d9d4c44002d28d4 0}
+    project_review_split_defect_test.go:88: invalid defect persisted
+--- FAIL: TestProjectReviewSplitDefect (3.50s)
+    --- FAIL: TestProjectReviewSplitDefect/goal_only (0.44s)
+    --- FAIL: TestProjectReviewSplitDefect/input_latest (0.40s)
+    --- FAIL: TestProjectReviewSplitDefect/missing_on_input (0.38s)
+FAIL
+FAIL	mindfs/server/internal/kanban	3.808s
+FAIL
+```
+
+返修后共 118 个顶层测试通过。竞态检测重复三轮，每轮覆盖拆分目标和旧回执取证。
+
+```console
+$ go test . -run '^Test(LCProjectCloseout|Project(Closeout|Routine|Owner|Acceptance|Review|Approval|DeliveryReview|Repair|PureEvidence|DualRepair)|RouterToolSurfaceMatchesGolden)' -count=1 -v
+--- PASS: TestProjectRepairCrossSourceLineAnchor (0.00s)
+--- PASS: TestProjectRepairCrossSourceHistoricalReviewThenFailure (0.05s)
+--- PASS: TestProjectRepairCrossSourceHistoricalFailureGeneration (0.03s)
+--- PASS: TestProjectReviewMissingRealDeliveryAndAvailability (0.33s)
+--- PASS: TestProjectRepairTransactionRejectsStalePreflight (0.27s)
+--- PASS: TestProjectReviewDefectRealReviewAndFence (0.61s)
+--- PASS: TestProjectReviewRefreshOwner (0.97s)
+--- PASS: TestProjectReviewRefreshOnce (0.33s)
+--- PASS: TestProjectReviewRefreshNoDefect (0.78s)
+--- PASS: TestProjectReviewScopeAndReuse (4.44s)
+--- PASS: TestProjectReviewSplitDefect (3.68s)
+    --- PASS: TestProjectReviewSplitDefect/goal_only (0.60s)
+        --- PASS: TestProjectReviewSplitDefect/goal_only/legacy_joined (0.00s)
+        --- PASS: TestProjectReviewSplitDefect/goal_only/legacy_mixed (0.00s)
+        --- PASS: TestProjectReviewSplitDefect/goal_only/changed_goal (0.00s)
+    --- PASS: TestProjectReviewSplitDefect/other_card (0.38s)
+    --- PASS: TestProjectReviewSplitDefect/input_latest (0.38s)
+    --- PASS: TestProjectReviewSplitDefect/input_goal (0.38s)
+    --- PASS: TestProjectReviewSplitDefect/goal_latest (0.39s)
+    --- PASS: TestProjectReviewSplitDefect/free_text (0.39s)
+    --- PASS: TestProjectReviewSplitDefect/missing (0.39s)
+    --- PASS: TestProjectReviewSplitDefect/evidence_missing (0.39s)
+    --- PASS: TestProjectReviewSplitDefect/missing_on_input (0.39s)
+PASS
+ok  	mindfs/server/internal/kanban	90.780s
+$ go test -race . -run '^TestProjectReview(Refresh|SplitDefect)' -count=3 -v
+--- PASS: TestProjectReviewRefreshOwner (7.98s)
+--- PASS: TestProjectReviewRefreshOnce (2.17s)
+--- PASS: TestProjectReviewRefreshNoDefect (4.08s)
+--- PASS: TestProjectReviewSplitDefect (25.24s)
+--- PASS: TestProjectReviewRefreshOwner (7.83s)
+--- PASS: TestProjectReviewRefreshOnce (2.09s)
+--- PASS: TestProjectReviewRefreshNoDefect (4.03s)
+--- PASS: TestProjectReviewSplitDefect (22.89s)
+--- PASS: TestProjectReviewRefreshOwner (7.04s)
+--- PASS: TestProjectReviewRefreshOnce (1.90s)
+--- PASS: TestProjectReviewRefreshNoDefect (3.66s)
+--- PASS: TestProjectReviewSplitDefect (22.95s)
+PASS
+ok  	mindfs/server/internal/kanban	113.978s
+```
+
+### #319 累计交付清单
+
+在仓库根目录执行，包含首版和本次返修。
+
+```console
+$ git diff --name-only c77d79899d615c93992b714c579c8af1f9fce027 510ccd1378dd02e91e35729870e43ecb619a3f0c
+docs/project-review-refresh-verification.md
+docs/upstream-customizations.yaml
+server/internal/kanban/project_delivery_review.go
+server/internal/kanban/project_extra.go
+server/internal/kanban/project_repair_fact.go
+server/internal/kanban/project_repair_inputs.go
+server/internal/kanban/project_repair_source.go
+server/internal/kanban/project_review_defect.go
+server/internal/kanban/project_review_defect_test.go
+server/internal/kanban/project_review_interruption_test.go
+server/internal/kanban/project_review_refresh.go
+server/internal/kanban/project_review_refresh_test.go
+server/internal/kanban/project_review_scope.go
+server/internal/kanban/project_review_split_defect_test.go
+server/internal/kanban/project_usage.go
+```
