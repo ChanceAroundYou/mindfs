@@ -143,6 +143,19 @@ def verify_headers(browser, root, width):
     expect(page.get_by_text("答复证据不完整")).to_have_count(0)
     page.get_by_role("button", name="任务看板", exact=True).click()
     expect(page.get_by_text("测试看板", exact=True)).to_be_visible()
+    # Stress the same controls with an unbroken name. On narrow screens the
+    # board actions should move below the project before it becomes a thin column.
+    picker = page.locator('header button[aria-haspopup="dialog"]')
+    picker.locator("span").first.evaluate("el => el.textContent = 'LongProjectName'.repeat(4)")
+    assert picker.evaluate("""button => {
+      const bar = button.closest("header").getBoundingClientRect();
+      const label = button.querySelector("span"), rect = label.getBoundingClientRect();
+      return label.scrollWidth <= label.clientWidth + 1 && rect.top >= bar.top && rect.bottom <= bar.bottom;
+    }""")
+    if width < 400:
+        project = picker.bounding_box()
+        tabs = page.locator('header .pr-tabs [role="group"]').bounding_box()
+        assert project["width"] > width * .65 and project["y"] + project["height"] <= tabs["y"]
     assert not errors, errors
     page.close()
     print(f"{width}px headers passed")

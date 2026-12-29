@@ -143,7 +143,7 @@ export function FileViewer(props: FileViewerProps) {
               alignItems: "center",
               gap: "6px",
               minWidth: 0,
-              flexShrink: 0
+              maxWidth: "45%"
             }}>
               {/* 替换文字为图标 */}
               <svg

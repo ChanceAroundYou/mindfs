@@ -31,7 +31,9 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
     style={{
       display: "flex",
       alignItems: "center",
-      gap: "8px",
+      flexWrap: "wrap",
+      columnGap: "8px",
+      paddingBlock: "2px",
       fontSize: "14px",
       fontWeight: 600,
       margin: 0,
@@ -41,7 +43,7 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
   >
     {!editing && rootId ? (
       <ProjectChatBadge rootId={rootId} nodeId={nodeId || undefined} rootColor={rootColor}
-        rootDisplayName={rootDisplayName} onRootClick={onRootClick} maxWidth={displayName ? "40%" : "100%"} />
+        rootDisplayName={rootDisplayName} onRootClick={onRootClick} />
     ) : null}
     {editing ? (
       <InlineEditor value={edit.name} label={t("sessionList.rename")}
@@ -52,22 +54,26 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
             setEdit(current => current?.key === edit.key ? null : current);
           }
         }} />
-    ) : displayName ? <SessionTitle key={displayName} name={displayName} /> : null}
-    {/* 委托中/等回答：与列表点、底部文案同一形态（空心、不闪），切会话不抖。 */}
-    {hollowLabel ? (
-      <span
-        aria-label={hollowLabel}
-        title={hollowLabel}
-        style={{
-          width: "8px",
-          height: "8px",
-          borderRadius: "999px",
-          flexShrink: 0,
-          boxSizing: "border-box",
-          border: `1.5px solid ${accent}`,
-          background: "transparent",
-        }}
-      />
+    ) : (displayName || hollowLabel) ? (
+      <span style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 4em", minWidth: 0 }}>
+        {displayName ? <SessionTitle key={displayName} name={displayName} /> : null}
+        {/* 委托中/等回答：与列表点、底部文案同一形态（空心、不闪），切会话不抖。 */}
+        {hollowLabel ? (
+          <span
+            aria-label={hollowLabel}
+            title={hollowLabel}
+            style={{
+              width: "8px",
+              height: "8px",
+              borderRadius: "999px",
+              flexShrink: 0,
+              boxSizing: "border-box",
+              border: `1.5px solid ${accent}`,
+              background: "transparent",
+            }}
+          />
+        ) : null}
+      </span>
     ) : null}
   </h1>
   {/* ⋯ 在 h1 之后：h1 撑满剩余宽度，菜单就贴在标题栏最右。

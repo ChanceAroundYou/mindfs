@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import { useBackLayer } from "../hooks/useBackLayer";
 import { useI18n } from "../i18n";
-import { rootBadgeButtonStyle } from "../shared/rootBadgeStyle";
+import { projectNameStyle, rootBadgeButtonStyle } from "../shared/rootBadgeStyle";
 
 export type ProjectOption = { root: string; node: string; name: string; nodeName: string; color?: string };
 export const ProjectNavigation = createContext<{
@@ -35,8 +35,7 @@ export function ProjectPicker({ root, children }: { root: string; children: Reac
   const selected = context.projects.find(p => p.node === context.node && p.root === root);
   return <>
     <button type="button" className="project-header-action" aria-expanded={open} aria-haspopup="dialog" title={t("nav.chooseProject")}
-      style={{ ...rootBadgeButtonStyle, cursor: "pointer",
-        maxWidth: "var(--board-project-width, min(35vw, 260px))", minWidth: 0,
+      style={{ ...rootBadgeButtonStyle, ...projectNameStyle, cursor: "pointer",
         display: "inline-flex", alignItems: "center", gap: 4, color: selected?.color || "var(--text-color)" }}
       onClick={event => {
         const rect = event.currentTarget.getBoundingClientRect();
@@ -45,7 +44,7 @@ export function ProjectPicker({ root, children }: { root: string; children: Reac
         setAnchor({ left, top: rect.bottom + 6, width });
         setOpen(true);
       }}>
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selected?.name || root}</span>
+      <span style={{ minWidth: 0 }}>{selected?.name || root}</span>
       <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
         strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : undefined }}>
         <path d="m6 9 6 6 6-6" />

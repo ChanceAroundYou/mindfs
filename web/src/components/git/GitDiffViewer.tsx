@@ -115,7 +115,7 @@ export function GitDiffViewer(props: GitDiffViewerProps) {
           <Breadcrumbs kind="diff" root={root} rootDisplayName={rootDisplayName} path={displayPath} rootColor={rootColor} onPathClick={onPathClick} />
 
           {relatedSessions.length > 0 ? (
-            <div style={{ marginLeft: "16px", display: "flex", alignItems: "center", gap: "6px", minWidth: 0, flexShrink: 0 }}>
+            <div style={{ marginLeft: "16px", display: "flex", alignItems: "center", gap: "6px", minWidth: 0, maxWidth: "45%" }}>
               <svg
                 width="14"
                 height="14"

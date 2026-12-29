@@ -20,3 +20,13 @@ export const rootBadgeButtonStyle: CSSProperties = {
   ...rootBadgeStyle,
   border: "none",
 };
+
+// 顶栏项目名先按实际长度占位。只有名称本身放不下时才在按钮内换行。
+export const projectNameStyle: CSSProperties = {
+  flexShrink: 0,
+  minWidth: 0,
+  maxWidth: "100%",
+  whiteSpace: "normal",
+  overflowWrap: "anywhere",
+  textAlign: "left",
+};

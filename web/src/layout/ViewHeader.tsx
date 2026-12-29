@@ -86,7 +86,7 @@ type ViewHeaderProps = {
 };
 
 /**
- * 各主视图共用的 36px header 外壳。桌面端行为与改造前逐字一致（children 直接渲染）；
+ * 各主视图共用的顶栏，单行高 36px，项目名换行时随内容增高。
  * 移动端在两侧插入侧栏切换按钮，children 收进中间的弹性容器。
  */
 export function ViewHeader({ children, padding = "0 16px", style, innerStyle, showToggles = true, ...rest }: ViewHeaderProps) {
@@ -97,7 +97,7 @@ export function ViewHeader({ children, padding = "0 16px", style, innerStyle, sh
   const showButtons = isMobile && showToggles;
 
   const base: React.CSSProperties = {
-    height: "36px",
+    minHeight: "36px",
     borderBottom: "1px solid var(--border-color)",
     display: "flex",
     alignItems: "center",

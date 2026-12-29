@@ -29046,10 +29046,19 @@ groups:
   - id: G-WUX
     title: "会话标题展开、空白会话项目导航和工作树开关"
     kind: feature
-    symptom: "空白会话页缺少项目入口，未开启的工作树外观像禁用警告。"
-    why: "发送第一条消息前也需要确认目标项目、访问主控和选择工作树。"
-    boundary: "复用会话标题栏，未选会话仅提供项目操作。开关与内存胶囊等高，保留分支选择器。仅截断的会话标题可展开，浮层不改变正文位置。"
+    symptom: "空白会话页缺少项目入口，未开启的工作树外观像禁用警告。长会话标题能把 AIS 项目名挤成 A…，看板和文件页的长项目名也会被截断。"
+    why: "发送第一条消息前也需要确认目标项目、访问主控和选择工作树。项目名是跳转目标，顶栏须完整显示名称，避免相同前缀的项目混淆。"
+    boundary: "复用会话标题栏，未选会话仅提供项目操作。开关与内存胶囊等高，保留分支选择器。仅截断的会话标题可展开，浮层不改变正文位置。项目名优先占位，超出可用宽度时自动换行，窄屏看板按钮可另起一行。"
     files:
+      - web/src/shared/rootBadgeStyle.ts
+      - web/src/layout/ProjectChatBadge.tsx
+      - web/src/layout/ProjectNavigation.tsx
+      - web/src/layout/ViewHeader.tsx
+      - web/src/components/file/Breadcrumbs.tsx
+      - web/src/components/file/DefaultListView.tsx
+      - web/src/components/file/FileViewer.tsx
+      - web/src/components/git/GitDiffViewer.tsx
+      - web/src/components/workspace/WorkspaceProjectRow.tsx
       - web/src/components/action/ComposerTopChips.tsx
       - web/src/components/app/SessionMainContent.tsx
       - web/src/components/session/SessionHeaderMenu.tsx
@@ -29057,10 +29066,15 @@ groups:
       - web/src/i18n/locales/en-US-sessions.ts
       - web/src/i18n/locales/zh-CN-sessions.ts
     tests:
+      - web/tests/project-workspace-layout.test.mjs
+      - web/tests/project_router_browser.py
       - web/tests/session-maintenance.test.mjs
       - web/tests/fixtures/empty-chat.tsx
       - web/tests/empty-chat-browser.py
     anchors:
+      - 'web/src/shared/rootBadgeStyle.ts:export const projectNameStyle: CSSProperties'
+      - 'web/tests/empty-chat-browser.py:def assert_full_project_names('
+      - 'web/tests/project_router_browser.py:project["width"] > width * .65'
       - 'web/src/components/session/SessionViewerHeader.tsx:function SessionTitle('
       - 'web/src/components/action/ComposerTopChips.tsx:aria-pressed={createWorktree}'
       - 'web/src/components/app/SessionMainContent.tsx:onOpenProjectFiles: openProjectFiles'

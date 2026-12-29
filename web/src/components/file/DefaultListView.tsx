@@ -223,15 +223,16 @@ export function DefaultListView({
         background: "transparent",
       } as React.CSSProperties}
     >
-      <ViewHeader padding={showFileBrowser ? `0 ${fileMenuInset}px 0 16px` : "0 3px 0 16px"} style={{ zIndex: 10 }}>
+      <ViewHeader padding={showFileBrowser ? `0 ${fileMenuInset}px 0 16px` : "0 3px 0 16px"} style={{ zIndex: 10 }}
+        innerStyle={mobileBoard ? { flexWrap: "wrap", rowGap: 6, paddingBlock: 3 } : undefined}>
         <div
           style={{
             display: "flex",
             alignItems: "center",
             minWidth: 0,
             overflow: "clip visible",
-            flex: 1,
-            ...(mobileBoard && { "--board-project-width": "100%", marginRight: 8 }),
+            flex: mobileBoard ? "1 1 auto" : 1,
+            ...(mobileBoard && { marginRight: 8 }),
           }}
         >
           {/* 跨项目工作台不属于任何项目，面包屑（项目名 + 路径）在它是错的：
@@ -280,6 +281,7 @@ export function DefaultListView({
           style={{
             display: editingRoot || renamePath ? "none" : "flex",
             alignItems: "center",
+            marginLeft: mobileBoard ? "auto" : undefined,
             gap: mobileBoard ? "4px" : showFileBrowser ? "8px" : "10px",
             flexShrink: 0,
           }}

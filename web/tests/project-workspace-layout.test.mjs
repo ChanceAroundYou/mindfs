@@ -174,8 +174,8 @@ test('mobile board leaves room for the project and delegates back to the system'
   const picker = read('../src/layout/ProjectNavigation.tsx');
   expect(read('../src/layout/ViewHeader.tsx')).toContain('!isMobile && showToggles && canReturn');
   expect(header).toContain('isMobile && showTaskKanban && !workspaceMode');
-  expect(header).toContain('"--board-project-width": "100%", marginRight: 8');
+  expect(header).toContain('mobileBoard && { marginRight: 8 }');
   expect(header + picker).not.toContain('--board-control-height');
-  expect(picker).toContain('var(--board-project-width');
+  expect(picker).toContain('...projectNameStyle');
   expect(read('../src/components/task/projectWorkspace.css')).toContain('.pr-tabs[data-mobile] button { padding-inline: 5px; }');
 });

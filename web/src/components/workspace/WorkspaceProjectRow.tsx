@@ -69,7 +69,7 @@ export function WorkspaceProjectRow({ group, onOpen, selected, onSelect, onSelec
           background: selected ? "currentColor" : "transparent", backgroundClip: "content-box" }} />
       </button>
       <div style={{ position: "relative", display: "inline-flex", justifySelf: "start", minWidth: 0, maxWidth: "100%" }}>
-        <ProjectChatBadge rootId={group.rootId} nodeId={group.nodeId} rootDisplayName={option?.name || group.rootName} rootColor={group.color} wrapName grouped />
+        <ProjectChatBadge rootId={group.rootId} nodeId={group.nodeId} rootDisplayName={option?.name || group.rootName} rootColor={group.color} grouped />
         <button type="button" data-testid="workspace-open-board" title={t("view.board")} aria-label={group.rootName + " · " + t("view.board")}
           onClick={() => openWorkspaceProjectTarget(group, onOpen)}
           style={{ display: "grid", placeItems: "center", border: 0, padding: 0, flexShrink: 0,

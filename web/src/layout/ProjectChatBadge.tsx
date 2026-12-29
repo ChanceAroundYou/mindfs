@@ -1,16 +1,15 @@
 import React from "react";
 import { useI18n } from "../i18n";
-import { rootBadgeButtonStyle } from "../shared/rootBadgeStyle";
+import { projectNameStyle, rootBadgeButtonStyle } from "../shared/rootBadgeStyle";
 import { ProjectNavigation } from "./ProjectNavigation";
 import { ModeIcon } from "../components/agent/ModeIcon";
 
-export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, onRootClick, wrapName, grouped, maxWidth = "100%" }: {
+export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, onRootClick, grouped, maxWidth = "100%" }: {
   rootId: string;
   nodeId?: string;
   rootColor?: string | null;
   rootDisplayName?: string;
   onRootClick?: (rootId: string) => void;
-  wrapName?: boolean;
   grouped?: boolean;
   maxWidth?: string;
 }) {
@@ -26,15 +25,14 @@ export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, o
       onClick={() => projects ? projects.chat(rootId, nodeId ?? projects.node) : onRootClick?.(rootId)}
       style={{
         ...rootBadgeButtonStyle,
-        ...(grouped && { background: "transparent", paddingInline: 0 }),
-        minWidth: 0,
+        ...projectNameStyle,
+        ...(grouped && { background: "transparent", paddingInline: 0, flexShrink: 1 }),
         color: String(rootColor || "").trim() || "var(--text-primary)",
-        flexShrink: 1,
         maxWidth, display: "inline-flex", alignItems: "center", gap: 4,
         cursor: projects || onRootClick ? "pointer" : "default",
       }}
     >
-      <span style={wrapName ? { whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "left" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rootDisplayName || rootId}</span>
+      <span style={{ minWidth: 0 }}>{rootDisplayName || rootId}</span>
       {projects && <ModeIcon type="chat" size={14} color={String(rootColor || "").trim() || "var(--text-primary)"} style={{ flexShrink: 0 }} />}
     </button>
   );
