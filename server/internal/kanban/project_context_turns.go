@@ -4,17 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"mindfs/server/internal/agent/fold"
+	"mindfs/server/internal/agent/types"
 	projectref "mindfs/server/internal/controlsync/projectref"
 )
 
 // Project Router 2a 项目上下文的 turn 生命周期与授权版本绑定（G-WTQ）。
 //
-// 同一上下文持有同一把 turnGate 串行；跨上下文各持不同 gate 并行。每个 turn
+// 项目用户输入与内部事件各用一把 turnGate，同一类回合串行。每个 turn
 // 捕获开始时的项目决定版本与活动身份，工具调用必须同时匹配活动 turn 与当前
 // 版本，旧 turn / 旧版本回调拒绝；写动作走 WriteProjectDecision CAS。
 
@@ -75,6 +77,10 @@ type ProjectContextTurn struct {
 	gateHeld, canCreate bool
 	holder              *RouterService
 	laneKey             string
+	background          bool
+	userSequence        int64
+	deferredEvents      []string
+	metrics             *types.ProjectMetrics
 	lastActivity        time.Time
 	reply               replyActivity
 	quietReported       bool
@@ -157,7 +163,8 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if _, err := normalizeProjectContextKey(in.ContextKey); err != nil {
 		return ProjectContextRunResult{}, err
 	}
-	gate := rs.projectGate(ProjectContextLaneKey(in.Ref.ProjectID, in.ContextKey))
+	background := in.dialog != nil && in.dialog.Origin == ProjectDialogOriginEvent && in.ContextKey == ProjectMainContextKey
+	gate := rs.projectGate(projectRuntimeLane(in.Ref.ProjectID, in.ContextKey, background))
 	if err := gate.acquire(ctx, rs.closed); err != nil {
 		return ProjectContextRunResult{}, err
 	}
@@ -170,7 +177,7 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if skipped, err := rs.prepareLateProjectTaskEvent(ctx, c, &in); err != nil || skipped {
 		return ProjectContextRunResult{Context: c, SkippedTaskEvent: skipped}, err
 	}
-	turn, err := rs.beginProjectContextTurnInternal(ctx, c, in.TurnID, false)
+	turn, err := rs.beginProjectContextTurnInternal(ctx, c, in.TurnID, false, background)
 	if err != nil {
 		return ProjectContextRunResult{}, err
 	}
@@ -188,8 +195,12 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if promptHash == "" {
 		promptHash = projectRouterPromptHash()
 	}
-	key := c.SessionKey
-	if rec, recErr := rs.store.ProjectContextSession(ctx, c.ProjectID, c.ContextKey); recErr != nil {
+	key := turn.RuntimeSessionKey()
+	if background {
+		// The project inbox is shared. Its foreground cursor and native
+		// session belong exclusively to user turns.
+		defer rs.closeEventRuntime(rootID, key)
+	} else if rec, recErr := rs.store.ProjectContextSession(ctx, c.ProjectID, c.ContextKey); recErr != nil {
 		return ProjectContextRunResult{}, recErr
 	} else if rec != nil {
 		if rec.PromptHash != "" && rec.PromptHash != promptHash && rec.SessionKey != "" {
@@ -235,8 +246,10 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		return ProjectContextRunResult{}, rs.rejectDialogBeforeSend(ctx, c, in.dialog, dialogRejectedPreparation, err)
 	}
 	attachProjectCapabilities(&in, turn, config)
-	metered, calls := projectMeterTools(in.Tools)
 	started := time.Now()
+	turnCtx, metrics := types.WithProjectMetrics(turnCtx, started)
+	turn.metrics = metrics
+	metered, calls := projectMeterTools(turn.guardBackgroundWrites(in.Tools), metrics)
 	result, runErr := agent.RunRouterTurn(turnCtx, RouterAgentRequest{
 		RootID:                rootID,
 		TaskID:                taskID,
@@ -269,12 +282,19 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		// 未提交或已撤权的文本不能作为可交付答复返回。
 		result.FinalText = ""
 	}
-	if runErr == nil && opening {
+	if runErr == nil && opening && !background {
 		runErr = markProjectDialogBusinessOpened(persistCtx, rs.taskStore(), rootID, c.ProjectID, c.ContextKey)
 	}
 	status, errText := RouterSessionActive, ""
 	if runErr != nil {
 		status, errText = RouterSessionFailed, runErr.Error()
+	}
+	if runErr == nil && len(turn.deferredEvents) > 0 {
+		for _, id := range turn.deferredEvents {
+			if _, e := rs.taskStore().db.ExecContext(persistCtx, `UPDATE project_dialog_messages SET state='handed_off' WHERE id=? AND root_id=? AND project_id=? AND context_key=? AND owner_id=? AND origin=? AND state='deferred_by_input'`, id, c.RootID, c.ProjectID, c.ContextKey, c.OwnerID, ProjectDialogOriginEvent); e != nil {
+				log.Printf("[router] project event handoff failed: %v", e)
+			}
+		}
 	}
 	recordProjectUsage(persistCtx, rs.taskStore(), turn, config, result.Meta, status, started, calls.Load())
 	rec := rs.recordProjectContextSession(persistCtx, turn, c, config, promptHash, key, result, status, errText)
@@ -298,7 +318,7 @@ func (rs *RouterService) BeginProjectContextTurn(ctx context.Context, c ProjectC
 	if err := gate.acquire(ctx, rs.closed); err != nil {
 		return nil, err
 	}
-	turn, err := rs.beginProjectContextTurnInternal(ctx, c, turnID, true)
+	turn, err := rs.beginProjectContextTurnInternal(ctx, c, turnID, true, false)
 	if err != nil {
 		gate.release()
 		return nil, err
@@ -306,7 +326,7 @@ func (rs *RouterService) BeginProjectContextTurn(ctx context.Context, c ProjectC
 	return turn, nil
 }
 
-func (rs *RouterService) beginProjectContextTurnInternal(ctx context.Context, c ProjectContext, turnID string, gateHeld bool) (*ProjectContextTurn, error) {
+func (rs *RouterService) beginProjectContextTurnInternal(ctx context.Context, c ProjectContext, turnID string, gateHeld, background bool) (*ProjectContextTurn, error) {
 	if err := validateProjectRef(c.Ref); err != nil {
 		return nil, err
 	}
@@ -322,11 +342,11 @@ func (rs *RouterService) beginProjectContextTurnInternal(ctx context.Context, c 
 	if turnID == "" {
 		turnID = newID("pturn")
 	}
-	laneKey := ProjectContextLaneKey(c.ProjectID, c.ContextKey)
+	laneKey := projectRuntimeLane(c.ProjectID, c.ContextKey, background)
 	turn := &ProjectContextTurn{
 		ProjectID: c.ProjectID, ContextKey: c.ContextKey, OwnerID: c.OwnerID,
 		SessionKey: c.SessionKey, RootID: c.RootID, TaskID: c.TaskID, TurnID: turnID,
-		Ref: c.Ref, authVersion: version, gateHeld: gateHeld, holder: rs, laneKey: laneKey, lastActivity: time.Now(), done: ctx.Done(),
+		Ref: c.Ref, background: background, authVersion: version, gateHeld: gateHeld, holder: rs, laneKey: laneKey, lastActivity: time.Now(), done: ctx.Done(),
 	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
@@ -420,6 +440,9 @@ func (t *ProjectContextTurn) ValidateToolCall(ctx context.Context, toolName stri
 			} else if read {
 				return verifyProjectTurnBindingForReplay(ctx, store, t, true)
 			}
+		}
+		if _, write := types.ProjectToolClass(toolName); t.background && write && current > captured {
+			return t.deferEventWrite(ctx, store)
 		}
 		return fmt.Errorf("%w: tool %s captured version %d, current %d",
 			ErrProjectContextAuthVersionStale, toolName, captured, current)

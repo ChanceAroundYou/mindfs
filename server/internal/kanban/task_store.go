@@ -15,6 +15,7 @@ import (
 )
 
 type TaskStore struct {
+	dialogWrites sync.Map // project ID → gate for workspace input and event effects
 	// Historical protocol drills supply their own read-only task scope source.
 	scopeSource       projectTaskScopeSource
 	intakeSchemaMu    sync.Mutex

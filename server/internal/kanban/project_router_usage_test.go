@@ -145,7 +145,7 @@ func replayProjectUsage(t *testing.T, mode string) []projectUsageSample {
 		if current.Ref != msg.ID || current.Body != msg.Body || pendingBG.Ref != "continuity:"+user.ID || pendingBG.Source != user.Source || pendingBG.Timeline != user.Timeline || !strings.Contains(pendingBG.Body, question) || !strings.Contains(pendingBG.Body, "尚待答复") {
 			t.Fatalf("event %d lost current event or pending constraint: %+v", i, env.Backgrounds)
 		}
-		if env.BusinessOpening == "" || env.TechnicalRebuild == "" {
+		if env.BusinessOpening != "" || env.TechnicalRebuild == "" {
 			t.Fatalf("event %d: opening=%q rebuild=%q", i, env.BusinessOpening, env.TechnicalRebuild)
 		}
 		events = append(events, msg)

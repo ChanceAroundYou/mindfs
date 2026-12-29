@@ -356,9 +356,14 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 // projectDialogReadTools 只暴露不依赖 Task/会话存储的固定只读工具。
 // 项目主对话没有 Task 上下文，也不允许通过 read_session/read_resource 访问任务会话。
 func (e *routerToolEnv) projectDialogReadTools() []RouterToolSpec {
-	return []RouterToolSpec{
+	tools := []RouterToolSpec{
 		e.readFileTool(),
 		e.readLogTool(),
 		e.readGitDiffTool(),
 	}
+	// Project turns bypass the task registry that normally fills mutability.
+	for i := range tools {
+		tools[i].Mutability = RouterToolMutability(tools[i].Class)
+	}
+	return tools
 }

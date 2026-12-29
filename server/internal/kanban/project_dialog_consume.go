@@ -51,9 +51,15 @@ func (rs *RouterService) prepareProjectDialogTurn(ctx context.Context, turn *Pro
 	if in.dialogEventBody != "" {
 		promptMsg.Body = in.dialogEventBody
 	}
-	env, prompt, err := rs.service.ProjectDialogTurnPrompt(ctx, promptMsg)
+	env, prompt, userSequence, err := rs.service.projectDialogTurnPrompt(ctx, promptMsg)
 	if err != nil {
 		return false, err
+	}
+	turn.userSequence = userSequence
+	for _, bg := range env.Backgrounds {
+		if id, ok := strings.CutPrefix(bg.Ref, "deferred:"); ok {
+			turn.deferredEvents = append(turn.deferredEvents, id)
+		}
 	}
 	in.dialogPlan = planBefore
 	if msg.Origin == ProjectDialogOriginUser {

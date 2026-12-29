@@ -115,7 +115,7 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 	if err != nil {
 		return kanban.RouterAgentResult{}, err
 	}
-	configDir, workDir, err := s.projectContextDirs(turn.ProjectID, turn.ContextKey)
+	configDir, workDir, err := s.projectContextDirs(turn.ProjectID, turn.RuntimeContextKey())
 	if err != nil {
 		return kanban.RouterAgentResult{}, err
 	}
@@ -218,7 +218,7 @@ func (s *AppContext) sendProjectSDKTurn(ctx context.Context, req kanban.RouterAg
 
 func (s *AppContext) ensureProjectContextSession(ctx context.Context, rootID string,
 	turn *kanban.ProjectContextTurn, agentName, model string) (string, error) {
-	key := strings.TrimSpace(turn.SessionKey)
+	key := strings.TrimSpace(turn.RuntimeSessionKey())
 	if key == "" {
 		return "", errors.New("project context turn requires a session key")
 	}

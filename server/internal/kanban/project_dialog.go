@@ -242,6 +242,13 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 		return ProjectDialogMessage{}, false, fmt.Errorf("project dialog: marshal attachments: %w", err)
 	}
 
+	if origin == ProjectDialogOriginUser && contextKey == ProjectMainContextKey {
+		gate := store.dialogWriteGate(ref.ProjectID)
+		if err := gate.acquire(ctx, nil); err != nil {
+			return ProjectDialogMessage{}, false, err
+		}
+		defer gate.release()
+	}
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ProjectDialogMessage{}, false, err

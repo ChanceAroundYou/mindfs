@@ -237,7 +237,7 @@ func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectC
 	}
 	for _, tool := range req.Tools {
 		if tool.Name == types.ProjectArchiveReader {
-			if turn.ProjectArchive() == nil || tool.Action != "read_turn_archive" || in.Key != turn.SessionKey || in.RootID != turn.Ref.RootID {
+			if turn.ProjectArchive() == nil || tool.Action != "read_turn_archive" || in.Key != turn.RuntimeSessionKey() || in.RootID != turn.Ref.RootID {
 				return errors.New("archive outside bound project turn")
 			}
 			in.ToolPolicy.ProjectArchive = turn.ProjectArchive()
@@ -255,7 +255,7 @@ func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectC
 	if err != nil {
 		return err
 	}
-	if err := s.checkProjectDirs(turn.ProjectID, turn.ContextKey, root.RootPath, in.ConfigDir, in.RuntimeRootPath); err != nil {
+	if err := s.checkProjectDirs(turn.ProjectID, turn.RuntimeContextKey(), root.RootPath, in.ConfigDir, in.RuntimeRootPath); err != nil {
 		return err
 	}
 	if in.Agent == "codex" {

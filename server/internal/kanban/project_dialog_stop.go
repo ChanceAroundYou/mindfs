@@ -11,6 +11,10 @@ const projectDialogUserStop = "user_stopped"
 
 // Only look up an existing lane. A read or stop must not start a router.
 func (s *Service) workspaceTurn(c ProjectContext) *ProjectContextTurn {
+	return s.workspaceLane(c, false)
+}
+
+func (s *Service) workspaceLane(c ProjectContext, background bool) *ProjectContextTurn {
 	s.mu.Lock()
 	rs := s.routers[c.RootID]
 	s.mu.Unlock()
@@ -18,7 +22,7 @@ func (s *Service) workspaceTurn(c ProjectContext) *ProjectContextTurn {
 		return nil
 	}
 	rs.mu.Lock()
-	t := rs.projectTurns[ProjectContextLaneKey(c.ProjectID, c.ContextKey)]
+	t := rs.projectTurns[projectRuntimeLane(c.ProjectID, c.ContextKey, background)]
 	rs.mu.Unlock()
 	if t == nil || t.Ref != c.Ref || t.OwnerID != c.OwnerID || t.SessionKey != c.SessionKey || t.TaskID != "" {
 		return nil

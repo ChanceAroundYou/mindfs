@@ -286,21 +286,6 @@ func TestLCProjectCodexReadDialog(t *testing.T) {
 
 func TestProjectCodexQuery(t *testing.T) { checkCodexDialog(t, true, true) }
 
-func seedObservedTask(t *testing.T, svc *kanban.Service, root string) {
-	t.Helper()
-	store, err := svc.TaskStoreForRoot(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const id = "task_d83d19ce2859f201"
-	if _, err = store.CreateTask(t.Context(), kanban.Task{ID: id, RootID: root, TaskNumber: 295, Name: "archived-evidence", Status: kanban.StatusSuccess}, kanban.TaskEvent{ID: "created", TaskID: id, Type: "created", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = store.SetTaskArchived(t.Context(), id, true); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestProjectCodexImage(t *testing.T) { checkCodexDialogMode(t, true, false, true) }
 func checkCodexDialog(t *testing.T, intake, query bool) {
 	checkCodexDialogMode(t, intake, query, false)
@@ -476,6 +461,9 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 	}
 	if result.Result.FinalText != "received" || requests.Load() != 2 || result.Session.Agent != "codex" {
 		t.Fatalf("result=%+v requests=%d", result, requests.Load())
+	}
+	if !intake {
+		checkProjectEventTransport(t, svc, result.Context, &requests)
 	}
 }
 

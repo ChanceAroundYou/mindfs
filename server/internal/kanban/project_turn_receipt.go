@@ -10,6 +10,9 @@ import (
 func (rs *RouterService) recordProjectContextSession(ctx context.Context, turn *ProjectContextTurn,
 	c ProjectContext, config RouterConfig, promptHash, key string,
 	result RouterAgentResult, status, errText string) *RouterSessionRecord {
+	if turn.background {
+		return nil
+	}
 	sessionKey := strings.TrimSpace(result.SessionKey)
 	if sessionKey == "" {
 		sessionKey = strings.TrimSpace(key)

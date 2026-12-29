@@ -82,6 +82,16 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 		}
 	}
 	reconcile()
+	// One inbox subscription, one foreground turn, at most one concurrent
+	// event. Never abandon a live model callback on supervisor replacement.
+	life, cancel := context.WithCancel(ctx)
+	var background chan error
+	defer func() {
+		cancel()
+		if background != nil {
+			<-background
+		}
+	}()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -98,7 +108,7 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 		if !ok || current != binding {
 			return ErrProjectInboxTargetMismatch
 		}
-		msg, err := nextProjectDialogMessage(ctx, store, binding)
+		msg, err := scanNextProjectDialog(ctx, store, binding, background != nil)
 		if errors.Is(err, sql.ErrNoRows) {
 			select {
 			case <-ctx.Done():
@@ -106,6 +116,12 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 			case <-rs.closed:
 				return ErrRouterUnavailable
 			case <-wake:
+				continue
+			case eventErr := <-background:
+				background = nil
+				if eventErr != nil {
+					return eventErr
+				}
 				continue
 			case <-retry:
 				reconcile()
@@ -115,33 +131,59 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 		if err != nil {
 			return fmt.Errorf("project dialog: scan inbox: %w", err)
 		}
-		out, runErr := rs.runBoundDialogTurn(ctx, binding, msg, 0)
-		if runErr != nil {
-			if errors.Is(runErr, errDialogEmptyReply) {
-				log.Printf("[router] project dialog root=%s project=%s message=%s code=empty_reply", binding.RootID, binding.ProjectID, msg.ID)
-				continue
-			}
-			if !errors.Is(runErr, ErrProjectDialogAlreadyConsumed) && !stoppedDialogInput(ctx, store, msg) {
-				return fmt.Errorf("project dialog: dispatch %s: %w", msg.ID, runErr)
-			}
+		if msg.Origin == ProjectDialogOriginEvent {
+			finished := make(chan error, 1)
+			background = finished
+			go func() { finished <- rs.dispatchProjectDialog(life, store, binding, msg) }()
 			continue
 		}
-		if out.SkippedTaskEvent {
-			continue
-		}
-		if _, isEvent := projectTaskEventRequestID(msg); isEvent {
-			if err := confirmProjectTaskEventProcessed(ctx, store, binding, msg, out); err != nil {
-				return fmt.Errorf("project dialog: confirm task event %s: %w", msg.ID, err)
+		if err := rs.dispatchProjectDialog(ctx, store, binding, msg); err != nil {
+			// A failed user request must not cancel a consumed event. Only
+			// continue if scanning again cannot send this request twice.
+			if background != nil && ctx.Err() == nil && !errors.Is(err, ErrProjectInboxTargetMismatch) {
+				receipt, readErr := store.ProjectInbox().GetReceipt(ctx, projectDialogInboxRequestID(msg.ID))
+				if readErr == nil && (receipt.State == ProjectInboxConsumed || receipt.State == ProjectInboxRevoked || receipt.State == ProjectInboxProcessed) {
+					log.Printf("[router] user turn failed during event root=%s project=%s message=%s state=%s", binding.RootID, binding.ProjectID, msg.ID, receipt.State)
+					continue
+				}
 			}
-		} else if _, isReview := projectSessionReviewEventRequestID(msg); isReview {
-			if err := confirmProjectSessionReviewProcessed(ctx, store, binding, msg, out); err != nil {
-				return fmt.Errorf("project dialog: confirm review event %s: %w", msg.ID, err)
-			}
+			return err
 		}
 	}
 }
 
+func (rs *RouterService) dispatchProjectDialog(ctx context.Context, store *TaskStore, binding ProjectContext, msg ProjectDialogMessage) error {
+	out, runErr := rs.runBoundDialogTurn(ctx, binding, msg, 0)
+	if runErr != nil {
+		if errors.Is(runErr, errDialogEmptyReply) {
+			log.Printf("[router] project dialog root=%s project=%s message=%s code=empty_reply", binding.RootID, binding.ProjectID, msg.ID)
+			return nil
+		}
+		if !errors.Is(runErr, ErrProjectDialogAlreadyConsumed) && !stoppedDialogInput(ctx, store, msg) {
+			return fmt.Errorf("project dialog: dispatch %s: %w", msg.ID, runErr)
+		}
+		return nil
+	}
+	if out.SkippedTaskEvent {
+		return nil
+	}
+	if _, isEvent := projectTaskEventRequestID(msg); isEvent {
+		if err := confirmProjectTaskEventProcessed(ctx, store, binding, msg, out); err != nil {
+			return fmt.Errorf("project dialog: confirm task event %s: %w", msg.ID, err)
+		}
+	} else if _, isReview := projectSessionReviewEventRequestID(msg); isReview {
+		if err := confirmProjectSessionReviewProcessed(ctx, store, binding, msg, out); err != nil {
+			return fmt.Errorf("project dialog: confirm review event %s: %w", msg.ID, err)
+		}
+	}
+	return nil
+}
+
 func nextProjectDialogMessage(ctx context.Context, store *TaskStore, b ProjectContext) (ProjectDialogMessage, error) {
+	return scanNextProjectDialog(ctx, store, b, false)
+}
+
+func scanNextProjectDialog(ctx context.Context, store *TaskStore, b ProjectContext, usersOnly bool) (ProjectDialogMessage, error) {
 	// 从收件索引筛出未消费的请求，避免每次空闲检查遍历整个对话。用户原文始终
 	// 优先；任务事件与审阅回信只认与内部收据载荷、原请求号和消息正文都对得上的显式来源。
 	return scanProjectDialogMessage(store.db.QueryRowContext(ctx, projectDialogSelect+`
@@ -166,6 +208,7 @@ func nextProjectDialogMessage(ctx context.Context, store *TaskStore, b ProjectCo
         AND substr(i.payload_json,1,?)=?
       )
     )
+  AND (?=0 OR m.origin=?)
   ORDER BY CASE WHEN m.origin=? THEN 0 ELSE 1 END, m.seq LIMIT 1
  )`, b.RootID, b.ProjectID, b.SessionKey, b.Revision,
 		b.RootID, b.ProjectID, b.ContextKey, b.OwnerID,
@@ -177,7 +220,7 @@ func nextProjectDialogMessage(ctx context.Context, store *TaskStore, b ProjectCo
 		len(projectSessionReviewEventClientPrefix), projectSessionReviewEventClientPrefix,
 		projectSessionReviewEventClientPrefix,
 		len(projectSessionReviewEventPayloadPrefix), projectSessionReviewEventPayloadPrefix,
-		ProjectDialogOriginUser))
+		usersOnly, ProjectDialogOriginUser, ProjectDialogOriginUser))
 }
 
 // 进入串行区后再读当前绑定。排队中的旧回合无权用旧快照覆盖新绑定。

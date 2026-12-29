@@ -154,13 +154,21 @@ func (s *Service) projectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 	if err != nil {
 		return RouterPromptEnvelope{}, "", 0, err
 	}
-	opts := ProjectDialogPromptOptions{FirstTurn: !opened, IncludeOpening: !opened, Reopened: reopened, IncludeTechInfo: !opened || reopened}
+	opts := ProjectDialogPromptOptions{FirstTurn: !opened, IncludeOpening: !opened && msg.Origin != ProjectDialogOriginEvent, Reopened: reopened, IncludeTechInfo: !opened || reopened || msg.Origin == ProjectDialogOriginEvent}
 	env := BuildProjectDialogPromptEnvelope(msg, context, prior, opts)
-	continuity, watermark, err := projectDialogContinuity(ctx, store.db, msg, context)
+	// A resumed Claude thread already holds the successful dialogue. Supply
+	// unresolved inputs only; cold starts and isolated event turns need the handoff.
+	resumed := msg.Origin == ProjectDialogOriginUser && opened && !reopened && rec != nil && rec.Agent == "claude" && s.ProjectRouterConfig(context.Ref).Normalized().Agent == "claude"
+	continuity, watermark, err := projectDialogContinuity(ctx, store.db, msg, context, resumed)
 	if err != nil {
 		return RouterPromptEnvelope{}, "", 0, err
 	}
 	env.Backgrounds = append(env.Backgrounds, continuity...)
+	handoff, err := projectDeferredEvents(ctx, store, context, msg)
+	if err != nil {
+		return RouterPromptEnvelope{}, "", 0, err
+	}
+	env.Backgrounds = append(env.Backgrounds, handoff...)
 	env.CurrentScene += projectInstructionSelectionHint(ctx, store, msg)
 	plan, err := store.ProjectPlan(ctx, context)
 	if err != nil {
@@ -180,7 +188,7 @@ func (s *Service) projectDialogTurnPrompt(ctx context.Context, msg ProjectDialog
 }
 
 // RunProjectDialogTurn 通过 2a 的项目上下文授权回合执行一条项目主对话消息。
-// 项目主对话不创建空 Task；回合在项目主对话上下文内串行，跨上下文并行。
+// 项目主对话不创建空 Task；同一项目的用户回合和事件回合各自串行。
 func (s *Service) RunProjectDialogTurn(ctx context.Context, msg ProjectDialogMessage, timeout time.Duration) (ProjectContextRunResult, error) {
 	if s == nil {
 		return ProjectContextRunResult{}, errors.New("kanban service not initialized")

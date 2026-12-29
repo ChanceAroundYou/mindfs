@@ -7,31 +7,41 @@ import (
 	"log"
 	"sync/atomic"
 	"time"
+
+	"mindfs/server/internal/agent/types"
 )
 
 type projectTurnUsage struct {
-	Turn     string          `json:"turn_id"`
-	Request  RouterSelection `json:"request"`
-	Elapsed  int64           `json:"elapsed_ms"`
-	Calls    int64           `json:"tool_calls"`
-	Status   string          `json:"status"`
-	Input    *int            `json:"input_tokens"`
-	Output   *int            `json:"output_tokens"`
-	Cached   *int            `json:"cache_read_tokens"`
-	Written  *int            `json:"cache_write_tokens"`
-	Finished time.Time       `json:"finished_at"`
+	Turn         string          `json:"turn_id"`
+	Request      RouterSelection `json:"request"`
+	Elapsed      int64           `json:"elapsed_ms"`
+	Calls        int64           `json:"tool_calls"`
+	Status       string          `json:"status"`
+	Input        *int            `json:"input_tokens"`
+	Output       *int            `json:"output_tokens"`
+	Cached       *int            `json:"cache_read_tokens"`
+	Written      *int            `json:"cache_write_tokens"`
+	Finished     time.Time       `json:"finished_at"`
+	Background   bool            `json:"background,omitempty"`
+	Requests     *int64          `json:"provider_requests,omitempty"`
+	FirstEventMS *int64          `json:"first_provider_event_ms,omitempty"`
+	ToolMS       *int64          `json:"tool_time_ms,omitempty"`
 }
 
 // Each invocation counts separately, including a failed attempt of the same turn.
 // Keep only metadata, never prompts, response text, paths or tool arguments.
-func projectMeterTools(tools []RouterToolSpec) ([]RouterToolSpec, *atomic.Int64) {
+func projectMeterTools(tools []RouterToolSpec, metrics *types.ProjectMetrics) ([]RouterToolSpec, *atomic.Int64) {
 	calls := new(atomic.Int64)
 	out := append([]RouterToolSpec(nil), tools...)
 	for i, s := range out {
 		if s.Handler == nil {
 			continue
 		}
-		out[i].Handler = func(ctx context.Context, b json.RawMessage) (string, error) { calls.Add(1); return s.Handler(ctx, b) }
+		out[i].Handler = func(ctx context.Context, b json.RawMessage) (string, error) {
+			calls.Add(1)
+			defer metrics.RecordTool(time.Now())
+			return s.Handler(ctx, b)
+		}
 	}
 	return out, calls
 }
@@ -43,6 +53,18 @@ func projectUsageSchema(ctx context.Context, store *TaskStore) error {
 }
 func recordProjectUsage(ctx context.Context, store *TaskStore, t *ProjectContextTurn, cfg RouterConfig, meta RouterTurnMeta, status string, start time.Time, calls int64) {
 	row := projectTurnUsage{Turn: t.TurnID, Request: RouterSelection{Agent: cfg.Agent, Model: cfg.Model, Effort: cfg.Effort}, Status: status, Elapsed: time.Since(start).Milliseconds(), Calls: calls, Finished: time.Now().UTC()}
+	row.Background = t.background
+	if m := t.metrics; m != nil {
+		spent := m.ToolTotal().Milliseconds()
+		row.ToolMS = &spent
+		if n := m.Requests(); n > 0 {
+			row.Requests = &n
+		}
+		if d := m.FirstEvent(); d > 0 {
+			ms := d.Milliseconds()
+			row.FirstEventMS = &ms
+		}
+	}
 	if meta.UsageReported || meta.PromptTokens > 0 || meta.CompletionTokens > 0 {
 		row.Input, row.Output, row.Cached, row.Written = &meta.PromptTokens, &meta.CompletionTokens, meta.CacheReadTokens, meta.CacheWriteTokens
 	}

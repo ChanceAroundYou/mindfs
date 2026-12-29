@@ -9,9 +9,9 @@ import (
 )
 
 // projectDialogContinuity reconstructs a small, sourced handoff from the reply
-// ledger and inbox receipts. A background event sees only receipted workspace turns, including pending
+// ledger and inbox receipts. A background event sees only receipted user turns, including pending
 // inputs; its older sequence must not hide newer conversations.
-func projectDialogContinuity(ctx context.Context, db *sql.DB, msg ProjectDialogMessage, binding ProjectContext) ([]RouterPromptBackground, int64, error) {
+func projectDialogContinuity(ctx context.Context, db *sql.DB, msg ProjectDialogMessage, binding ProjectContext, resumed bool) ([]RouterPromptBackground, int64, error) {
 	if err := routerReplyLedgerForDB(db).ensureSchema(ctx); err != nil {
 		return nil, 0, err
 	}
@@ -34,10 +34,9 @@ LEFT JOIN router_reply_ledger r ON r.root_id=p.root_id AND r.scope_key=? AND r.r
 WHERE p.root_id=? AND p.project_id=? AND p.context_key=? AND p.owner_id=?
  AND p.origin=? AND p.seq<? AND i.root_id=p.root_id AND i.project_id=p.project_id
  AND i.task_id='' AND i.session_key=? AND i.binding_version=? AND i.body=p.body
- AND ((i.state='processed' AND r.reply_id IS NOT NULL AND r.kind='say') OR (i.state IN ('received','consumed') AND q.state='pending'))
- AND (?=0 OR (p.source='workspace' AND p.timeline='project-main') OR (q.state='pending' AND i.state IN ('received','consumed')))
+ AND ((?=0 AND i.state='processed' AND r.reply_id IS NOT NULL AND r.kind='say') OR (i.state IN ('received','consumed') AND q.state='pending'))
 ORDER BY p.seq DESC LIMIT 4`, projectDialogScopeKey(msg.ProjectID, contextKey), projectDialogScopeKey(msg.ProjectID, contextKey),
-		msg.RootID, msg.ProjectID, contextKey, binding.OwnerID, ProjectDialogOriginUser, before, binding.SessionKey, binding.Revision, event)
+		msg.RootID, msg.ProjectID, contextKey, binding.OwnerID, ProjectDialogOriginUser, before, binding.SessionKey, binding.Revision, resumed)
 	if err != nil {
 		return nil, 0, fmt.Errorf("project dialog continuity: %w", err)
 	}
@@ -59,7 +58,7 @@ ORDER BY p.seq DESC LIMIT 4`, projectDialogScopeKey(msg.ProjectID, contextKey), 
 			text += "\n实际答复：" + projectDialogContinuityExcerpt(answer)
 		}
 		out = append(out, RouterPromptBackground{Source: source, Origin: ProjectDialogOriginSourceBackground, Timeline: timeline, Ref: "continuity:" + id, Order: seq, Body: text})
-		if (!event || (source == "workspace" && timeline == "project-main")) && seq > watermark {
+		if seq > watermark {
 			watermark = seq
 		}
 	}

@@ -214,6 +214,7 @@ func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, befor
 		return page, err
 	}
 	active, phase := s.workspaceReplyPhase(c)
+	background := s.workspaceLane(c, true) != nil
 	err = inbox.runTx(ctx, func(tx *sql.Tx) error {
 		page = WorkspacePage{Messages: []WorkspaceExchange{}}
 		stopID, err := workspaceStopTarget(ctx, tx, c, active)
@@ -232,6 +233,9 @@ func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, befor
 		}
 		if !page.InternalTurn && stopID != "" && active == projectDialogInboxRequestID(stopID) {
 			page.ReplyPending = true
+		}
+		if background && !page.ReplyPending && active == "" {
+			page.InternalTurn = true
 		}
 		rows, err := tx.QueryContext(ctx, projectDialogSelect+` WHERE root_id=? AND project_id=? AND context_key=?
  AND `+workspaceChatInput+` AND (?=0 OR seq<?) ORDER BY seq DESC`,
