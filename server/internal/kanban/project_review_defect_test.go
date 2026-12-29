@@ -166,6 +166,19 @@ func TestProjectReviewDefectRealReviewAndFence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	prior, err := store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, NodeID: "worker", RunflowNodeID: row.ID, Type: projectCorrectionFactEvent, Payload: map[string]any{"project_repair_fact": "failure:old", "source_kind": "failure", "project_repair_anchor": projectRepairLineAnchor("a.txt", "result = 0"), "category": "defect"}, CreatedAt: time.Now().Add(-time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projectReviewDefectAvailable(ctx, svc, store, task, run, src) {
+		t.Fatal("review source exposed after same failure fact")
+	}
+	if err = preflightProjectRepairFact(verified, store, run, row, &src); !errors.Is(err, errProjectRepairNoNewFact) {
+		t.Fatalf("failure to review duplicate: %v", err)
+	}
+	if _, err = store.db.ExecContext(ctx, `DELETE FROM runflow_events WHERE run_id=? AND seq=?`, run.ID, prior.Seq); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = store.db.ExecContext(ctx, `UPDATE tasks SET name=? WHERE id=?`, "changed requirement", task.ID); err != nil {
 		t.Fatal(err)
 	}

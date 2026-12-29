@@ -235,6 +235,14 @@ func projectReviewDefectAvailable(ctx context.Context, svc *Service, store *Task
 	if err != nil {
 		return false
 	}
+	anchor, err := projectReviewDefectLineAnchorTx(ctx, tx, run.TaskID, run.ID, src.ID)
+	if err != nil {
+		return false
+	}
+	consumedAnchor, err := projectRepairAnchorConsumedTx(ctx, tx, run.TaskID, "review_defect", anchor)
+	if err != nil || consumedAnchor {
+		return false
+	}
 	var latest, effectAt string
 	var consumed bool
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.created_at),''),COALESCE(MAX(CASE WHEN e.type=? AND json_extract(e.payload_json,'$.project_repair_fact')=? THEN 1 ELSE 0 END),0) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND ((e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')<>'stage' AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL) OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume')) OR e.type=?)`, projectCorrectionFactEvent, "review_defect:"+projectPayloadHash(content), run.TaskID, projectCorrectionFactEvent, WorkflowEventNodeRetried, correctionQueued).Scan(&latest, &consumed)

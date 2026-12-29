@@ -37,6 +37,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 	src, _ := ctx.Value(projectRepairSourceKey{}).(projectRepairSource)
 	src.Kind, src.ID = strings.TrimSpace(src.Kind), strings.TrimSpace(src.ID)
 	fact := "legacy"
+	anchor := ""
 	if src.Kind != "" || src.ID != "" || src.Seq != 0 {
 		var content, at string
 		switch src.Kind {
@@ -44,6 +45,9 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			content, at, err = projectReviewMissingSourceTx(ctx, tx, run, src)
 		case "review_defect":
 			content, at, err = projectReviewDefectSourceTx(ctx, tx, run, src, &row)
+			if err == nil {
+				anchor, err = projectReviewDefectLineAnchorTx(ctx, tx, run.TaskID, run.ID, src.ID)
+			}
 		case "user_message":
 			if src.ID == "" || src.Seq != 0 {
 				return ErrProjectActionSubmitInvalid
@@ -104,6 +108,9 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 					if !ok {
 						return fmt.Errorf("%w: structured counterexample required", ErrProjectActionSubmitInvalid)
 					}
+					path, _ := counterexample["path"].(string)
+					actual, _ := counterexample["actual"].(string)
+					anchor = projectRepairLineAnchor(path, actual)
 					factParts := map[string]string{}
 					for _, key := range []string{"command", "input", "actual"} {
 						v, ok := counterexample[key].(string)
@@ -191,6 +198,15 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 		if consumed > 0 {
 			return projectRepairDuplicateTx(ctx, tx, run.TaskID)
 		}
+		if anchor != "" {
+			consumedAnchor, err := projectRepairAnchorConsumedTx(ctx, tx, run.TaskID, src.Kind, anchor)
+			if err != nil {
+				return err
+			}
+			if consumedAnchor {
+				return projectRepairDuplicateTx(ctx, tx, run.TaskID)
+			}
+		}
 	} else {
 		// A renamed node or a fresh Run is not evidence. Without a source,
 		// permit only one unstructured dispatch across the task.
@@ -223,6 +239,9 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 		}
 	}
 	receipt := map[string]any{"project_repair_fact": fact, "source_kind": src.Kind, "source_id": src.ID, "source_seq": src.Seq, "category": category, "operation": operation, "execution_gen": row.ExecutionGen + 1}
+	if anchor != "" {
+		receipt["project_repair_anchor"] = anchor
+	}
 	if e, ok := ctx.Value(projectEffectKey{}).(projectEffect); ok {
 		receipt["action_id"] = e.action
 	}
