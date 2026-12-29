@@ -7,10 +7,6 @@
 import {  currentUser  } from "../services/net/authGate";
 import {  getRootNodeId  } from "../services/net/rootNode";
 import {  scopeKey, dirSelKey  } from "../shared/scope";
-import { WORKSPACE_FILTERS, type WorkspaceBoardFilter } from "../shared/workspaceBoardTypes";
-export { WORKSPACE_FILTERS } from "../shared/workspaceBoardTypes";
-export type { WorkspaceBoardFilter } from "../shared/workspaceBoardTypes";
-
 export const PLUGIN_QUERY_STORAGE_PREFIX = "vp-progress:";
 
 export const TREE_SORT_STORAGE_KEY = "mindfs-tree-sort-mode";
@@ -212,47 +208,6 @@ export type TaskCreateWorktreePreference = {
 // 冷启动「有会话 id 进那个对话，否则落工作台」，用户在会话内的切换照常生效，
 // 只是不跨刷新继承。原先的键常量与两个 loader（旧键 + 迁移）已无调用方，一并删掉 ——
 // 留着会让「兜底值是 workspace」的旧读法看起来仍然成立，掩盖真正的启动行为。
-
-// 跨项目工作台：筛选档 + 折叠的项目组（键是 scopeKey(nodeId, rootId) 列表）。
-// 项目数一多就该靠「收窄」而不是「加层级」来扫读，所以这两项都要跨会话记住。
-export const WORKSPACE_FILTER_STORAGE_KEY = "mindfs-workspace-filter";
-export const WORKSPACE_COLLAPSED_STORAGE_KEY = "mindfs-workspace-collapsed";
-
-export function loadWorkspaceFilter(): WorkspaceBoardFilter {
-  if (typeof window === "undefined") return "all";
-  try {
-    const saved = window.localStorage.getItem(WORKSPACE_FILTER_STORAGE_KEY);
-    return WORKSPACE_FILTERS.includes(saved as WorkspaceBoardFilter) ? (saved as WorkspaceBoardFilter) : "all";
-  } catch {
-    return "all";
-  }
-}
-
-export function saveWorkspaceFilter(filter: WorkspaceBoardFilter): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(WORKSPACE_FILTER_STORAGE_KEY, filter);
-  } catch {}
-}
-
-export function loadWorkspaceCollapsed(): Set<string> {
-  if (typeof window === "undefined") return new Set<string>();
-  try {
-    const raw = window.localStorage.getItem(WORKSPACE_COLLAPSED_STORAGE_KEY);
-    if (!raw) return new Set<string>();
-    const parsed = JSON.parse(raw);
-    return new Set(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : []);
-  } catch {
-    return new Set<string>();
-  }
-}
-
-export function saveWorkspaceCollapsed(keys: Set<string>): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(WORKSPACE_COLLAPSED_STORAGE_KEY, JSON.stringify(Array.from(keys)));
-  } catch {}
-}
 
 export function loadMobileEnterKeySends(): boolean {
   if (typeof window === "undefined") {

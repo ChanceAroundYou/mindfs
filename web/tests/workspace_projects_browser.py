@@ -16,15 +16,27 @@ def run(page, width, output):
     sessions = page.get_by_test_id("workspace-session-summary")
     assert sessions.count() == 2
     assert sessions.nth(0).locator('svg').count() == 1
-    for theme in ("light", "dark"):
+    assert not page.get_by_role("heading", name="对话 1").count()
+    assert not page.locator("h3").count()
+    assert page.get_by_role("heading", name="待处理 3").count() == 1
+    for old in ("全部", "进行中", "待处理"):
+        assert not page.get_by_role("button", name=old, exact=True).count()
+    for theme in ("light", "meadow", "moss", "dark"):
         page.evaluate("theme => document.documentElement.dataset.theme=theme", theme)
-        assert sessions.evaluate_all("cards=>cards.every(c=>c.scrollWidth<=c.clientWidth+1 && getComputedStyle(c).borderTopWidth==='0px' && c.clientWidth<=c.parentElement.clientWidth)")
+        assert sessions.evaluate_all("cards=>cards.every(c=>c.scrollWidth<=c.clientWidth+1 && getComputedStyle(c).borderTopWidth==='1px' && c.clientWidth<=c.parentElement.clientWidth)")
+        backgrounds = page.locator('article, [data-testid=workspace-session-summary], [data-testid=workspace-recent-session]').evaluate_all(
+            "els => [...new Set(els.map(el=>getComputedStyle(el).backgroundColor))]")
+        assert len(backgrounds)==1 and backgrounds[0].startswith('rgb('), (theme, backgrounds)
+        if theme == "light":
+            assert backgrounds == ["rgb(255, 255, 255)"]
+            notice_color = page.get_by_test_id("task-card-attention").first.evaluate("e => getComputedStyle(e).color")
+            assert notice_color == "rgb(245, 158, 11)", notice_color
     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--menu-bg').trim()") == "#0f172a"
     if output:
         page.screenshot(path=output/f"workspace-dark-{width}.png")
     cards = page.locator("article")
     assert len(set(cards.evaluate_all("els=>els.map(e=>e.offsetHeight)"))) == 1
-    assert not cards.locator("[data-status], [data-testid=task-card-attention], [data-testid=task-card-result]").count()
+    assert not cards.locator("[data-status], [data-testid=task-card-result]").count()
     assert set(cards.locator("[data-worktree]").evaluate_all("els=>els.map(e=>e.dataset.worktree)")) == {"enabled","none","finished"}
     assert "worktree" not in cards.first.inner_text()
     colors = cards.evaluate_all("""els=>els.map(card=>getComputedStyle(card.querySelector('[data-task-project]')).color)""")
@@ -42,6 +54,8 @@ def run(page, width, output):
         assert len(set(recent.evaluate_all("els=>els.map(e=>e.offsetLeft)"))) == 3
         assert len(set(page.get_by_test_id("workspace-task-grid").last.locator("article").evaluate_all("els=>els.map(e=>e.offsetLeft)"))) >= 3
     notice.click()
+    message = page.locator("body").get_attribute("data-notice")
+    assert "测试告警" in message and "测试错误" in message, message
     assert not page.locator("body").get_attribute("data-target")
     page.evaluate("document.documentElement.dataset.theme='light'")
     if mobile:
@@ -67,19 +81,44 @@ def run(page, width, output):
       const group = b.parentElement, chat = b.previousElementSibling;
       const bg = e => getComputedStyle(e).backgroundColor;
       const transparent = "rgba(0, 0, 0, 0)";
-      return bg(group) !== transparent && bg(chat) === transparent && bg(b) === transparent
+      return bg(group) === transparent && bg(chat) === transparent && bg(b) === transparent
         && Math.abs(group.getBoundingClientRect().right - b.getBoundingClientRect().right) < 1
-        && group.offsetHeight === 20 && chat.offsetHeight === b.offsetHeight
+        && b.querySelector("svg").getBoundingClientRect().width >= 18
+        && Math.abs(group.getBoundingClientRect().left - group.nextElementSibling.getBoundingClientRect().left)<1
+        && group.offsetHeight === 20 && chat.offsetHeight === 20 && b.offsetHeight >= 24
         && chat.offsetLeft + chat.offsetWidth === b.offsetLeft;
     }""")
+    assert [row.locator("..").locator("span[aria-hidden=true]").last.inner_text() for row in rows.all()] == [
+        "2 个任务 · 0 个会话", "2 个任务 · 1 个会话", "1 个任务 · 1 个会话"]
+    def chosen():
+        return [i for i,row in enumerate(rows.all()) if row.get_attribute("aria-pressed") == "true"]
+    rows.nth(1).dblclick()
+    assert chosen() == [1] and cards.count() == 2
+    rows.nth(2).click(delay=600)
+    assert chosen() == [2] and cards.count() == 1
+    rows.nth(1).press("Space")
+    assert chosen() == [1, 2]
+    rows.first.press("Shift+Enter")
+    assert chosen() == [0]
+    page.get_by_role("button", name="全选", exact=True).click()
+    assert chosen() == [0, 1, 2]
+    point=rows.nth(1).bounding_box()
+    x=point["x"]+7
+    y=point["y"]+4
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, y+16)
+    page.wait_for_timeout(560)
+    page.mouse.up()
+    assert chosen() == [0, 1, 2]
     board.click()
     assert json.loads(page.locator("body").get_attribute("data-target")) == ["AIS", "hasee-wsl"]
-    assert all(row.is_checked() for row in rows.all())
+    assert chosen() == [0, 1, 2]
     page.get_by_role("button", name="反选", exact=True).click()
-    assert not any(row.is_checked() for row in rows.all())
+    assert not chosen()
     assert cards.count() == 0
     page.get_by_role("button", name="全选", exact=True).click()
-    assert all(row.is_checked() for row in rows.all())
+    assert chosen() == [0, 1, 2]
     page.get_by_role("button", name="清空", exact=True).click()
     rows.nth(1).click()
     if mobile:
@@ -102,6 +141,19 @@ def run(page, width, output):
     rows.nth(1).click()
     page.wait_for_function("document.querySelectorAll('article').length===1")
     assert "物理渲染基准" in page.locator("article").inner_text()
+    if width == 390:
+        row = rows.nth(1).bounding_box()
+        x, y = row["x"] + 7, row["y"] + 9
+        page.touchscreen.tap(x,y)
+        page.touchscreen.tap(x,y)
+        assert chosen() == [1], chosen()
+        row = rows.nth(2).bounding_box()
+        touch = page.context.new_cdp_session(page)
+        touch.send("Input.dispatchTouchEvent", {"type":"touchStart","touchPoints":[{"x":row["x"]+8,"y":row["y"]+6}]})
+        page.wait_for_timeout(600)
+        touch.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
+        assert chosen() == [2], chosen()
+        touch.detach()
     print(width, "passed")
 
 
@@ -112,7 +164,24 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         for width in (1920, 1360, 390, 320):
-            tab = browser.new_page(viewport={"width": width, "height": 810}, locale="zh-CN")
+            tab = browser.new_page(viewport={"width": width, "height": 810}, locale="zh-CN", has_touch=width==390)
             run(tab, width, Path(sys.argv[1]) if len(sys.argv)>1 else None)
             tab.close()
+        board = browser.new_page(locale="zh-CN",viewport={"width":320,"height":640})
+        board.set_content('<div id="root"></div>')
+        board.evaluate("location.hash='board'")
+        board.add_style_tag(path=bundle.with_suffix(".css"))
+        board.add_script_tag(path=bundle)
+        card = board.locator("article")
+        assert card.get_by_test_id("task-card-attention").count()==1
+        assert "测试告警" not in card.inner_text() and "测试错误" not in card.inner_text()
+        for theme, surface in [("light","rgb(255, 255, 255)"), ("dark","rgb(15, 23, 42)")]:
+            board.evaluate("t=>document.documentElement.dataset.theme=t",theme)
+            assert card.evaluate("el=>getComputedStyle(el).backgroundColor")==surface
+            if len(sys.argv)>1:
+                card.screenshot(path=Path(sys.argv[1])/f"board-{theme}.png")
+        card.get_by_test_id("task-card-attention").click()
+        assert "测试告警" in board.locator("body").get_attribute("data-notice")
+        assert not board.locator("body").get_attribute("data-target")
+        print("board passed")
         browser.close()

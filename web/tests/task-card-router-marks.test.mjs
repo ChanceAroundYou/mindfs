@@ -10,7 +10,7 @@ import { taskRouterAskBadge } from "../src/components/task/routerAskModel.ts";
 //   1. router_ask —— Router 自己派发的提问（session_key 为空的 waiting_user 卡）；
 //      会话 worker 透传的 ask 走统一待办 pending_asks（source=session），两者来源分得开。
 //      两者同时存在时只画第一个问号（worker ask），不在同一张卡上并排两个问号。
-//   2. latest_attention —— 最新一条提醒，按 severity（info/warning/error）着色。
+//   2. latest_attention —— 最新一条提醒保留 severity，与错误和报警共用感叹号。
 //
 // worker ask 的真值源是 pending_asks（G-WTQ 前的 aux_flags.ask_user_waiting 已退役），
 // 所以这里的「worker ask」输入一律用 pending_asks 里的 session/question 项。
@@ -97,31 +97,18 @@ test("Router ask 与 worker ask 的徽标 key/文案/图标互不混用", () => 
   assert.ok(!both.includes('stroke="#ef4444"'), "不画第二个（Router）问号图标");
 });
 
-test("最新提醒沿用类型胶囊 + 正文，按 severity 着色并可回退 info", () => {
-  const pill = translateNow("task.activity.type.attention");
-  const warning = cardHtml({
-    ...baseTask,
-    latest_attention: { body: "复核不可用，先把结果交回给你", severity: "warning", created_at: "2026-11-25T11:00:00Z" },
-  });
-  assert.ok(warning.includes("复核不可用，先把结果交回给你"), "正文上卡");
-  assert.ok(warning.includes(pill), "复用提醒类型胶囊");
-  assert.ok(warning.includes('data-severity="warning"'));
-  assert.ok(warning.includes("var(--status-warn-text)"), "warning 用全局告警色");
-
-  const error = cardHtml({
-    ...baseTask,
-    latest_attention: { body: "投递失败", severity: "error" },
-  });
-  assert.ok(error.includes('data-severity="error"'));
-  assert.ok(error.includes("var(--status-bad-text)"), "error 用全局错误色");
-
-  const legacy = cardHtml({
-    ...baseTask,
-    latest_attention: { body: "存量提醒" },
-  });
-  assert.ok(legacy.includes('data-severity="info"'), "空 severity 归一到 info");
-  assert.ok(legacy.includes("var(--text-secondary)"), "info 沿用次要文字色");
-
-  const none = cardHtml(baseTask);
-  assert.ok(!none.includes('data-testid="task-card-attention"'), "没有提醒就不画");
+test("提醒、错误和 Router 报警共用一个橙黄感叹号，保留详情、严重度和已读语义", () => {
+  const html = cardHtml({ ...baseTask, last_error: "会话失败",
+    router_alert: { kind: "turn_stalled", count: 2 },
+    latest_attention: { body: "复核不可用", severity: "warning" } });
+  assert.equal((html.match(/data-testid="task-card-attention"/g) || []).length, 1);
+  assert.match(html, /data-severity="warning"/);
+  assert.match(html, /title="[^"]*会话失败[^"]*复核不可用[^"]*"/);
+  assert.doesNotMatch(html, />复核不可用</);
+  assert.match(html, /color:var\(--status-warn\)/);
+  for (const [severity, expected] of [["error", "error"], ["unknown", "info"]]) {
+    const markup = cardHtml({...baseTask, latest_attention:{body:"提醒", severity}});
+    assert.ok(markup.includes('data-severity="' + expected + '"'));
+  }
+  assert.doesNotMatch(cardHtml(baseTask), /data-testid="task-card-attention"/);
 });

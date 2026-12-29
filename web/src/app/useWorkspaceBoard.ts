@@ -11,7 +11,7 @@
  * 纯 managedRootIds 的话非本机项目即使有任务也不成组（pc 断联恢复后「pc 的任务全没了」，
  * 实测就是这里）；纯 items 的话「一个任务都没有的项目」和「本节点没有、但别的节点有同名项目」
  * 混为一谈 —— 复合键只有对 managedRootIds 逐个求值才认得出来。两者取并集后，
- * 组建出来再按筛选收窄，匹配不到任何任务的组不渲染。
+ * 只保留工作台实际展示的待处理和执行中任务，其他项目由项目选择器补齐。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,9 +21,9 @@ import { getNodes } from "../services/net/nodeRegistry";
 import { useNodeRetry } from "../hooks/useNodeRetry";
 import { scopeKey } from "../shared/scope";
 import { fetchTasksOverview, type KanbanTask, type TaskOverviewItem } from "../services/tasks";
-import type { WorkspaceBoard, WorkspaceBoardFilter, WorkspaceProjectGroup, WorkspaceTaskItem } from "../shared/workspaceBoardTypes";
+import type { WorkspaceBoard, WorkspaceProjectGroup, WorkspaceTaskItem } from "../shared/workspaceBoardTypes";
 import { isTaskRequiringAttention } from "./appTask";
-export type { WorkspaceBoard, WorkspaceBoardFilter, WorkspaceProjectGroup, WorkspaceTaskItem } from "../shared/workspaceBoardTypes";
+export type { WorkspaceBoard, WorkspaceProjectGroup, WorkspaceTaskItem } from "../shared/workspaceBoardTypes";
 
 const EMPTY_ITEMS: WorkspaceTaskItem[] = [];
 
@@ -77,6 +77,11 @@ function toGroupEntries(
   return entries;
 }
 
+/** 与工作台两个分区同口径。运行中同时待答的任务只计一次。 */
+export function isWorkspaceTaskVisible(task: KanbanTask): boolean {
+  return !task.archived_at && (task.status === "running" || isTaskRequiringAttention(task));
+}
+
 export function useWorkspaceBoard(params: {
   /** 只有切到 workspace 才拉数 */
   enabled: boolean;
@@ -94,7 +99,6 @@ export function useWorkspaceBoard(params: {
   getNodeId: (rootId: string) => string | undefined;
   /** getNodes() 未就绪时的回退节点，与会话侧 loadMultiProjectSessionGroups 同一口径 */
   fallbackNodeId: string;
-  filter: WorkspaceBoardFilter;
   /**
    * 取本机已知的该任务最新版本（taskDetailsById 的读取函数）。
    *
@@ -107,7 +111,7 @@ export function useWorkspaceBoard(params: {
 }): WorkspaceBoard {
   const {
     enabled, refreshToken, managedRootIds, getRootDisplayName,
-    getNodeColor, getProjectLabel, getNodeId, fallbackNodeId, filter, getLiveTask,
+    getNodeColor, getProjectLabel, getNodeId, fallbackNodeId, getLiveTask,
   } = params;
   const [items, setItems] = useState<WorkspaceTaskItem[]>(EMPTY_ITEMS);
   const [loading, setLoading] = useState(false);
@@ -259,31 +263,11 @@ export function useWorkspaceBoard(params: {
           rootName: (getProjectLabel ? getProjectLabel(rootId, nodeId) : getRootDisplayName(rootId, nodeId)) || rootId,
           nodeId,
           color: getNodeColor(rootId, nodeId) || null,
-          tasks: bucket.filter((item) => matchesFilter(item.task, filter)),
+          tasks: bucket.filter(({ task }) => isWorkspaceTaskVisible(task)),
         };
       })
-      // 没有任务的项目不占地方：筛选后只剩空壳的组、连「全部」下都没有任何任务的项目，
-      // 都直接不渲染。空项目要建任务去项目里建，工作台只回答「现在各项目在干什么」。
       .filter((group) => group.tasks.length > 0);
-  }, [items, managedRootIds, getNodeId, getRootDisplayName, getProjectLabel, getNodeColor, filter, liveVersion]);
+  }, [items, managedRootIds, getNodeId, getRootDisplayName, getProjectLabel, getNodeColor, liveVersion]);
 
   return { projects, loading, unreachableNodes, refresh };
-}
-
-/** 工作台待关注：任务待处理、审批/提问、Router 阻塞、未解决 asks 与失败。 */
-export function isBlockedTask(task: KanbanTask): boolean {
-  return isTaskRequiringAttention(task);
-}
-
-/**
- * 「进行中」的口径是**执行中 + 待关注**，不是「非终态」。
- *
- * 未启动的 pending 属于「未开始」，不算进行中；已完成/已取消也不在。一旦选了
- * 「进行中」，行里就只该出现 running 与已启动 pending 两类。
- */
-function matchesFilter(task: KanbanTask, filter: WorkspaceBoardFilter): boolean {
-  if (filter === "active") return task.status === "running" || isBlockedTask(task);
-  if (filter === "blocked") return isBlockedTask(task);
-  // 普通取消仍由项目看板查看；带 last_error 的取消代表失败，留在全局待关注区。
-  return task.status !== "cancelled" || isTaskRequiringAttention(task);
 }

@@ -26,7 +26,7 @@ export function ProjectChatBadge({ rootId, nodeId, rootColor, rootDisplayName, o
       onClick={() => projects ? projects.chat(rootId, nodeId ?? projects.node) : onRootClick?.(rootId)}
       style={{
         ...rootBadgeButtonStyle,
-        ...(grouped && { background: "transparent" }),
+        ...(grouped && { background: "transparent", paddingInline: 0 }),
         minWidth: 0,
         color: String(rootColor || "").trim() || "var(--text-primary)",
         flexShrink: 1,

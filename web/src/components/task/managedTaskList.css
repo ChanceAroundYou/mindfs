@@ -20,7 +20,7 @@
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
-.pr-managed [data-status="running"] { color: var(--plan-ink); }
+.pr-managed [data-status="running"] { color: var(--plan-accent); }
 .pr-managed [data-status="success"] { color: var(--status-ok-text); }
 .pr-managed [data-status="waiting"] { color: var(--status-warn-text); }
 .pr-managed:not([open]) .pr-managed-summary[data-status] .pr-managed-summary-count,
@@ -56,11 +56,11 @@
   border-radius: 4px;
 }
 .pr-managed-row:disabled { cursor: default; }
-.pr-managed-row > svg { flex: none; color: var(--plan-ink); }
+.pr-managed-row > svg { flex: none; color: var(--plan-accent); }
 .pr-managed-row .pr-managed-name { flex: 1; }
 .pr-managed-number {
   flex: none;
-  color: var(--plan-ink);
+  color: var(--plan-accent);
   font-size: var(--plan-label);
   font-variant-numeric: tabular-nums;
 }

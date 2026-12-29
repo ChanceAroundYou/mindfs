@@ -301,8 +301,8 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     kanbanTasks, t,
   });
   const {
-    workspaceBoard, workspaceFilter, changeWorkspaceFilter, workspaceCollapsedKeys,
-    toggleWorkspaceProject, setWorkspaceBoardToken, recentSessions, activeSessions, recordWorkspaceVisit, quickLaunchProjects,
+    workspaceBoard,
+    setWorkspaceBoardToken, recentSessions, activeSessions, recordWorkspaceVisit, quickLaunchProjects,
   } = useAppWorkspaceBoardComposition({
     groupsWithPresence, selectedSession, currentRootNodeId,
     workspaceOpen, workspaceBoardRefreshRef, managedRootIds, getRootDisplayName,
@@ -355,7 +355,6 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
   } = useAppKanbanTaskPanel({
     workspaceOpen, mainView, currentRootId, currentRootIdRef, workspaceBoard, projectNodeId: currentRootNodeId || getNodeIdForRoot(currentRootId || ""),
     recentSessions, activeSessions, recordWorkspaceVisit, quickLaunchProjects,
-    workspaceFilter, changeWorkspaceFilter, workspaceCollapsedKeys, toggleWorkspaceProject,
     setWorkspaceBoardToken, managedRootIds, getRootDisplayName, openWorkspaceProject,
     openWorkspaceTaskDetail, handleWorkspaceCreateTask, setSelectedKanbanTaskId, kanbanTasksLoading,
     kanbanColumns, selectedKanbanTaskId, expandedTaskInputIds, setExpandedTaskInputIds,

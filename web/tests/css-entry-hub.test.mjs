@@ -53,7 +53,7 @@ function stripHubWrapper(_logical, text) {
 test("index.css 拼接结果与拆分前基线加 KaTeX 降级样式逐字节一致（含 G-WVD 主题更新）", () => {
   const actual = stripHubWrapper("src/index.css", flatten("src/index.css"));
   assert.equal(createHash("sha256").update(actual).digest("hex"),
-    "303260b12d51cd9799d8ad13734d172a263eab822378a59905d52802d1fd6751");
+    "f7636bdcfdfe0daba4a2bdb3905404541222184bedeeeb37d05da7c47b3dc6c5");
 });
 
 test("SettingsPage.css 拆分后选择器集合与 HEAD 逐字节一致", () => {

@@ -93,14 +93,15 @@ assert.equal(taskCardText, "", "TaskCardText.tsx 死代码必须已删除");
 });
 
 
-test("任务卡保留主题底色，边框区分未启动、待处理、运行、成功、异常", async () => {
+test("任务卡跟随面板底色，边框区分未启动、待处理、运行、成功、异常", async () => {
   const { taskCardSurfaceStyle } = await import("../src/components/task/taskStyles.ts");
   const states = [{ status: "pending" }, { status: "pending", started_at: "2026-12-28" },
     { status: "running" }, { status: "success" }, { status: "cancelled", last_error: "error" }];
   const cards = states.map(task => taskCardSurfaceStyle(task));
   assert.equal(new Set(cards.map(card => card.border)).size, states.length);
-  assert.ok(cards.every(card => card.background.includes("var(--accent-color)")));
+  assert.ok(cards.every(card => card.background === "var(--menu-solid-bg, var(--menu-bg))"));
   const selected = taskCardSurfaceStyle(states[1], true);
+  assert.equal(selected.background, cards[1].background);
   assert.equal(selected.border, cards[1].border);
   assert.notEqual(selected.boxShadow, cards[1].boxShadow);
 });

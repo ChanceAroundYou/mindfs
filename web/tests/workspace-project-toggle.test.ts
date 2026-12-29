@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { I18nProvider } from "../src/i18n";
+import { I18nProvider, translateNow } from "../src/i18n";
 import { WorkspaceProjectRow, openWorkspaceProjectTarget } from "../src/components/workspace/WorkspaceProjectRow";
 import type { WorkspaceProjectGroup } from "../src/shared/workspaceBoardTypes";
 
@@ -18,15 +18,15 @@ describe("workspace project summary", () => {
     expect(onOpen.mock.calls).toEqual([["same-root", "pc"], ["same-root", "fn"]]);
   });
 
-  it("wraps the full project name next to a checked project selector", () => {
+  it("wraps the full project name next to a node-colored multi-select toggle", () => {
     const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
-      React.createElement(WorkspaceProjectRow, { group: group("node"), selected: true, onSelect: () => {}, onOpen: () => {} }),
+      React.createElement(WorkspaceProjectRow, { group: group("node"), selected: true, sessionCount: 2, onSelect: () => {}, onSelectOnly: () => {}, onOpen: () => {} }),
     ));
     expect(html).toContain('data-testid="workspace-project-summary"');
-    expect(html).toContain(`title="${longName}"`);
+    expect(html).toContain(translateNow("task.workspaceProjectTaskSummary", { count: 0, sessions: 2 }));
     expect(html).toContain(longName);
-    expect(html).toContain('type="checkbox"');
-    expect(html).toContain('checked=""');
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).toContain('aria-pressed="true"');
     expect(html).toContain("overflow-wrap:anywhere");
     expect(html).not.toContain("text-overflow:ellipsis");
   });

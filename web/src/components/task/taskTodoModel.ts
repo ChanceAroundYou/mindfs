@@ -29,7 +29,7 @@ export type TaskTodoEntry = {
   /** 稳定身份：`activity:<id>` 或 `router_ask` / `router_alert:<kind>` 等目标 ID。 */
   id: string;
   kind: TaskTodoKind;
-  /** 徽章是否需要脉冲吸引注意；attention 正文块不用徽章。 */
+  /** 徽章是否需要脉冲吸引注意；提醒和报警合入感叹号。 */
   attention: boolean;
   /** 徽章图标/文案键（与旧 auxBadge 兼容）。 */
   key?: "ask_user" | "human_gate" | "router_ask" | "router_interrupted" | "router_stalled";

@@ -41,7 +41,7 @@ function QueueHint({ item, unavailable, sessionAgent }: {
           panel.style.bottom = above ? window.innerHeight - rect.top + 4 + "px" : "auto";
         }}
         style={{ display: "grid", placeItems: "center", width: 28, height: 28, padding: 0, border: 0,
-          background: "transparent", cursor: "pointer", color: warning ? "var(--status-warn-text)" : "var(--text-secondary)" }}>
+          background: "transparent", cursor: "pointer", color: warning ? "var(--status-warn)" : "var(--text-secondary)" }}>
         <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
           <circle cx="10" cy="10" r="8" />
           <path d="M10 5.8v5" strokeLinecap="round" />
@@ -248,7 +248,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
                   title={t("action.queueInterruptAndSend")}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => confirmQueuedSend(item.id, () => askToSend(item.id, t("action.queueSendNowConfirm")), onSendNow)}
-                  style={{ width: "28px", height: "28px", border: "none", borderRadius: "7px", background: "transparent", color: "var(--status-warn-text, var(--status-warn))", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+                  style={{ width: "28px", height: "28px", border: "none", borderRadius: "7px", background: "transparent", color: "var(--status-warn)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="m4 7 5 5-5 5z" fill="currentColor" stroke="none" />

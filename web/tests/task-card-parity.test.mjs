@@ -23,11 +23,8 @@ assert.match(taskRow, /root_id: item.root_id, _nodeId: item.nodeId/);
 assert.match(taskRow, /onOpenSession\(key, item.root_id, task.id, item.nodeId\)/);
 assert.match(taskRow, /onOpen=\{\(\) => onOpenTask\(item\)\}/);
 
-assert.match(
-  board,
-  /hideSessionError=\{showTaskStatus && task\.status === "cancelled"\}/,
-  "the board suppresses the aux error icon when the status text already shows failure",
-);
+assert.doesNotMatch(board + cardRows, /hideSessionError|workspace && entry.kind === "router_alert"/);
+assert.match(cardRows, /reportTaskNotice\(taskName, noticeText/);
 assert.doesNotMatch(taskRow, /showStatus/, "workspace sections already show the task status");
 
 // ── 3. 收尾键的判据只有一处 ──────────────────────────────────────────────────

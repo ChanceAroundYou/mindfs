@@ -2,7 +2,7 @@ import React from "react";
 import { useI18n } from "../../i18n/index";
 import { useResponsive } from "../../hooks/useResponsive";
 import type { KanbanTask } from "../../shared/taskTypes";
-import type { WorkspaceBoard as WorkspaceBoardData, WorkspaceBoardFilter } from "../../shared/workspaceBoardTypes";
+import type { WorkspaceBoard as WorkspaceBoardData } from "../../shared/workspaceBoardTypes";
 import type { WorkspaceProjectTarget, WorkspaceRecentSession, WorkspaceSessionSummary } from "../../shared/workspaceBoardTypes";
 import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
 import type { KanbanColumn, MoveKanbanAction } from "./taskBoardTypes";
@@ -37,10 +37,6 @@ export function TaskBoardView({
   activeSessions,
   quickLaunchProjects,
   onRecordWorkspaceVisit,
-  workspaceFilter,
-  onWorkspaceFilterChange,
-  workspaceCollapsedKeys,
-  onToggleWorkspaceProject,
   onRefreshWorkspaceBoard,
   managedRootIds,
   getRootDisplayName,
@@ -71,10 +67,6 @@ export function TaskBoardView({
   activeSessions: WorkspaceSessionSummary[];
   quickLaunchProjects: WorkspaceProjectTarget[];
   onRecordWorkspaceVisit: (rootId: string, nodeId: string, sessionKey: string) => void;
-  workspaceFilter: WorkspaceBoardFilter;
-  onWorkspaceFilterChange: (filter: WorkspaceBoardFilter) => void;
-  workspaceCollapsedKeys: Set<string>;
-  onToggleWorkspaceProject: (key: string) => void;
   onRefreshWorkspaceBoard: () => void;
   managedRootIds: string[];
   getRootDisplayName: (rootId: string | null | undefined) => string;
@@ -112,8 +104,6 @@ export function TaskBoardView({
       recentSessions={recentSessions}
       activeSessions={activeSessions}
       quickLaunchProjects={quickLaunchProjects}
-      filter={workspaceFilter}
-      onFilterChange={onWorkspaceFilterChange}
       onOpenProject={(rootId, nodeId) => { void openWorkspaceProject(rootId, nodeId); }}
       sessionByKey={sessionByKey}
       onMove={handleMoveKanbanTask}
@@ -279,10 +269,6 @@ export function TaskBoardView({
                   const inputExpanded = expandedTaskInputIds.has(task.id);
                   // 正文超过 3 行（或 120 字）才需要展开开关 —— 它只对正文生效
                   const inputNeedsToggle = firstInput.length > 120 || firstInput.split(/\r?\n/).length > 3;
-                    // 「已结束」与「待处理」列显示状态文字 —— 同一张卡在列之间信息量一致，
-                    // 都走 TaskCardRows 的 showStatus（位置在名字后、worktree 前）。
-                    // 待处理（pending + 已启动）与已结束列显示状态；未开始/运行中列名已经表达状态。
-                    const showTaskStatus = column.index === 1 || column.index === 3;
                     const taskSelected = selectedKanbanTaskId === task.id;
                     return (
                       <TaskCardRows
@@ -298,8 +284,7 @@ export function TaskBoardView({
                           handleTaskSessionDrawerOpen(sessionKey, rootId || currentRootIdRef.current, taskId);
                         }}
                         onMove={(cardTask, action) => { void handleMoveKanbanTask(cardTask, action); }}
-                        showStatus={showTaskStatus}
-                        hideSessionError={showTaskStatus && task.status === "cancelled"}
+                        showStatus={column.index === 3}
                       >
                         <div
                           style={{

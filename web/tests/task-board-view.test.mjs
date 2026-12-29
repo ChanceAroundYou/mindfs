@@ -401,13 +401,8 @@ const laneCSS = readFileSync(new URL("../src/components/task/projectWorkspace.cs
 assert.match(laneCSS, /\.pr-lane\s*\{[^}]*background: color-mix[^}]*border-radius: 12px/);
 assert.match(laneCSS, /\.pr-lane-title\s*\{[^}]*background: transparent/);
 
-// 1) 「待处理」列必须显示状态文字（用户实测：该列卡片只有名字 + worktree 标签，
-//    没有任何状态指示）。走 TaskCardRows 现有 showStatus 路径，与工作台卡同一渲染。
-assert.match(
-  board,
-  /const showTaskStatus = column\.index === 1 \|\| column\.index === 3;/,
-  "「待处理」与「已结束」列必须显示状态文字",
-);
+// 只有结束列混排了多个终态，需要逐卡说明。
+assert.match(board, /showStatus=\{column\.index === 3\}/);
 
 // 窄屏减少列内留白。浮动滚动条不占卡片宽度，给选中态投影留出 2px。
 assert.match(laneCSS, /@container \(max-width: 599px\)\s*\{\s*\.pr-lane\s*\{[^}]*padding-inline: 3px/);

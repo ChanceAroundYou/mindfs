@@ -16,11 +16,10 @@ import { TASK_ACTION_BUTTON_META, taskActionButtons } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
 import { taskTodoEntries, type TaskTodoEntry } from "./taskTodoModel";
 import { filterUnseenTodoEntries, isResultAcked, useTaskCardAck } from "./taskCardAck";
-import { attentionSeverityColor, normalizeAttentionSeverity } from "./attentionSeverity";
+import { normalizeAttentionSeverity } from "./attentionSeverity";
 import {
   taskCardSurfaceStyle,
   TASK_CONTROL_GAP,
-  TaskRouterAlertIcon,
   TaskRouterAskIcon,
   TaskSessionErrorIcon,
   taskActionIconStyle,
@@ -154,8 +153,6 @@ export type TaskCardRowsProps = {
   onMove: (task: KanbanTask, action: TaskCardAction) => void;
   workspace?: boolean;
   showStatus?: boolean;
-  /** fail 状态已由状态文字表达时，别再在操作行重复一个错误入口 */
-  hideSessionError?: boolean;
 };
 
 /** 看板卡片的元信息、标题、输入预览、提醒和操作。 */
@@ -173,7 +170,6 @@ export function TaskCardRows({
   onMove,
   workspace = false,
   showStatus = false,
-  hideSessionError = false,
 }: TaskCardRowsProps) {
   const { t } = useI18n();
   const nodeColor = getNodeColor(String(task.root_id || "")) || "";
@@ -192,7 +188,6 @@ export function TaskCardRows({
   const completedAtText = formatCompactTime(completedAtRaw);
   const attentionEntry = archived ? null : todoEntries.find((entry) => entry.kind === "attention") || null;
   const latestAttentionText = attentionEntry?.body ? summaryPlainText(attentionEntry.body) : "";
-  const latestAttentionTone = attentionSeverityColor(attentionEntry?.severity);
   const latestAttentionSeverity = normalizeAttentionSeverity(attentionEntry?.severity);
   // 摘要按纯文本渲染（S8）：卡片没有 Markdown 解析器，`**结论**`、反引号与表格
   // 原样显示就是一串符号。title 与正文同源，悬停看到的与卡片上的一致。
@@ -225,27 +220,19 @@ export function TaskCardRows({
           icon: <TaskRouterAskIcon />,
           attention: entry.attention,
         };
-      case "router_alert":
-        return {
-          id: entry.id,
-          key: entry.key || "router_interrupted",
-          label: t(entry.labelKey || "task.routerAlertInterrupted", { count: String(entry.count || 1) }),
-          icon: <TaskRouterAlertIcon color={entry.key === "router_interrupted" ? "#ef4444" : undefined} />,
-          attention: entry.attention,
-        };
       default:
         return null;
     }
   };
-  const notices = workspace ? [sessionError, ...sessionErrorDetails, latestAttentionText] : [];
+  // 两种卡面共用提醒入口，仍保留需要操作的提问和审批标记。
+  const notices = [sessionError, ...sessionErrorDetails, latestAttentionText];
   const auxBadges = todoEntries.flatMap(entry => {
-    const badge = reminderBadge(entry);
-    if (!badge) return [];
-    if (workspace && entry.kind === "router_alert") {
-      notices.push(badge.label);
+    if (entry.kind === "router_alert") {
+      notices.push(t(entry.labelKey || "task.routerAlertInterrupted", { count: String(entry.count || 1) }));
       return [];
     }
-    return [badge];
+    const badge = reminderBadge(entry);
+    return badge ? [badge] : [];
   });
   const noticeText = [...new Set(notices.filter(Boolean))].join("\n");
   const markers = auxBadges.length > 0 ? (
@@ -262,7 +249,6 @@ export function TaskCardRows({
   // 与详情共用动作判据，终态仍有工作树的任务也能执行收尾。
   const buttons = taskActionButtons(task);
   const taskName = task.name || task.task_template_name || taskNameFallback || t("task.unnamed");
-  const title = task.task_template_name || taskNameFallback || t("task.defaultTitle");
   return (
     <article
       tabIndex={0}
@@ -273,7 +259,7 @@ export function TaskCardRows({
           onOpen();
         }
       }}
-      style={{ ...taskCardSurfaceStyle(task, selected), ...(workspace && { padding: "9px 8px 6px" }) }}
+      style={taskCardSurfaceStyle(task, selected)}
     >
       {sessionPending && !workspace ? (
         <span
@@ -284,20 +270,6 @@ export function TaskCardRows({
       ) : null}
       <TaskCardHeading task={task} taskName={taskName} projectName={projectName} workspaceColor={workspace ? nodeColor : undefined} statusText={showStatus ? statusText : undefined}>
         {markers}
-        {showStatus && task.status === "cancelled" && sessionError ? (
-          <button
-            type="button"
-            title={t("task.viewError")}
-            aria-label={t("task.viewTaskError")}
-            onClick={(event) => {
-              event.stopPropagation();
-              reportTaskNotice(title, sessionError, sessionErrorDetails);
-            }}
-            style={{ ...taskCardIconButtonStyle("warning"), width: "16px", height: "16px" }}
-          >
-            <TaskSessionErrorIcon />
-          </button>
-        ) : null}
         {/* 归档卡默认紧凑：只补完成时间，不重复过程信息。 */}
         {archived && completedAtText ? (
           <span
@@ -312,39 +284,6 @@ export function TaskCardRows({
       </TaskCardHeading>
       {/* 归档卡默认紧凑：正文与过程细节留在详情里，不在卡面重复。打开过的卡同理。 */}
       {archived || cardAck?.body ? null : children}
-      {!workspace && latestAttentionText ? (
-        <div
-          data-testid="task-card-attention"
-          data-severity={latestAttentionSeverity}
-          title={latestAttentionText}
-          style={{
-            marginTop: "6px",
-            display: "flex",
-            alignItems: "flex-start",
-            gap: "5px",
-            minWidth: 0,
-          }}
-        >
-          <span style={{ fontSize: "11px", lineHeight: "16px", fontWeight: 600, color: latestAttentionTone, flex: "0 0 auto" }}>
-            {t("task.activity.type.attention")}
-          </span>
-          <span
-            style={{
-              color: latestAttentionTone,
-              fontSize: "11px",
-              lineHeight: "16px",
-              display: "-webkit-box",
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: "vertical",
-              overflow: "hidden",
-              wordBreak: "break-word",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {latestAttentionText}
-          </span>
-        </div>
-      ) : null}
       {resultSummary && !resultAcked ? (
         <div
           data-testid="task-card-result"
@@ -423,26 +362,13 @@ export function TaskCardRows({
             })
           ) : null}
           {noticeText && (
-            <button type="button" title={noticeText} aria-label={t("task.activity.type.attention")}
+            <button type="button" data-testid="task-card-attention" data-severity={latestAttentionSeverity}
+              title={noticeText} aria-label={t("task.activity.type.attention")}
               onClick={event => { event.stopPropagation(); reportTaskNotice(taskName, noticeText); }}
               style={{ ...taskCardIconButtonStyle("warning"), flexShrink: 0 }}>
               <TaskSessionErrorIcon />
             </button>
           )}
-          {!workspace && sessionError && !hideSessionError ? (
-            <button
-              type="button"
-              title={t("task.viewError")}
-              aria-label={t("task.viewTaskSessionError")}
-              onClick={(event) => {
-                event.stopPropagation();
-                reportTaskNotice(title, sessionError, sessionErrorDetails);
-              }}
-              style={taskCardIconButtonStyle("warning")}
-            >
-              <TaskSessionErrorIcon />
-            </button>
-          ) : null}
         </div>
         {/* 动作行与详情 header 同源：键序来自 taskActionButtons，文案与配色来自
             TASK_ACTION_BUTTON_META。未结束 → 收尾/暂停/恢复/完成/取消；

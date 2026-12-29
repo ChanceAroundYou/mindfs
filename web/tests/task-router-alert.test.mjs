@@ -87,14 +87,14 @@ test("卡片画出角标，事件处理完（字段消失）后角标不再出�
     router_alert: { kind: "turn_interrupted", count: 1, since: "2026-11-22T09:58:00Z" },
   });
   assert.ok(withInterrupt.includes(interruptedLabel), "中断角标带上 i18n 文案");
-  assert.ok(withInterrupt.includes("#ef4444"), "中断角标用红色图标");
+  assert.ok(withInterrupt.includes('data-testid="task-card-attention"'), "中断汇入提醒");
 
   const withStalled = cardHtml({
     ...baseTask,
     router_alert: { kind: "turn_stalled", count: 2, since: "2026-11-22T09:50:00Z" },
   });
   assert.ok(withStalled.includes(stalledLabel), "停滞角标带上条数");
-  assert.ok(withStalled.includes("#f59e0b"), "停滞角标用琥珀色图标");
+  assert.ok(withStalled.includes("var(--status-warn)"), "停滞汇入统一的琥珀色提醒");
 
   const clean = cardHtml(baseTask);
   assert.ok(!clean.includes(interruptedLabel), "没有未处理事件时中断角标不出现");

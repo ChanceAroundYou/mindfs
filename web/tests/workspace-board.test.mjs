@@ -17,7 +17,7 @@ test("workspace overview separates attention, running, recents, and project summ
   const zh = read("i18n/locales/zh-CN-tasks.ts");
   const en = read("i18n/locales/en-US-tasks.ts");
 
-  assert.match(app, /workspaceBoard, workspaceFilter[\s\S]*?recentSessions, activeSessions, recordWorkspaceVisit, quickLaunchProjects/);
+  assert.match(app, /workspaceBoard,[\s\S]*?recentSessions, activeSessions, recordWorkspaceVisit, quickLaunchProjects/);
   assert.match(panel, /recentSessions=\{recentSessions\}/);
   assert.match(panel, /activeSessions=\{activeSessions\}/);
   assert.match(board, /FloatingScroll scrollKey="workspace"/);
@@ -26,7 +26,8 @@ test("workspace overview separates attention, running, recents, and project summ
   assert.match(board, /task\.workspaceRecentSessions/);
   assert.match(board, /task\.workspaceProjects/);
   assert.match(board, /isTaskRequiringAttention|isTaskAwaitingAttention/);
-  assert.match(board, /filter === "blocked"/);
+  assert.doesNotMatch(board + appTypes, /workspaceFilterAll|loadWorkspaceFilter|onFilterChange/);
+  assert.doesNotMatch(board, /groupLabel|<h3/);
   assert.match(board, /onOpenSession\(session\.sessionKey, session\.rootId, recent \? session\.taskId : "", session\.nodeId\)/);
   assert.match(board, /onOpenTask/);
   assert.match(view, /onMove=\{handleMoveKanbanTask\}/);

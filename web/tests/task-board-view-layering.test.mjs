@@ -16,7 +16,7 @@ test("TaskBoardView avoids runtime app/storage dependencies", () => {
   assert.equal(appImports.length, 0);
   assert.match(view, /from ["']\.\.\/\.\.\/hooks\/useResponsive["']/);
   assert.match(view, /import type \{ KanbanTask \} from ["']\.\.\/\.\.\/shared\/taskTypes["']/);
-  assert.match(view, /import type \{ WorkspaceBoard as WorkspaceBoardData, WorkspaceBoardFilter \} from ["']\.\.\/\.\.\/shared\/workspaceBoardTypes["']/);
+  assert.match(view, /import type \{ WorkspaceBoard as WorkspaceBoardData \} from ["']\.\.\/\.\.\/shared\/workspaceBoardTypes["']/);
   assert.match(view, /import type \{ SessionPresentationSummary \} from ["']\.\.\/\.\.\/shared\/sessionPresentationTypes["']/);
   assert.match(view, /import type \{ KanbanColumn, MoveKanbanAction \} from "\.\/taskBoardTypes"/);
   // 模板 UI 已下线（Phase 1）：看板视图不再接模板状态，创建入口直接交给工具栏。
@@ -36,9 +36,8 @@ test("TaskBoard toolbar owns create, workflow-entry and refresh controls", () =>
   assert.doesNotMatch(toolbar, /TaskCreateTemplateMenu/);
 });
 
-test("appStorage preserves the shared workspace filter facade", () => {
-  assert.match(storage, /export \{ WORKSPACE_FILTERS \} from ["']\.\.\/shared\/workspaceBoardTypes["']/);
-  assert.match(storage, /export type \{ WorkspaceBoardFilter \} from ["']\.\.\/shared\/workspaceBoardTypes["']/);
+test("workspace no longer reads the retired status filter", () => {
+  assert.doesNotMatch(storage + workspaceLogic, /WORKSPACE_FILTERS|WorkspaceBoardFilter|loadWorkspaceFilter/);
   assert.match(taskTypeFacade, /export \* from ["']\.\.\/\.\.\/shared\/taskTypes["']/);
   assert.match(workspaceLogic, /export type \{ WorkspaceBoard,[\s\S]*?\} from ["']\.\.\/shared\/workspaceBoardTypes["']/);
 });

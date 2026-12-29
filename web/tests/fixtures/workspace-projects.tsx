@@ -1,6 +1,8 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "../../src/i18n";
+import { errorService } from "../../src/services/net/error";
+import { TaskCardRows } from "../../src/components/task/TaskCardRows";
 import { WorkspaceBoard } from "../../src/components/workspace/WorkspaceBoard";
 import { ProjectNavigation } from "../../src/layout/ProjectNavigation";
 import { MainViewSwitcher } from "../../src/components/shell/MainViewSwitcher";
@@ -8,6 +10,8 @@ import { MobileNavigation } from "../../src/components/shell/MobileNavigation";
 import "../../src/styles/tokens.css";
 import "../../src/styles/shell.css";
 import "../../src/styles/themeDark.css";
+import "../../src/styles/themeMeadow.css";
+import "../../src/styles/themeMoss.css";
 
 const data = [
   ["MindFS", "home", "#346dce", "Project Router｜文档与图片附件验收", "跨节点会话进度同步"],
@@ -40,7 +44,12 @@ const navigation = {
   node:"home", choose: record, chat:(root:string,node:string)=>record("chat",root,node),
 };
 const tabs = { value:"workspace" as const, onChange:record };
-createRoot(document.getElementById("root")!).render(<I18nProvider><ProjectNavigation.Provider value={navigation}>
+errorService.subscribe(error => { document.body.dataset.notice = error.message; });
+const example = projects[0].tasks[0].task;
+createRoot(document.getElementById("root")!).render(<I18nProvider>{location.hash === "#board" ?
+  <TaskCardRows task={example} onOpen={record} sessionKeys={[]} sessionByKey={{}} getNodeColor={()=>projects[0].color}
+    onOpenSession={record} onMove={record} selected /> :
+  <ProjectNavigation.Provider value={navigation}>
   <div style={{display:"flex",height:"100dvh",flexDirection:mobile?"column":"row",color:"var(--text-color)",fontFamily:"sans-serif"}}>
     {!mobile && <div style={{width:210,display:"flex",flexDirection:"column",borderRight:"1px solid var(--border-color)"}}>
       <div style={{flex:1,padding:16,lineHeight:2.6,fontSize:13}}>项目<br/>▸　MindFS<br/>▸　AIS · hasee-wsl<br/>▸　AIS · pc-wsl</div>
@@ -49,10 +58,10 @@ createRoot(document.getElementById("root")!).render(<I18nProvider><ProjectNaviga
     <main style={{display:"flex",flexDirection:"column",flex:1,minHeight:0,minWidth:0,padding:14,gap:16}}>
       <strong>工作台</strong>
       <WorkspaceBoard board={{projects,unreachableNodes:[],loading:false,refresh:record}}
-        recentSessions={recent} activeSessions={activeSessions} quickLaunchProjects={projects} filter="all"
-        onFilterChange={record} onOpenSession={record} onOpenProject={record} onOpenTask={record}
+        recentSessions={recent} activeSessions={activeSessions} quickLaunchProjects={projects}
+        onOpenSession={record} onOpenProject={record} onOpenTask={record}
         onCreateTask={record} onRefresh={record} onMove={record} sessionByKey={{}} />
     </main>
     {mobile && <MobileNavigation {...tabs}/>}
   </div>
-</ProjectNavigation.Provider></I18nProvider>);
+</ProjectNavigation.Provider>}</I18nProvider>);

@@ -8,6 +8,8 @@ import {
   resolveWorkspaceRecentSessions,
   resolveWorkspaceSessionSummaries,
 } from "../src/app/useAppWorkspaceBoardComposition";
+import { isWorkspaceTaskVisible } from "../src/app/useWorkspaceBoard";
+import type { KanbanTask } from "../src/shared/taskTypes";
 import type { MultiProjectSessionGroup } from "../src/app/appSession";
 
 const visit = (rootId: string, nodeId: string, sessionKey: string, visitedAt: string): WorkspaceRecentVisit => ({ rootId, nodeId, sessionKey, visitedAt });
@@ -17,6 +19,20 @@ function group(nodeId: string, rootName: string, sessions: MultiProjectSessionGr
 }
 
 describe("workspace dashboard model", () => {
+  it("counts only visible pending and running work once per task", () => {
+    const tasks = [
+      { id: "pending", status: "pending" },
+      { id: "started", status: "pending", started_at: "2026-12-29" },
+      { id: "live", status: "running" },
+      { id: "live-awaiting", status: "running", pending_asks: [{id:"ask"}] },
+      { id: "done", status: "success" },
+      { id: "archived", status: "running", archived_at: "2026-12-29" },
+      { id: "cancelled", status: "cancelled" },
+      { id: "failure", status: "cancelled", last_error: "failed" },
+    ] as KanbanTask[];
+    expect(tasks.filter(isWorkspaceTaskVisible).map(task => task.id)).toEqual(["started", "live", "live-awaiting", "failure"]);
+  });
+
   it("records recency by node, project, and session, with newest visits first", () => {
     const old = visit("same-root", "pc", "session-a", "2026-01-01T00:00:00Z");
     const otherNode = visit("same-root", "fn", "session-a", "2026-01-02T00:00:00Z");

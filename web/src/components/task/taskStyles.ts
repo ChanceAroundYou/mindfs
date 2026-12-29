@@ -15,10 +15,10 @@ export function workspaceCardSurfaceStyle(tone: string, selected = false): React
   return {
     position: "relative",
     minWidth: 0,
-    padding: "8px 10px 5px",
+    padding: "8px 8px 6px",
     border: `1px solid color-mix(in srgb, ${tone} 36%, var(--menu-bg))`,
     borderRadius: "8px",
-    background: `color-mix(in srgb, var(--accent-color) ${selected ? 10 : 4}%, var(--menu-bg))`,
+    background: "var(--menu-solid-bg, var(--menu-bg))",
     boxShadow: selected ? "0 0 0 2px var(--pr-accent, var(--accent-color))" : "0 1px 2px rgba(15, 23, 42, 0.06)",
     cursor: "pointer",
   };

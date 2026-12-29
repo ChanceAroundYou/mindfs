@@ -113,7 +113,6 @@
   overscroll-behavior: contain;
   scroll-padding-block-start: 44px;
   --plan-accent: var(--pr-accent, var(--accent-color));
-  --plan-ink: color-mix(in srgb, var(--plan-accent) 60%, var(--text-primary));
   --pr-plan-bg: color-mix(in srgb, var(--plan-accent) 4%, var(--panel-bg));
   --plan-line: color-mix(in srgb, var(--plan-accent) 14%, var(--border-color));
   --plan-pad: clamp(12px, 3cqi, 18px);
@@ -155,7 +154,7 @@
 .pr-plan-icon,
 .pr-plan .mindfs-details-arrow {
   flex: none;
-  color: var(--plan-ink);
+  color: var(--plan-accent);
 }
 .pr-plan > summary > strong {
   font-size: 1em;
@@ -219,7 +218,7 @@
   margin-bottom: 3px;
 }
 .pr-plan-current dt {
-  color: var(--plan-ink);
+  color: var(--plan-accent);
 }
 .pr-plan-body dd {
   white-space: pre-wrap;
@@ -236,7 +235,7 @@
   top: 44px;
   z-index: 1;
   background: var(--plan-body-bg);
-  color: var(--plan-ink);
+  color: var(--plan-accent);
   font-size: var(--plan-label);
   font-weight: 650;
 }
@@ -275,7 +274,7 @@
   font-variant-numeric: tabular-nums;
   border-radius: 50%;
   background: color-mix(in srgb, var(--plan-accent) 12%, var(--panel-bg));
-  color: var(--plan-ink);
+  color: var(--plan-accent);
 }
 .pr-plan-roadmap > ol > li:not(:last-child)::after {
   content: "";
@@ -394,7 +393,7 @@
   --lane-dot: #8190a6;
 }
 .pr-lane[data-column="1"] {
-  --lane-dot: #d18b18;
+  --lane-dot: var(--status-warn);
 }
 .pr-lane[data-column="2"] { --lane-dot: var(--pr-accent, var(--accent-color)); }
 .pr-lane[data-column="3"] { --lane-dot: #149c86; }

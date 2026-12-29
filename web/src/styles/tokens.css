@@ -49,7 +49,7 @@
   /* 任务状态色：看板卡、工作台卡、任务详情面板共用一份定义。
      浅色值在 :root 给，两个浅色主题（meadow/moss）自动继承；深色值见下方两个块。 */
   --status-ok: #16a34a; /* semantic fill/icon color */
-  --status-warn: #b45309;
+  --status-warn: var(--status-amber);
   --status-bad: #dc2626;
   --status-ok-text: #166534;
   --ink-teal: #0f766e;

@@ -95,6 +95,3 @@ export function recordWorkspaceVisit(
     .sort((a, b) => b.visitedAt.localeCompare(a.visitedAt))
     .slice(0, Math.max(1, limit));
 }
-
-export const WORKSPACE_FILTERS = ["all", "active", "blocked"] as const;
-export type WorkspaceBoardFilter = (typeof WORKSPACE_FILTERS)[number];

@@ -8,7 +8,7 @@ import { SyncIcon } from "../task/taskIcons";
 import { SessionCardIcon } from "../session/SessionCardIcon";
 import { formatTime } from "../session/sessionCardHelpers";
 import { workspaceVisitKey } from "../../shared/workspaceBoardTypes";
-import type { WorkspaceBoard as WorkspaceBoardData, WorkspaceBoardFilter, WorkspaceProjectTarget, WorkspaceRecentSession, WorkspaceSessionSummary, WorkspaceTaskItem } from "../../shared/workspaceBoardTypes";
+import type { WorkspaceBoard as WorkspaceBoardData, WorkspaceProjectTarget, WorkspaceRecentSession, WorkspaceSessionSummary, WorkspaceTaskItem } from "../../shared/workspaceBoardTypes";
 import { ProjectNavigation, type ProjectOption } from "../../layout/ProjectNavigation";
 import { ProjectChatBadge } from "../../layout/ProjectChatBadge";
 import { BottomSheet } from "../shell/BottomSheet";
@@ -23,7 +23,6 @@ import {
   workspaceFilterButtonStyle,
   workspaceRootStyle,
   workspaceToolbarActionsStyle,
-  workspaceToolbarStyle,
 } from "./workspaceStyles";
 
 const panel: React.CSSProperties = {
@@ -37,15 +36,13 @@ export type WorkspaceBoardProps = WorkspaceCardBindings & {
   recentSessions: WorkspaceRecentSession[];
   activeSessions: WorkspaceSessionSummary[];
   quickLaunchProjects: WorkspaceProjectTarget[];
-  filter: WorkspaceBoardFilter;
-  onFilterChange: (filter: WorkspaceBoardFilter) => void;
   onOpenProject: (rootId: string, nodeId: string) => void;
   onCreateTask: (rootId: string, nodeId: string) => void;
   onRefresh: () => void;
 };
 
 const sessionGrid: React.CSSProperties = {
-  display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 340px), 1fr))", gap: "3px 8px",
+  display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 340px), 1fr))", gap: "6px 8px",
 };
 
 function SummarySection({ title, items, empty, isMobile, projectInfo, bindings, children }: {
@@ -57,32 +54,22 @@ function SummarySection({ title, items, empty, isMobile, projectInfo, bindings, 
   bindings: WorkspaceCardBindings;
   children?: React.ReactNode;
 }) {
-  const { t } = useI18n();
   const sessionCount = React.Children.count(children);
   const count = items.length + sessionCount;
-  const groupLabel = (label: string, total: number) => (
-    <h3 style={{ display: "flex", alignItems: "center", gap: 8, margin: "4px 0 0",
-      fontSize: 12, fontWeight: 650, color: "var(--text-secondary)" }}>
-      {label} {total}
-      <span aria-hidden="true" style={{ flex: 1, height: 1, background: "color-mix(in srgb, var(--text-secondary) 32%, transparent)" }} />
-    </h3>
-  );
   const gridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(auto-fill, minmax(min(100%, 300px), 1fr))", alignItems: "stretch", gridAutoRows: "1fr", gap: "8px" };
   return (
     <section style={isMobile ? { display: "grid", gap: 8 } : panel}>
       <h2 style={heading}>{title} <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>{count}</span></h2>
       {count ? (
         <>
-          {items.length > 0 && <>
-            {sessionCount > 0 && groupLabel(t("pr.tasksLabel"), items.length)}
+          {items.length > 0 && (
             <div style={gridStyle} data-testid="workspace-task-grid">
               {items.map((item) => <WorkspaceTaskRow key={`${item.nodeId}::${item.root_id}::${item.task.id}`} item={item} {...projectInfo(item)} {...bindings} />)}
             </div>
-          </>}
-          {sessionCount > 0 && <>
-            {groupLabel(t("view.chat"), sessionCount)}
+          )}
+          {sessionCount > 0 && (
             <div style={sessionGrid} data-testid="workspace-session-grid">{children}</div>
-          </>}
+          )}
         </>
       ) : <div style={workspaceEmptyTextStyle}>{empty}</div>}
     </section>
@@ -105,8 +92,8 @@ function WorkspaceSessionRow({ session, color, onOpenSession }: {
       title={session.sessionTitle}
       aria-label={[session.projectName, session.sessionTitle, status].filter(Boolean).join(" · ")}
       style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, padding: "8px",
-        cursor: "pointer", textAlign: "left", border: 0, borderRadius: 6, minHeight: 40,
-        background: "color-mix(in srgb, var(--text-secondary) 7%, transparent)", color: "var(--text-color)" }}>
+        cursor: "pointer", textAlign: "left", border: `1px solid color-mix(in srgb, ${color || "var(--text-secondary)"} 32%, transparent)`, borderRadius: 8, minHeight: 40,
+        background: panel.background, color: "var(--text-color)" }}>
       <SessionCardIcon session={session.session} isSubagent={!!session.session.parent_session_key}
         isSearchResult={false} nodeColor={color || undefined} />
       <span style={{ ...truncate, maxWidth: "30%", fontSize: 12, fontWeight: 650, color: workspaceProjectColor(color) }}>{session.projectName}</span>
@@ -117,7 +104,7 @@ function WorkspaceSessionRow({ session, color, onOpenSession }: {
 }
 
 export function WorkspaceBoard({
-  board, recentSessions, activeSessions, quickLaunchProjects, filter, onFilterChange, onOpenProject, onOpenTask, onOpenSession, onMove, sessionByKey, onCreateTask, onRefresh,
+  board, recentSessions, activeSessions, quickLaunchProjects, onOpenProject, onOpenTask, onOpenSession, onMove, sessionByKey, onCreateTask, onRefresh,
 }: WorkspaceBoardProps) {
   const { t } = useI18n();
   const { isMobile } = useResponsive();
@@ -128,7 +115,7 @@ export function WorkspaceBoard({
   const close = () => setSheet(false);
   useBackLayer(sheet && isMobile, close);
   React.useEffect(() => { if (!isMobile) setSheet(false); }, [isMobile]);
-  // Keep the picker independent of the status filter, including projects with only chats.
+  // Keep projects with only conversations selectable.
   const groups = new Map(board.projects.map(group => [group.key, group]));
   const options = new Map<string, ProjectOption>();
   for (const option of navigation?.projects || []) {
@@ -158,8 +145,12 @@ export function WorkspaceBoard({
   const allTasks = [...projectsByTask.keys()];
   const attentionTasks = allTasks.filter((item) => isTaskRequiringAttention(item.task));
   const runningTasks = allTasks.filter((item) => item.task.status === "running" && !isTaskRequiringAttention(item.task));
-  const scopedSessions = activeSessions.filter(matches);
-  const visibleSessions = filter === "blocked" ? scopedSessions.filter(session => session.state === "awaiting") : scopedSessions;
+  const sessionsByProject = new Map<string, number>();
+  for (const session of activeSessions) {
+    const key = scopeKey(session.nodeId, session.rootId);
+    sessionsByProject.set(key, (sessionsByProject.get(key) || 0) + 1);
+  }
+  const visibleSessions = activeSessions.filter(matches);
   const recent = recentSessions.filter(matches);
   const awaitingSessions = visibleSessions.filter((session) => session.state === "awaiting");
   const runningSessions = visibleSessions.filter((session) => session.state === "running");
@@ -184,42 +175,30 @@ export function WorkspaceBoard({
         {isMobile && <button type="button" style={workspaceFilterButtonStyle(false)} onClick={close}>{t("task.workspaceDone")}</button>}
       </div>
       <div style={{ overflowY: "auto" }}>
-      {Array.from(groups.values(), group => (
-        <WorkspaceProjectRow key={group.key} group={group} option={options.get(group.key)}
-          selected={matches(group)} onSelect={() => toggle(group.key)} onOpen={onOpenProject} />
-      ))}
+        {Array.from(groups.values(), group => (
+          <WorkspaceProjectRow key={group.key} group={group} option={options.get(group.key)}
+            selected={matches(group)} sessionCount={sessionsByProject.get(group.key) ?? 0}
+            onSelect={() => toggle(group.key)} onSelectOnly={() => setSelection(new Set([group.key]))} onOpen={onOpenProject} />
+        ))}
       </div>
     </section>
   );
   return (
     <FloatingScroll scrollKey="workspace" style={workspaceRootStyle}>
-      <div style={workspaceToolbarStyle}>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
-          {([
-            ["all", "task.workspaceFilterAll"],
-            ["active", "task.workspaceFilterActive"],
-            ["blocked", "task.workspaceFilterBlocked"],
-          ] as const).map(([value, key]) => (
-            <button key={value} type="button" aria-pressed={filter === value} onClick={() => onFilterChange(value)} style={workspaceFilterButtonStyle(filter === value)}>
-              {t(key)}
-            </button>
-          ))}
-        </div>
-        <div style={workspaceToolbarActionsStyle}>
-          <WorkspaceQuickLaunch projects={selection === null ? quickLaunchProjects : chosen} onPick={onCreateTask} />
-          <button
-            type="button"
-            title={t("common.refresh")}
-            aria-label={t("common.refresh")}
-            onClick={() => { void spin.handleClick(); }}
-            onMouseDown={() => spin.setPressed(true)}
-            onMouseUp={() => spin.setPressed(false)}
-            onMouseLeave={() => spin.setPressed(false)}
-            style={{ height: "22px", width: "22px", borderRadius: "6px", border: "1px solid var(--border-color)", background: spin.pressed ? "var(--node-row-selected-bg)" : "transparent", color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
-          >
-            <SyncIcon style={{ animation: spin.refreshing ? "mindfs-update-spin 0.8s linear infinite" : undefined }} />
-          </button>
-        </div>
+      <div style={workspaceToolbarActionsStyle}>
+        <WorkspaceQuickLaunch projects={selection === null ? quickLaunchProjects : chosen} onPick={onCreateTask} />
+        <button
+          type="button"
+          title={t("common.refresh")}
+          aria-label={t("common.refresh")}
+          onClick={() => { void spin.handleClick(); }}
+          onMouseDown={() => spin.setPressed(true)}
+          onMouseUp={() => spin.setPressed(false)}
+          onMouseLeave={() => spin.setPressed(false)}
+          style={{ height: "22px", width: "22px", borderRadius: "6px", border: "1px solid var(--border-color)", background: spin.pressed ? "var(--node-row-selected-bg)" : "transparent", color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+        >
+          <SyncIcon style={{ animation: spin.refreshing ? "mindfs-update-spin 0.8s linear infinite" : undefined }} />
+        </button>
       </div>
 
       {board.unreachableNodes.length > 0 ? (
