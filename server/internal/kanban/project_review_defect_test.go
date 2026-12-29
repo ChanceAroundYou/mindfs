@@ -30,12 +30,13 @@ func TestProjectReviewDefectEvidenceIdentity(t *testing.T) {
 	if _, err := parseProjectReviewOutput(receipt); !errors.Is(err, errProjectReviewRejected) {
 		t.Fatal(err)
 	}
-	first := verifiedProjectReviewDefect(receipt, "result must be 1", "", base, []string{output})
+	origin := projectReviewOrigin{Input: "result must be 1"}
+	first := verifiedProjectReviewDefect(receipt, origin, "", base, []string{output})
 	if first == nil {
 		t.Fatal("valid counterexample rejected")
 	}
 	alternate := strings.Replace(receipt, "wrong value", "different explanation", 1)
-	second := verifiedProjectReviewDefect(alternate, "result must be 1", "继续", base, []string{output})
+	second := verifiedProjectReviewDefect(alternate, origin, "继续", base, []string{output})
 	if second == nil || second.Identity != first.Identity {
 		t.Fatal("wording changed identity")
 	}
@@ -45,7 +46,7 @@ func TestProjectReviewDefectEvidenceIdentity(t *testing.T) {
 		strings.Replace(receipt, `result = 0`, `result`, 1),
 		strings.Replace(receipt, `a.txt`, `other.txt`, 1),
 	} {
-		if verifiedProjectReviewDefect(bad, "result must be 1", "", base, []string{output}) != nil {
+		if verifiedProjectReviewDefect(bad, origin, "", base, []string{output}) != nil {
 			t.Fatalf("invalid evidence: %s", bad)
 		}
 	}

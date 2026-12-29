@@ -10,7 +10,7 @@ import (
 // Recreate the approved review input digest under the same SQLite snapshot as
 // the correction receipt. A reopen has already cleared the target node after
 // comparing it with old; substitute that transaction-verified snapshot.
-func projectRepairReviewInputsTx(ctx context.Context, tx *sql.Tx, run *Runflow, old *RunflowNode, requirementVersion *string) (string, error) {
+func projectRepairReviewInputsTx(ctx context.Context, tx *sql.Tx, run *Runflow, old *RunflowNode, defect projectReviewDefect) (string, error) {
 	task, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskSelectColumns+` FROM tasks WHERE id=?`, run.TaskID))
 	if err != nil {
 		return "", err
@@ -49,7 +49,9 @@ func projectRepairReviewInputsTx(ctx context.Context, tx *sql.Tx, run *Runflow, 
 		return "", err
 	}
 	origin := parseProjectReviewOrigin(originRaw)
-	*requirementVersion = projectIntakeDigest([]string{origin.Input, latest})
+	if !origin.containsRequirement(latest, defect.Requirement) || defect.RequirementVersion != projectIntakeDigest([]string{origin.Input, latest}) {
+		return "", ErrProjectActionSubmitInvalid
+	}
 	nodes, err := listRunflowNodes(ctx, tx, run.ID)
 	if err != nil {
 		return "", err

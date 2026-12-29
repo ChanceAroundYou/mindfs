@@ -153,9 +153,20 @@ func projectReviewDefectSourceTx(ctx context.Context, tx *sql.Tx, run *Runflow, 
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_delivery_reviews WHERE task_id=? AND run_id=? AND status='running')`, run.TaskID, run.ID).Scan(&running); err != nil || running {
 		return "", "", ErrProjectActionSubmitInvalid
 	}
-	err = tx.QueryRowContext(ctx, `SELECT r.action_id,COALESCE(d.defect_json,''),COALESCE(d.created_at,''),r.status,r.run_revision,r.graph_hash,r.baseline_json FROM project_delivery_reviews r LEFT JOIN project_review_defects d ON d.action_id=r.action_id AND d.task_id=r.task_id AND d.run_id=r.run_id WHERE r.task_id=? AND r.run_id=? AND r.status<>'running' ORDER BY r.rowid DESC LIMIT 1`, run.TaskID, run.ID).Scan(&action, &raw, &at, &status, &revision, &graph, &baseline)
+	// Older writers could persist a defect even alongside a missing item.
+	var mixed bool
+	err = tx.QueryRowContext(ctx, `SELECT r.action_id,COALESCE(d.defect_json,''),COALESCE(d.created_at,''),
+ r.status,r.run_revision,r.graph_hash,r.baseline_json,COALESCE(json_extract(v.verdict_json,'$.mixed'),0)
+ FROM project_delivery_reviews r
+ LEFT JOIN project_review_defects d ON d.action_id=r.action_id AND d.task_id=r.task_id AND d.run_id=r.run_id
+ LEFT JOIN project_review_verdicts v ON v.action_id=r.action_id
+ WHERE r.task_id=? AND r.run_id=? AND r.status<>'running' ORDER BY r.rowid DESC LIMIT 1`, run.TaskID, run.ID).
+		Scan(&action, &raw, &at, &status, &revision, &graph, &baseline, &mixed)
 	if err != nil {
 		return "", "", err
+	}
+	if mixed {
+		return "", "", ErrProjectActionSubmitInvalid
 	}
 	if err = tx.QueryRowContext(ctx, `SELECT runflow_id FROM task_execution_engines WHERE task_id=? AND engine=?`, run.TaskID, EngineWorkflow).Scan(&current); err != nil {
 		return "", "", err
@@ -169,12 +180,11 @@ func projectReviewDefectSourceTx(ctx context.Context, tx *sql.Tx, run *Runflow, 
 	if json.Unmarshal([]byte(baseline), &approved) != nil || approved.Inputs == "" {
 		return "", "", ErrProjectActionSubmitInvalid
 	}
-	var requirementVersion string
-	inputs, err := projectRepairReviewInputsTx(ctx, tx, run, old, &requirementVersion)
+	inputs, err := projectRepairReviewInputsTx(ctx, tx, run, old, d)
 	if err != nil {
 		return "", "", err
 	}
-	if inputs != approved.Inputs || d.RequirementVersion == "" || requirementVersion != d.RequirementVersion {
+	if inputs != approved.Inputs {
 		return "", "", fmt.Errorf("%w: review inputs changed", ErrProjectActionSubmitInvalid)
 	}
 	return d.Identity, at, nil

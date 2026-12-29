@@ -157,6 +157,8 @@ func inspectReviewSource(ctx context.Context, svc *Service, store *TaskStore, ta
 		reason = "consumed"
 	case r.RunRevision != run.Revision || r.GraphHash != run.GraphHash:
 		reason = "stale_version"
+	case e.Mixed && e.defect:
+		reason = "mixed_evidence"
 	case e.defect && e.missing:
 	case e.defect || e.missing:
 		src := projectRepairSource{Kind: "review_defect", ID: r.ActionID}

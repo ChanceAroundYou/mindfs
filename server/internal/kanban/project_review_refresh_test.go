@@ -85,6 +85,17 @@ func TestProjectReviewRefreshOwner(t *testing.T) {
 		t.Fatalf("review=%+v source=%v reason=%v calls=%d", r, out["repair_source"], out["repair_blocked_reason"], calls.Load())
 	}
 	f.svc.SetRouterAgent(originalAgent)
+	assertApprovedReviewRepair(t, f, src)
+	reply, err = projectPriorReview(ctx, f.svc, f.rootID, a, string(stamp))
+	must(t, err, "consumed prior")
+	if !strings.Contains(reply, "review_reused") {
+		t.Fatalf("consumed refresh repeated: %s", reply)
+	}
+}
+
+func assertApprovedReviewRepair(t *testing.T, f *lcCloseoutFixture, src projectRepairSource) {
+	t.Helper()
+	ctx, id := t.Context(), f.tasks["task-a"]
 	fields := map[string]any{"node_run_id": "node-closeout", "instruction": "将 Label 的返回值修正为 red"}
 	f.request(t, "request_repair", fields, false)
 	fields["repair_source"] = src
@@ -108,11 +119,7 @@ func TestProjectReviewRefreshOwner(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("facts: %d", count)
 	}
-	reply, err = projectPriorReview(ctx, f.svc, f.rootID, a, string(stamp))
-	must(t, err, "consumed prior")
-	if !strings.Contains(reply, "review_reused") {
-		t.Fatalf("consumed refresh repeated: %s", reply)
-	}
+
 }
 
 func TestProjectReviewRefreshOnce(t *testing.T) {

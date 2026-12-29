@@ -21,18 +21,26 @@ type projectReviewDefect struct {
 	RequirementVersion string `json:"requirement_version,omitempty"`
 }
 
-func verifiedProjectReviewDefect(raw, request, latest string, base ProjectDeliveryBaseline, outputs []string) *projectReviewDefect {
+// A quote must occur in one field of this task. Joining fields would also
+// accept a quote spanning the boundary between two unrelated messages.
+func (origin projectReviewOrigin) containsRequirement(latest, quote string) bool {
+	return strings.TrimSpace(quote) != "" && (strings.Contains(origin.Input, quote) ||
+		strings.Contains(origin.Split.Goal, quote) || strings.Contains(latest, quote))
+}
+
+func verifiedProjectReviewDefect(raw string, origin projectReviewOrigin, latest string, base ProjectDeliveryBaseline, outputs []string) *projectReviewDefect {
 	var receipt struct {
 		Verdict         string               `json:"verdict"`
 		Defect          *projectReviewDefect `json:"defect"`
 		Findings        []string             `json:"findings"`
+		Missing         []string             `json:"missing"`
 		EvidenceMissing []string             `json:"evidence_missing"`
 	}
-	if json.Unmarshal([]byte(raw), &receipt) != nil || receipt.Verdict != CompletionVerdictFail || receipt.Defect == nil || len(receipt.Findings) == 0 || len(receipt.EvidenceMissing) != 0 || base.Scope == "" || base.Inputs == "" || !base.Git {
+	if json.Unmarshal([]byte(raw), &receipt) != nil || receipt.Verdict != CompletionVerdictFail || receipt.Defect == nil || len(receipt.Findings) == 0 || len(receipt.Missing) != 0 || len(receipt.EvidenceMissing) != 0 || base.Scope == "" || base.Inputs == "" || !base.Git {
 		return nil
 	}
 	d := receipt.Defect
-	if d.Identity != "" || d.RequirementVersion != "" || strings.TrimSpace(d.Requirement) == "" || !strings.Contains(request+"\n"+latest, d.Requirement) || d.Path == "" || filepath.Clean(d.Path) != d.Path || !projectScopeContains(base, d.Path) || strings.TrimSpace(d.Actual) == "" || strings.ContainsAny(d.Actual, "\r\n") {
+	if d.Identity != "" || d.RequirementVersion != "" || !origin.containsRequirement(latest, d.Requirement) || d.Path == "" || filepath.Clean(d.Path) != d.Path || !projectScopeContains(base, d.Path) || strings.TrimSpace(d.Actual) == "" || strings.ContainsAny(d.Actual, "\r\n") {
 		return nil
 	}
 	for _, output := range outputs {
@@ -56,7 +64,8 @@ func verifiedProjectReviewDefect(raw, request, latest string, base ProjectDelive
 			normalized := strings.Join(strings.Fields(line), " ")
 			identity, _ := json.Marshal([]string{d.Path, normalized})
 			d.Identity = projectPayloadHash(string(identity))
-			d.RequirementVersion = projectIntakeDigest([]string{request, latest})
+			// Inputs already binds the full split. Keep the message digest compatible.
+			d.RequirementVersion = projectIntakeDigest([]string{origin.Input, latest})
 			return d
 		}
 	}
