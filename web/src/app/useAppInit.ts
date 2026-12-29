@@ -1,6 +1,5 @@
 import { beginNavigationRestore, endNavigationRestore } from "../services/platform/backNavigation";
-import { beginWindowSelection } from "../services/session/sessionWindowFetch";
-import { getSessionWindow, OPEN_SESSION_WINDOW_REUSE_MS, SESSION_WINDOW_SIZE } from "../services/session";
+import { warmSession } from "./warmSession";
 import { verifiedSessionTarget, type RootLoadOptions } from "./startupRoots";
 import React, {
   useCallback,
@@ -64,16 +63,6 @@ export interface useAppInitParams {
   switchMainView: (mode: MainViewMode) => void;
   t: ReturnType<typeof useI18n>["t"];
   useEffect: typeof useEffect;
-}
-
-// The selection handler waits for paint. Start the verified window before
-// list, git and task reads; the same account/node/window key joins it.
-function warmSession(root: string, session: string, nodeId: string) {
-  const selection = beginWindowSelection(root, session, nodeId);
-  void getSessionWindow(root, session, {
-    openReader: "warm", nodeId, latest: SESSION_WINDOW_SIZE, reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,
-  }).catch(() => undefined);
-  return selection;
 }
 
 export function useAppInit(params: useAppInitParams) {

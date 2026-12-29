@@ -23066,8 +23066,8 @@ groups:
   - id: G-XP
     title: WS 重连走指数退避、只做增量恢复，空闲重放不再发空 reset 帧
     kind: fix
-    symptom: "网络抖动或通道被掐后，页面每几秒断开重连一次并整屏刷新：重连退避被 onclose 反复刷新成「立即重拨」，每次重连都按首次连接做全量重拉（所有 root 的会话窗口 + 全量列表），空闲会话还会收到一帧只有 reset 的空流事件，丢掉瞬时尾巴再重建。"
-    why: "`fastReconnectUntil` 以 onclose 时刻为锚、`reconnectNow` 又直接重置退避，指数重连从未生效；3 秒看门狗和焦点/可见性事件还会抢跑已排队的重连。ws.connected 与 ws.reconnected 原先完全同路径，一次抖动 = 每个 root 几百 KB 的窗口重拉。空闲会话的 ReplayPending 无条件先发 reset 帧，客户端据此清尾巴 —— 这就是白闪。必须保留：快车道只服务「刚打开就断」；已排队重连不被生命周期事件抢跑；connect() 在 OPEN 且节点未变时只在 root 变化时 emit；reconnected 只补当前 root（项目表仍重拉）；空闲重放不发首帧。"
+    symptom: "网络抖动或通道被掐后，页面每几秒断开重连一次并整屏刷新：重连退避被 onclose 反复刷新成「立即重拨」，每次重连都按首次连接做全量重拉（所有 root 的会话窗口 + 全量列表），空闲会话还会收到一帧只有 reset 的空流事件，丢掉瞬时尾巴再重建。同节点切换项目触发了重连和首屏重复加载。"
+    why: "`fastReconnectUntil` 以 onclose 时刻为锚、`reconnectNow` 又直接重置退避，指数重连从未生效；3 秒看门狗和焦点/可见性事件还会抢跑已排队的重连。ws.connected 与 ws.reconnected 原先完全同路径，一次抖动 = 每个 root 几百 KB 的窗口重拉。空闲会话的 ReplayPending 无条件先发 reset 帧，客户端据此清尾巴 —— 这就是白闪。必须保留：快车道只服务「刚打开就断」；已排队重连不被生命周期事件抢跑；连接正常时同节点切项目不发重连事件，主动切节点只更新目标节点项目表，真实断线重连时更新全节点项目表并补当前项目的会话。空闲重放不发首帧。同节点切换项目不触发全节点项目列表刷新和跟底窗口强制重载。"
     boundary: "只改客户端重连/恢复策略与空闲重放的首帧；不改 WS 协议、事件类型集合、回放快照的重建规则（reset 语义本身不变），也不改服务端广播路径。"
     files:
       - web/src/services/session/sessionConnectionManager.ts
@@ -23077,16 +23077,19 @@ groups:
       - server/internal/api/stream_hub_replay_send.go
       - server/internal/api/stream_hub_replay_idle_test.go
       - web/tests/reconnect-flicker-regressions.test.mjs
+      - 'web/tests/session-project-switch.test.ts'
     tests:
       - web/tests/reconnect-flicker-regressions.test.mjs
       - server/internal/api/stream_hub_replay_idle_test.go
+      - 'web/tests/session-project-switch.test.ts'
     anchors:
       - 'web/src/services/session/sessionConnectionManager.ts:this.fastReconnectUntil = this.lastOpenAt + this.fastReconnectWindowMs;'
-      - 'web/src/services/session/sessionConnectionManager.ts:const rootChanged = rootId !== this.rootId;'
+      - 'web/src/services/session/sessionConnectionManager.ts:if (!nodeIdChanged) return;'
       - 'web/src/app/realtimeWsHandlers.ts:"ws.reconnected": (event: any, payload: any) => {'
       - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null) => {'
       - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: isRefresh ? 0 : OPEN_SESSION_WINDOW_REUSE_MS,'
       - 'server/internal/api/stream_hub_replay_send.go:if step.live {'
+      - 'web/tests/session-project-switch.test.ts:it("selects a different project on a live socket without reconnect, dirs or a second window replay"'
   - id: G-XQ
     title: 空闲态 replying-sessions 改用长轮询，控制面追平周期放缓
     kind: perf
@@ -28674,8 +28677,8 @@ groups:
   - id: G-WUQ
     title: "按会话选择交接最新消息窗口"
     kind: feature
-    symptom: "首开重复下载窗口，快速切回又可能看到旧内容。"
-    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。相同选择内强制刷新接手尾窗时，保留首次恢复的流订阅和加载期间到达的工具事件。连接先于项目列表就绪时也要重放当前项目。最新刷新必须能抢占悬挂的窗口或同步，按请求发起后同一会话的活动判定在途状态。"
+    symptom: "首开重复下载窗口，快速切回又可能看到旧内容。普通会话会等到绘制后才发出首屏请求。"
+    why: "预取、恢复与展示共用同次选择的结果，强制刷新和切换均隔离。仅同节点同回合且已落盘的尾部可跳过重放补读。相同选择内强制刷新接手尾窗时，保留首次恢复的流订阅和加载期间到达的工具事件。连接先于项目列表就绪时也要重放当前项目。最新刷新必须能抢占悬挂的窗口或同步，按请求发起后同一会话的活动判定在途状态。普通会话选中与启动恢复共用预取入口，先发当前节点首屏，后等本地缓存与绘制，避免拖延和重复读取。"
     files:
       - "web/src/app/useAppInit.ts"
       - "web/src/app/useSessionLifecycle.ts"
@@ -28691,17 +28694,21 @@ groups:
       - "web/tests/session-progress-open.test.ts"
       - "web/src/app/realtimeWsUserMessage.ts"
       - "web/src/shared/streamActivity.ts"
+      - 'web/src/app/warmSession.ts'
+      - 'web/tests/session-selection-warm.test.ts'
     tests:
       - "web/tests/session-progress-open.test.ts"
       - "web/tests/session-window-cache-behavior.test.ts"
       - "web/tests/startup-roots.test.ts"
+      - 'web/tests/session-selection-warm.test.ts'
     anchors:
       - "web/src/app/startupRoots.ts:export function replayRootsOnConnect"
       - "web/src/services/session/sessionWindowFetch.ts:export function beginWindowSelection"
-      - "web/src/app/useSessionSelection.ts:beginWindowSelection(targetRoot, key, nextNode)"
+      - "web/src/app/useSessionSelection.ts:warmSession(targetRoot, key, nextNode)"
       - "web/src/components/session/useSessionTailRefresh.ts:coveredTailReset(event.payload"
       - "web/src/app/useSessionLifecycle.ts:Promise.race([request, changed])"
       - "web/src/shared/streamActivity.ts:export function noteSessionCompletion"
+      - 'web/src/app/warmSession.ts:export function warmSession('
 
   - id: G-WUR
     title: "发送后立即显示本轮 Agent 图标"

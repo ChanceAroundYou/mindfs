@@ -1,4 +1,5 @@
-import { beginWindowSelection, windowSelection } from "../services/session/sessionWindowFetch";
+import { windowSelection } from "../services/session/sessionWindowFetch";
+import { warmSession } from "./warmSession";
 import { useCallback } from "react";
 import { waitForNextPaint } from "./appMisc";
 import { buildDirectorySelectionKey } from "./appPath";
@@ -87,7 +88,7 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
         getNodeIdForRoot(targetRoot) ||
         "";
       const selection = session._startupOpen && session._startupOpen === windowSelection(targetRoot, key, nextNode)
-        ? session._startupOpen : beginWindowSelection(targetRoot, key, nextNode);
+        ? session._startupOpen : warmSession(targetRoot, key, nextNode);
       const stillSelected = () => selection === windowSelection(targetRoot, key, nextNode);
       if (
         targetRoot !== String(currentRootIdRef.current || "") ||

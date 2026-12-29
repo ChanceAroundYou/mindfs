@@ -168,9 +168,9 @@ export function createRealtimeWsHandlers(
       },
       "ws.reconnected": (event: any, payload: any) => {
           setStatus("connected");
-          // 项目表轻（每节点一次 /api/dirs），必须重拉：断线期间增删的项目只会
-          // 通过 root.changed 推一次，错过就永远看不到。
-          void refreshManagedRoots();
+          // 主动换节点只补目标节点。真正断线后仍需补齐可能错过的 root.changed。
+          if (payload?.switchedNode) void refreshManagedRoots({ connectedNode: payload.switchedNode });
+          else void refreshManagedRoots();
           // 重连只补当前 root：断线期间错过的流事件由 session.ready 的 reset 回放
           // 补齐，其他 root 的记忆会话标 stale、等切过去再拉。之前这里和
           // ws.connected 完全一样，于是每次网络抖动都要把每个 root 的 selected /

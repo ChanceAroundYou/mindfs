@@ -58,16 +58,6 @@ test("reconnect backoff: queued reconnect is never preempted by lifecycle/visibi
   }
 });
 
-test("reconnect: an already-OPEN socket only re-announces when the root actually changed", () => {
-  // connect() 被 effect / 事件重复调用是常态；socket 还开着、节点也没变时再发
-  // ws.reconnected，会让上层把当前会话整份重拉一遍 —— 那就是「什么都没干也闪」。
-  assert.match(manager, /const rootChanged = rootId !== this\.rootId;/);
-  assert.match(
-    manager,
-    /if \(rootChanged\) \{\s*this\.handlers\.emit\(\{ type: this\.hasConnected \? "ws\.reconnected" : "ws\.connected" \}\);\s*\}/,
-  );
-});
-
 test("reconnect: application probe runs at 30s, relying on the server protocol ping", () => {
   assert.match(manager, /private readonly appProbeIntervalMs = 30000;/);
 });

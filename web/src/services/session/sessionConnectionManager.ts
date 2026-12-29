@@ -85,24 +85,16 @@ export class SessionConnectionManager {
   connect(rootId: string, nodeId?: string) {
     const nextNodeId = nodeId !== undefined ? (nodeId || null) : this.nodeId;
     const nodeIdChanged = nextNodeId !== this.nodeId;
-    const rootChanged = rootId !== this.rootId;
     this.rootId = rootId;
     if (nodeId !== undefined) this.nodeId = nextNodeId;
     if (this.ws?.readyState === WebSocket.OPEN) {
-      if (!nodeIdChanged) {
-        // 同一条连接上的重复 connect 是幂等的：只有 root 真的变了才需要通知
-        // 上层重新加载数据。无条件 emit ws.reconnected 会让每次重复调用都跑一遍
-        // 全量回放（列表重载 + 逐 root 重拉会话窗口），这是「闪一下」的来源之一。
-        if (rootChanged) {
-          this.handlers.emit({ type: this.hasConnected ? "ws.reconnected" : "ws.connected" });
-        }
-        this.hasConnected = true;
-        return;
-      }
+      // 同节点切项目沿用现有连接。列表随 root 加载，选中会话会自行发 ready。
+      // 重发 reconnected 会额外刷新全部节点、回放会话并触发 viewer 强制补尾。
+      if (!nodeIdChanged) return;
       this.clearReconnectTimer();
       this.closeSocket();
       this.handlers.emit({ type: this.hasConnected ? "ws.reconnecting" : "ws.connecting" });
-      void this.openSocket();
+      void this.openSocket(nextNodeId);
       return;
     }
     if (this.openingSocket || this.ws?.readyState === WebSocket.CONNECTING) {
@@ -110,7 +102,7 @@ export class SessionConnectionManager {
         this.clearReconnectTimer();
         this.closeSocket();
         this.handlers.emit({ type: this.hasConnected ? "ws.reconnecting" : "ws.connecting" });
-        void this.openSocket();
+        void this.openSocket(nextNodeId);
         return;
       }
       if (
@@ -131,7 +123,7 @@ export class SessionConnectionManager {
     void this.openSocket();
   }
 
-  private async openSocket() {
+  private async openSocket(switchedNode?: string | null) {
     if (this.openingSocket) return;
     this.openingSocket = true;
     let target = "";
@@ -164,12 +156,15 @@ export class SessionConnectionManager {
       this.clearProbe();
       this.reconnectDelayMs = 1000;
       this.consecutiveProbeFailures = 0;
-      this.handlers.emit({ type: this.hasConnected ? "ws.reconnected" : "ws.connected" });
+      this.handlers.emit({
+        type: this.hasConnected ? "ws.reconnected" : "ws.connected",
+        payload: switchedNode ? { switchedNode } : undefined,
+      });
       this.hasConnected = true;
       this.resendPendingMessages();
     };
 
-    // 同一个 socket 切项目也发 reconnected。只有真正换连接才能接受重置的队列版本。
+    // 只有真正换连接才能接受重置的队列版本。
     const queueRevisions = new Map<string, number>();
     ws.onmessage = async (event) => {
       if (this.ws !== ws) return;
