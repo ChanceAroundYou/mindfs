@@ -163,7 +163,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			}
 		}
 		describe("router_read_node_session", workerReason, false)
-		for _, name := range []string{projectActionToolName, "project_disposition", "project_record_acceptance", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_complete_task", "project_archive_task"} {
+		for _, name := range []string{projectActionToolName, "project_manage", "project_disposition", "project_record_acceptance", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_complete_task", "project_archive_task"} {
 			if name == "project_disposition" {
 				why := reason
 				if why == "" && !anyOwner {
@@ -176,7 +176,11 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			row := rows[name]
 			row.ApprovalPolicy = "owner_routine_auto; high_risk_requires_approval; timed_delegation_requires_approval"
 			if name == "project_disposition" {
-				row.ApprovalPolicy = "owner_risk_and_external_evidence_auto; superseded_and_terminated_require_approval"
+				row.ApprovalPolicy = "owner_risk_and_external_evidence_auto; idle_force_close_auto; superseded_and_terminated_require_approval"
+			}
+			if name == "project_manage" {
+				row.Approval = true
+				row.ApprovalPolicy = "requires_user_approval"
 			}
 			if name == "project_review" {
 				row.ApprovalPolicy += "; direct_reply_requires_approval"
@@ -219,9 +223,9 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	var pages ownerEvidencePages
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。diagnosis 按 task 查询单卡阻塞、回执和下一步。wake 指定 task 时另列独审投递，使用 review_next_before 作为 review_before 单独续页。message_receipt 传 message_id 核对项目主对话答复存档或内部唤醒处理，不能推断用户送达或批准。disposition 查询当前任务处置版本和最后记录；plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（按 task 查当前执行，可指定 run_id，按 next_offset 字节偏移顺序读到 snapshot 后用 project_record_acceptance 裁决，可用 page_size 1–48000 调整页长，默认 12000），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。operations 按 task 对账动作和验证结果，integration 按 task 预检合并和回收，resources 看并发占用、冲突和消耗，plan_history 看计划历史。diagnosis 按 task 查询单卡阻塞、回执和下一步。wake 指定 task 时另列独审投递，使用 review_next_before 作为 review_before 单独续页。message_receipt 传 message_id 核对项目主对话答复存档或内部唤醒处理，不能推断用户送达或批准。disposition 查询当前任务处置版本和最后记录；plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（按 task 查当前执行，可指定 run_id，按 next_offset 字节偏移顺序读到 snapshot 后用 project_record_acceptance 裁决，可用 page_size 1–48000 调整页长，默认 12000），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
-			"view":          map[string]any{"type": "string", "enum": []string{"diagnosis", "message_receipt", "disposition", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
+			"view":          map[string]any{"type": "string", "enum": []string{"operations", "integration", "resources", "plan_history", "diagnosis", "message_receipt", "disposition", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
 			"review_before": map[string]any{"type": "integer", "minimum": 0}, "message_id": map[string]any{"type": "string"}, "run_id": map[string]any{"type": "string"}, "node_id": map[string]any{"type": "string"}, "task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0}, "page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": 48000},
 		}, []string{"view"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -281,6 +285,8 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			var query string
 			params := []any{turn.RootID, taskID, taskID}
 			switch a.View {
+			case "operations", "integration", "resources", "plan_history":
+				return projectManagementRead(ctx, turn, store, taskID, a.View, a.Offset, out)
 			case "message_receipt":
 				if err := projectMessageReceipt(ctx, turn.holder.service, store, projectDialogMainBinding(turn), a.MessageID, out); err != nil {
 					return "", err
@@ -305,7 +311,7 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				if a.View == "diagnosis" {
 					err = projectCloseoutDiagnosis(ctx, turn.holder.service, store, task, run, out)
 				} else {
-					err = projectDispositionReadout(ctx, store, task, run, out)
+					err = projectDispositionReadout(ctx, turn.holder.service, store, task, run, out)
 				}
 				if err != nil {
 					return "", err

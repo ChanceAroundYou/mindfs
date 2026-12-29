@@ -43,6 +43,9 @@ func (e *projectRunflowActionExecutor) Execute(ctx context.Context, action Proje
 	if task.RootID != action.RootID || task.RootID != e.rootID {
 		return ProjectActionExecutionReceipt{}, errors.New("project action: target task is outside executor root")
 	}
+	if err := checkProjectTaskDependenciesReady(ctx, e.store, task); err != nil {
+		return ProjectActionExecutionReceipt{}, fmt.Errorf("%w: %w", ErrProjectActionSubmitDependency, err)
+	}
 	if err := verifyStoredProjectBinding(ctx, e.store, payload.Ref, payload.OwnerID, action.TaskID); err != nil {
 		return ProjectActionExecutionReceipt{}, err
 	}
@@ -166,7 +169,7 @@ func (e *projectRunflowActionExecutor) startProjectActionRun(
 	if err != nil {
 		return nil, err
 	}
-	if err := checkProjectActionSelection(ctx, e.store, activity, task, payload.WorkflowVersion); err != nil {
+	if err := checkProjectActionSelection(ctx, e.store, activity, task, projectActionSourceWorkflow(payload)); err != nil {
 		return nil, err
 	}
 	if err := e.prepareProjectTaskWorkspace(ctx, action.TaskID, payload.WorkflowVersion.Graph); err != nil {
@@ -190,6 +193,8 @@ func (e *projectRunflowActionExecutor) startProjectActionRun(
 			}
 			node := graph.Nodes[0]
 			body, _ := node.Params["prompt"].(string)
+			source := projectActionSourceWorkflow(payload)
+			originalBody, _ := source.Graph.Nodes[0].Params["prompt"].(string)
 			var fields projectSelection
 			raw, err := json.Marshal(node.Params)
 			if err != nil || json.Unmarshal(raw, &fields) != nil {
@@ -197,7 +202,7 @@ func (e *projectRunflowActionExecutor) startProjectActionRun(
 			}
 			selection := fields.turnSelection()
 			selection = activity.resolveBuiltInSelection(ctx, task.ID, selection)
-			if !sameProjectDirect(selection, body, payload.WorkflowVersion) {
+			if !sameProjectDirect(selection, originalBody, source) {
 				return ErrProjectActionSubmitInvalid
 			}
 			return activity.beginBuiltInTurnStructured(ctx, freshTask, body, "", selection, runID)

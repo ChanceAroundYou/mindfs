@@ -41,6 +41,10 @@ type projectActionDecisionPayload struct {
 	GraphDigest       string                `json:"graph_digest"`
 	SessionMode       string                `json:"session_mode"`
 	DependsOn         []string              `json:"depends_on,omitempty"`
+	EditRevision      int64                 `json:"edit_revision,omitempty"`
+	Goal              string                `json:"goal,omitempty"`
+	Acceptance        []string              `json:"acceptance,omitempty"`
+	SourceWorkflow    *WorkflowVersion      `json:"source_workflow,omitempty"`
 	WorkflowVersion   WorkflowVersion       `json:"workflow_version"`
 }
 
@@ -95,6 +99,9 @@ func validateProjectActionPayload(payload projectActionDecisionPayload, action P
 	if digest := WorkflowGraphHash(payload.WorkflowVersion.Graph); digest == "" || digest != action.GraphDigest {
 		return fmt.Errorf("project action: frozen workflow graph hash mismatch")
 	}
+	if payload.EditRevision < 0 {
+		return errors.New("project action: invalid edit revision")
+	}
 	return nil
 }
 
@@ -120,7 +127,17 @@ func loadProjectActionDecision(ctx context.Context, store *TaskStore, action Pro
 	if err := validateProjectActionPayload(payload, action); err != nil {
 		return ProjectDecision{}, projectActionDecisionPayload{}, err
 	}
+	if err := checkProjectTaskEditRevision(ctx, store, action.TaskID, payload.EditRevision); err != nil {
+		return ProjectDecision{}, projectActionDecisionPayload{}, err
+	}
 	return dec, payload, nil
+}
+
+func projectActionSourceWorkflow(payload projectActionDecisionPayload) WorkflowVersion {
+	if payload.SourceWorkflow != nil {
+		return *payload.SourceWorkflow
+	}
+	return payload.WorkflowVersion
 }
 
 func verifyProjectTurnBinding(ctx context.Context, store *TaskStore, turn *ProjectContextTurn) error {

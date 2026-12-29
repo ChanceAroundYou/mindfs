@@ -157,12 +157,20 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	if missing {
 		e.policy = append(e.policy, "missing_request")
 	}
+	edit, err := projectTaskEditStateForTask(ctx, store, task)
+	if err != nil {
+		return e, err
+	}
 	messages, err := listRouterUserMessages(ctx, store.db, task.ID)
 	if err != nil {
 		return e, err
 	}
 	requests := []string{task.Name, latestUserMessageBody(ctx, store, task.ID)}
 	requests = append(requests, origins...)
+	if strings.TrimSpace(edit.Goal) != "" {
+		requests = append(requests, edit.Goal)
+	}
+	requests = append(requests, edit.Acceptance...)
 	for _, v := range messages {
 		requests = append(requests, v.Body)
 	}

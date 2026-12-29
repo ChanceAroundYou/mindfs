@@ -16,6 +16,25 @@ type projectReviewSnapshot struct {
 	Baseline ProjectDeliveryBaseline
 }
 
+func scanProjectReview(row scanner) (ProjectDeliveryReview, error) {
+	var out ProjectDeliveryReview
+	var sel, base, findings string
+	err := row.Scan(&out.ActionID, &out.TaskID, &out.RunID, &out.Status, &sel, &base, &out.RunRevision, &out.GraphHash, &findings, &out.Error, &out.UpdatedAt)
+	if err != nil {
+		return out, err
+	}
+	if err = json.Unmarshal([]byte(sel), &out.Selection); err != nil {
+		return out, err
+	}
+	if err = json.Unmarshal([]byte(base), &out.Baseline); err != nil {
+		return out, err
+	}
+	err = json.Unmarshal([]byte(findings), &out.Findings)
+	return out, err
+}
+
+const projectReviewCols = `action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,findings_json,error,updated_at`
+
 func projectReviewBaseline(ctx context.Context, path string, task Task, run *Runflow, a projectCloseoutArgs) (ProjectDeliveryBaseline, error) {
 	var zero ProjectDeliveryBaseline
 	if run == nil && a.DirectReply {
@@ -83,11 +102,18 @@ func projectReviewInputs(ctx context.Context, store *TaskStore, task Task, run *
 			break
 		}
 	}
-	return projectReviewInputsDigest(task, latestUserMessageBody(ctx, store, task.ID), origin, nodes, nil), nil
+	edit, err := projectTaskEditStateForTask(ctx, store, task)
+	if err != nil {
+		return "", err
+	}
+	return projectReviewInputsDigest(task, latestUserMessageBody(ctx, store, task.ID), origin.withTaskEdit(edit), nodes, nil), nil
 }
 
 func projectReviewInputsDigest(task Task, latest string, origin projectReviewOrigin, nodes []RunflowNode, old *RunflowNode) string {
 	inputs := []any{task.ID, task.Name, task.WorktreePath, task.WorktreeRootID, latest}
+	if edit := origin.edit; edit != nil {
+		inputs = append(inputs, []any{"project_task_edit", edit.Revision, edit.Goal, edit.Acceptance})
+	}
 	if strings.TrimSpace(origin.Split.Goal) != "" {
 		inputs = append(inputs, []any{origin.Input, origin.Split})
 	}
@@ -218,6 +244,7 @@ func validateReviewResume(ctx context.Context, svc *Service, p projectCloseoutPr
 
 // Creation events keep the user request and the Router's per-card goal separate.
 type projectReviewOrigin struct {
+	edit   *projectTaskEditState
 	Input  string           `json:"input"`
 	Intake bool             `json:"project_intake"`
 	Split  ProjectTaskSplit `json:"project_split"`
@@ -269,4 +296,13 @@ func ownerReviewHistory(ctx context.Context, store *TaskStore, id, run string) (
 		history = append(history, r)
 	}
 	return history, rows.Err()
+}
+
+// Only a committed plan changes the review identity. Preserve byte-for-byte
+// compatibility with receipts from tasks that have never been edited.
+func (origin projectReviewOrigin) withTaskEdit(edit projectTaskEditState) projectReviewOrigin {
+	if edit.Revision > 0 {
+		origin.edit = &edit
+	}
+	return origin
 }

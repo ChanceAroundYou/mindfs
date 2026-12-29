@@ -236,6 +236,13 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 	if task.RootID != turn.RootID {
 		return preparedProjectAction{}, fmt.Errorf("%w: target task belongs to another root", ErrProjectActionSubmitInvalid)
 	}
+	editState, err := projectTaskEditStateForTask(ctx, store, task)
+	if err != nil {
+		return preparedProjectAction{}, err
+	}
+	if err := checkProjectTaskDependenciesReady(ctx, store, task); err != nil {
+		return preparedProjectAction{}, fmt.Errorf("%w: %w", ErrProjectActionSubmitDependency, err)
+	}
 	workflowID, versionID := strings.TrimSpace(args.WorkflowID), strings.TrimSpace(args.VersionID)
 	if args.Graph != nil && (workflowID != "" || versionID != "") {
 		return preparedProjectAction{}, fmt.Errorf("%w: give either graph or workflow_id/version_id, not both",
@@ -275,6 +282,8 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 	if err := checkProjectActionSelection(ctx, store, activity, task, version); err != nil {
 		return preparedProjectAction{}, err
 	}
+	sourceVersion := version
+	version = projectTaskEditWorkflowVersion(version, editState)
 	digest := WorkflowGraphHash(version.Graph)
 	if digest == "" || len(version.Graph.Nodes) == 0 {
 		return preparedProjectAction{}, fmt.Errorf("%w: frozen workflow graph unavailable", ErrProjectActionSubmitInvalid)
@@ -283,7 +292,12 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 		Version: projectActionPayloadVersion, Ref: turn.Ref,
 		RootID: turn.RootID, ProjectID: turn.ProjectID, ContextKey: turn.ContextKey, OwnerID: turn.OwnerID,
 		BindingGeneration: turn.Ref.Revision, ActionSeq: seq, TaskID: taskID, GraphDigest: digest,
-		SessionMode: sessionMode, DependsOn: deps, WorkflowVersion: version,
+		SessionMode: sessionMode, DependsOn: deps,
+		EditRevision: editState.Revision, Goal: editState.Goal, Acceptance: append([]string(nil), editState.Acceptance...),
+		WorkflowVersion: version,
+	}
+	if WorkflowGraphHash(sourceVersion.Graph) != digest {
+		payload.SourceWorkflow = &sourceVersion
 	}
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
@@ -403,6 +417,13 @@ func newProjectActionSubmitGateWithExecutor(turn *ProjectContextTurn, store *Tas
 			return nil
 		},
 		Dependencies: func(ctx context.Context, action ProjectAction) error {
+			task, err := store.GetTask(ctx, action.TaskID)
+			if err != nil {
+				return err
+			}
+			if err := checkProjectTaskDependenciesReady(ctx, store, task); err != nil {
+				return fmt.Errorf("%w: %w", ErrProjectActionSubmitDependency, err)
+			}
 			return checkProjectActionDependencies(ctx, store, executor, action)
 		},
 		Revoked: func(ctx context.Context, action ProjectAction) (bool, error) {

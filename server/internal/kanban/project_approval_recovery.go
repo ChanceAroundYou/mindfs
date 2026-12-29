@@ -44,6 +44,9 @@ func (s *Service) ValidateApprovedProjectAction(ctx context.Context, ask Pending
 		if p.Kind == "complete_task" {
 			ctx = context.WithValue(ctx, projectCompletionPreflightKey{}, ask.ID)
 		}
+		if err := checkManagementPlan(ctx, store, p); err != nil {
+			return err
+		}
 		_, _, stamp, err := checkProjectCloseout(ctx, s, store, p.Ref.RootID, p.Kind, p.Args)
 		if err != nil {
 			return err

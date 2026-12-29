@@ -43,7 +43,20 @@ func projectReviewDefectPath(raw string) string {
 // A quote must occur in one field of this task. Joining fields would also
 // accept a quote spanning the boundary between two unrelated messages.
 func (origin projectReviewOrigin) containsRequirement(latest, quote string) bool {
-	return strings.TrimSpace(quote) != "" && (strings.Contains(origin.Input, quote) ||
+	if strings.TrimSpace(quote) == "" {
+		return false
+	}
+	if edit := origin.edit; edit != nil {
+		if strings.Contains(edit.Goal, quote) {
+			return true
+		}
+		for _, criterion := range edit.Acceptance {
+			if strings.Contains(criterion, quote) {
+				return true
+			}
+		}
+	}
+	return (strings.Contains(origin.Input, quote) ||
 		strings.Contains(origin.Split.Goal, quote) || strings.Contains(latest, quote))
 }
 

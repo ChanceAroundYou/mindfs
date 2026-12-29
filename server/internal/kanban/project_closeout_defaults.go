@@ -2,7 +2,10 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -95,4 +98,45 @@ func restoreCloseoutDefaults(p *projectCloseoutProposal, saved projectCloseoutPr
 		}
 	}
 	return normalizeProjectCloseout(p.Kind, &p.Args)
+}
+
+func priorCloseoutReceipt(ctx context.Context, store *TaskStore, p projectCloseoutProposal, user string) (string, bool, error) {
+	id := p.actionID()
+	a, err := NewPendingAskStore(store.db).GetPendingAskByDecisionID(ctx, ProjectActionIntentRequestID(id))
+	if errors.Is(err, ErrPendingAskNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	snap, err := loadProjectActionSnapshot(ctx, store, a.DecisionID)
+	if err != nil {
+		return "", true, err
+	}
+	var saved projectCloseoutProposal
+	if err := json.Unmarshal([]byte(snap.Payload), &saved); err != nil {
+		return "", true, err
+	}
+	if err := restoreCloseoutDefaults(&p, saved); err != nil {
+		return "", true, err
+	}
+	p.Stamp = saved.Stamp
+	// An already executed owner action may be read back after the same turn
+	// advanced. This branch returns a receipt only, never a new execution.
+	if a.Status == PendingAskStatusExecuted && a.DecidedBy == PendingAskActorController && ProjectDecisionActorValid(a) && p.Version > saved.Version && saved.Version == snap.ExpectedVersion {
+		p.Version = saved.Version
+	}
+	if !reflect.DeepEqual(saved, p) || a.ActionKind != "project."+p.Kind || a.UserID != user || a.TaskID != p.Args.TaskID ||
+		a.RootID != p.Ref.RootID || a.ActionPayload["action_id"] != id || a.ActionPrecondition["snapshot_hash"] != projectPayloadHash(snap.Payload) {
+		return "", true, ErrProjectActionSubmitConflict
+	}
+	state := string(a.Status)
+	switch a.Status {
+	case PendingAskStatusPending:
+		state = "approval_requested"
+	case PendingAskStatusExecuted:
+		state = "processed"
+	}
+	reply, err := closeoutResponse(&projectApprovalRequested{ApprovalID: a.ID, ActionID: id, TaskID: a.TaskID}, state, a.Status == PendingAskStatusExecuted, p.Args.RunID)
+	return reply, true, err
 }

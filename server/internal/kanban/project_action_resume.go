@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -29,11 +30,11 @@ func (s *Service) ResumeApprovedProjectAction(ctx context.Context, ask PendingAs
 	if err != nil {
 		return zero, err
 	}
-	unlock := lockProjectApproval(ask.RootID)
+	unlock := sync.OnceFunc(lockProjectApproval(ask.RootID))
 	defer unlock()
 	r := projectActionResume{svc: s, store: store, ask: ask}
 	if isProjectCloseoutAction(ask.ActionKind) {
-		return r.resumeCloseout(ctx)
+		return r.resumeCloseout(ctx, unlock)
 	}
 	if err := r.load(ctx); err != nil {
 		return zero, err
@@ -85,6 +86,13 @@ func (r *projectActionResume) submit(ctx context.Context, sub *ProjectActionSubm
 			return nil
 		},
 		Dependencies: func(ctx context.Context, a ProjectAction) error {
+			task, err := store.GetTask(ctx, a.TaskID)
+			if err != nil {
+				return err
+			}
+			if err := checkProjectTaskDependenciesReady(ctx, store, task); err != nil {
+				return fmt.Errorf("%w: %w", ErrProjectActionSubmitDependency, err)
+			}
 			return checkProjectActionDependencies(ctx, store, executor, a)
 		},
 		Revoked: func(ctx context.Context, a ProjectAction) (bool, error) {
@@ -227,6 +235,9 @@ func (r *projectActionResume) checkTarget(ctx context.Context, pilot *ProjectDia
 	if task.RootID != a.RootID || task.ArchivedAt != "" || isTerminalStatus(task.Status) {
 		return ErrProjectActionSubmitRevoked
 	}
+	if err := checkProjectTaskEditRevision(ctx, r.store, p.TaskID, p.EditRevision); err != nil {
+		return err
+	}
 	state, err := r.store.ProjectCutover().ResolveTask(ctx, a.RootID, a.TaskID)
 	if err != nil {
 		return err
@@ -277,6 +288,9 @@ func (r *projectActionResume) checkDecision(ctx context.Context) error {
 
 func (r *projectActionResume) freeze(ctx context.Context, exec ProjectActionExecutor) error {
 	own := NewProjectOwnership(r.store, r.payload.Ref.NodeID, nil)
+	if err := checkProjectTaskEditRevision(ctx, r.store, r.payload.TaskID, r.payload.EditRevision); err != nil {
+		return err
+	}
 	if err := checkFrozenActionDependencies(ctx, r.store, exec, r.action, r.payload.DependsOn); err != nil {
 		return fmt.Errorf("%w: %w", ErrProjectActionSubmitDependency, err)
 	}

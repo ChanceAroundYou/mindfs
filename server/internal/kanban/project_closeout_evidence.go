@@ -23,6 +23,13 @@ func projectCloseoutTier(ctx context.Context, store *TaskStore, task Task, items
 	if len(items) == 0 || projectExplicitReviewDemand(task.Name) || projectExplicitReviewDemand(latestUserMessageBody(ctx, store, task.ID)) {
 		return false, nil
 	}
+	edit, err := projectTaskEditStateForTask(ctx, store, task)
+	if err != nil {
+		return false, err
+	}
+	if projectExplicitReviewDemand(edit.Goal) || slices.ContainsFunc(edit.Acceptance, projectExplicitReviewDemand) {
+		return false, nil
+	}
 	for _, item := range items {
 		if item.EvidenceClass != AcceptanceArtifact || !projectRoutineDocRef(item.EvidenceRef) {
 			return false, nil

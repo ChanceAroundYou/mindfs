@@ -64,7 +64,7 @@ Router 可主动发现问题、检查已有工作、安排调查与改进，并�
 - 沿用旧版 `retry_of` 申请重放原审批。常规复查直接调用 `project_review`。
 - 用户已明确要求暂停、只调查或只收尾后，恢复推进。
 
-**其余收尾与管理动作由负责人策略放行。** 判断依据是可执行的实际条件，不是是否有一张待批卡：
+**常规收尾与管理动作由负责人策略放行。** 新的 `project_manage` 提案由用户确认，负责人强制收口走下文的空闲任务例外。处理前核对以下执行条件。
 
 - 长期负责人绑定（无到期时间）即可执行日常动作，不需要人工审批组件在线。
 - 用户明确限定的工作范围与截止时间持续有效。超过截止时间须由用户明确恢复。
@@ -320,6 +320,43 @@ MindFS 自动提供当前分工、执行绑定、工作区与未提交变更、�
 项目负责人不直接通过 Shell 写入工程文件。模型适配器检查当轮工具清单，名称或权限不匹配时拒绝。建卡响应保留兼容字段 `project_handoff_pending`。收到该标记时按返回的任务 ID 核对提案或投递结果，避免重复建卡。
 
 `project_inspect` 的 `usage` 视图按回合展示项目主对话发出的模型请求配置、工具次数、耗时及可用的 Token 数据。按任务筛选时仅汇总当前 Run 的 Worker 折叠样本。未上报的用量和费用保留为空。用 `config` 查当前配置，不能据此推定供应商实际模型。用 `review` 核对当前 Run 的复核者、提交和结论，`schedules` 核对预约记录。复核处于未知状态时先核实原动作，查询本身不会重启付费回合。
+
+### 收口积压与保留未验证项
+
+负责人在原卡处理积压。先用 `project_tasks(progress=true)` 挑出能正常完成的任务。需要写入时尽量续用原 Worker，不为清理积压另建任务。按实际归档数汇报，分开统计正常验收、例外收口和取消。
+
+用户允许项目负责人自行结束空闲任务。缺少独立复核、浏览器实测、正式汇报记录或旧版证据无法识别时，负责人可以记录判断后强制完成并归档。先通过 `project_inspect(view=disposition,task)` 取当前 `disposition_version`，并核对 `force_close.state`。状态为 busy 时依据 reason 查执行节点、作业或未决操作，状态为 unknown 时先核实现场。空闲时在原卡使用下列参数调用 `project_disposition`。
+
+```json
+{
+  "task": "#123",
+  "disposition": {
+    "kind": "force_close",
+    "version": "<本次查到的 disposition_version>",
+    "basis": "交付范围已核对，决定保留实测缺口并结束此卡",
+    "evidence": "已检查当前提交和隔离测试报告",
+    "risk": "未验证线上浏览器工作台"
+  }
+}
+```
+
+该动作只对当前项目的长期负责人开放。卡片须处于 pending，不能有在途执行、待处理问题、正在执行的独审、占用的作业或排队中的执行。版本变化须重新读取。完成与归档、调度封印、处置和操作回执一起提交。原有验收项和复核结论保留，摘要标示强制收口，不能据此宣称测试通过、代码已合并或已上线。关联会话仅标记归档，工作树及分支留存。事务未生效时按原操作对账，再从原卡重试。
+
+### 项目管理与独立验证
+
+`project_manage` 采用 `{"task":"#123","management":{"op":"verify","check":"git-diff-check"}}` 的统一结构。每个提案绑定一张在管卡和当前版本。先核对返回的审批状态，再用 `project_inspect(view=operations,task)` 查操作、执行认领、错误与结果。执行完验证只说明检查已结束，结论看检查回执。Git 写入结果不明时先核对实际分支和工作树，不重复提交。
+
+| management.op | 需要的信息 | 处理边界 |
+|---|---|---|
+| update | edit 内选填 title、goal、acceptance、priority、depends_on | 仅未启动任务，保留原始用户要求。依赖使用任务 ID，拒绝成环。旧版本派发失效，项目派发等待依赖完成 |
+| verify | check | 当前 Run 的干净 Git 快照，离线沙箱执行固定项，不接受命令或网址 |
+| merge、reclaim | 先查 integration | 双方分支、提交和验收依据必须匹配。回收还要求任务成功、已合并、无占用且没有未跟踪或忽略文件，保留分支 |
+| decision、risk、milestone | version 和 entry | 依据 plan 当前版本追加项目路线图，plan_history 可翻页回看 |
+| reschedule、cancel_check | event_id，改期另传 RFC3339 格式 at | schedules 中当前 Run 尚未投递的项目预约 |
+
+`git-diff-check` 检查相对于第一父提交新增的空白错误。`go-test` 在 Linux 的 bubblewrap 隔离环境运行 `go test ./...`，使用空的离线缓存，要求依赖已随源码提供。`main-git-diff-check` 和 `main-go-test` 明确选择项目主工作区。`browser` 用 Playwright 的 Chromium Headless Shell 离线渲染提交内的 web/dist/index.html、dist/index.html 或 index.html，返回 DOM 摘要。渲染结果只证明页面已加载，不能代替登录、业务交互或线上验收。
+
+`project_inspect(view=resources)` 返回项目并发上限、当前占用、排队数、已登记的工作树冲突、任务和 Worker 占用及可用的 Token 数据。计量不完整时检查覆盖范围，未上报的金额保持未知。用 `project_tasks` 查看卡片规划和阻塞情况。跨卡协调沿用项目并发队列和原有工作流控制。
 
 ### 读取 Worker 会话与核对纠偏
 

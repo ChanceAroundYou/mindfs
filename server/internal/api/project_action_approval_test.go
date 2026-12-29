@@ -208,7 +208,7 @@ func lcSetApprovalPort(t *testing.T, f *pendingAskAnswerFixture, counter *lcAppr
 }
 
 func TestProjectCloseoutApprovalHTTP(t *testing.T) {
-	for _, scope := range []string{"record_acceptance", "complete_task", "archive_task", "request_repair"} {
+	for _, scope := range []string{"manage", "record_acceptance", "complete_task", "archive_task", "request_repair"} {
 		t.Run(scope, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
 			result := kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}
@@ -319,6 +319,7 @@ func TestProjectApprovalWithoutRunIsLimitedToCloseout(t *testing.T) {
 		scope string
 		want  kanban.PendingAskStatus
 	}{
+		{"manage", kanban.PendingAskStatusExecuted},
 		{"review", kanban.PendingAskStatusExecuted},
 		{"record_acceptance", kanban.PendingAskStatusExecuted},
 		{"complete_task", kanban.PendingAskStatusExecuted},

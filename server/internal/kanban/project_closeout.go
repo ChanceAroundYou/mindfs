@@ -7,13 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"reflect"
+
 	"slices"
 	"strconv"
 	"strings"
 )
 
 type projectCloseoutArgs struct {
+	Management      *projectManagement    `json:"management,omitempty"`
 	ReportMessageID string                `json:"report_message_id,omitempty"`
 	Disposition     *projectDisposition   `json:"disposition,omitempty"`
 	RepairSource    *projectRepairSource  `json:"repair_source,omitempty"`
@@ -39,7 +40,7 @@ type projectCloseoutArgs struct {
 }
 
 func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot) error {
-	for _, kind := range []string{"disposition", "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run"} {
+	for _, kind := range []string{"disposition", "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run", "manage"} {
 		name := "project_" + kind
 		for _, existing := range in.Tools {
 			if existing.Name == name {
@@ -66,10 +67,15 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			required = append(required, "items")
 		}
 		description := "对指定任务和当前 Run 执行" + kind + "。验收与完成必须有可核验的证据，归档只允许终态。"
+		if kind == "manage" {
+			properties["management"] = projectManagementSchema()
+			required = append(required, "management")
+			description = "按 task 提案，management.op 选 verify（check 固定项）、merge/reclaim（工作树）、update（edit 任务计划）、cancel_check/reschedule（event_id，改期带 at）、decision/risk/milestone（项目计划 version 和 entry）。检查结果查 project_inspect operations，授权与执行分开。"
+		}
 		if kind == "disposition" {
 			properties["disposition"] = dispositionSchema()
 			required = append(required, "disposition")
-			description = "负责人例外处置。先查 project_inspect(view=disposition,task) 的 disposition_version，传 disposition.version、kind、basis、evidence、risk。risk 留风险，external_verified 核对同项目另一任务的已提交报告（related_task_id、report、commit、evidence 引用包含本卡编号或 ID 的单行原文），均不代替正式验收。superseded 需 related_task_id，terminated 需明确终止依据，仅空闲任务经用户批准后按取消收尾，另行归档。禁止把暂时缺证当终止。"
+			description = "负责人例外处置。先查 project_inspect(view=disposition,task) 的 disposition_version，传 disposition.version、kind、basis、evidence、risk。force_close 由负责人免审批强制完成并归档空闲卡，可越过复核、缺证和缺汇报，basis 写理由，evidence 写已有事实（可写无），risk 列未验证项。保留验收和 Git 现状。risk 留风险，external_verified 核对同项目另一任务的已提交报告（related_task_id、report、commit、evidence 引用包含本卡编号或 ID 的单行原文），均不代替正式验收。superseded 需 related_task_id，terminated 需明确终止依据，仅空闲任务经用户批准后按取消收尾，另行归档。禁止把暂时缺证当终止。"
 		}
 		if kind == "request_repair" {
 			description += "系统可自动定位唯一顶层 Agent 和当前有效的负责人或复核来源。其他返修请传 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。独立复核发现实质缺陷时使用 project_inspect(review) 返回的 review_defect 来源。相同来源内容不能重复派发。"
@@ -203,6 +209,9 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 		return "", err
 	}
 	proposal.Args = args
+	if err := checkManagementPlan(ctx, store, proposal); err != nil {
+		return "", err
+	}
 	_, _, stamp, err := checkProjectCloseout(ctx, svc, store, turn.RootID, kind, args)
 	if err != nil {
 		return "", err
@@ -276,7 +285,7 @@ func closeoutResponse(ask *projectApprovalRequested, state string, processed boo
 }
 
 func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
-	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || a.RunID != strings.TrimSpace(a.RunID) || a.RunID == "" && kind != "disposition" && !directReviewScope(kind) || (kind != "review" || a.RunID != "") && (a.DirectFiles != nil || a.DirectReply) || a.DirectReply && a.DirectFiles != nil || !isCloseoutScope(kind) {
+	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || a.RunID != strings.TrimSpace(a.RunID) || a.RunID == "" && kind != "disposition" && kind != "manage" && !directReviewScope(kind) || (kind != "review" || a.RunID != "") && (a.DirectFiles != nil || a.DirectReply) || a.DirectReply && a.DirectFiles != nil || !isCloseoutScope(kind) {
 		return ErrProjectActionSubmitInvalid
 	}
 	if a.ReportMessageID != "" {
@@ -287,6 +296,14 @@ func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	}
 	if (kind == "disposition") != (a.Disposition != nil) {
 		return ErrProjectActionSubmitInvalid
+	}
+	if (kind == "manage") != (a.Management != nil) {
+		return ErrProjectActionSubmitInvalid
+	}
+	if a.Management != nil {
+		if err := a.Management.validate(); err != nil {
+			return err
+		}
 	}
 	if a.Disposition != nil {
 		if err := a.Disposition.validate(a.TaskID); err != nil {
@@ -371,6 +388,13 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 	if err != nil {
 		return fail(err)
 	}
+	if kind == "manage" {
+		if a.Management == nil || runIDOf(run) != a.RunID {
+			return fail(ErrProjectCutoverTargetMismatch)
+		}
+		stamp, err := managementStamp(ctx, svc, store, task, run, *a.Management)
+		return task, run, stamp, err
+	}
 	direct := !current && run == nil && a.RunID == "" && directReviewScope(kind)
 	if kind == "disposition" && run == nil && !current && a.RunID == "" {
 		direct = true
@@ -443,47 +467,4 @@ func checkProjectCloseout(ctx context.Context, svc *Service, store *TaskStore, r
 		return fail(err)
 	}
 	return task, run, stamp, nil
-}
-
-// Read an exact replay before the completion guard encounters its own card.
-// Never present an expired/rejected approval as a newly issued request.
-func priorCloseoutReceipt(ctx context.Context, store *TaskStore, p projectCloseoutProposal, user string) (string, bool, error) {
-	id := p.actionID()
-	a, err := NewPendingAskStore(store.db).GetPendingAskByDecisionID(ctx, ProjectActionIntentRequestID(id))
-	if errors.Is(err, ErrPendingAskNotFound) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	snap, err := loadProjectActionSnapshot(ctx, store, a.DecisionID)
-	if err != nil {
-		return "", true, err
-	}
-	var saved projectCloseoutProposal
-	if err := json.Unmarshal([]byte(snap.Payload), &saved); err != nil {
-		return "", true, err
-	}
-	if err := restoreCloseoutDefaults(&p, saved); err != nil {
-		return "", true, err
-	}
-	p.Stamp = saved.Stamp
-	// An already executed owner action may be read back after the same turn
-	// advanced. This branch returns a receipt only, never a new execution.
-	if a.Status == PendingAskStatusExecuted && a.DecidedBy == PendingAskActorController && ProjectDecisionActorValid(a) && p.Version > saved.Version && saved.Version == snap.ExpectedVersion {
-		p.Version = saved.Version
-	}
-	if !reflect.DeepEqual(saved, p) || a.ActionKind != "project."+p.Kind || a.UserID != user || a.TaskID != p.Args.TaskID ||
-		a.RootID != p.Ref.RootID || a.ActionPayload["action_id"] != id || a.ActionPrecondition["snapshot_hash"] != projectPayloadHash(snap.Payload) {
-		return "", true, ErrProjectActionSubmitConflict
-	}
-	state := string(a.Status)
-	switch a.Status {
-	case PendingAskStatusPending:
-		state = "approval_requested"
-	case PendingAskStatusExecuted:
-		state = "processed"
-	}
-	reply, err := closeoutResponse(&projectApprovalRequested{ApprovalID: a.ID, ActionID: id, TaskID: a.TaskID}, state, a.Status == PendingAskStatusExecuted, p.Args.RunID)
-	return reply, true, err
 }

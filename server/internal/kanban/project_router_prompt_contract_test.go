@@ -21,7 +21,7 @@ func TestProjectRouterPromptContract(t *testing.T) {
 		"仅有一个可返修节点或系统已给出有效 repair_source，可省略对应参数",
 		"project_record_acceptance",
 		"project_complete_task",
-		"project_archive_task",
+		"project_archive_task", "force_close", "未验证项", "project_manage", "不为收尾另建任务",
 		"必须传已核实的 run_id 和 revision",
 		"普通交付可由负责人按原要求和当前证据核验、自行验收",
 		"高风险、范围不明、非文件成果或用户明确要求独立复核时",

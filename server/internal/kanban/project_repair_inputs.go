@@ -49,6 +49,15 @@ func projectRepairReviewInputsTx(ctx context.Context, tx *sql.Tx, run *Runflow, 
 		return "", err
 	}
 	origin := parseProjectReviewOrigin(originRaw)
+	if present, err := projectExecTablePresent(ctx, tx, "project_task_edit_state"); err != nil {
+		return "", err
+	} else if present {
+		edit, err := projectTaskEditStateFrom(ctx, tx, task.RootID, task.ID)
+		if err != nil {
+			return "", err
+		}
+		origin = origin.withTaskEdit(edit)
+	}
 	if !origin.containsRequirement(latest, defect.Requirement) || defect.RequirementVersion != projectIntakeDigest([]string{origin.Input, latest}) {
 		return "", ErrProjectActionSubmitInvalid
 	}

@@ -64,7 +64,7 @@ func routineProjectAction(i ProjectActionIntent, snap projectActionSnapshot) boo
 	}
 	switch i.Scope {
 	case "disposition":
-		return p.Args.Disposition != nil && !p.Args.Disposition.terminal()
+		return p.Args.Disposition != nil && !p.Args.Disposition.cancels()
 	case "record_acceptance", "request_repair", "complete_task", "archive_task", "schedule_check", "review", "control_node":
 		return true
 	case "control_run":
@@ -118,7 +118,9 @@ func (s *Service) applyProjectOwnerPolicy(ctx context.Context, store *TaskStore,
 		unknown, err := askStore.MarkApprovalExecutionUnknown(finish, a.ID, PendingAskExecutionUnknownInput{ClaimToken: a.ExecutionClaimToken, Reason: runErr.Error()})
 		// Resume has released the approval lock. Do not leave a known
 		// pre-launch failure blocking the task until the next restart.
-		if err == nil && i.Scope == "review" {
+		var original projectCloseoutProposal
+		atomic := json.Unmarshal([]byte(snap.Payload), &original) == nil && atomicProjectOperation(original)
+		if err == nil && (i.Scope == "review" || atomic) {
 			err = s.ReconcileInterruptedProjectCloseout(finish, unknown, a.UserID)
 			if err == nil {
 				settled, readErr := askStore.GetPendingAsk(finish, a.ID)
@@ -130,6 +132,9 @@ func (s *Service) applyProjectOwnerPolicy(ctx context.Context, store *TaskStore,
 					return projectOwnerReceipt(settled, i)
 				}
 				if settled.Status == PendingAskStatusFailed {
+					if atomic {
+						return errors.New("project action rolled back, no changes applied: " + runErr.Error())
+					}
 					return errors.New("project review: not started; check reviewer availability and current evidence before requesting a fresh review")
 				}
 			}
@@ -180,7 +185,7 @@ func projectOwnerReceipt(a PendingAsk, i ProjectActionIntent) error {
 	if a.Status == PendingAskStatusExecuted && a.ExecutionResult != nil {
 		var result ProjectActionSubmitResult
 		data, err := json.Marshal(a.ExecutionResult)
-		if err == nil && json.Unmarshal(data, &result) == nil && result.ActionID == i.ActionID && (result.RunID != "" || directReviewScope(i.Scope) && result.Processed && !result.Started && result.State == ProjectActionSubmitProcessed) {
+		if err == nil && json.Unmarshal(data, &result) == nil && result.ActionID == i.ActionID && (result.RunID != "" || (directReviewScope(i.Scope) || i.Scope == "disposition") && result.Processed && !result.Started && result.State == ProjectActionSubmitProcessed) {
 			return &projectOwnerResult{result, i.TaskID}
 		}
 	}

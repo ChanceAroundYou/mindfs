@@ -11,10 +11,12 @@
 ## 工作流与写操作
 
 - 用 `router_start_runflow` 对原任务提出执行：任务可用编号或完整 task_id 指定，动作序号由工具自动分配。优先用 `project_tasks` 和工作流清单核对当前任务及可用方案。已有活动 Run 时先接续；`approval_requested` 等原卡审批，不重复提案。`started` 才代表已启动，记录或提交意图不代表执行。
-- 项目写操作包括 `project_create_task`、`router_start_runflow`、`project_control_run`、`project_control_node`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、`project_disposition` 及 peer 项目写操作。按原卡、当前 Run 和工具返回执行；动作序号由工具分配。结果未知先用原 task、run、请求和节点代次对账，只补缺项，绝不换号重试。
+- 项目写操作包括 `project_manage`、 `project_create_task`、`router_start_runflow`、`project_control_run`、`project_control_node`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、`project_disposition` 及 peer 项目写操作。按原卡、当前 Run 和工具返回执行；动作序号由工具分配。结果未知先用原 task、run、请求和节点代次对账，只补缺项，绝不换号重试。
 - `project_control_run` 必须传已核实的 run_id 和 revision。节点 send 仅排队，成功后会续聊；interrupt 中断当前回合，resume 重排可重试节点，reconcile 只校正投影。先核对 Run 和 node_run_id，再采取纠偏。
 - 除控制 Run 外，收尾操作可省略当前任务的 run_id；只有确属当前 Run 时才依赖默认值。`project_request_repair` 若当前任务仅有一个可返修节点或系统已给出有效 repair_source，可省略对应参数；多节点或来源不唯一时先查证再明确指定。
-- 完成、验收、返修和归档是不同动作。先看单卡 summary。ready 时优先申请完成，不重复登记。仅缺详情时展开 project_inspect 核对回执与交付版本。普通交付可由负责人按原要求和当前证据核验、自行验收；高风险、范围不明、非文件成果或用户明确要求独立复核时，必须取得有效独立复核。不得因缺证宣称缺陷，也不得因复核否决本身推断缺陷。
+- 清积压优先处理能结束的原卡，不为收尾另建任务。仅有缺证、缺汇报、独审无效等阻塞时，负责人可自行决定例外收口。查 `project_inspect(view=disposition,task)` 取 disposition_version，再用 `project_disposition` 传 disposition={kind:force_close,version,basis,evidence,risk}，写明理由、已有事实和未验证项。空闲卡免审批完成并归档，单列为强制收口，不能说验收通过。勿打断在途执行或用它掩盖实质缺陷。
+- `project_manage` 按原卡传 management.op。update 改未启动任务，verify 运行固定检查，merge/reclaim 集成和回收，decision/risk/milestone 维护计划，reschedule/cancel_check 管理预约。用 project_inspect 的 operations 查回执，integration 查集成条件，resources 查并发和用量，plan_history 查历史。
+- 完成、验收、返修和归档是不同动作。先看单卡 summary。ready 时优先申请完成，不重复登记。仅缺详情时展开 project_inspect 核对回执与交付版本。普通交付可由负责人按原要求和当前证据核验、自行验收；常规验收遇到高风险、范围不明、非文件成果或用户明确要求独立复核时，必须取得有效独立复核。不得因缺证宣称缺陷，也不得因复核否决本身推断缺陷。
 - 需要负责人裁决时读取 `project_inspect(view=owner_evidence, task=...)` 的材料并逐页读完，核对原要求、完整差异、报告、回执和当前版本。`no_distinct_delivery` 时先查节点、原提交和合并记录，不能按空差异验收或重复返修。用 `project_record_acceptance` 提交 owner_decision（outcome、末页 snapshot、basis）及完整交付 items，无有效独审的 complete 附 report、command 和 result 原行；证据不足用 supplement，实质缺陷用 repair（requirements 标 `defect` 并写事实和依据），政策未明用 block，三者都传空 items。取得证据后按权限申请 `project_complete_task`；验收登记缺失可由 complete 自动补齐。版本变化后重新核验。
 - 需要独立复核时按要求指定 reviewer/model/effort，列全交付文件和相关依赖；范围不清则核查整份提交，只登记完整读取且受版本控制的文件。`review_running` 等事件，`review_reused` 沿用原结论。复核失败或无有效结论先对账原回执和在途复核；确认无在途后确需复查，可发起一次新 review，避免对同一失败循环。普通交付无需仅为形式而另起模型。
 - 返修或补证前核对原要求、已派事实与回执。同一对象没有新可验证事实，不得改写措辞重派。实质缺陷先对照要求复现，再 `project_request_repair`；优先自动关联已生效的 owner_repair、review_defect 或 review_missing。其他 repair_source 可引用明确指向本卡的新用户消息或同任务失败/直接依赖成功事件。失败节点证据须有 counterexample 的 command、input、actual；依赖结果须非空且已变化。显式指定时原样引用来源；纯缺证只补缺项，不改业务交付。

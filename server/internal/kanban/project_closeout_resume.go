@@ -32,7 +32,7 @@ func (p projectCloseoutProposal) actionID() string {
 }
 func isCloseoutScope(scope string) bool {
 	switch scope {
-	case "disposition", "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run":
+	case "disposition", "record_acceptance", "complete_task", "archive_task", "request_repair", "control_node", "review", "schedule_check", "control_run", "manage":
 		return true
 	}
 	return false
@@ -49,6 +49,13 @@ func (snap projectActionSnapshot) closeoutApproval(i ProjectActionIntent) TaskAp
 	}
 	title, detail := "", ""
 	switch p.Kind {
+	case "manage":
+		if p.Args.Management == nil {
+			return TaskApprovalRequest{}
+		}
+		title = "项目管理 " + p.Args.Management.Op
+		b, _ := json.Marshal(p.Args.Management)
+		detail = string(b) + " " + p.Stamp
 	case "control_run":
 		title = "调整当前工作流"
 		if p.Args.Control == nil {
@@ -148,14 +155,17 @@ func (r *projectActionResume) readCloseout(ctx context.Context) (projectCloseout
 type projectCompletionClaimKey struct{}
 type projectCompletionClaim struct{ id, token string }
 
-func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectActionSubmitResult, error) {
+func (r *projectActionResume) resumeCloseout(ctx context.Context, releaseApproval func()) (ProjectActionSubmitResult, error) {
 	var zero ProjectActionSubmitResult
 	p, err := r.readCloseout(ctx)
 	if err != nil {
 		return zero, err
 	}
 	a := p.Args
-	if (a.DirectReply || a.RetryOf != "" || a.Disposition != nil && a.Disposition.terminal()) && r.ask.DecidedBy != PendingAskActorUser {
+	if a.Disposition.forced() && (r.ask.DecidedBy != PendingAskActorController || !ProjectDecisionActorValid(r.ask)) {
+		return zero, ErrProjectActionNotAuthorized
+	}
+	if (a.Management != nil || a.DirectReply || a.RetryOf != "" || a.Disposition.cancels()) && r.ask.DecidedBy != PendingAskActorUser {
 		return zero, ErrProjectActionNotAuthorized
 	}
 	result := ProjectActionSubmitResult{ActionID: p.actionID(), RunID: a.RunID, Recorded: true, Processed: true, State: ProjectActionSubmitProcessed}
@@ -199,6 +209,9 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 	if err != nil {
 		return zero, err
 	}
+	if err := checkManagementPlan(ctx, r.store, p); err != nil {
+		return zero, err
+	}
 	task, run, stamp, err := checkProjectCloseout(ctx, r.svc, r.store, p.Ref.RootID, p.Kind, a)
 	if err != nil {
 		return zero, err
@@ -209,6 +222,13 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		}
 	} else if stamp != p.Stamp {
 		return zero, fmt.Errorf("%w: changed run evidence or attempt", ErrProjectActionSubmitConflict)
+	}
+	if m := a.Management; m != nil && (m.Op == "merge" || m.Op == "reclaim") {
+		release, err := lockProjectIntegration(ctx, r.svc, r.store, task, run, m.Op, p.Stamp)
+		if err != nil {
+			return zero, err
+		}
+		defer release()
 	}
 	ctx, err = withVerifiedReviewMissing(ctx, r.svc, r.store, task, run, a.RepairSource)
 	if err != nil {
@@ -258,12 +278,19 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context) (ProjectAction
 		return result, nil
 	}
 	switch p.Kind {
-	case "disposition", "archive_task", "request_repair", "record_acceptance":
+	case "manage", "disposition", "archive_task", "request_repair", "record_acceptance":
 		ctx = context.WithValue(ctx, projectEffectKey{}, r.effect(p))
 	}
 	switch p.Kind {
 	case "disposition":
 		err = r.applyDisposition(ctx, p, task)
+	case "manage":
+		// The claim is durable. A sandbox reads only an immutable snapshot;
+		// do not block unrelated decisions while the test process runs.
+		if a.Management.Op == "verify" {
+			releaseApproval()
+		}
+		err = r.applyManagement(ctx, p, task, run)
 	case "control_run":
 		err = r.applyRunControl(ctx, p, task, run)
 	case "review", "schedule_check":

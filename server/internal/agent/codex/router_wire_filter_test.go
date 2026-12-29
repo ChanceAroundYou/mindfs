@@ -143,7 +143,7 @@ func TestCopyRouterEventsFrames(t *testing.T) {
 }
 
 func TestProjectRouterWireTools(t *testing.T) {
-	for _, name := range []string{"project_find_files", "project_tasks", "project_create_task", "project_record_acceptance", "project_request_repair", "project_complete_task", "project_archive_task", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_unknown"} {
+	for _, name := range []string{"project_find_files", "project_tasks", "project_create_task", "project_manage", "project_record_acceptance", "project_request_repair", "project_complete_task", "project_archive_task", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_unknown"} {
 		specs := routerWireTestSpecs()
 		specs[0].Name = name
 		body, err := routerModelRequest(t.Context(), []byte(`{"model":"test","stream":true,"input":[]}`), "test", specs)

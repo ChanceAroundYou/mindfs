@@ -12,7 +12,7 @@ import (
 func (r *projectActionResume) verifyCloseoutReceipt(ctx context.Context, p projectCloseoutProposal) error {
 	missing := func(reason string) error { return fmt.Errorf("%w: %s", ErrProjectActionSubmitUnknown, reason) }
 	switch p.Kind {
-	case "disposition", "archive_task", "request_repair", "record_acceptance":
+	case "manage", "disposition", "archive_task", "request_repair", "record_acceptance":
 		return r.verifyProjectEffect(ctx, p)
 	case "schedule_check":
 		var ok bool
@@ -136,13 +136,22 @@ func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a Pen
 	if err != nil {
 		return err
 	}
+	if atomicProjectOperation(p) && (!ok || claim.State != ProjectCutoverClaimResolved) {
+		var applied bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM task_events WHERE id=?)", "project-effect:"+p.actionID()).Scan(&applied); err != nil {
+			return err
+		}
+		if !applied {
+			return r.settleUnappliedAction(ctx, tx, p, claim, ok)
+		}
+	}
 	if ordinaryReview && (!ok || claim.State != ProjectCutoverClaimResolved) {
 		var launched bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM project_delivery_reviews WHERE action_id=?)", p.actionID()).Scan(&launched); err != nil {
 			return err
 		}
 		if !launched {
-			return r.settleUnstartedReview(ctx, tx, p, claim, ok)
+			return r.settleUnappliedAction(ctx, tx, p, claim, ok)
 		}
 	}
 	tx.Rollback()
@@ -156,7 +165,7 @@ func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a Pen
 		// All resolved claims are persisted only after successful application,
 		// with the original immutable proposal. Review and completion also
 		// have independent receipts which must agree with that claim.
-		if p.Kind == "review" || p.Kind == "complete_task" || p.Kind == "disposition" {
+		if p.Kind == "review" || p.Kind == "complete_task" || p.Kind == "disposition" || p.Kind == "manage" {
 			if err = r.verifyCloseoutReceipt(ctx, p); err != nil {
 				return err
 			}
@@ -187,7 +196,7 @@ func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a Pen
 // StartProjectDeliveryReview persists the launch before spawning the reviewer.
 // With the approval lock held and no launch row, fail only the original attempt.
 // A fresh request still needs the current task, evidence and reviewer checks.
-func (r *projectActionResume) settleUnstartedReview(ctx context.Context, tx *sql.Tx, p projectCloseoutProposal, claim ProjectCutoverClaim, found bool) error {
+func (r *projectActionResume) settleUnappliedAction(ctx context.Context, tx *sql.Tx, p projectCloseoutProposal, claim ProjectCutoverClaim, found bool) error {
 	a, id := r.ask, p.actionID()
 	if _, active := runningProjectDeliveryReviews.Load(a.RootID + "\x00" + id); active {
 		return ErrProjectActionSubmitUnknown
@@ -227,15 +236,22 @@ func (r *projectActionResume) settleUnstartedReview(ctx context.Context, tx *sql
 			return ErrProjectActionSubmitUnknown
 		}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE pending_asks SET status='failed', execution_result_json='{}',
- execution_error='review interrupted before launch', executed_at=?,end_reason='failed',ended_at=?,updated_at=?
- WHERE id=? AND decision_id=? AND root_id=? AND task_id=? AND action_kind='project.review' AND status='execution_unknown'
- AND execution_claim_token=? AND user_id=? AND json_extract(action_payload_json,'$.action_id')=?
- AND NOT EXISTS (SELECT 1 FROM project_delivery_reviews WHERE action_id=?)
+	reason := "review interrupted before launch"
+	guard := ` AND NOT EXISTS (SELECT 1 FROM project_delivery_reviews WHERE action_id=?)
  AND EXISTS (SELECT 1 FROM task_execution_engines e JOIN runflows r ON r.task_id=e.task_id
  WHERE e.task_id=? AND e.engine=? AND r.id=? AND r.id=COALESCE(NULLIF(trim(e.runflow_id),''),
- (SELECT id FROM runflows WHERE task_id=e.task_id ORDER BY created_at DESC,rowid DESC LIMIT 1)))`,
-		now, now, now, a.ID, a.DecisionID, a.RootID, a.TaskID, a.ExecutionClaimToken, a.UserID, id, id, a.TaskID, EngineWorkflow, p.Args.RunID)
+ (SELECT id FROM runflows WHERE task_id=e.task_id ORDER BY created_at DESC,rowid DESC LIMIT 1)))`
+	args := []any{id, a.TaskID, EngineWorkflow, p.Args.RunID}
+	if atomicProjectOperation(p) {
+		reason = "project operation rolled back without applying changes"
+		guard = " AND NOT EXISTS (SELECT 1 FROM task_events WHERE id=?)"
+		args = []any{"project-effect:" + id}
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE pending_asks SET status='failed', execution_result_json='{}',
+ execution_error=?, executed_at=?,end_reason='failed',ended_at=?,updated_at=?
+ WHERE id=? AND decision_id=? AND root_id=? AND task_id=? AND action_kind=? AND status='execution_unknown'
+ AND execution_claim_token=? AND user_id=? AND json_extract(action_payload_json,'$.action_id')=?`+guard,
+		append([]any{reason, now, now, now, a.ID, a.DecisionID, a.RootID, a.TaskID, "project." + p.Kind, a.ExecutionClaimToken, a.UserID, id}, args...)...)
 	if err != nil {
 		return err
 	}
@@ -243,4 +259,19 @@ func (r *projectActionResume) settleUnstartedReview(ctx context.Context, tx *sql
 		return ErrProjectActionSubmitUnknown
 	}
 	return tx.Commit()
+}
+
+// Only these writes commit together with their effect. Git and external actions
+// can succeed before a receipt is written, so absence is not proof for them.
+func atomicProjectOperation(p projectCloseoutProposal) bool {
+	if p.Kind == "disposition" {
+		return p.Args.Disposition.forced()
+	}
+	if p.Kind == "manage" && p.Args.Management != nil {
+		switch p.Args.Management.Op {
+		case "risk", "milestone", "decision", "cancel_check", "reschedule", "update":
+			return true
+		}
+	}
+	return false
 }

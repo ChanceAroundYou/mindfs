@@ -23,9 +23,13 @@ type projectDisposition struct {
 	Commit        string `json:"commit,omitempty"`
 }
 
-func (d *projectDisposition) terminal() bool { return d.Kind == "superseded" || d.Kind == "terminated" }
+func (d *projectDisposition) cancels() bool {
+	return d != nil && (d.Kind == "superseded" || d.Kind == "terminated")
+}
+func (d *projectDisposition) forced() bool   { return d != nil && d.Kind == "force_close" }
+func (d *projectDisposition) terminal() bool { return d.cancels() || d.forced() }
 func dispositionSchema() map[string]any {
-	props := map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"external_verified", "superseded", "terminated", "risk"}}}
+	props := map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"external_verified", "superseded", "terminated", "risk", "force_close"}}}
 	for _, key := range []string{"version", "basis", "evidence", "risk", "related_task_id", "report", "commit"} {
 		props[key] = map[string]any{"type": "string"}
 	}
@@ -57,7 +61,7 @@ func (d *projectDisposition) validate(id string) error {
 		if d.RelatedTaskID == "" {
 			return ErrProjectActionSubmitInvalid
 		}
-	case "terminated", "risk":
+	case "terminated", "risk", "force_close":
 		if d.RelatedTaskID != "" {
 			return ErrProjectActionSubmitInvalid
 		}
@@ -71,19 +75,22 @@ func (d *projectDisposition) validate(id string) error {
 }
 
 func projectDispositionVersion(ctx context.Context, s *TaskStore, task Task, run *Runflow) (string, error) {
+	return dispositionVersionFor(ctx, s.db, task, run)
+}
+func dispositionVersionFor(ctx context.Context, q messageQueueExecer, task Task, run *Runflow) (string, error) {
 	var cursor int64
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM task_events WHERE task_id=? AND type IN ('project_disposition','task_created','user_message','reopened')`, task.ID).Scan(&cursor); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM task_events WHERE task_id=? AND type IN ('project_disposition','task_created','user_message','reopened')`, task.ID).Scan(&cursor); err != nil {
 		return "", err
 	}
 	var nodes []RunflowNode
 	var err error
 	if run != nil {
-		nodes, err = s.ListRunflowNodes(ctx, run.ID)
+		nodes, err = listRunflowNodes(ctx, q, run.ID)
 		if err != nil {
 			return "", err
 		}
 	}
-	f, err := readReviewFence(ctx, s.db, task.ID, runIDOf(run))
+	f, err := readReviewFence(ctx, q, task.ID, runIDOf(run))
 	if err != nil {
 		return "", err
 	}
@@ -101,11 +108,16 @@ func checkProjectDisposition(ctx context.Context, svc *Service, s *TaskStore, ta
 	if stamp != d.Version {
 		return "", fmt.Errorf("%w: inspect current disposition_version", ErrProjectActionSubmitConflict)
 	}
-	if d.terminal() {
+	if d.cancels() {
 		if task.Status != StatusPending {
 			return "", ErrWorkflowTurnActive
 		}
 		if err := dispositionQuiet(ctx, s.db, task.ID); err != nil {
+			return "", err
+		}
+	}
+	if d.forced() {
+		if err := forceCloseIdle(ctx, svc, s, task); err != nil {
 			return "", err
 		}
 	}
@@ -153,18 +165,20 @@ func verifyDispositionReport(ctx context.Context, s *TaskStore, task, other Task
 }
 
 func dispositionQuiet(ctx context.Context, q queryRower, id string) error {
-	var busy bool
+	var reason string
 	ownID, _ := ctx.Value(dispositionAskKey{}).(string)
-
-	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_nodes n JOIN runflows r ON r.id=n.run_id WHERE r.task_id=? AND n.status='running')
- OR EXISTS(SELECT 1 FROM stop_scope_external_jobs WHERE task_id=? AND resource_held<>0)
- OR EXISTS(SELECT 1 FROM stop_scope_workers WHERE task_id=? AND state<>'revoked')
- OR EXISTS(SELECT 1 FROM pending_asks WHERE task_id=? AND id<>? AND status IN ('pending','answering','approved','executing','execution_unknown'))`, id, id, id, id, ownID).Scan(&busy)
+	err := q.QueryRowContext(ctx, `SELECT CASE
+ WHEN EXISTS(SELECT 1 FROM runflow_nodes n JOIN runflows r ON r.id=n.run_id WHERE r.task_id=? AND n.status='running') THEN 'running_node'
+ WHEN EXISTS(SELECT 1 FROM stop_scope_external_jobs WHERE task_id=? AND resource_held<>0) THEN 'external_job'
+ WHEN EXISTS(SELECT 1 FROM stop_scope_workers WHERE task_id=? AND state<>'revoked') THEN 'worker_bound'
+ WHEN EXISTS(SELECT 1 FROM pending_asks WHERE task_id=? AND id<>? AND status='execution_unknown') THEN 'unsettled_action'
+ WHEN EXISTS(SELECT 1 FROM pending_asks WHERE task_id=? AND id<>? AND status IN ('pending','answering','approved','executing')) THEN 'pending_question_or_action'
+ ELSE '' END`, id, id, id, id, ownID, id, ownID).Scan(&reason)
 	if err != nil {
 		return err
 	}
-	if busy {
-		return ErrWorkflowTurnActive
+	if reason != "" {
+		return fmt.Errorf("%w: %s", ErrWorkflowTurnActive, reason)
 	}
 	return nil
 }
@@ -175,7 +189,10 @@ type dispositionAskKey struct{}
 func (r *projectActionResume) applyDisposition(ctx context.Context, p projectCloseoutProposal, task Task) error {
 	d := p.Args.Disposition
 	ctx = context.WithValue(ctx, dispositionContextKey{}, d)
-	if d.terminal() {
+	if d.forced() {
+		return r.forceClose(ctx, p, task)
+	}
+	if d.cancels() {
 		label := map[string]string{"superseded": "已被 " + d.RelatedTaskID + " 替代", "terminated": "已终止"}[d.Kind]
 		_, err := r.svc.ApplyStopScope(ctx, StopScopeRequest{ScopeID: "disposition:" + p.actionID(), Kind: StopScopeCancelTask, RootID: task.RootID, TaskID: task.ID, RunID: p.Args.RunID, Actor: "project-owner", Reason: label + " · " + d.Basis})
 		return err
@@ -205,7 +222,11 @@ func recordDispositionTx(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	var stamp string
 	if d.terminal() {
-		if err := tx.QueryRowContext(ctx, "SELECT completed_at FROM tasks WHERE id=? AND status='cancelled'", id).Scan(&stamp); err != nil {
+		want := StatusCancelled
+		if d.forced() {
+			want = StatusSuccess
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT completed_at FROM tasks WHERE id=? AND status=?", id, want).Scan(&stamp); err != nil {
 			return err
 		}
 	}
@@ -231,12 +252,29 @@ func (s *TaskStore) commitDispositionCancel(ctx context.Context, id, stamp strin
 	return tx.Commit()
 }
 
-func projectDispositionReadout(ctx context.Context, s *TaskStore, card Task, run *Runflow, out map[string]any) error {
+func projectDispositionReadout(ctx context.Context, svc *Service, s *TaskStore, card Task, run *Runflow, out map[string]any) error {
 	version, err := projectDispositionVersion(ctx, s, card, run)
 	if err != nil {
 		return err
 	}
 	out["disposition_version"] = version
+	idle := map[string]any{"state": "idle"}
+	switch {
+	case card.ArchivedAt != "" || isTerminalStatus(card.Status):
+		idle["state"] = "terminal"
+	case !durableDispositionTarget(svc.taskPilot(card.RootID, card.ID)):
+		idle["state"] = "owner_required"
+	default:
+		if e := forceCloseIdle(ctx, svc, s, card); e != nil {
+			if errors.Is(e, ErrWorkflowTurnActive) || errors.Is(e, ErrTaskSessionRunning) {
+				idle["state"] = "busy"
+				idle["reason"] = e.Error()
+			} else {
+				idle["state"] = "unknown"
+			}
+		}
+	}
+	out["force_close"] = idle
 	var payload string
 	err = s.db.QueryRowContext(ctx, `SELECT payload_json FROM task_events WHERE task_id=? AND type='project_disposition' AND json_extract(payload_json,'$.run_id')=? ORDER BY rowid DESC LIMIT 1`, card.ID, runIDOf(run)).Scan(&payload)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -252,7 +290,7 @@ func projectDispositionReadout(ctx context.Context, s *TaskStore, card Task, run
 	if err := json.Unmarshal([]byte(payload), &saved); err != nil {
 		return err
 	}
-	if !saved.Decision.terminal() || card.Status == StatusCancelled && saved.Completed == card.CompletedAt {
+	if !saved.Decision.terminal() || (saved.Decision.forced() && card.Status == StatusSuccess || saved.Decision.cancels() && card.Status == StatusCancelled) && saved.Completed == card.CompletedAt {
 		out["last_disposition"] = json.RawMessage(payload)
 	}
 	return nil

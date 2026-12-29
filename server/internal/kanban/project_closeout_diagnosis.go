@@ -57,7 +57,7 @@ func projectCloseoutDiagnosis(ctx context.Context, svc *Service, store *TaskStor
 		return err
 	}
 	if err == nil {
-		effect = map[string]any{"state": "recorded", "event_id": effectID, "action_id": action, "kind": diagnosisEnum(kind, "record_acceptance", "complete_task", "disposition", "archive_task", "request_repair")}
+		effect = map[string]any{"state": "recorded", "event_id": effectID, "action_id": action, "kind": diagnosisEnum(kind, "record_acceptance", "complete_task", "disposition", "archive_task", "request_repair", "manage")}
 	}
 	out["effect"] = effect
 	var ownerID, ownerAction, outcome string
@@ -76,7 +76,7 @@ func projectCloseoutDiagnosis(ctx context.Context, svc *Service, store *TaskStor
 	}
 	out["disposition"] = map[string]any{"state": "absent"}
 	if err == nil {
-		out["disposition"] = map[string]any{"state": "recorded", "event_id": dispositionID, "action_id": dispositionAction, "kind": diagnosisEnum(dispositionKind, "risk", "external_verified", "superseded", "terminated")}
+		out["disposition"] = map[string]any{"state": "recorded", "event_id": dispositionID, "action_id": dispositionAction, "kind": diagnosisEnum(dispositionKind, "risk", "external_verified", "superseded", "terminated", "force_close")}
 	}
 	var exists bool
 	if err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_delivery_reviews')`).Scan(&exists); err != nil {

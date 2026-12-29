@@ -137,6 +137,9 @@ func projectTaskSummary(ctx context.Context, svc *Service, store *TaskStore, tas
 	if run != nil {
 		out["current_run"] = map[string]any{"run_id": run.ID, "revision": run.Revision, "graph_hash": run.GraphHash}
 	}
+	if task.Status == StatusPending && task.ArchivedAt == "" && durableDispositionTarget(svc.taskPilot(task.RootID, task.ID)) {
+		out["owner_exception"] = map[string]string{"tool": "project_disposition", "kind": "force_close", "preflight": "inspect disposition, verify idle and record risk; no acceptance implied"}
+	}
 	review, err := projectTaskReview(ctx, store, task, run)
 	if err != nil {
 		out["state"], out["next_action"], out["next_step"] = "unavailable", "inspect_review", "inspect the current review receipt"

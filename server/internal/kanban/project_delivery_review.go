@@ -30,25 +30,6 @@ type ProjectDeliveryReview struct {
 	UpdatedAt   string                  `json:"updated_at"`
 }
 
-func scanProjectReview(row scanner) (ProjectDeliveryReview, error) {
-	var out ProjectDeliveryReview
-	var sel, base, findings string
-	err := row.Scan(&out.ActionID, &out.TaskID, &out.RunID, &out.Status, &sel, &base, &out.RunRevision, &out.GraphHash, &findings, &out.Error, &out.UpdatedAt)
-	if err != nil {
-		return out, err
-	}
-	if err = json.Unmarshal([]byte(sel), &out.Selection); err != nil {
-		return out, err
-	}
-	if err = json.Unmarshal([]byte(base), &out.Baseline); err != nil {
-		return out, err
-	}
-	err = json.Unmarshal([]byte(findings), &out.Findings)
-	return out, err
-}
-
-const projectReviewCols = `action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,findings_json,error,updated_at`
-
 func (s *Service) ProjectDeliveryReviewStatus(ctx context.Context, rootID, taskID, runID string) (ProjectDeliveryReview, error) {
 	store, err := s.taskStore(rootID)
 	if err != nil {
@@ -305,6 +286,11 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		}
 	}
 	request, splitGoal := origin.Input, origin.Split.Goal
+	edit, err := projectTaskEditStateForTask(ctx, store, task)
+	if err != nil {
+		detail = "task plan unavailable"
+		return
+	}
 	latestRequest := latestUserMessageBody(ctx, store, task.ID)
 	prompt := fmt.Sprintf("独立核对任务 %s（%s），工作流 %s，提交 %s。任务原始要求：%s\n最近用户要求：%s\n检查实际文件是否完成任务；不得以执行者自述代替证据。返回 JSON：verdict 为 pass/fail/uncertain，findings 列实际文件证据，missing 列缺口。", task.Name, task.ID, runIDOf(run), baseline.Commit, request, latestRequest)
 	tools := []RouterToolSpec{tool}
@@ -343,6 +329,15 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 			latest = request
 		}
 		prompt = fmt.Sprintf("任务 %s，原始要求 %s，最近用户要求 %s。核对这些交付 %s。只返回 JSON，verdict 为 pass/fail/uncertain，findings 列具体证据，missing 列缺口。", task.Name, request, latest, nonfile.refs)
+	}
+	if strings.TrimSpace(edit.Goal) != "" {
+		goal, _ := redactRouterReadContent(edit.Goal)
+		prompt += "\n当前任务目标（编辑版本 " + fmt.Sprint(edit.Revision) + "）:" + goal
+	}
+	if len(edit.Acceptance) > 0 {
+		criteria, _ := json.Marshal(edit.Acceptance)
+		safe, _ := redactRouterReadContent(string(criteria))
+		prompt += "\n当前任务验收条件（须逐条核验）:" + safe
 	}
 	if strings.TrimSpace(splitGoal) != "" {
 		goal, _ := redactRouterReadContent(splitGoal)
@@ -460,7 +455,7 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		}
 	}
 	if defectPath != "" {
-		defect = verifiedProjectReviewDefect(result.FinalText, origin, latestRequest, baseline, defectOutputs)
+		defect = verifiedProjectReviewDefect(result.FinalText, origin.withTaskEdit(edit), latestRequest, baseline, defectOutputs)
 	}
 	if _, err := env.projectReadTarget(); err != nil {
 		detail = err.Error()
