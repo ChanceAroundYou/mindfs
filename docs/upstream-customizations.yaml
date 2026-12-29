@@ -28218,9 +28218,12 @@ groups:
     kind: feature
     symptom: "共用协议可能混淆宿主身份，交错的短请求可能使窗口投影虚高，未缓存输入增量也可能被误记为折叠代价。"
     why: "保留跨宿主接入约束、用量配对和成本归因验收方法，避免按模型猜测窗口或把请求缩减率当作账单收益。"
-    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。终帧完整写入后按事件采集用量，换体切断归因。空白差异只进独立容量对照，暂停格式诊断时保留严格校验。优化遍历须保留双摘要和前缀边界，SSE 复杂键及数值回退完整检查。原生历史仅作离线聚合，不能回填代理样本。"
+    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。终帧完整写入后按事件采集用量，换体切断归因。空白差异只进独立容量对照，暂停格式诊断时保留严格校验。优化遍历须保留双摘要和前缀边界，SSE 复杂键及数值回退完整检查。原生历史仅作离线聚合，不能回填代理样本。Messages 部分和不得替代校准值或与旧总量拼成重建估算。仅普通 Codex 聊天提示按需读取，规则文档中的零散测试词不得触发首次精简。"
     files:
       - docs/plans/2026-12-27-live-compact-meta-harness.md
+      - server/internal/api/usecase/session_runtime_ctx.go
+      - server/internal/agent/fold/first_forward.go
+      - server/internal/agent/proxy/live_compact_session_snapshot.go
       - server/internal/agent/fold/adapter.go
       - server/internal/agent/fold/chat/scan.go
       - server/internal/agent/fold/engine.go
@@ -28265,6 +28268,9 @@ groups:
       - scripts/live-compact-native/native_counts.py
       - server/internal/agent/proxy/responses_stream_unique.go
     tests:
+      - server/internal/agent/proxy/lc87_cache_sample_test.go
+      - server/internal/api/usecase/session_runtime_compact_advice_test.go
+      - server/internal/agent/fold/first_forward_document_test.go
       - server/internal/agent/fold/history_format_86_test.go
       - server/internal/agent/fold/lc86_history_bench_test.go
       - server/internal/agent/proxy/lc86_responses_bench_test.go
@@ -28292,6 +28298,11 @@ groups:
       - server/internal/agent/proxy/live_compact_accounting_test.go
     anchors:
       - 'server/internal/agent/fold/history_format_86_test.go:func TestHistoryItemsOnePassHashes('
+      - 'server/internal/agent/proxy/lc87_cache_sample_test.go:func TestLC87MessagesPartialDoesNotCalibrate('
+      - 'server/internal/agent/proxy/lc87_cache_sample_test.go:func TestLC87InclusiveProtocolsKeepTotalWithoutCacheDetails('
+      - 'server/internal/api/usecase/session_runtime_compact_advice_test.go:func TestCodexContextReadAdviceIsScopedToRuntimeChats('
+      - 'server/internal/agent/fold/first_forward_document_test.go:func TestFirstForwardMixedRuleDocumentRemainsVerbatim('
+      - 'server/internal/agent/fold/first_forward_document_test.go:func TestFirstForwardLargeGoTestOutputArchives('
       - 'server/internal/agent/proxy/responses_stream_unique_test.go:func TestValidatedUniqueJSONDifferential('
       - 'server/internal/agent/proxy/responses_stream_unique_test.go:func TestResponsesStreamUniqueBoundaries('
       - 'server/internal/agent/proxy/live_compact_fold_request.go:trace.DisableFormat = s.historyFormatDisabled()'
