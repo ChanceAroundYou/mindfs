@@ -215,15 +215,21 @@ func (h *HTTPHandler) handleSessionMessagesGet(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	seqs := make(map[int]bool, len(current.Exchanges))
-	for _, ex := range current.Exchanges {
+	// Keep the total from the exchange log, but only read and backfill the requested tail.
+	start := len(current.Exchanges) - tail
+	if start < 0 {
+		start = 0
+	}
+	rows := current.Exchanges[start:]
+	seqs := make(map[int]bool, len(rows))
+	for _, ex := range rows {
 		seqs[ex.Seq] = true
 	}
 	blocksBySeq, err := uc.GetSessionBlocksWindow(r.Context(), usecase.GetSessionBlocksWindowInput{
 		RootID:    rootID,
 		Key:       key,
 		Seqs:      seqs,
-		Exchanges: current.Exchanges,
+		Exchanges: rows,
 	})
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err)
@@ -239,12 +245,6 @@ func (h *HTTPHandler) handleSessionMessagesGet(w http.ResponseWriter, r *http.Re
 	if len(current.Exchanges) > tail {
 		resp.Truncated = true
 	}
-	// Tail slice: newest `tail` exchanges, preserving chronological order.
-	start := len(current.Exchanges) - tail
-	if start < 0 {
-		start = 0
-	}
-	rows := current.Exchanges[start:]
 	rowsBySeq := make(map[int]session.Exchange, len(rows))
 	for _, ex := range rows {
 		rowsBySeq[ex.Seq] = ex

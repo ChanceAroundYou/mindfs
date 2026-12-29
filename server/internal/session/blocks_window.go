@@ -7,183 +7,220 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 )
 
 // GetBlocksWindow 返回窗口内 seq 的块，已解析 revision 并按 (seq,pos) 升序。
-//
-// 这是渲染读路径，两条硬约束：
-//  1. **O(窗口)**。块流是窗口回包的载荷来源，而窗口读持 m.mu（每 root 一把），
-//     全量读会卡住整个 root。实测单会话一轮可达 83 步 / 974 条消息，块流是 MB 级。
-//     做法与 readAuxWindowTail 同构：从尾部反向分块读，直到看见一条 seq < minSeq
-//     的完整行（或读到文件头）。
-//  2. **解析 revision 与哨兵**。同 (seq,pos) 取最高 revision（D8）；step<0 的版本是
-//     「步序未定」的中间态，读取侧忽略（§3.3）。反向读天然先遇到最高 revision。
 func (m *Manager) GetBlocksWindow(ctx context.Context, key string, seqSet map[int]bool) ([]Block, error) {
-	if len(seqSet) == 0 {
-		return []Block{}, nil
-	}
+	window, err := m.GetBlocksWindowSnapshot(ctx, key, seqSet)
+	return window.Blocks, err
+}
+
+// BlocksWindowSnapshot 保存本次读取的文件身份和长度，供旧会话惰性回填时检查并发写入。
+type BlocksWindowSnapshot struct {
+	Blocks []Block
+	key    string
+	info   os.FileInfo
+}
+
+// GetBlocksWindowSnapshot 只在打开文件并确定读取上界时持有项目锁。块流只追加，
+// 重写走原子替换，所以旧文件描述符上的固定长度前缀在解锁后仍是同一份快照。
+func (m *Manager) GetBlocksWindowSnapshot(ctx context.Context, key string, seqSet map[int]bool) (BlocksWindowSnapshot, error) {
+	var window BlocksWindowSnapshot
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return window, err
 	}
 	minSeq := 0
-	for seq := range seqSet {
-		if seq <= 0 {
-			continue
-		}
-		if minSeq == 0 || seq < minSeq {
+	for seq, include := range seqSet {
+		if include && seq > 0 && (minSeq == 0 || seq < minSeq) {
 			minSeq = seq
 		}
 	}
 	if minSeq == 0 {
-		return []Block{}, nil
+		window.Blocks = []Block{}
+		return window, nil
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	path, err := m.blocksPath(key)
 	if err != nil {
-		return nil, err
+		return window, err
 	}
-	raw, ok := m.readBlocksWindowTail(path, minSeq)
-	if !ok {
-		// 反向读无法可靠完成（不可 seek / 读异常）时回退全量读。宁可慢也不能漏正文。
-		all, err := m.readBlocksAll(key)
-		if err != nil {
-			return nil, err
-		}
-		raw = all
+	m.mu.Lock()
+	file, info, err := m.openBlocksWindowLocked(ctx, path)
+	m.mu.Unlock()
+	if err != nil {
+		return window, err
 	}
-	return resolveBlocks(raw, seqSet), nil
+	window.key, window.info = key, info
+	if file == nil {
+		window.Blocks = []Block{}
+		return window, nil
+	}
+	defer file.Close()
+	raw, err := readBlockTail(ctx, file, info.Size(), minSeq, seqSet)
+	if err != nil && ctx.Err() == nil {
+		// 反向读失败仍尝试正向流式读取同一份快照，不把取消当成 I/O 异常。
+		raw = nil
+		err = forEachBlockLine(io.NewSectionReader(file, 0, info.Size()), func(line []byte) bool {
+			if ctx.Err() != nil {
+				return false
+			}
+			if b, ok := parseBlockLine(line); ok && seqSet[b.Seq] {
+				raw = append(raw, b)
+			}
+			return true
+		})
+	}
+	if ctx.Err() != nil {
+		return window, ctx.Err()
+	}
+	if err != nil {
+		return window, err
+	}
+	window.Blocks = resolveBlocks(raw, seqSet)
+	return window, ctx.Err()
 }
 
-// readBlocksWindowTail 读回 seq >= minSeq 的原始块行。ok=false 表示无法可靠完成，
-// 由调用方回退全量读。
-//
-// 两阶段，刻意不把「反向分块读」的结果直接当内容：
-//
-//	阶段一（定位）：从尾部反向分块，只解析每块**内部**的完整行（跳过跨块的首尾残片），
-//	  找到第一个出现 seq < minSeq 的块起点。
-//	阶段二（取内容）：把该起点**对齐到行边界**，然后一次正向读到文件尾。
-//
-// 为什么不直接收集反向读到的行：反向分块读的经典坑是「跨块的长行被静默丢掉」。
-// 每块的首行是半行（前半段在更低偏移处），丢掉它需要「下一块会把完整行读全」这个前提，
-// 而单行大于 chunk 时该前提不成立 —— 实测主日志单行最大 308KB，块流里超长 reasoning
-// 常见（os 实测 119714 / 103467 字符）。先对齐再正向读就不存在残片拼接问题：
-// 从行边界读到文件尾，每一行都是完整的。
-//
-// 代价是同一段字节被读两遍（定位一遍、取内容一遍），换来的是「不可能丢正文」。
-// 定位粒度是 chunk，所以最小读量是 512KB —— 与 readAuxWindowTail 同量级。
+func (m *Manager) openBlocksWindowLocked(ctx context.Context, path string) (*os.File, os.FileInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	file, err := m.root.OpenMetaFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, nil, err
+	}
+	return file, info, nil
+}
+
+// AppendBackfillIfUnchanged 只在读取后无人追加、替换或删除块流时提交回填。
+// 返回 false 表示当前快照已过期，调用方应重新读取，不能把旧内容盖到新正文上。
+func (m *Manager) AppendBackfillIfUnchanged(ctx context.Context, window BlocksWindowSnapshot, blocks []Block) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	path, err := m.blocksPath(window.key)
+	if err != nil {
+		return false, err
+	}
+	info, err := m.root.StatMetaFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if info == nil {
+		if window.info != nil {
+			return false, nil
+		}
+		// 读到无块流的老会话后，可能整个会话已被删除，不得重建孤立的正文文件。
+		if _, err := m.getSessionMetaUnsafe(window.key); err != nil {
+			return false, err
+		}
+	} else if window.info == nil || !os.SameFile(info, window.info) || info.Size() != window.info.Size() {
+		return false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := m.appendBlocksLocked(window.key, blocks); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// readBlocksWindowTail 给已经持有 m.mu 的追加消息、投递日志路径读取原始块。
 func (m *Manager) readBlocksWindowTail(path string, minSeq int) ([]Block, bool) {
 	if minSeq <= 0 {
 		return nil, false
 	}
-	file, err := m.root.OpenMetaFile(path)
-	if err != nil {
-		// 文件缺失等价于「没有块」，不是失败 —— 落地前的历史会话都是这样。
-		if errors.Is(err, os.ErrNotExist) {
-			return []Block{}, true
-		}
-		return nil, false
-	}
-	defer file.Close()
-	info, err := file.Stat()
+	ctx := context.Background()
+	file, info, err := m.openBlocksWindowLocked(ctx, path)
 	if err != nil {
 		return nil, false
 	}
-	size := info.Size()
-	if size == 0 {
+	if file == nil {
 		return []Block{}, true
 	}
+	defer file.Close()
+	blocks, err := readBlockTail(ctx, file, info.Size(), minSeq, nil)
+	return blocks, err == nil
+}
 
+// readBlockTail 从尾部按块反向读，每个字节只读一次。跨块行暂存片段，
+// 找到行首才拼接（单行可超过多个 chunk）。最后恢复文件序，确保同 revision
+// 的后写记录仍优先。只用可解析的普通低 seq 行作为边界，追加消息可以乱序。
+func readBlockTail(ctx context.Context, file io.ReaderAt, size int64, minSeq int, seqSet map[int]bool) ([]Block, error) {
 	const chunk = int64(512 << 10)
-	stop := int64(-1)
-	end := size
-	for end > 0 {
-		start := end - chunk
-		if start < 0 {
-			start = 0
+	var blocks []Block
+	var fragments [][]byte
+	finishLine := false
+scan:
+	for end := size; end > 0; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		buf := make([]byte, int(end-start))
-		if _, err := file.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
-			return nil, false
+		start := max(0, end-chunk)
+		if finishLine {
+			// 定位到窗口边界后仅补齐块首的半行，不再预读整个 chunk。
+			start = max(0, end-(64<<10))
 		}
-		if chunkHasSeqBelow(buf, start > 0, end < size, minSeq) {
-			stop = start
-			break
+		buf := make([]byte, end-start)
+		if _, err := file.ReadAt(buf, start); err != nil {
+			return nil, err
 		}
-		if start == 0 {
-			stop = 0
-			break
+		stop := false
+		for {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			i := bytes.LastIndexByte(buf, '\n')
+			if i < 0 && start > 0 {
+				fragments = append(fragments, buf)
+				break
+			}
+			line := buf[i+1:]
+			if len(fragments) > 0 {
+				fragments = append(fragments, line)
+				slices.Reverse(fragments)
+				line = bytes.Join(fragments, nil)
+				fragments = nil
+			}
+			line = bytes.TrimSpace(line)
+			if seq, ok := blockSeqFromLine(line); ok && seq > 0 {
+				if seq < minSeq {
+					var probe struct {
+						Seq          int    `json:"seq"`
+						SteerQueueID string `json:"steer_queue_id"`
+					}
+					if !stop && json.Unmarshal(line, &probe) == nil && probe.Seq > 0 && probe.Seq < minSeq && probe.SteerQueueID == "" {
+						stop = true
+					}
+				} else if seqSet == nil || seqSet[seq] {
+					if block, ok := parseBlockLine(line); ok {
+						blocks = append(blocks, block)
+					}
+				}
+			}
+			if finishLine {
+				break scan
+			}
+			if i < 0 {
+				break
+			}
+			buf = buf[:i]
+		}
+		if stop {
+			finishLine = true
 		}
 		end = start
 	}
-	if stop < 0 {
-		stop = 0
-	}
-
-	alignedStart, ok := alignLineStart(file, stop, size)
-	if !ok {
-		return nil, false
-	}
-	payload := make([]byte, int(size-alignedStart))
-	if _, err := file.ReadAt(payload, alignedStart); err != nil && !errors.Is(err, io.EOF) {
-		return nil, false
-	}
-	return parseBlocks(payload), true
-}
-
-// chunkHasSeqBelow 只看 buf 里**内部**的完整行（skipFirst/skipLast 表示首尾是跨块残片），
-// 判断是否存在 seq < minSeq 的行。坏行不算「低于」：它可能本来属于窗口内的 seq，
-// 过早停止会让窗口内的正文少一块。
-func chunkHasSeqBelow(buf []byte, skipFirst, skipLast bool, minSeq int) bool {
-	parts := bytes.Split(buf, []byte{'\n'})
-	if skipFirst && len(parts) > 0 {
-		parts = parts[1:]
-	}
-	if skipLast && len(parts) > 0 {
-		parts = parts[:len(parts)-1]
-	}
-	for _, rawLine := range parts {
-		rawLine = bytes.TrimSpace(rawLine)
-		if len(rawLine) == 0 {
-			continue
-		}
-		var probe struct {
-			Seq          int    `json:"seq"`
-			SteerQueueID string `json:"steer_queue_id"`
-		}
-		if json.Unmarshal(rawLine, &probe) == nil && probe.Seq > 0 && probe.Seq < minSeq && probe.SteerQueueID == "" {
-			return true
-		}
-	}
-	return false
-}
-
-// alignLineStart 返回 offset 处或其之前最近的行边界（即「某个 '\n' 之后」的偏移）。
-// offset <= 0 时返回 0。找不到 '\n'（整个前缀是一行）时返回 0 —— 那也是行首。
-// 用几何步长向前回溯，避免为超长行退化成逐字节扫描。
-func alignLineStart(file io.ReaderAt, offset, size int64) (int64, bool) {
-	if offset <= 0 {
-		return 0, true
-	}
-	if offset > size {
-		offset = size
-	}
-	const step = int64(64 << 10)
-	pos := offset
-	for pos > 0 {
-		start := pos - step
-		if start < 0 {
-			start = 0
-		}
-		buf := make([]byte, int(pos-start))
-		if _, err := file.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
-			return 0, false
-		}
-		if idx := bytes.LastIndexByte(buf, '\n'); idx >= 0 {
-			return start + int64(idx) + 1, true
-		}
-		pos = start
-	}
-	return 0, true
+	slices.Reverse(blocks)
+	return blocks, nil
 }

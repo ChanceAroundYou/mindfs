@@ -57,29 +57,6 @@ func parseBlockLine(line []byte) (Block, bool) {
 	return block, true
 }
 
-// parseBlocks 逐行解析已整份读入的块流（窗口读的尾部路径用）。
-func parseBlocks(payload []byte) []Block {
-	blocks := make([]Block, 0, 16)
-	if len(payload) == 0 {
-		return blocks
-	}
-	for len(payload) > 0 {
-		idx := bytes.IndexByte(payload, '\n')
-		var line []byte
-		if idx < 0 {
-			line = payload
-			payload = nil
-		} else {
-			line = payload[:idx]
-			payload = payload[idx+1:]
-		}
-		if block, ok := parseBlockLine(bytes.TrimSpace(line)); ok {
-			blocks = append(blocks, block)
-		}
-	}
-	return blocks
-}
-
 // stripJSONFields 逐行删掉给定字段。**行级手术而不是结构体往返**：主日志里可能有
 // 别的写入者 / 未来版本加的字段，反序列化成 Exchange 再序列化会把它们丢掉。
 // 只有真的删掉了东西才返回 changed=true。

@@ -2,8 +2,10 @@ package usecase
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,7 +54,12 @@ func backfillWindow(ctx context.Context, manager *session.Manager, key string) (
 	if err != nil {
 		return 0, err
 	}
-	return backfillTurnsFromWindow(ctx, manager, key, current.Exchanges, aux, seqs)
+	window, err := manager.GetBlocksWindowSnapshot(ctx, key, seqs)
+	if err != nil {
+		return 0, err
+	}
+	_, filled, err := backfillTurnsFromWindow(ctx, manager, key, window, current.Exchanges, aux, seqs)
+	return filled, err
 }
 
 // legacySession 造一个 S2a 之前形态的会话：只有主日志 + aux，没有任何块。
@@ -285,5 +292,88 @@ func TestBackfillIgnoresZeroSeq(t *testing.T) {
 	missing := missingBlockSeqs(nil, map[int]bool{0: true, 3: true})
 	if len(missing) != 1 || missing[0] != 3 {
 		t.Fatalf("missingBlockSeqs = %v, want [3]", missing)
+	}
+}
+
+// 统计系统实际读取字节，避免用受机器负载影响的耗时作为断言。
+func TestGetSessionBlocksWindowSingleRead(t *testing.T) {
+	readBytes := func(t *testing.T) int64 {
+		t.Helper()
+		data, err := os.ReadFile("/proc/self/io")
+		if err != nil {
+			t.Skipf("process I/O accounting unavailable: %v", err)
+		}
+		var n int64
+		if _, err := fmt.Sscanf(string(data), "rchar: %d", &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, scenario := range []string{"complete", "empty", "legacy"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := context.Background()
+			manager, current, root := legacySession(t)
+			defer manager.Shutdown()
+			svc := Service{Registry: &commandTestRegistry{manager: manager, root: root}}
+			body := strings.Repeat("a", 1<<20)
+			if err := manager.AppendBlocks(ctx, current.Key, session.BuildTurnBlocks(1, 1, "", body, nil)); err != nil {
+				t.Fatal(err)
+			}
+			in := GetSessionBlocksWindowInput{RootID: root.ID, Key: current.Key, Seqs: map[int]bool{1: true}, Exchanges: current.Exchanges}
+			switch scenario {
+			case "empty":
+				in.Seqs[3] = true
+			case "legacy":
+				in.Seqs[2] = true
+			}
+			before := readBytes(t)
+			got, err := svc.GetSessionBlocksWindow(ctx, in)
+			n := readBytes(t) - before
+			t.Logf("read %d bytes for %d-byte body", n, len(body))
+			if err != nil || len(got[1]) != 1 || got[1][0].Text != body {
+				t.Fatalf("existing blocks=%d err=%v", len(got[1]), err)
+			}
+			if scenario == "legacy" && (len(got[2]) != 1 || got[2][0].Text != "正文第一段") {
+				t.Fatalf("missing legacy text in first response: %v", got[2])
+			}
+			if n > int64(len(body))+(256<<10) {
+				t.Fatalf("read %d bytes for %d-byte body, want one pass", n, len(body))
+			}
+		})
+	}
+}
+
+func TestBackfillLosesRaceToLiveBlocks(t *testing.T) {
+	ctx := context.Background()
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("hasBlocks=%t", existing), func(t *testing.T) {
+			manager, current, _ := legacySession(t)
+			defer manager.Shutdown()
+			key := current.Key
+			if existing {
+				if err := manager.AppendBlocks(ctx, key, session.BuildTurnBlocks(1, 1, "", "先前正文", nil)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			seqs := map[int]bool{2: true}
+			window, err := manager.GetBlocksWindowSnapshot(ctx, key, seqs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := manager.AppendBlocks(ctx, key, session.BuildTurnBlocks(2, 1, "", "实时正文", nil)); err != nil {
+				t.Fatal(err)
+			}
+			got, n, err := backfillTurnsFromWindow(ctx, manager, key, window, current.Exchanges, nil, seqs)
+			if err != nil || n != 0 || len(got) != 1 || got[0].Text != "实时正文" {
+				t.Fatalf("response=%v filled=%d err=%v, want live text only", got, n, err)
+			}
+			raw, err := manager.ReadBlocks(ctx, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if blocks := session.GroupBlocksBySeq(raw)[2]; len(blocks) != 1 || blocks[0].Text != "实时正文" {
+				t.Fatalf("old text appended over live text: %v", blocks)
+			}
+		})
 	}
 }

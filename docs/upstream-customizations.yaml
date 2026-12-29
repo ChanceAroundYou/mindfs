@@ -2471,8 +2471,8 @@ groups:
   - id: G-BH
     title: 会话正文块流（Block 存储层 + 轮次身份 turn_id/turn_seq/native_* + S2a 双写 + S2b 读改走块流 + C1/C2 + S2d-2 主日志不再存正文 + S2e pending 身份改用 turn_id）
     kind: fix
-    symptom: "① 回复结束后助手正文消失：一轮正文只拼 text 块，而 os 模型约 15% 的轮次只产出 reasoning，落库成 content:\"\"（实测空正文占比 claude::os 39%、dsh::os 13%）；② 一轮正文没有权威身份，只能靠内容比对 + 时间戳窗口猜；③ repoint / fork 之后 native id 与新转录错配；④ 服务端发起的轮次没有 turn_id 可采纳；⑤ 同步把已存在的轮次又写一遍（实测 live-owned 会话 Full 同步后多出 9 对重复行）；⑥ ACP 导入丢 reasoning（AgentThoughtChunk 整个被丢掉）；⑦ 块流与主日志 content 双写是两份真相；⑧ user 行被空内容守卫整行吞掉 —— 前端表现为「我说过的话不见了」，且没有任何报错；⑨ assistant 分析块错挂到 user 行，重开后分析文本被当成用户消息展示。"
-    why: "新增 sessions/<key>.blocks.jsonl 块流，一行一块，pos 取代旧 aux 的 line，同 (seq,pos) 多版本按 revision 取最高；Manager.AppendBlocks / ReadBlocks / GetBlocksWindow 走 append-only JSONL（坏行跳过不报错）。Exchange 加轮次元数据 turn_id / turn_seq / native_* / partial，用 context 值传递而不是给调用点加参数。BuildTurnBlocks 编译出的块序必须与前端 buildAssistantTimeline 的既有渲染顺序逐条一致 —— S2b 起块序就是渲染序，不一致等于切换读路径时正文顺序会变。S2d-2 起主日志 content 恒空，块流是正文唯一载体；addExchangeForAgentAt 的空行守卫改成「什么都没带」才算空行，否则每一行 user 被静默丢掉。窗口读必须 O(窗口)：反向分块读刻意不复用 readAuxWindowTail（那个实现会丢掉每块首个不完整行，而块流一行可达 700KB）。身份判重顺序是「先身份、后内容」，有身份且库里对不上就一律落库（永不猜）。"
+    symptom: "① 回复结束后助手正文消失：一轮正文只拼 text 块，而 os 模型约 15% 的轮次只产出 reasoning，落库成 content:\"\"（实测空正文占比 claude::os 39%、dsh::os 13%）；② 一轮正文没有权威身份，只能靠内容比对 + 时间戳窗口猜；③ repoint / fork 之后 native id 与新转录错配；④ 服务端发起的轮次没有 turn_id 可采纳；⑤ 同步把已存在的轮次又写一遍（实测 live-owned 会话 Full 同步后多出 9 对重复行）；⑥ ACP 导入丢 reasoning（AgentThoughtChunk 整个被丢掉）；⑦ 块流与主日志 content 双写是两份真相；⑧ user 行被空内容守卫整行吞掉 —— 前端表现为「我说过的话不见了」，且没有任何报错；⑨ assistant 分析块错挂到 user 行，重开后分析文本被当成用户消息展示。大窗口的正文会重复读盘，解码还会阻塞同一项目的其他会话。"
+    why: "新增 sessions/<key>.blocks.jsonl 块流，一行一块，pos 取代旧 aux 的 line，同 (seq,pos) 多版本按 revision 取最高；Manager.AppendBlocks / ReadBlocks / GetBlocksWindow 走 append-only JSONL（坏行跳过不报错）。Exchange 加轮次元数据 turn_id / turn_seq / native_* / partial，用 context 值传递而不是给调用点加参数。BuildTurnBlocks 编译出的块序必须与前端 buildAssistantTimeline 的既有渲染顺序逐条一致 —— S2b 起块序就是渲染序，不一致等于切换读路径时正文顺序会变。S2d-2 起主日志 content 恒空，块流是正文唯一载体；addExchangeForAgentAt 的空行守卫改成「什么都没带」才算空行，否则每一行 user 被静默丢掉。窗口读必须 O(窗口)：反向分块读刻意不复用 readAuxWindowTail（那个实现会丢掉每块首个不完整行，而块流一行可达 700KB）。身份判重顺序是「先身份、后内容」，有身份且库里对不上就一律落库（永不猜）。窗口读取与惰性回填复用同一份快照，项目锁只保护文件打开与边界确认，读块和解码可取消。并发写入改变文件身份或长度时重新读取，保留实时正文。"
     boundary: "会话正文的存储、身份与读取：块流格式、块写入点、轮次元数据字段、turn_id 生成与清理、窗口读走块流、前端按 type 渲染块。S2a（双写，读路径不动）、S2b（读路径切块流）、S2d-2（主日志 content 恒空）、S2e（pending 灯身份从单调代次换成 turn_id）是四个可独立回滚的提交。主日志格式兼容：没有身份字段的历史行读成零值，不报错；content 字段保留为 LegacyContent（json tag 不改名）以兼容存量文件与回填输入。"
     tests:
       - server/internal/session/manager_blocks_test.go
@@ -2557,6 +2557,7 @@ groups:
       - server/internal/agent/acp/importer_collector.go
       - server/internal/api/usecase/session_fork_helpers.go
       - server/internal/api/usecase/session_turn_identity_persist.go
+      - 'server/internal/api/usecase/session_blocks_backfill_test.go'
     anchors:
       - server/internal/session/blocks_build.go:BuildTurnBlocks
       - server/internal/session/blocks_compact.go:ClearNativeIdentity
@@ -2578,6 +2579,8 @@ groups:
       - server/internal/api/stream_hub_execution.go:s.MindFSID != turn
       - server/internal/api/stream_hub.go:ClearSessionPending
       - server/internal/api/appcontext_task_flags.go:EndSessionTurn
+      - 'server/internal/session/blocks_window.go:func (m *Manager) AppendBackfillIfUnchanged('
+      - 'server/internal/api/usecase/session_blocks_backfill_test.go:func TestGetSessionBlocksWindowSingleRead('
   - id: G-JE
     title: 回合身份收敛为两个 id（turn_id/native_* → mindfs_id/agent_id）
     kind: arch
@@ -22414,8 +22417,8 @@ groups:
   - id: G-WN
     title: "Meta-Harness M2：跨会话消息来源信封、会话互聊 CLI 与分片等答"
     kind: feature
-    symptom: "agent 之间、跨节点的会话互聊没有来源标识：收到的留言看不出是哪个节点、哪个会话、哪个 agent 发的；`mindfs session` 缺少跨节点 send/read/wait 子命令，relay 30s 超时会把同步等答打断；可通过 `/api/sessions` 之外没有结构化创建入口；任务会话被 agent 当普通聊天会话留言时不报错，会把留言塞进错误通道。"
-    why: "必须保留：Meta-Harness M2 的跨会话互聊层。① 留言信封（ExchangeSender：node/session/agent/hop）让接收方能识别来源并防环，网关权威改写发送者身份、不信任客户端自报；② 绑定看板任务的会话必须走专属通道，agent 向它发普通消息返回 code=target_is_task_session 409；③ `/local/api/agent/sessions` 回环网关 + CLI `session list/get/read/create/send/diagnose/fork/compact/archive/delete/repoint`；④ 同步等答 `--wait` 用 20s 分片轮询适配 relay 30s 限制，避免长连接被掐；⑤ 前端 AgentSenderBadge 与 i18n 展示「来自 <node>/<key>(<agent>)」来源标签。合上游时丢失会退回「无来源、无防环、任务会话可被普通留言污染」的旧行为，跨节点互聊链路断裂。"
+    symptom: "agent 之间、跨节点的会话互聊没有来源标识：收到的留言看不出是哪个节点、哪个会话、哪个 agent 发的；`mindfs session` 缺少跨节点 send/read/wait 子命令，relay 30s 超时会把同步等答打断；可通过 `/api/sessions` 之外没有结构化创建入口；任务会话被 agent 当普通聊天会话留言时不报错，会把留言塞进错误通道。长会话只读末条消息时也会加载并回填所有旧轮次。"
+    why: "必须保留：Meta-Harness M2 的跨会话互聊层。① 留言信封（ExchangeSender：node/session/agent/hop）让接收方能识别来源并防环，网关权威改写发送者身份、不信任客户端自报；② 绑定看板任务的会话必须走专属通道，agent 向它发普通消息返回 code=target_is_task_session 409；③ `/local/api/agent/sessions` 回环网关 + CLI `session list/get/read/create/send/diagnose/fork/compact/archive/delete/repoint`；④ 同步等答 `--wait` 用 20s 分片轮询适配 relay 30s 限制，避免长连接被掐；⑤ 前端 AgentSenderBadge 与 i18n 展示「来自 <node>/<key>(<agent>)」来源标签。合上游时丢失会退回「无来源、无防环、任务会话可被普通留言污染」的旧行为，跨节点互聊链路断裂。CLI 读消息保留总轮数，先按 tail 选取记录再读块，防止只取一条也把所有旧轮次读取并回填。"
     boundary: "只做 M2 会话层：会话来源信封与跨节点互聊、任务会话隔离护栏、分片等答接口、会话 CLI 子命令与前端来源标签。不含 M3 三层治理/worker 升级、M4 统一审批账本与前端确认卡；不改 relay 协议本身，不新增对外鉴权。"
     files:
       - docs/archive/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md
@@ -22483,6 +22486,7 @@ groups:
       - 'server/internal/api/http_session_message.go:target_is_task_session'
       - 'server/internal/api/usecase/session_sender.go:func FormatAgentMessagePrefix'
       - 'web/src/components/session/AgentSenderBadge.tsx:testId="agent-sender-badge"'
+      - 'server/internal/api/http_sessions_create_test.go:func TestHTTPSessionMessagesTailBackfillsOnlyRequestedExchanges('
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。

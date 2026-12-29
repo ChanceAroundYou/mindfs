@@ -234,3 +234,35 @@ func TestHTTPSessionMessagesDefaults(t *testing.T) {
 		t.Fatalf("agent = %q, want claude", resp.Messages[0].Agent)
 	}
 }
+
+// A CLI tail read must not hydrate the rest of a legacy transcript on disk.
+func TestHTTPSessionMessagesTailBackfillsOnlyRequestedExchanges(t *testing.T) {
+	h, rootID, manager := newSessionCreateTestHandler(t, "claude")
+	ctx := context.Background()
+	sess, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"old", "earlier", "latest"} {
+		if err := manager.AddExchangeForAgent(ctx, sess, "user", text, "claude", "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions/"+sess.Key+"/messages?root="+rootID+"&tail=1", nil)
+	rec := httptest.NewRecorder()
+	h.handleSessionMessagesGet(rec, req.WithContext(withChiSessionKey(ctx, sess.Key)))
+	var got sessionMessagesResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || got.TotalExchanges != 3 || !got.Truncated || len(got.Messages) != 1 || got.Messages[0].Text != "latest" {
+		t.Fatalf("tail response: %d %+v", rec.Code, got)
+	}
+	blocks, err := manager.ReadBlocks(ctx, sess.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blocks) != 1 || blocks[0].Seq != 3 {
+		t.Fatalf("tail=1 caused %d blocks to be written", len(blocks))
+	}
+}

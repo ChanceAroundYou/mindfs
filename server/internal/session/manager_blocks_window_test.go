@@ -1,14 +1,108 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"sync"
 	"testing"
 
 	agenttypes "mindfs/server/internal/agent/types"
 	rootfs "mindfs/server/internal/fs"
 )
+
+type blockWindowStartContext struct {
+	context.Context
+	once    sync.Once
+	started chan struct{}
+}
+
+func (c *blockWindowStartContext) Err() error {
+	err := c.Context.Err()
+	c.once.Do(func() { close(c.started) })
+	return err
+}
+
+func TestGetBlocksWindowCanceledWhileWaitingForManager(t *testing.T) {
+	m := newBlockTestManager(t)
+	key := newBlockTestSession(t, m)
+	parent, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx := &blockWindowStartContext{Context: parent, started: make(chan struct{})}
+	done := make(chan error, 1)
+	m.mu.Lock()
+	go func() {
+		_, err := m.GetBlocksWindow(ctx, key, map[int]bool{1: true})
+		done <- err
+	}()
+	<-ctx.started
+	cancel()
+	m.mu.Unlock()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("after cancellation GetBlocksWindow returned %v, want context.Canceled", err)
+	}
+}
+
+// 旧轮次可能在首读时补到文件尾部。定位到低 seq 的 chunk 后，
+// 仍要读全它最开头的跨块行，不能把相邻的完整正文当作残片丢掉。
+func TestGetBlocksWindowKeepsLongRowBeforeLateBackfill(t *testing.T) {
+	m := newBlockTestManager(t)
+	key := newBlockTestSession(t, m)
+	body := filler(1200 << 10)
+	ctx := context.Background()
+	if err := m.AppendBlocks(ctx, key, []Block{
+		{Seq: 2, Type: BlockTypeText, Text: body},
+		{Seq: 1, Type: BlockTypeText, Text: "late backfill"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.GetBlocksWindow(ctx, key, map[int]bool{2: true})
+	if err != nil || len(got) != 1 || got[0].Text != body {
+		t.Fatalf("expected full cross-chunk text before late backfill, got %d blocks, err=%v", len(got), err)
+	}
+}
+
+type cancelBlockReader struct {
+	*bytes.Reader
+	cancel context.CancelFunc
+	reads  int
+}
+
+func (r *cancelBlockReader) ReadAt(p []byte, offset int64) (int, error) {
+	n, err := r.Reader.ReadAt(p, offset)
+	r.reads++
+	r.cancel()
+	return n, err
+}
+
+func TestGetBlocksWindowStopsAfterCanceledChunk(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := &cancelBlockReader{Reader: bytes.NewReader(make([]byte, 2<<20)), cancel: cancel}
+	_, err := readBlockTail(ctx, r, r.Size(), 1, nil)
+	if !errors.Is(err, context.Canceled) || r.reads != 1 {
+		t.Fatalf("read %d chunks, err=%v, want canceled after first chunk", r.reads, err)
+	}
+}
+
+func TestGetBlocksWindowKeepsLatestEqualRevisionAcrossChunks(t *testing.T) {
+	m := newBlockTestManager(t)
+	key := newBlockTestSession(t, m)
+	ctx := context.Background()
+	if err := m.AppendBlocks(ctx, key, []Block{
+		{Seq: 1, Type: BlockTypeText, Text: "old", Revision: 2},
+		{Seq: 1, Type: BlockTypeText, Text: filler(700 << 10), Pos: 1},
+		{Seq: 1, Type: BlockTypeText, Text: "new", Revision: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.GetBlocksWindow(ctx, key, map[int]bool{1: true})
+	if err != nil || len(got) != 2 || got[0].Text != "new" {
+		t.Fatalf("expected latest equal revision, got %d blocks, err=%v", len(got), err)
+	}
+}
 
 // 窗口读必须 O(窗口)：块流是全站最热端点的载荷来源，而单会话实测一轮可达 83 步 /
 // 974 条消息。全量读在实测会话上是 MB 级且持 m.mu（每 root 一把），会卡住整个 root。

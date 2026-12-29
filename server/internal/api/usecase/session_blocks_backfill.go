@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"log"
+	"sort"
 
 	"mindfs/server/internal/session"
 )
@@ -39,11 +40,12 @@ func missingBlockSeqs(blocks []session.Block, seqs map[int]bool) []int {
 		has[block.Seq] = true
 	}
 	var missing []int
-	for seq := range seqs {
-		if seq > 0 && !has[seq] {
+	for seq, include := range seqs {
+		if include && seq > 0 && !has[seq] {
 			missing = append(missing, seq)
 		}
 	}
+	sort.Ints(missing)
 	return missing
 }
 
@@ -58,17 +60,15 @@ func backfillTurnsFromWindow(
 	ctx context.Context,
 	manager *session.Manager,
 	key string,
+	window session.BlocksWindowSnapshot,
 	exchanges []session.Exchange,
 	aux map[int][]session.ExchangeAux,
 	seqs map[int]bool,
-) (int, error) {
-	blocks, err := manager.GetBlocksWindow(ctx, key, seqs)
-	if err != nil {
-		return 0, err
-	}
+) ([]session.Block, int, error) {
+	blocks := window.Blocks
 	missing := missingBlockSeqs(blocks, seqs)
 	if len(missing) == 0 {
-		return 0, nil
+		return blocks, 0, nil
 	}
 	bySeq := make(map[int]session.Exchange, len(exchanges))
 	for _, ex := range exchanges {
@@ -77,6 +77,9 @@ func backfillTurnsFromWindow(
 	compiled := make([]session.Block, 0, len(missing)*2)
 	filled := 0
 	for _, seq := range missing {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
 		ex, ok := bySeq[seq]
 		if !ok {
 			continue
@@ -92,35 +95,37 @@ func backfillTurnsFromWindow(
 	}
 	if len(compiled) == 0 {
 		// 什么都不补得出来 —— 不建空块流文件。
-		return 0, nil
+		return blocks, 0, nil
 	}
-	if err := manager.AppendBlocks(ctx, key, compiled); err != nil {
-		return 0, err
+	written, err := manager.AppendBackfillIfUnchanged(ctx, window, compiled)
+	if err != nil {
+		return blocks, 0, err
 	}
-	return filled, nil
+	if !written {
+		// 有新的实时块或另一个请求已经完成回填。只在快照过期时重读一次。
+		fresh, err := manager.GetBlocksWindow(ctx, key, seqs)
+		if err != nil {
+			return blocks, 0, err
+		}
+		return fresh, 0, nil
+	}
+	return append(blocks, compiled...), filled, nil
 }
 
-// backfillTurnsIfNeeded 是给读路径用的入口：失败**不**让整次读失败。
-//
-// 回填失败不是「这次读失败」，只是「这次读拿不到补出来的正文」—— 前端有回退
-// （`buildBaseTimeline` 每 seq 回退旧格式）。要记日志，否则它会静默地一直失败。
-func backfillTurnsIfNeeded(
-	ctx context.Context,
-	manager *session.Manager,
-	key string,
-	exchanges []session.Exchange,
-	aux map[int][]session.ExchangeAux,
-	seqs map[int]bool,
-) {
-	if manager == nil || key == "" || len(seqs) == 0 {
-		return
+// backfillTurnsIfNeeded 回填写失败时保留首读结果，前端可逐轮回退旧格式。
+// 请求取消则照常传播给调用方，避免继续组装响应。
+func backfillTurnsIfNeeded(ctx context.Context, manager *session.Manager, in GetSessionBlocksWindowInput, window session.BlocksWindowSnapshot) ([]session.Block, error) {
+	if len(in.Exchanges) == 0 || len(in.Seqs) == 0 {
+		return window.Blocks, ctx.Err()
 	}
-	filled, err := backfillTurnsFromWindow(ctx, manager, key, exchanges, aux, seqs)
+	blocks, filled, err := backfillTurnsFromWindow(ctx, manager, in.Key, window, in.Exchanges, in.Aux, in.Seqs)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
-		log.Printf("[session/blocks] backfill.error session=%s err=%v", key, err)
-		return
+		log.Printf("[session/blocks] backfill.error session=%s err=%v", in.Key, err)
+	} else if filled > 0 {
+		log.Printf("[session/blocks] backfill.done session=%s turns=%d", in.Key, filled)
 	}
-	if filled > 0 {
-		log.Printf("[session/blocks] backfill.done session=%s turns=%d", key, filled)
-	}
+	return blocks, nil
 }

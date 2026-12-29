@@ -83,18 +83,14 @@ func (s *Service) GetSessionBlocksWindow(ctx context.Context, in GetSessionBlock
 	if err != nil {
 		return nil, err
 	}
-	blocks, err := manager.GetBlocksWindow(ctx, in.Key, in.Seqs)
+	window, err := manager.GetBlocksWindowSnapshot(ctx, in.Key, in.Seqs)
 	if err != nil {
 		return nil, err
 	}
-	// S2d-1 回填：窗口里没有块的轮次，用**调用方本来就传进来的** exchanges/aux
-	// 编译一次（幂等）。必须在 GetBlocksWindow 之后、返回之前：回填完的那一批块
-	// 要出现在同一个回包里，否则用户看到的是「先空一屏、再自己冒出来」。
-	backfillTurnsIfNeeded(ctx, manager, in.Key, in.Exchanges, in.Aux, in.Seqs)
-	if len(missingBlockSeqs(blocks, in.Seqs)) > 0 {
-		if refilled, err := manager.GetBlocksWindow(ctx, in.Key, in.Seqs); err == nil {
-			blocks = refilled
-		}
+	// 直接复用首读快照，缺块时将本次成功写入的块合入同一响应。
+	blocks, err := backfillTurnsIfNeeded(ctx, manager, in, window)
+	if err != nil {
+		return nil, err
 	}
 	return session.GroupBlocksBySeq(blocks), nil
 }
