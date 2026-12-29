@@ -129,7 +129,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
               readingKey: key,
               olderCursor: w.nextBefore > 0 ? String(w.nextBefore) : undefined,
               loadOlder: w.nextBefore > 0 && !w.busy
-                ? () => w.refresh(w.nextBefore)
+                ? () => w.refresh(w.nextBefore, undefined, true)
                 : undefined,
               visible,
               status: view?.session_status,

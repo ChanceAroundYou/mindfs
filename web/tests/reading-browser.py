@@ -221,6 +221,28 @@ with sync_playwright() as pw:
         assert page.evaluate("gap()<2")
         page.evaluate("check.search(21,'second')")
         page.wait_for_function("document.querySelector('[data-session-seq=\"21\"]') && gap()>500")
+        # Missing result and failed virtual reveal must keep the same reading row.
+        page.wait_for_timeout(550)
+        before = page.evaluate("marker()")
+        page.evaluate("check.search(999999,'absent')")
+        page.wait_for_timeout(300)
+        assert page.evaluate("marker()") == before
+        page.evaluate("""() => {
+          const box = scrollBox(), query = box.querySelector.bind(box);
+          window.blocked = 0;
+          box.querySelector = selector => {
+            if (selector.startsWith('[data-reading-index=') && blocked < 40) {
+              blocked++;
+              return null;
+            }
+            return query(selector);
+          };
+          check.search(3,'unmounted');
+        }""")
+        page.wait_for_function("blocked === 40")
+        page.wait_for_timeout(600)
+        after = page.evaluate("marker()")
+        assert before[0] == after[0] and abs(before[1]-after[1]) < 3, (before,after)
         # Removing a target while I/O is pending cancels the old request.
         mount()
         page.evaluate("localStorage.removeItem('mindfs.reading.v1');check.setPagingDelay(300);check.paging()")

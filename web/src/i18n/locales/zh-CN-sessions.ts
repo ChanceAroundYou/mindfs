@@ -225,7 +225,6 @@ export const zhCNSessions = {
   "session.collapseRelatedFiles": "折叠关联文件",
   "session.nonGit": "非 Git",
   "session.removeRelatedFile": "移除关联文件 {name}",
-  "session.readingUnavailable": "未能精确定位原消息，请查看附近的对话。",
   "session.jumpTurnHint": "向上拖动或按上方向键回到本轮开头",
   "session.jumpLatest": "回到底部最新消息",
   "session.jumpBottom": "回到底部",

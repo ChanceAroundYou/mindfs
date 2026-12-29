@@ -7,8 +7,6 @@ import type { useSessionWindowApply } from "./useSessionWindowApply";
 import { adjustment, capture, locateReadingAnchor, readAnchor, rowElement, saveAnchor, seqOf, type Anchor } from "./readingAnchor";
 import { probeReadingAnchor, readingLimit } from "./readingWindow";
 import { distanceFromBottom, STICK_REARM_PX } from "../common/scrollToBottom";
-import { useReportError } from "../../hooks/useReportError";
-import { useI18n } from "../../i18n";
 
 type Context = Pick<SessionViewerProps, "rootId" | "targetSeq" | "targetSeqRequestKey" | "externalHistory" | "loading"> & {
   identity: string;
@@ -61,8 +59,6 @@ export function useTargetSeqScroll(ctx: Context) {
     baseline.current = value;
   };
   const restoreVisibility = useRef<(() => void) | null>(null);
-  const report = useReportError();
-  const { t } = useI18n();
   const cancelNavigation = () => {
     generation.current++;
     restoreVisibility.current?.();
@@ -99,15 +95,48 @@ export function useTargetSeqScroll(ctx: Context) {
       const timer = window.setTimeout(() => reject(new Error("navigation timeout")), Math.max(0, deadline - Date.now()));
       promise.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
     });
+    // Capture the visible content before a prepend or a virtual reveal changes
+    // its pixel position. A newly mounted, unpainted session starts at its tail.
+    const fresh = goal.kind === "restore" && (!current.current.ready || !el.scrollTop);
+    const atTail = fresh || distanceFromBottom(el) <= STICK_REARM_PX;
+    const origin = atTail ? undefined : capture(el, current.current.timeline);
+    const originalTop = el.scrollTop;
+    let moved = false;
+    let landed = false;
+    let expired = false;
     navigating.current = true;
     shouldStickToBottomRef.current = false;
-    const followLatest = (clear = true) => {
-      if (clear) writeAnchor();
-      else preserveSaved.current = true;
-      shouldStickToBottomRef.current = true;
-      el.scrollTop = el.scrollHeight;
+    const keepPosition = async () => {
+      if (goal.kind === "restore") {
+        if (expired) writeAnchor();
+        else preserveSaved.current = true;
+      }
+      shouldStickToBottomRef.current = atTail;
+      if (!moved && !fresh) return;
+      if (atTail) {
+        el.scrollTop = el.scrollHeight;
+        return;
+      }
+      if (origin) {
+        let measured = false;
+        for (let attempt = 0; attempt < 12 && valid(); attempt++) {
+          const { timeline, navigation } = current.current;
+          const index = locateReadingAnchor(timeline, origin);
+          if (index < 0) break;
+          const wrapper = el.querySelector<HTMLElement>(`[data-reading-index="${index}"]`);
+          const row = wrapper && rowElement(wrapper);
+          if (row) {
+            measured = true;
+            const delta = adjustment(el, row, origin);
+            if (Math.abs(delta) < 1) return;
+            el.scrollTop += delta;
+          } else if (!attempt && navigation?.virtualized) navigation.reveal(index);
+          await frame();
+        }
+        if (!valid() || measured) return;
+      }
+      el.scrollTop = originalTop;
     };
-    const missed = () => report("session.sync_failed", t("session.readingUnavailable"));
     try {
       // Wait for the initial tail and for React to commit each page before
       // reading its cursor. A gesture invalidates the token even during I/O.
@@ -138,15 +167,15 @@ export function useTargetSeqScroll(ctx: Context) {
           // A stale transient row has no historical address. Fetching older
           // windows one by one would display every page back to the beginning.
           if (goal.kind === "restore" && (!Number.isSafeInteger(seq) || seq <= 0)) {
-            followLatest();
+            expired = true;
             return;
           }
           if (goal.kind === "restore" && !externalHistory && !probed && ctx.sessionKey && windowMeta.minSeq - seq > 32) {
             probed = true;
             const result = await bounded(probeReadingAnchor(ctx.rootId || "", ctx.sessionKey, ctx.sessionNodeId, goal.anchor));
             if (!valid()) return;
-            if (result === "missing") { followLatest(); return; }
-            if (result === "retry") { followLatest(false); return; }
+            if (result === "missing") { expired = true; return; }
+            if (result === "retry") return;
           }
           const older = externalHistory ? externalHistory.olderCursor :
             windowMeta.hasMore && windowMeta.minSeq > 0 ? String(windowMeta.minSeq) : "";
@@ -154,7 +183,6 @@ export function useTargetSeqScroll(ctx: Context) {
             (externalHistory ? seq < Number(older) * 2 : seq < windowMeta.minSeq);
           if (older && needEarlier) {
             if (externalHistory && (!Number.isFinite(Number(older)) || (previousCursor && Number(older) > Number(previousCursor)))) {
-              if (goal.kind === "restore") followLatest(false); else missed();
               return;
             }
             if (older === previousCursor || (externalHistory && !externalHistory.loadOlder)) {
@@ -164,9 +192,10 @@ export function useTargetSeqScroll(ctx: Context) {
             if (previousCursor) progress();
             previousCursor = older;
             if (externalHistory) {
+              moved = true;
               const loaded = await bounded(externalHistory.loadOlder!());
               if (!valid()) return;
-              if (loaded === false) { if (goal.kind === "restore") followLatest(false); else missed(); return; }
+              if (loaded === false) return;
             } else if (ctx.sessionKey) {
               // Do not paint each intermediate page while walking back to
               // a deep anchor. Commit the continuous batch in a single render.
@@ -179,7 +208,6 @@ export function useTargetSeqScroll(ctx: Context) {
                 }));
                 if (!valid()) return;
                 if (!page || !page.meta.minSeq || page.meta.minSeq >= beforeSeq) {
-                  if (goal.kind === "restore") followLatest(false); else missed();
                   return;
                 }
                 pages.push(page);
@@ -190,6 +218,7 @@ export function useTargetSeqScroll(ctx: Context) {
                   ? page.session.exchanges?.some((row: {role?: string}) => row.role === "user")
                   : beforeSeq <= seq)) break;
               }
+              moved = true;
               for (const page of pages) {
                 current.current.applyWindow({ session: page.session, meta: {
                   ...page.meta, maxSeq: current.current.windowMeta.maxSeq,
@@ -200,11 +229,11 @@ export function useTargetSeqScroll(ctx: Context) {
             continue;
           }
           // A failed tail read can leave a non-empty but truncated cache.
-          if (goal.kind === "restore") followLatest(!!externalHistory || windowMeta.minSeq > 0);
-          else missed();
+          expired = !!externalHistory || windowMeta.minSeq > 0;
           return;
         }
         progress();
+        moved = true;
         const id = timeline[index].id;
         if (navigation?.virtualized) {
           const targetSeq = goal.kind === "search" ? goal.seq : 0;
@@ -225,24 +254,25 @@ export function useTargetSeqScroll(ctx: Context) {
             const before = el.scrollTop;
             if (Math.abs(delta) > 0.5) el.scrollTop += delta;
             stable = before === el.scrollTop ? stable + 1 : 0;
-            if (stable >= 5) return;
+            if (stable >= 5) { landed = true; return; }
           } else if (i >= 0 && attempt % 5 === 4) current.current.navigation.reveal(i);
           await bounded(frame());
-        }
-        if (valid() && !stable) {
-          if (goal.kind === "restore") followLatest(false); else missed();
         }
         return;
       }
     } catch {
-      if (valid()) {
-        if (goal.kind === "restore") followLatest(false);
-        else missed();
-      }
+      // Navigation is optional. Leave transport and session errors to their owners.
     } finally {
+      if (valid() && !landed) {
+        try { await keepPosition(); }
+        catch { if (valid()) el.scrollTop = originalTop; }
+      }
       if (valid()) {
-        // Older saved positions predate the half-screen rule.
-        if (goal.kind === "restore" && !preserveSaved.current && distanceFromBottom(el) <= el.clientHeight / 2) followLatest();
+        if (landed && goal.kind === "restore" && distanceFromBottom(el) <= el.clientHeight / 2) {
+          writeAnchor();
+          shouldStickToBottomRef.current = true;
+          el.scrollTop = el.scrollHeight;
+        }
         restoreVisibility.current?.();
         restoreVisibility.current = null;
         navigating.current = false;

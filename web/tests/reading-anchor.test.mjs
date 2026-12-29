@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "vitest";
 import { capture, locateReadingAnchor } from "../src/components/session/readingAnchor";
 import { readingLimit } from "../src/components/session/readingWindow";
@@ -38,4 +39,12 @@ test("deep reads shrink after the server applies its block budget", () => {
   expect(readingLimit(900, 10)).toBe(128);
   expect(readingLimit(890, 10, {minSeq:890,maxSeq:899,truncated:true})).toBe(20);
   expect(readingLimit(19, 10)).toBe(8);
+});
+
+test("定位失败只保留原阅读位置，不进入错误或重试提示通道", () => {
+  const hook = readFileSync(new URL("../src/components/session/useTargetSeqScroll.ts", import.meta.url), "utf8");
+  expect(hook).not.toMatch(/useReportError|reportError|session\.sync_failed|readingUnavailable|[tT]oast/);
+  expect(hook).toContain("await keepPosition()");
+  const styles = readFileSync(new URL("../src/components/session/sessionViewerStyles.ts", import.meta.url), "utf8");
+  expect(styles).not.toContain("readingDelay");
 });

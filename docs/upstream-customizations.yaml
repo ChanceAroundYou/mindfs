@@ -28924,8 +28924,10 @@ groups:
     kind: feature
     symptom: "长回复难以回到本轮开头，切换会话后首次窗口加载会把读者拉回底部。"
     why: "沿用原有浮动按钮，轻点回最新，上拖回当前轮开头，避免增加遮挡正文的控件。"
-    boundary: "按钮按离底距离显隐。普通会话和项目主控按身份保存阅读位置，重进半屏内跟随最新，实时跟随按 2px 判定。深位置先按序号核验，再按实际游标连续加载。失效瞬时行不翻页，临时失败保留记录。工具重组按所属轮次和调用定位。轻触不取消恢复，主动滚动中止定位及任务键盘对齐。带请求标识的搜索只执行一次，空闲页面不覆盖其他页面的新位置。"
+    boundary: "按钮按离底距离显隐。普通会话和项目主控按身份保存阅读位置，重进半屏内跟随最新，实时跟随按 2px 判定。深位置先按序号核验，再按实际游标连续加载。失效瞬时行不翻页，临时失败保留记录。工具重组按所属轮次和调用定位。轻触不取消恢复，主动滚动中止定位及任务键盘对齐。带请求标识的搜索只执行一次，空闲页面不覆盖其他页面的新位置。 自动恢复、搜索与回到本轮开头定位失败时保持阅读位置，不提示或弹出重试。"
     files:
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/task/useProjectWorkspace.ts
       - web/src/components/common/ScrollToBottomButton.tsx
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerFloatingControls.tsx
@@ -28960,6 +28962,8 @@ groups:
       - web/tests/session-window.test.mjs
       - web/tests/project-chat-progress.test.ts
     anchors:
+      - 'web/src/components/session/useTargetSeqScroll.ts:await keepPosition()'
+      - 'web/tests/reading-anchor.test.mjs:定位失败只保留原阅读位置'
       - 'web/src/components/session/useTargetSeqScroll.ts:  const jumpToCurrentTurn = () => {'
       - 'web/src/components/session/readingWindow.ts:export async function probeReadingAnchor('
       - 'web/tests/session-scroll-intent-checks.ts:export async function runScrollIntentChecks() {'

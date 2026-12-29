@@ -120,7 +120,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   const onManagedTasksChangedRef = useRef(onManagedTasksChanged);
   onManagedTasksChangedRef.current = onManagedTasksChanged;
   const refresh = useCallback(
-    async (before?: number, stoppedId?: string) => {
+    async (before?: number, stoppedId?: string, navigationOnly = false) => {
       const seq = ++sequence.current;
       reading.current = seq;
       try {
@@ -158,6 +158,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
         return !before || !changed;
       } catch (cause) {
         if (seq !== sequence.current) return false;
+        if (navigationOnly && !(cause instanceof WorkspaceAccessError)) return false;
         setDenied(cause instanceof WorkspaceAccessError ? cause.reason : undefined);
         setError("load");
         return false;
