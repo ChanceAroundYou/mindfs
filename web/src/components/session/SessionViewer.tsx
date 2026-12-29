@@ -1,4 +1,4 @@
-import { useConfirmedSteer } from "./useConfirmedSteer";
+import { useConfirmedSteer, useSteerOverlay } from "./useConfirmedSteer";
 import { useBackgroundActivity, useSessionActivity } from "../../shared/sessionActivity";
 import { scopeSessionKey } from "../../shared/scope";
 import { useNodeRegistry } from "../../hooks/useNodeRegistry";
@@ -181,12 +181,13 @@ function SessionViewerInner({
       ) || visibleBlocks,
     [visibleBlocks, session?.blocks, overlaySeqs],
   );
+  const streamBlocks = useSteerOverlay(rootId, sessionKey, sessionNodeId || activeId, composedExchanges, effectiveBlocks);
   const { timeline, isStreaming, streamVersion, streamStatusText } = useSessionStream(
     sessionKey,
     composedExchanges,
     effectiveAux,
     isAwaiting,
-    effectiveBlocks,
+    streamBlocks,
     !!externalHistory,
   );
   // CUSTOM(G-AU): 原先在 timeline.map 里对每个 user 项做「切前缀再 filter 数 user」、

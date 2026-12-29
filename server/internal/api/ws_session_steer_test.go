@@ -81,16 +81,21 @@ func checkChatSteerWebSocketHistory(t *testing.T, name string, auto bool) {
 		h.handleSessionQueueSteer("test-client", req)
 	}
 	before := readBroadcast(t, conn, "session.queue.updated").Payload
+	first := before["queue"].([]any)[0].(map[string]any)
+	placement := first["steer_placement"].(map[string]any)
+	if first["steer_state"] != "sending" || placement["mindfs_id"] != mid || placement["user_seq"] != float64(seq) || placement["timestamp"] == "" {
+		t.Fatal(first)
+	}
 	if name == "antigravity" {
 		pending := readBroadcast(t, conn, "session.queue.updated").Payload
 		row := pending["queue"].([]any)[0].(map[string]any)
-		if row["steer_state"] != "sent" || row["steer_mode"] != "agy_prompt" {
+		if row["steer_placement"].(map[string]any)["timestamp"] != placement["timestamp"] || row["steer_state"] != "sent" || row["steer_mode"] != "agy_prompt" {
 			t.Fatal(row)
 		}
 	}
 	result := readBroadcast(t, conn, "session.queue.steer_result").Payload
 	after := readBroadcast(t, conn, "session.queue.updated").Payload
-	if before["queue_revision"].(float64) >= after["queue_revision"].(float64) || len(after["queue"].([]any)) != 0 || result["status"] != status || result["mindfs_id"] != mid || result["content"] != "addition" || result["user_seq"] != float64(1) {
+	if result["steer_timestamp"] != placement["timestamp"] || before["queue_revision"].(float64) >= after["queue_revision"].(float64) || len(after["queue"].([]any)) != 0 || result["status"] != status || result["mindfs_id"] != mid || result["content"] != "addition" || result["user_seq"] != float64(1) {
 		t.Fatal(before, result, after)
 	}
 	h.handleSessionQueueSteer("test-client", req)

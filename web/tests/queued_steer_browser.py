@@ -33,6 +33,15 @@ with sync_playwright() as playwright:
         assert interrupt.get_attribute('title') == '打断当前回复并发送这条排队消息'
         labels = page.get_by_test_id('queued-message-actions').locator('button').evaluate_all('(buttons) => buttons.map(button => button.getAttribute("aria-label"))')
         assert labels == ['已排队，当前回合结束后自动发送。', '编辑排队消息', '删除排队消息', '打断当前回复并发送这条排队消息']
+        page.locator('#agy').click()
+        bubble = page.locator('[data-row="steer:1:m:q"]')
+        bubble.wait_for()
+        assert page.get_by_test_id('queued-message-content').count() == 0
+        assert page.locator('#timeline').inner_text() == 'original之前😀queued content之后'
+        original = bubble.element_handle()
+        page.locator('#agy-receipt').click()
+        assert bubble.count() == 1 and original.evaluate('(node) => node.isConnected')
+        assert page.locator('#timeline').inner_text() == 'original之前😀queued content之后'
         page.close()
         print(width, 'passed')
     browser.close()

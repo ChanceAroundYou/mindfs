@@ -1,9 +1,16 @@
+import { dismissSteerNotice } from "./useConfirmedSteer";
 import React from "react";
 import { AttachmentImage } from "./AttachmentImage";
 import { AgentSenderBadge, SessionMessageBadge } from "./AgentSenderBadge";
 import { InlineTokenText } from "../common/InlineTokenText";
 import { renderToolIcon } from "../stream/toolCallIcons";
 import { CopyIcon } from "../common/ActionIcons";
+
+const steerLabels = {
+  confirmed: "session.steerConfirmed", agy_sent: "session.steerAgySent", sent: "session.steerSent",
+  sending: "action.queueSteerSending", waiting_batch: "action.queueSteerBatchWaiting",
+  unknown: "action.queueSteerUnknown", record_failed: "action.queueSteerRecordFailed",
+} as const;
 
 export function SessionViewerUserMessage(props: any) {
   const {
@@ -26,7 +33,16 @@ export function SessionViewerUserMessage(props: any) {
 >
   {/* CUSTOM(G-WN)：跨节点 agent 留言的来源徽标；人类消息无 sender，不渲染。 */}
   {item?.sender ? <AgentSenderBadge sender={item.sender} /> : null}
-  {item?.steerStatus ? <SessionMessageBadge testId="steer-badge">{t(item.steerStatus === "agy_sent" ? "session.steerAgySent" : item.steerStatus === "sent" ? "session.steerSent" : "session.steerConfirmed")}</SessionMessageBadge> : null}
+  {item?.steerStatus ? <SessionMessageBadge testId="steer-badge">{t(steerLabels[item.steerStatus as keyof typeof steerLabels])}</SessionMessageBadge> : null}
+  {(item.steerStatus === "unknown" || item.steerStatus === "record_failed") && item.steerQueueId && rootId && props.sessionKey && (
+    <button type="button" style={userMetaButtonStyle} aria-label={t("action.queueDelete")}
+      onClick={async () => {
+        try {
+          if (await dismissSteerNotice(rootId, props.sessionKey, item.steerQueueId)) return;
+        } catch { /* keep the notice until the server confirms dismissal */ }
+        reportError("file.write_failed", t("action.queueSteerFailed"));
+      }}>{t("common.delete")}</button>
+  )}
   {hasRichUserAttachments ? (
     <div
       style={{

@@ -55,6 +55,7 @@ export type TimelineItem =
       agent?: string;
       pendingAck?: boolean;
       steerStatus?: SteerStatus;
+      steerQueueId?: string;
       seq?: number;
       turnMeta?: TurnMeta;
       // CUSTOM(G-WN)：跨节点 agent 留言的来源信封；人类消息为 undefined。

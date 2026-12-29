@@ -280,6 +280,13 @@ func (s *Service) applyMessageRuntimeDefaults(in *SendMessageInput) {
 	applyMessageRuntimeDefaultsFromStatus(in, status, ok)
 }
 
+// ResolveSteerDefaults uses the normal send preferences without changing the
+// queued request. If it falls back to a new turn, that turn resolves its own defaults.
+func (s *Service) ResolveSteerDefaults(in SendMessageInput) SendMessageInput {
+	s.applyMessageRuntimeDefaults(&in)
+	return in
+}
+
 func sendMessageUserTimestamp(in SendMessageInput, fallback time.Time) time.Time {
 	if !in.UserTimestamp.IsZero() {
 		return in.UserTimestamp.UTC()

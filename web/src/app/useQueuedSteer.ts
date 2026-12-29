@@ -1,3 +1,4 @@
+import { isSteerPreview } from "../services/session/sessionSteerOverlay";
 import { useEffect, useRef, useState } from "react";
 import type { QueuedUserMessage } from "../shared/sessionTypes";
 import type { WSStatus } from "./appSession";
@@ -99,7 +100,7 @@ export function useQueuedSteer({ actionBarQueuedMessages, actionBarSession, curr
   };
   const visibleSteers = localSteers.scope === scopeState ? localSteers.values : {};
   return {
-    actionBarQueuedMessages: actionBarQueuedMessages.map(item => visibleSteers[item.id] && !item.steer_state ? { ...item, steer_state: visibleSteers[item.id] } : item),
+    actionBarQueuedMessages: actionBarQueuedMessages.filter(item => !isSteerPreview(item)).map(item => visibleSteers[item.id] && !item.steer_state ? { ...item, steer_state: visibleSteers[item.id] } : item),
     handleSteerQueuedMessage,
   };
 }

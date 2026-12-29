@@ -37,7 +37,7 @@ func mergeSteerNotices(queue []QueuedUserMessage, records []session.ChatSteerJou
 	}
 	for _, r := range records {
 		if !seen[r.QueueID] {
-			queue = append(queue, QueuedUserMessage{ID: r.QueueID, SteerState: r.State, PendingUserMessage: PendingUserMessage{Content: r.Content}})
+			queue = append(queue, QueuedUserMessage{ID: r.QueueID, SteerState: r.State, Placement: &SteerPlacement{UserSeq: r.UserSeq, MindFSID: r.MindFSID}, PendingUserMessage: PendingUserMessage{Content: r.Content}})
 			seen[r.QueueID] = true
 		}
 	}

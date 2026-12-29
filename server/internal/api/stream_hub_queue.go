@@ -59,7 +59,13 @@ func (h *StreamHub) reserveOrQueueSessionMessageAuto(rootID, key, title string, 
 	defer h.mu.Unlock()
 	state := h.ensurePendingSessionLocked(key)
 	if state.steering() || state.Active || state.queueCancelInFlight || state.queuePinnedID != "" {
-		deferSteer := state.steering() && item.steer != nil
+		// A native turn may become ready after the user has already sent text.
+		// Only a fresh, unedited request in this execution can be revisited.
+		if item.webChat && item.Agent == "codex" && item.steer == nil && state.Active && !state.Finishing && !state.AwaitingAnswer && !state.QueueFrozen && !state.queueCancelInFlight && state.queuePinnedID == "" && state.RootID == rootID && (state.Starting || state.User != nil && state.User.Agent == "codex") {
+			item.waitExecution = state.ExecutionID
+			item.autoSteer = auto
+		}
+		deferSteer := (state.steering() || (len(state.Queue) > 0 && state.Queue[0].waitExecution != "")) && item.steer != nil
 		target := item.steer
 		queue := h.enqueueSessionMessageLocked(rootID, key, title, item)
 		if deferSteer {
@@ -146,6 +152,8 @@ func (h *StreamHub) UpdateQueuedSessionMessage(sessionKey, queueID, content stri
 		if state.Queue[i].ID == queueID && state.Queue[i].SteerState != "sending" {
 			if state.Queue[i].Content != content {
 				state.invalidateQueuePin(queueID)
+				state.Queue[i].waitExecution = ""
+				state.Queue[i].autoSteer = false
 				state.Queue[i].steer = nil
 				state.Queue[i].SteerMode = ""
 				state.Queue[i].SteerToken = ""

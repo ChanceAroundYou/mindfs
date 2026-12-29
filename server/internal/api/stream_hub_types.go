@@ -24,14 +24,17 @@ type PendingUserMessage struct {
 }
 
 type QueuedUserMessage struct {
-	steerOrder uint64
-	SteerMode  string `json:"steer_mode,omitempty"`
-	SteerToken string `json:"steer_token,omitempty"`
-	SteerState string `json:"steer_state,omitempty"`
-	steer      *chatSteerTarget
-	autoSteer  bool
-	webChat    bool
-	ID         string `json:"id"`
+	steerOrder    uint64
+	waitExecution string
+	steerDefaults *PendingUserMessage
+	Placement     *SteerPlacement `json:"steer_placement,omitempty"`
+	SteerMode     string          `json:"steer_mode,omitempty"`
+	SteerToken    string          `json:"steer_token,omitempty"`
+	SteerState    string          `json:"steer_state,omitempty"`
+	steer         *chatSteerTarget
+	autoSteer     bool
+	webChat       bool
+	ID            string `json:"id"`
 	PendingUserMessage
 	ClientCtx usecase.ClientContext `json:"-"`
 }

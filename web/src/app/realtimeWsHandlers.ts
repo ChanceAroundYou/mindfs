@@ -1,3 +1,4 @@
+import { updateSteerPreviews } from "../services/session/sessionSteerOverlay";
 import { rejectComposerReceipt } from "./composerReceipts";
 import { noteSessionCompletion } from "../shared/streamActivity";
 import { createSteerResultHandler } from "./realtimeWsSteerResult";
@@ -320,6 +321,7 @@ export function createRealtimeWsHandlers(
               delete optimisticDequeuedIdsRef.current[cacheKey];
             }
           }
+          updateSteerPreviews(cacheKey, queue);
           queuedMessagesBySessionRef.current[cacheKey] = queue;
           setQueueVersion((v) => v + 1);
           return;

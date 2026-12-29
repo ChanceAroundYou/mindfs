@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { getSteerPreviews, overlaySteers, subscribeSteerPreviews } from "../../services/session/sessionSteerOverlay";
+import { sessionService } from "../../services/session";
+import { useMemo, useSyncExternalStore, useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { getAppSteerConfirmations, mergeConfirmedSteer, mergeSteerHistory, subscribeConfirmedSteer } from "../../services/session/sessionSteerResult";
 import { scopeSessionKey } from "../../shared/scope";
 import type { SessionBlock } from "../../shared/sessionTypes";
@@ -17,4 +19,14 @@ export function useConfirmedSteer(rootId: string | null | undefined, sessionKey:
   // covers confirmations that arrived before this viewer mounted.
   return useCallback((incoming: Record<string, SessionBlock[]>, incomingRows: ExchangeArray, previous: Record<string, SessionBlock[]>) =>
     mergeSteerHistory(incoming, incomingRows, previous, rows.current, getAppSteerConfirmations(cacheKey)), [cacheKey]);
+}
+
+export function useSteerOverlay(rootId: string | null | undefined, sessionKey: string | null, nodeId: string | null | undefined, rows: ExchangeArray, blocks: Record<string, SessionBlock[]>) {
+  const key = sessionKey && rootId ? scopeSessionKey(nodeId, rootId, sessionKey) : "";
+  const previews = useSyncExternalStore(subscribeSteerPreviews, () => key ? getSteerPreviews(key) : undefined, () => undefined);
+  return useMemo(() => overlaySteers(blocks, rows, previews), [blocks, rows, previews]);
+}
+
+export async function dismissSteerNotice(root: string, key: string, id: string) {
+  return sessionService.removeQueuedMessage(root, key, id);
 }

@@ -6,7 +6,16 @@ export function projectSteerTimeline(items: TimelineItem[], exchanges: ExchangeL
   const out = items.slice();
   for (const row of exchanges) {
     if (row.role !== "user" || !row.seq || !row.mindfs_id) continue;
-    const additions = (blocks[String(row.seq)] || []).filter(block => block.steer_queue_id && block.mindfs_id === row.mindfs_id).sort((a, b) => a.pos - b.pos);
+    const additions = (blocks[String(row.seq)] || []).filter(block => block.steer_queue_id && block.mindfs_id === row.mindfs_id).sort((a, b) => {
+      // Receipts can arrive in reverse order. Use the claim time for both
+      // transient and persisted rows, including sub-millisecond handoffs.
+      if (a.steer_timestamp && b.steer_timestamp) {
+        const stamp = (s: string) => s.replace(/(?:\.(\d+))?Z$/, (_, ns = "") => "." + ns.padEnd(9, "0") + "Z");
+        const left = stamp(a.steer_timestamp), right = stamp(b.steer_timestamp);
+        if (left !== right) return left < right ? -1 : 1;
+      }
+      return a.pos - b.pos;
+    });
     let previous = -1;
     for (const block of additions) {
       const id = `steer:${row.seq}:${row.mindfs_id}:${block.steer_queue_id}`;
@@ -39,7 +48,7 @@ export function projectSteerTimeline(items: TimelineItem[], exchanges: ExchangeL
         }
       }
       at = Math.max(at, previous);
-      const next: TimelineItem = { id, type: "user_text", content: block.steer_status ? (block.text || "") : (block.text || "").replace(/^\n\n/, ""), timestamp: block.steer_timestamp, steerStatus: block.steer_status || "confirmed" };
+      const next: TimelineItem = { id, type: "user_text", content: block.steer_status ? (block.text || "") : (block.text || "").replace(/^\n\n/, ""), timestamp: block.steer_timestamp, steerQueueId: block.steer_queue_id, steerStatus: block.steer_status || "confirmed" };
       out.splice(at + 1, 0, next);
       previous = out.indexOf(next);
     }

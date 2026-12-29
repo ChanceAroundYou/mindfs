@@ -97,3 +97,15 @@ func NotifySteerSubmitted(ctx context.Context) {
 		submitted()
 	}
 }
+
+// Notify only once a native turn can accept follow-ups, never on mere reservation.
+type steerReadyKey struct{}
+
+func WithSteerReady(ctx context.Context, ready func()) context.Context {
+	return context.WithValue(ctx, steerReadyKey{}, ready)
+}
+func NotifySteerReady(ctx context.Context) {
+	if ready, ok := ctx.Value(steerReadyKey{}).(func()); ok {
+		ready()
+	}
+}

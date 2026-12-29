@@ -1,3 +1,4 @@
+import * as previews from "../src/services/session/sessionSteerOverlay";
 import assert from "node:assert/strict";
 import fs from "./source-map-fs.mjs";
 import path from "node:path";
@@ -31,6 +32,7 @@ function loadHandlers() {
     exports: {},
     module: { exports: {} },
     require: (id) => {
+      if (id.includes("sessionSteerOverlay")) return previews;
       if (id.includes("realtimeWsSteerResult")) return { createSteerResultHandler: () => () => {} };
       if (id.includes("realtimeWsSessionMeta")) return { createSessionMetaHandlers: () => ({}) };
       if (id.includes("realtimeWsTaskHandlers")) return { createRealtimeWsTaskHandlers: () => ({}) };
@@ -200,4 +202,17 @@ test("queue revision follows the socket across handler rebuilds and project chan
     manager.disconnect();
     vi.unstubAllGlobals();
   }
+});
+
+test("a replayed empty queue also clears the in-turn placeholder on the correct node", () => {
+  const { ctx } = makeCtx();
+  const handler = createRealtimeWsHandlers(ctx, local)["session.queue.updated"];
+  const payload = { root_id: "r", session_key: "s", _nodeId: "n1" };
+  const addition = { id: "q", content: "addition", steer_state: "sent", steer_mode: "agy_prompt",
+    steer_placement: { user_seq: 3, mindfs_id: "m" } };
+  handler({}, { ...payload, queue: [addition] });
+  handler({}, { ...payload, _nodeId: "n2", queue: [] });
+  assert.equal(previews.getSteerPreviews("n1::r::s")[0].id, "q");
+  handler({}, { ...payload, queue: [] });
+  assert.equal(previews.getSteerPreviews("n1::r::s"), undefined);
 });

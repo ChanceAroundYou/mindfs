@@ -246,10 +246,6 @@ func disableChatAutoSteer(payload map[string]any) bool {
 	return getBool(payload, "disable_auto_steer")
 }
 
-func sessionMessageAutoSteerEnabled(job sessionMessageJob) bool {
-	return job.webChat && !job.DisableAutoSteer
-}
-
 // Both transports use the same queue and execution lifecycle. The HTTP request
 // context must not cancel the agent turn when the accepted response is sent.
 func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
@@ -258,13 +254,15 @@ func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 		streamHub.RegisterTurn(job.RootID, job.Key, job.RequestID, job.SessionType != session.TypeCommand)
 	}
 	if job.SessionType != session.TypeCommand {
-		queue, queued, claimed := streamHub.reserveOrQueueSessionMessageAuto(job.RootID, job.Key, job.SessionName, QueuedUserMessage{
-			webChat: job.webChat, steer: h.chatSteerTarget(job), ID: job.RequestID, PendingUserMessage: job.User, ClientCtx: job.ClientCtx,
-		}, sessionMessageAutoSteerEnabled(job))
+		item := h.chatQueueItem(job)
+		queue, queued, claimed := streamHub.reserveOrQueueSessionMessageAuto(job.RootID, job.Key, job.SessionName, item, sessionMessageAutoSteerEnabled(job))
 		if queued {
 			streamHub.BroadcastSessionQueueUpdated(job.RootID, job.Key, queue)
 			if claimed != nil {
 				go h.deliverClaimedChatSteer(job.RootID, job.Key, *claimed)
+			} else if item.steer == nil && job.webChat && job.User.Agent == "codex" {
+				// Close the race between probing the runtime and enqueuing.
+				h.resumeReadyCodex(job, streamHub.currentExecution(job.Key))
 			}
 			return true
 		}
@@ -286,6 +284,10 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 	uc := &usecase.Service{Registry: h.AppContext}
 	streamHub := h.AppContext.GetSessionStreamHub()
 	msgCtx, cancel := h.sessionMessageContext()
+	if job.webChat && job.User.Agent == "codex" {
+		execution := streamHub.currentExecution(key)
+		msgCtx = agenttypes.WithSteerReady(msgCtx, func() { go h.resumeReadyCodex(job, execution) })
+	}
 	defer cancel()
 	updateTracker := newTurnUpdateTracker()
 	subTrackers := map[string]*turnUpdateTracker{}

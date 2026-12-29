@@ -64,6 +64,13 @@ func (s *SessionPendingState) withdrawBatchSteer() {
 func (s *SessionPendingState) invalidateSteer() {
 	s.withdrawBatchSteer()
 	s.steerUser = nil
+	for i := range s.Queue {
+		s.Queue[i].waitExecution = ""
+		if !s.steering() || i > 0 {
+			s.Queue[i].autoSteer = false
+			s.Queue[i].steer = nil
+		}
+	}
 	if len(s.Queue) > 0 && !s.steering() {
 		s.Queue[0].steer = nil
 		s.Queue[0].SteerToken = ""
@@ -89,7 +96,7 @@ func (s *SessionPendingState) issueSteerTicketWithAhead(q *QueuedUserMessage, ah
 		return
 	}
 	u := s.steerUser
-	if q.Agent != u.Agent || q.Model != u.Model || q.Mode != u.Mode || q.Effort != u.Effort || q.FastService != u.FastService || q.PlanMode || q.Sender != nil || q.ClientCtx.Selection != nil {
+	if !sameSteerSettings(q, u, s.User) || q.PlanMode || q.Sender != nil || q.ClientCtx.Selection != nil {
 		return
 	}
 	text := strings.TrimSpace(q.Content)
@@ -149,6 +156,7 @@ func (h *StreamHub) claimChatSteerLocked(root, key, id, token, mode string) (Que
 	}
 	s.steerSerial++
 	q.steerOrder = s.steerSerial
+	q.Placement = &SteerPlacement{UserSeq: t.seq, MindFSID: t.turn, Tool: t.anchorTool, Kind: t.anchorKind, Offset: t.anchorOffset, Timestamp: t.anchorTimestamp}
 	q.SteerState = "sending"
 	q.SteerToken = ""
 	return *q, true
@@ -181,6 +189,7 @@ func (s *SessionPendingState) restoreRejectedSteer(q QueuedUserMessage) {
 	q.steer = nil
 	q.autoSteer = false
 	q.SteerState = "rejected"
+	q.Placement = nil
 	// Replies can come back in either order. A still-writing head stays
 	// pinned until its own result arrives, then joins the same ordering.
 	at := 0

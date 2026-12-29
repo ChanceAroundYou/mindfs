@@ -79,10 +79,14 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 	if target.mindfsID != "" && !strings.HasPrefix(strings.TrimSpace(content), "/") {
 		turnCtx = codexsdk.WithTurnStartedHook(turnCtx, func(threadID, nativeID string, rpc codexRPC) {
 			s.steerMu.Lock()
-			defer s.steerMu.Unlock()
-			if s.chatTurn == target && !target.ended && target.ctx.Err() == nil {
+			ready := s.chatTurn == target && !target.ended && target.ctx.Err() == nil && rpc != nil
+			if ready {
 				target.generation++
 				target.threadID, target.nativeID, target.rpc = threadID, nativeID, rpc
+			}
+			s.steerMu.Unlock()
+			if ready {
+				types.NotifySteerReady(ctx)
 			}
 		})
 	}

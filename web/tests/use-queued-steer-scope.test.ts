@@ -110,3 +110,11 @@ it("retires a settled marker when its queue row disappears before the result fra
   expect(harness.steer).toHaveBeenCalledOnce();
   await request;
 });
+
+it("only real waiting rows and refusals remain in the composer", () => {
+  const placement = { user_seq: 7, mindfs_id: "m" };
+  const queue = ["sent","sending","unknown","record_failed","rejected"].map((state,i) =>
+    row({ id:String(i),steer_state:state,steer_token:undefined,steer_mode:"agy_prompt",steer_placement:placement }));
+  queue.push(row({id:"waiting"}));
+  expect(render("s",queue).actionBarQueuedMessages.map(item=>item.id)).toEqual(["4","waiting"]);
+});

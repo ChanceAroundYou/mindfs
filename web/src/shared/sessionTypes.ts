@@ -10,7 +10,7 @@
 export type SessionType = "chat" | "plugin" | "command";
 
 export type SteerMode = "tool_batch" | "agy_prompt";
-export type SteerStatus = "confirmed" | "sent" | "agy_sent";
+export type SteerStatus = "confirmed" | "sent" | "agy_sent" | "sending" | "waiting_batch" | "unknown" | "record_failed";
 
 export type QueuedUserMessage = {
   id: string;
@@ -20,6 +20,7 @@ export type QueuedUserMessage = {
   effort?: string;
   fast_service?: string;
   content: string;
+  steer_placement?: { user_seq: number; mindfs_id: string; tool?: string; kind?: "assistant_text" | "thought"; offset?: number; timestamp?: string };
   steer_token?: string;
   steer_mode?: SteerMode;
   steer_state?: "sending" | "sent" | "unknown" | "record_failed" | "rejected";
