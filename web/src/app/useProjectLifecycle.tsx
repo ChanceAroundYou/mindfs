@@ -18,7 +18,7 @@ import { WorktreeLifecycleOverlays } from "../components/file/WorktreeLifecycleO
 import { useProjectDirectoryBrowser } from "./useProjectDirectoryBrowser";
 import { useProjectAddActions } from "./useProjectAddActions";
 
-type OpenDirPayload = { path: string; root: string; isRoot: boolean; forceDirectory?: boolean };
+type OpenDirPayload = { path: string; root: string; isRoot: boolean; nodeId?: string; forceDirectory?: boolean };
 
 /**
  * 项目管理生命周期：新建/添加项目、创建 worktree、切换 worktree。
@@ -35,7 +35,7 @@ export function useProjectLifecycle({
   refreshManagedRoots,
   findManagedRootByPath,
   managedRootIdsRef,
-  managedRootByIdRef,
+  managedRootByKeyRef,
   openManagedDir,
 }: {
   currentRootId: string | null;
@@ -44,7 +44,7 @@ export function useProjectLifecycle({
   refreshManagedRoots: () => Promise<void>;
   findManagedRootByPath: (path: string) => ManagedRootPayload | null;
   managedRootIdsRef: React.MutableRefObject<Set<string>>;
-  managedRootByIdRef: React.MutableRefObject<Record<string, ManagedRootPayload>>;
+  managedRootByKeyRef: React.MutableRefObject<Record<string, ManagedRootPayload>>;
   openManagedDir: (payload: OpenDirPayload) => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -171,7 +171,9 @@ export function useProjectLifecycle({
     handleLocalDirCreate,
   } = useProjectDirectoryBrowser({
     currentRootIdRef,
-    managedRootByIdRef,
+    managedRootByKeyRef,
+    getNodeIdForRoot,
+    setProjectAddNodeId,
     projectAddMode,
     setProjectAddMode,
     projectAddNodeId,
@@ -193,7 +195,6 @@ export function useProjectLifecycle({
   } = useProjectAddActions({
     creatingRootBusy,
     projectAddNodeId,
-    setProjectAddNodeId,
     setProjectAddMode,
     setGitHubImportState,
     openDirectoryPicker,
@@ -313,6 +314,7 @@ export function useProjectLifecycle({
         }
         const created = await createGitWorktree({
           rootId: rootID,
+          nodeId: projectAddNodeId,
           parentPath,
           name,
           branchMode: worktreeBranchMode,
@@ -325,7 +327,7 @@ export function useProjectLifecycle({
         setWorktreeBranch("");
         await refreshManagedRoots();
         if (created?.id) {
-          await openManagedDir({ path: created.id, root: created.id, isRoot: true });
+          await openManagedDir({ path: created.id, root: created.id, isRoot: true, nodeId: projectAddNodeId });
         }
         return;
       }
@@ -344,7 +346,7 @@ export function useProjectLifecycle({
       setCreatingRootParentPath(null);
       await refreshManagedRoots();
       if (created?.id) {
-        await openManagedDir({ path: created.id, root: created.id, isRoot: true });
+        await openManagedDir({ path: created.id, root: created.id, isRoot: true, nodeId: targetCreateNodeId });
       }
     } catch (err) {
       reportError(
@@ -379,10 +381,7 @@ export function useProjectLifecycle({
       onSelectBlank={handleSelectBlankProject}
       localState={localDirState}
       selectedNodeId={projectAddNodeId}
-      onSelectedNodeChange={(id) => {
-        setProjectAddNodeId(id);
-        void loadLocalDirs("", id);
-      }}
+      onSelectedNodeChange={(id) => void loadLocalDirs("", id)}
       onLocalNavigate={(path) => void loadLocalDirs(path, projectAddNodeId)}
       onLocalSelect={handleLocalDirSelect}
       onLocalAdd={() => void handleLocalDirAdd()}

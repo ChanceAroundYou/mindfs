@@ -1,17 +1,20 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { appPath, appURL } from "../services/net/base";
 import { ProtectedAPIError, protectedJSON as apiProtectedJSON } from "../services/net/api";
 import { getActiveNode, getSelfNodeId } from "../services/net/nodeRegistry";
 import { promptDialog } from "../services/dialog";
 import { managedDirAddErrorMessage, type LocalDirsPayload, type ManagedRootPayload } from "./appMisc";
 import { useI18n } from "../i18n";
+import { scopeKey } from "../shared/scope";
 import type { GitHubImportState, LocalDirBrowserState, LocalDirItem, ProjectAddMode } from "../shared/projectAddTypes";
 
-type OpenDirPayload = { path: string; root: string; isRoot: boolean; forceDirectory?: boolean };
+type OpenDirPayload = { path: string; root: string; isRoot: boolean; nodeId?: string; forceDirectory?: boolean };
 
 export function useProjectDirectoryBrowser({
   currentRootIdRef,
-  managedRootByIdRef,
+  managedRootByKeyRef,
+  getNodeIdForRoot,
+  setProjectAddNodeId,
   projectAddMode,
   setProjectAddMode,
   projectAddNodeId,
@@ -22,7 +25,9 @@ export function useProjectDirectoryBrowser({
   handleCreateWorktreeStart,
 }: {
   currentRootIdRef: React.MutableRefObject<string | null>;
-  managedRootByIdRef: React.MutableRefObject<Record<string, ManagedRootPayload>>;
+  managedRootByKeyRef: React.MutableRefObject<Record<string, ManagedRootPayload>>;
+  getNodeIdForRoot: (rootId: string) => string | undefined;
+  setProjectAddNodeId: (id: string) => void;
   projectAddMode: ProjectAddMode | null;
   setProjectAddMode: (mode: ProjectAddMode | null) => void;
   projectAddNodeId: string;
@@ -33,6 +38,7 @@ export function useProjectDirectoryBrowser({
   handleCreateWorktreeStart: (parentPath: string) => void;
 }) {
   const { t } = useI18n();
+  const browseVersion = useRef(0);
   const [localDirState, setLocalDirState] = useState<LocalDirBrowserState>({
     path: "",
     parent: "",
@@ -57,13 +63,18 @@ export function useProjectDirectoryBrowser({
     return parts.slice(0, -1).join("/");
   }, []);
 
-  const loadLocalDirs = useCallback(async (path: string, nodeId?: string) => {
+  const loadLocalDirs = useCallback(async (path: string, targetNodeId: string) => {
+    const version = ++browseVersion.current;
     const trimmed = String(path || "").trim();
-    setLocalDirState((prev) => ({ ...prev, loading: true, error: "", path: trimmed, selectedPath: "" }));
+    setProjectAddNodeId(targetNodeId);
+    setLocalDirState({
+      path: trimmed, parent: "", items: [], volumes: [], loading: true,
+      error: "", selectedPath: "", adding: false,
+    });
     try {
       const params = trimmed ? new URLSearchParams({ path: trimmed }) : undefined;
-      const targetNodeId = nodeId || projectAddNodeId || getActiveNode()?.id || getSelfNodeId();
       const payload = await apiProtectedJSON<LocalDirsPayload>(appURL("/api/local_dirs", params, targetNodeId));
+      if (version !== browseVersion.current) return;
       setLocalDirState({
         path: String(payload.path || trimmed),
         parent: String(payload.parent || ""),
@@ -75,38 +86,39 @@ export function useProjectDirectoryBrowser({
         error: "",
       });
     } catch (error) {
+      if (version !== browseVersion.current) return;
       setLocalDirState((prev) => ({
         ...prev,
         loading: false,
         error: error instanceof Error ? error.message : t("directory.loadFailed"),
       }));
     }
-  }, [projectAddNodeId, t]);
+  }, [setProjectAddNodeId, t]);
 
   const openDirectoryPicker = useCallback((nextMode: ProjectAddMode) => {
     const rootID = currentRootIdRef.current;
-    const rootPath = rootID ? String(managedRootByIdRef.current[rootID]?.root_path || "") : "";
+    // 弹窗常驻。首次请求必须直接用本次点击的节点，不能等 setState 后读上次的节点。
+    const nodeId = (rootID && getNodeIdForRoot(rootID)) || getActiveNode()?.id || getSelfNodeId();
+    const rootPath = rootID ? String(managedRootByKeyRef.current[scopeKey(nodeId, rootID)]?.root_path || "") : "";
     const initialPath = rootPath ? inferParentPath(rootPath) : "";
     setProjectAddMode(nextMode);
-    if (!initialPath || initialPath === ".") {
-      if (!rootPath) {
-        void loadLocalDirs("");
-        return;
-      }
-      setLocalDirState((prev) => ({
-        ...prev,
+    if (rootPath && (!initialPath || initialPath === ".")) {
+      ++browseVersion.current;
+      setProjectAddNodeId(nodeId);
+      setLocalDirState({
         path: rootPath,
         parent: "",
         items: [],
+        volumes: [],
         loading: false,
         selectedPath: "",
         adding: false,
         error: t("directory.noBrowsableParent"),
-      }));
+      });
       return;
     }
-    void loadLocalDirs(initialPath);
-  }, [currentRootIdRef, inferParentPath, loadLocalDirs, managedRootByIdRef, setProjectAddMode, t]);
+    void loadLocalDirs(initialPath, nodeId);
+  }, [currentRootIdRef, getNodeIdForRoot, inferParentPath, loadLocalDirs, managedRootByKeyRef, setProjectAddMode, setProjectAddNodeId, t]);
 
   const handleLocalDirSelect = useCallback((path: string) => {
     setLocalDirState((prev) => {
@@ -131,8 +143,9 @@ export function useProjectDirectoryBrowser({
   const handleLocalDirCreate = useCallback(async () => {
     const parentPath = String(localPath || "").trim();
     if (!parentPath || creating) return;
+    const version = browseVersion.current;
     const input = await promptDialog({ message: t("projectAdd.newFolderPrompt") });
-    if (input === null) return;
+    if (input === null || version !== browseVersion.current) return;
     const name = input.trim();
     if (!name || name === "." || name === ".." || /[/\\\x00]/.test(name)) {
       setLocalDirState((prev) => ({ ...prev, error: t("directory.invalidFileName") }));
@@ -149,6 +162,7 @@ export function useProjectDirectoryBrowser({
           body: JSON.stringify({ path: parentPath, name }),
         },
       );
+      if (version !== browseVersion.current) return;
       const createdPath = String(payload?.path || "").trim();
       if (!createdPath) throw new Error(t("projectAdd.newFolderFailed"));
       if (projectAddMode === "local") {
@@ -172,6 +186,7 @@ export function useProjectDirectoryBrowser({
       setLocalDirState((prev) => ({ ...prev, creating: false }));
       void loadLocalDirs(createdPath, targetCreateNodeId);
     } catch (error) {
+      if (version !== browseVersion.current) return;
       setLocalDirState((prev) => ({
         ...prev,
         creating: false,
@@ -213,6 +228,7 @@ export function useProjectDirectoryBrowser({
       return;
     }
     if (!path) return;
+    const version = browseVersion.current;
     setLocalDirState((prev) => ({ ...prev, adding: true, error: "" }));
     try {
       const targetAddNodeId = projectAddNodeId || getActiveNode()?.id || getSelfNodeId();
@@ -221,12 +237,16 @@ export function useProjectDirectoryBrowser({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path, create: false }),
       });
-      setLocalDirState((prev) => ({ ...prev, adding: false, selectedPath: "" }));
-      setProjectAddMode(null);
+      if (version === browseVersion.current) {
+        setLocalDirState((prev) => ({ ...prev, adding: false, selectedPath: "" }));
+        setProjectAddMode(null);
+      }
       await refreshManagedRoots();
-      if (payload?.id) await openManagedDir({ path: payload.id, root: payload.id, isRoot: true });
-      void loadLocalDirs(localPath);
+      if (payload?.id && version === browseVersion.current) {
+        await openManagedDir({ path: payload.id, root: payload.id, isRoot: true, nodeId: targetAddNodeId });
+      }
     } catch (error) {
+      if (version !== browseVersion.current) return;
       setLocalDirState((prev) => ({
         ...prev,
         adding: false,
@@ -234,7 +254,7 @@ export function useProjectDirectoryBrowser({
       }));
     }
   }, [
-    adding, handleCreateRootStart, handleCreateWorktreeStart, loadLocalDirs, localPath, selectedPath,
+    adding, handleCreateRootStart, handleCreateWorktreeStart, localPath, selectedPath,
     openManagedDir, projectAddMode, projectAddNodeId, refreshManagedRoots,
     setGitHubImportState, setProjectAddMode, t,
   ]);

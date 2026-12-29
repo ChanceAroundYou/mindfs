@@ -3442,14 +3442,15 @@ groups:
   - id: G-DA
     title: Project directory browser state and actions moved to a dedicated hook
     kind: arch
-    symptom: "useProjectLifecycle combined local directory browser state, node-routed directory API calls, path derivation, selection and project-add actions with worktree lifecycle logic, and the directory browser contracts were declared by the view module."
-    why: "Directory browsing needs a cohesive app-layer owner and its state types belong in shared, while the ProjectAddPopover compatibility exports are preserved."
+    symptom: "useProjectLifecycle combined local directory browser state, node-routed directory API calls, path derivation, selection and project-add actions with worktree lifecycle logic, and the directory browser contracts were declared by the view module. 在 fn 首次打开添加项目时，Linux 项目路径可能被交给上一次选中的 Windows 节点解析。"
+    why: "Directory browsing needs a cohesive app-layer owner and its state types belong in shared, while the ProjectAddPopover compatibility exports are preserved. 打开添加项目面板时必须显式携带本次节点和对应根路径，晚到的旧节点目录、创建结果不得覆盖当前选择，添加后的跳转也按节点区分同名项目。"
     boundary: "Project mode and worktree flow orchestration stay in useProjectLifecycle; the new hook owns directory state, browsing, selection and add-directory transitions, with API routes and ordering unchanged."
     tests:
       - web/tests/project-add-path-browse.test.mjs
       - web/tests/project-add-types.test.mjs
       - web/tests/source-map.test.mjs
       - web/tests/naming-convention.test.mjs
+      - 'web/tests/project-add-routing.test.ts'
     files:
       - web/src/app/useProjectLifecycle.tsx
       - web/src/app/useProjectDirectoryBrowser.ts
@@ -3461,9 +3462,14 @@ groups:
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
       - docs/archive/plans/rule-completion-rollout.md
+      - 'web/src/app/useAppProjectManagement.ts'
+      - 'web/src/app/useProjectAddActions.ts'
+      - 'web/tests/project-add-routing.test.ts'
     anchors:
       - web/src/app/useProjectDirectoryBrowser.ts:useProjectDirectoryBrowser
       - web/tests/project-add-path-browse.test.mjs:project-add-path-browse ok
+      - 'web/src/app/useProjectDirectoryBrowser.ts:managedRootByKeyRef.current[scopeKey(nodeId, rootID)]'
+      - 'web/tests/project-add-routing.test.ts:ignores stale directory'
 
   - id: G-DB
     title: Project add actions and overlay composition extracted

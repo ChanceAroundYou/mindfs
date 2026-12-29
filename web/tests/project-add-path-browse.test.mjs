@@ -35,7 +35,8 @@ assert.ok(breadcrumb.includes('onNavigate("/")'), '根路径分支应渲染可�
 assert.match(browserHook, /appURL\("\/api\/local_dirs", params, targetNodeId\)/);
 assert.match(browserHook, /appPath\("\/api\/dirs", targetAddNodeId\)/);
 assert.match(browserHook, /projectAddMode === "local" && target\.is_added_root/);
-assert.match(browserHook, /await refreshManagedRoots\(\)[\s\S]*?openManagedDir\([\s\S]*?loadLocalDirs\(localPath\)/);
+assert.match(browserHook, /await refreshManagedRoots\(\)[\s\S]*?openManagedDir\([\s\S]*?nodeId: targetAddNodeId/);
+assert.doesNotMatch(browserHook, /loadLocalDirs\(localPath\)/, "关闭后不应继续刷新已关闭的目录选择器");
 
 console.log("project-add-path-browse ok");
 });

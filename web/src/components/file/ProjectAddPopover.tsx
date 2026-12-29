@@ -376,7 +376,7 @@ export function ProjectAddPopover({
       <LocalPanel
         localState={localState}
         selectedNodeId={selectedNodeId}
-        onSelectedNodeChange={onSelectedNodeChange}
+        onSelectedNodeChange={mode === "worktree_location" ? undefined : onSelectedNodeChange}
         onLocalNavigate={onLocalNavigate}
         onLocalSelect={onLocalSelect}
         onLocalAdd={onLocalAdd}

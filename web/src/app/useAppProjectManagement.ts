@@ -261,7 +261,7 @@ export function useAppProjectManagement(params: UseAppDomainLayerParams) {
   });
 
   const openManagedDir = useCallback(
-    (payload: { path: string; root: string; isRoot: boolean; forceDirectory?: boolean }) =>
+    (payload: { path: string; root: string; isRoot: boolean; nodeId?: string; forceDirectory?: boolean }) =>
       actionHandlersRef.current.open_dir(payload),
     [],
   );
@@ -291,7 +291,7 @@ export function useAppProjectManagement(params: UseAppDomainLayerParams) {
     refreshManagedRoots,
     findManagedRootByPath,
     managedRootIdsRef,
-    managedRootByIdRef,
+    managedRootByKeyRef,
     openManagedDir,
   });
 

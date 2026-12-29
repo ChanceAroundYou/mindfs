@@ -8,7 +8,6 @@ import type { GitHubImportState, ProjectAddMode } from "../shared/projectAddType
 export function useProjectAddActions({
   creatingRootBusy,
   projectAddNodeId,
-  setProjectAddNodeId,
   setProjectAddMode,
   setGitHubImportState,
   openDirectoryPicker,
@@ -17,7 +16,6 @@ export function useProjectAddActions({
 }: {
   creatingRootBusy: boolean;
   projectAddNodeId: string;
-  setProjectAddNodeId: (id: string) => void;
   setProjectAddMode: (mode: ProjectAddMode | null) => void;
   setGitHubImportState: React.Dispatch<React.SetStateAction<GitHubImportState>>;
   openDirectoryPicker: (mode: ProjectAddMode) => void;
@@ -31,9 +29,8 @@ export function useProjectAddActions({
   }, [creatingRootBusy, setProjectAddMode]);
 
   const handleOpenLocalProjectAdd = useCallback(() => {
-    try { const node = getActiveNode(); if (node?.id) setProjectAddNodeId(node.id); } catch {}
     openDirectoryPicker("local");
-  }, [openDirectoryPicker, setProjectAddNodeId]);
+  }, [openDirectoryPicker]);
 
   const handleOpenBlankProjectLocation = useCallback(() => {
     openDirectoryPicker("blank_location");
