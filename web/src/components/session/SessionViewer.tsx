@@ -106,7 +106,8 @@ function SessionViewerInner({
   const sessionNodeId =
     String((session as any)?._nodeId || "").trim() || undefined;
   const { activeId } = useNodeRegistry();
-  const backgroundActivity = useBackgroundActivity(scopeSessionKey(sessionNodeId || activeId, rootId || "", sessionKey || ""));
+  const managedBackground = useBackgroundActivity(scopeSessionKey(sessionNodeId || activeId, rootId || "", sessionKey || ""));
+  const backgroundActivity = externalHistory ? !!externalHistory.backgroundActive : managedBackground;
   const managedActivity = useSessionActivity(scopeSessionKey(sessionNodeId || activeId, rootId || "", sessionKey || ""));
   const activity = externalHistory ? externalHistory.activity : managedActivity;
   // 首帧展示已有会话窗口，随后拉取最新窗口。
@@ -362,12 +363,12 @@ function SessionViewerInner({
     isStreaming,
     isDelegating,
     isAwaitingAnswer,
-    isBackgroundActive: !externalHistory && backgroundActivity,
+    isBackgroundActive: backgroundActivity,
   });
   // 尾行永远追加在时间线最后一项之后：间距只看最后一项；左侧控件只接管「就在最后一项
   // 收尾」的已完成轮。刚发出消息就停止时最后一项是 user_text，上一条 assistant 的控件
   // 留在原位，尾行只剩状态条，不会再把用户消息的控件行盖住。
-  const tail = selectSessionTail(timeline, showWaiting, !isAwaiting && !isStreaming && !isDelegating && !isAwaitingAnswer && !externalHistory && backgroundActivity);
+  const tail = selectSessionTail(timeline, showWaiting, !isAwaiting && !isStreaming && !isDelegating && !isAwaitingAnswer && backgroundActivity);
   const tailActionsIndex = tail.actionsIndex;
   const tailSkipIndex = tail.skipActionsIndex;
   const tailMarginTop = tail.marginTop;
@@ -439,7 +440,7 @@ function SessionViewerInner({
                   testId="session-bottom-bar" marginTop={tailMarginTop}
                   left={
                     <SessionViewerWaitingIndicator
-                      isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer} isBackgroundActive={!externalHistory && backgroundActivity}
+                      isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer} isBackgroundActive={backgroundActivity}
                       streamStatusText={streamStatusText} sending={externalHistory?.sending} activity={isAwaiting ? activity : undefined} rootColor={rootColor} t={t}
                     />
                   }

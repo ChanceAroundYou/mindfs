@@ -386,6 +386,15 @@ def verify(browser, root, width, height):
         expect(page.get_by_text("结束等待")).to_have_count(0)
         expect(page.get_by_role("button", name="停止本轮回复")).to_have_count(0)
         expect(status).to_have_count(0)
+    page.evaluate("""() => {
+        Object.assign(snapshot, {internal_turn:true, stop_message_id:"", reply_pending:false});
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    expect(status).to_have_text("后台有活动")
+    expect(page.get_by_role("button", name="停止本轮回复")).to_have_count(0)
+    expect(page.locator(".pr-head [role=status]")).to_have_count(0)
+    page.evaluate("""() => {snapshot.internal_turn=false; document.dispatchEvent(new Event("visibilitychange"))}""")
+    expect(status).to_have_count(0)
     assert not errors, errors
     print(f"{width}x{height} passed")
     page.close()

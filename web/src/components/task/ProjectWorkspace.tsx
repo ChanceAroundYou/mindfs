@@ -135,6 +135,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
                 : undefined,
               visible,
               status: view?.session_status,
+              backgroundActive: !!view?.internal_turn,
               sending,
               activity: activity && activity !== "awaiting" ? { kind: activity } : undefined,
               inputLabel: input ? t("pr.turnInput", { count: input }) : undefined,

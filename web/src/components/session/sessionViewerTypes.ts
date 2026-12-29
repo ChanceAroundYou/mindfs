@@ -65,6 +65,7 @@ export type SessionViewerProps = {
     visible?: boolean;
     status?: import("../../shared/sessionStatus").SessionStatusExchange;
     activity?: import("../../shared/sessionActivity").SessionActivity;
+    backgroundActive?: boolean;
     sending?: boolean;
     inputLabel?: string;
   };
