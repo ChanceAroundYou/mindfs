@@ -31,6 +31,10 @@ func (s *TaskStore) taskConversation(ctx context.Context, taskID string, before,
 	if err != nil {
 		return nil, err
 	}
+	first, found, err := ordinaryUserMessage(ctx, s.db, taskID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,trigger_kind,status,created_at,
  CASE WHEN trigger_kind=? THEN brief_json ELSE '' END,actions_json FROM router_decisions
  WHERE task_id=? AND (trigger_kind=? OR status=?) ORDER BY created_at,id`, RouterTriggerUserMessage, taskID, RouterTriggerUserMessage, RouterDecisionApplied)
@@ -40,6 +44,10 @@ func (s *TaskStore) taskConversation(ctx context.Context, taskID string, before,
 	defer rows.Close()
 	turns := make([]TaskConversationTurn, 0)
 	seen := map[string]bool{}
+	if found && (before <= 0 || before > 1) {
+		seen[first.ID] = true
+		turns = append(turns, TaskConversationTurn{1, "user", first.Body, first.At})
+	}
 	for rows.Next() {
 		var d RouterDecision
 		var at, raw string

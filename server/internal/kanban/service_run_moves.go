@@ -9,8 +9,7 @@ import (
 
 // 任务级动作：暂停 / 恢复 / 完成 / 取消 / 失败 / 删除。
 //
-// 任务没有阶段，所以这里不再有「推进到下一段」之类的动词 —— 一轮对话由
-// Router（ActivityService）在用户留言时发起，任务状态只是这一轮运行的投影。
+// 普通首发在执行层启动，已有 Run 沿用驱动器。
 
 func (s *Service) Pause(ctx context.Context, in MoveInput) (TaskDetail, error) {
 	store, task, err := s.loadForMove(ctx, in.RootID, in.TaskID)
@@ -65,11 +64,19 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 		}
 		return store.GetDetail(ctx, task.ID)
 	}
+	if handled, err := s.startOrdinaryTask(ctx, in.RootID, task.ID, true); handled {
+		if err != nil {
+			detail, _ := store.GetDetail(ctx, task.ID)
+			return detail, err
+		}
+		return store.GetDetail(ctx, task.ID)
+	} else if err != nil {
+		return TaskDetail{}, err
+	}
 	if _, err := s.setTaskStatus(ctx, in.RootID, in.TaskID, StatusRunning, "resumed", in.Reason, false); err != nil {
 		return TaskDetail{}, err
 	}
-	// 暂停的也可能是「排队中」的任务：恢复同样要把排队留言交给 Router，
-	// 否则状态回到 running 但这一轮永远不开始。
+	// 旧任务沿用原队列恢复路径。
 	if activitySvc, svcErr := s.ActivityServiceForRoot(task.RootID); svcErr == nil {
 		if _, _, err := activitySvc.DispatchQueuedUserActivity(ctx, task.ID); err != nil && !errors.Is(err, ErrRouterUnavailable) {
 			return TaskDetail{}, err
@@ -82,7 +89,7 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 // 按钮本身不另起一轮。要重启被停摆打断的一轮走 Resume（它会为重开行补 attempt）。
 //
 // 例外是「新建任务时勾掉了立即执行」：首条留言以 queued 落库、一直没人派发。
-// 这里的「立即执行」就是把它交给 Router —— 先来先跑，只派发最早一条。
+// 普通任务按首发快照启动，旧任务只派发最早一条。
 func (s *Service) RunNow(ctx context.Context, in MoveInput) (TaskDetail, error) {
 	store, task, err := s.loadForMove(ctx, in.RootID, in.TaskID)
 	if err != nil {
@@ -104,6 +111,15 @@ func (s *Service) RunNow(ctx context.Context, in MoveInput) (TaskDetail, error) 
 			return TaskDetail{}, err
 		}
 		return store.GetDetail(ctx, task.ID)
+	}
+	if handled, err := s.StartOrdinaryTask(ctx, in.RootID, task.ID); handled {
+		if err != nil {
+			detail, _ := store.GetDetail(ctx, task.ID)
+			return detail, err
+		}
+		return store.GetDetail(ctx, task.ID)
+	} else if err != nil {
+		return TaskDetail{}, err
 	}
 	if activitySvc, svcErr := s.ActivityServiceForRoot(task.RootID); svcErr == nil {
 		if _, _, err := activitySvc.DispatchQueuedUserActivity(ctx, task.ID); err != nil && !errors.Is(err, ErrRouterUnavailable) {

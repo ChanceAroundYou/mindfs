@@ -235,6 +235,9 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 	}
 	prompt, _ := node.Params["prompt"].(string)
 	prompt = strings.TrimSpace(prompt)
+	if nonfilePrompt, ok := projectNonfileGatePromptFor(node); ok {
+		prompt = nonfilePrompt
+	}
 	if prompt == "" {
 		prompt = strings.TrimSpace(node.Name)
 	}

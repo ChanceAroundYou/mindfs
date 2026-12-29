@@ -26,11 +26,13 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 	if in.dialog == nil || in.observationCheck == nil || turn.ContextKey != ProjectMainContextKey {
 		return
 	}
+	tools, unavailable := availableProjectTools(in.Tools)
+	in.Tools = tools
 	specs := map[string]RouterToolSpec{}
 	for _, tool := range in.Tools {
 		specs[tool.Name] = tool
 	}
-	if _, ok := specs["project_inspect"]; !ok {
+	if _, ok := specs["project_inspect"]; !ok && len(unavailable) == 0 {
 		return
 	}
 	tool := RouterToolSpec{Name: "router_capabilities", Object: RouterToolTask, Action: "capabilities", Class: RouterToolRead, Mutability: RouterToolReadOnly,
@@ -184,6 +186,9 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 					rows[name] = row
 				}
 			}
+		}
+		for name, why := range unavailable {
+			rows[name] = projectCapability{Name: name, Registered: why != "unregistered_tool", Reason: why}
 		}
 		result := []projectCapability{}
 		for _, row := range rows {

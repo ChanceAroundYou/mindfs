@@ -75,6 +75,11 @@ func (s *TaskStore) createTaskTracked(ctx context.Context, task Task, target Tas
 			return Task{}, false, false, err
 		}
 	}
+	if in, ordinary := ctx.Value(ordinaryCreateKey{}).(CreateTaskInput); ordinary && strings.TrimSpace(in.Input) != "" {
+		if err := s.enqueueOrdinaryTx(ctx, tx, task, in); err != nil {
+			return Task{}, false, false, err
+		}
+	}
 	if err := insertTaskEvent(ctx, tx, event); err != nil {
 		return Task{}, false, false, err
 	}

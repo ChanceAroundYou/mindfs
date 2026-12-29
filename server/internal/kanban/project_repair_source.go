@@ -106,14 +106,15 @@ func projectReviewMissingSourceTx(ctx context.Context, tx *sql.Tx, run *Runflow,
 		return "", "", err
 	}
 	if action != src.ID || status != "failed" || content == "" || current != run.ID || revision != run.Revision || graph != run.GraphHash {
-		return "", "", ErrProjectActionSubmitInvalid
+		return "", "", fmt.Errorf("%w: review mismatch action=%q/%q status=%q content=%t run=%q/%q revision=%d/%d graph=%t", ErrProjectActionSubmitInvalid, action, src.ID, status, content != "", current, run.ID, revision, run.Revision, graph == run.GraphHash)
 	}
 	verified, _ := ctx.Value(verifiedReviewMissingKey{}).(string)
 	if verified != action+":"+projectPayloadHash(baseline) {
-		return "", "", ErrProjectActionSubmitInvalid
+		return "", "", fmt.Errorf("%w: review baseline verification mismatch", ErrProjectActionSubmitInvalid)
 	}
+	fact := "review_missing:" + projectPayloadHash(strings.TrimSpace(content))
 	var consumed bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_events WHERE run_id=? AND type=? AND json_extract(payload_json,'$.category')='evidence_missing')`, run.ID, projectCorrectionFactEvent).Scan(&consumed)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_events WHERE run_id=? AND type=? AND json_extract(payload_json,'$.project_repair_fact')=?)`, run.ID, projectCorrectionFactEvent, fact).Scan(&consumed)
 	if err != nil {
 		return "", "", err
 	}

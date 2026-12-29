@@ -102,13 +102,13 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if _, exists := cold["link_conflict"]; exists {
 		t.Fatal("legacy link blocked project chat")
 	}
-	if cold["enabled"] != false || f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
+	if cold["enabled"] != true || !f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
 		t.Fatal(cold)
 	}
 	post("select_agent", cold, map[string]any{"agent": "unknown", "model": "unknown"}, 409)
 	post("message", cold, map[string]any{"body": " ", "request_id": "one"}, 409)
-	if get()["enabled"] != false {
-		t.Fatal("empty input initialized project")
+	if get()["project_id"] != cold["project_id"] {
+		t.Fatal("empty input changed project")
 	}
 	post("select_agent", cold, map[string]any{"agent": "claude", "model": "not-listed"}, 409)
 	if role == "edge" {
@@ -228,11 +228,11 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		}
 		return current
 	}
-	previous := legacyPause()
+	previous := get()
 	post("message", previous, map[string]any{"body": "next message", "request_id": "next"}, 204)
 	current := get()
-	if current["active"] != true || current["session_key"] != main.SessionKey || current["token"] == previous["token"] {
-		t.Fatal("an explicit message should renew access on the same main session")
+	if current["active"] != true || current["session_key"] != main.SessionKey || current["project_id"] != previous["project_id"] {
+		t.Fatal("an explicit message should reuse the same project")
 	}
 	for _, field := range []string{"revoked", "revocable"} {
 		if _, exists := current[field]; exists {
@@ -247,7 +247,11 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	waitForAnswer(2)
 
-	legacyPause()
+	revoked := legacyPause()
+	post("message", revoked, map[string]any{"body": "blocked", "request_id": "blocked"}, 409)
+	ws.Kanban.SetWriterGate(kanban.NewWriterGate())
+	runner := &lifecycleRunner{}
+	ws.Kanban.SetWorkflowNodeRunner(runner)
 	origin = "https://localhost"
 	create := map[string]any{"name": "example", "input": "review example", "root_id": root.ID}
 	pending := request("POST", "/api/tasks", create, 200)
@@ -255,18 +259,23 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatalf("missing pending handoff: %v", pending)
 	}
 	pendingTask := pending["task"].(map[string]any)
-	if pendingTask["runflow_id"] != nil && pendingTask["runflow_id"] != "" {
-		t.Fatalf("pending task started: %v", pendingTask)
+	if pendingTask["runflow_id"] == nil || pendingTask["runflow_id"] == "" {
+		t.Fatalf("explicit ordinary dispatch depends on read authority: %v", pending)
 	}
 	if get()["active"] != false {
 		t.Fatal("task creation renewed read authority")
 	}
-	workspace, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
-	if err != nil || workspace.Access.IssueRead == nil {
-		t.Fatalf("read issuance unavailable: %v", err)
+	// Only an explicit reversal of the historical revocation restores access.
+	old, ok, err := f.owners.WorkMandate(main.ProjectID, main.OwnerID, controlsync.ProjectReadMandateRole, "", "")
+	if err != nil || !ok || !old.Revoked {
+		t.Fatal("historical revocation lost", err)
 	}
-	if err := workspace.Access.IssueRead(ctx); err != nil {
+	if _, err = f.owners.GrantWorkMandate(f.projects, main.Ref, controlsync.ProjectMandate{ActorID: main.OwnerID, Role: controlsync.ProjectReadMandateRole, Generation: old.Generation + 1, Scopes: []string{controlsync.ProjectReadMandateScope}}); err != nil {
 		t.Fatal(err)
+	}
+	workspace, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
+	if err != nil || !workspace.Active {
+		t.Fatal("restored owner unavailable", err)
 	}
 	task := request("POST", "/api/tasks", create, 200)["task"].(map[string]any)
 	if task["project_managed"] != true {
@@ -286,20 +295,26 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if got := get(); len(got["managed_tasks"].([]any)) != 3 {
 		t.Fatal("wrong task bindings", got)
 	}
-	posted, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
-	if err != nil || len(posted) != 4 || !strings.Contains(posted[2].Body, task["id"].(string)) || !strings.Contains(posted[3].Body, second["id"].(string)) || !strings.Contains(posted[2].Body, "review example") {
-		t.Fatal("missing handoff", posted, err)
+	for _, card := range []map[string]any{pendingTask, task, second} {
+		if err := ws.Kanban.WaitRunflowIdle(ctx, root.ID, card["id"].(string)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// The workspace hides proposals even before their answers arrive. The
-	// existing management route still returns the exact task handoff.
+	if runner.calls.Load() != 3 {
+		t.Fatalf("expected direct workers, got %d", runner.calls.Load())
+	}
+	posted, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range posted {
+		if entry.Source == "pilot" || entry.Timeline == "task-instruction" {
+			t.Fatalf("ordinary task requested project planning: %+v", entry)
+		}
+	}
 	chat := get()
 	if len(chat["messages"].([]any)) != 2 || chat["next_before"] != float64(0) {
-		t.Fatal("handoff leaked into project chat", chat)
-	}
-	logPath := "/api/tasks/project:" + main.ProjectID + "/messages?root_id=" + root.ID
-	log := request("GET", logPath, nil, 200)["messages"].([]any)
-	if len(log) != 4 || log[2].(map[string]any)["id"] != posted[2].ID || log[2].(map[string]any)["body"] != posted[2].Body {
-		t.Fatal("missing internal handoff", log)
+		t.Fatal("ordinary execution leaked into project chat", chat)
 	}
 	create["start_immediately"] = false
 	deferredResult := request("POST", "/api/tasks", create, 200)
@@ -323,16 +338,20 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatalf("deferred original message: %+v %v", taskMessages, err)
 	}
 	afterDeferred, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
-	if err != nil || len(afterDeferred) != len(posted) {
-		t.Fatalf("deferred task produced proposal: %+v %v", afterDeferred, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range afterDeferred {
+		if m.Source == "pilot" || m.Timeline == "task-instruction" {
+			t.Fatalf("deferred task produced proposal: %+v %v", afterDeferred, err)
+		}
 	}
 	list, err = ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
 	if err != nil || len(list) != 4 {
 		t.Fatalf("expected four tasks after deferred creation: %d %v", len(list), err)
 	}
 
-	// Let the two earlier proposals settle. Otherwise the stop button still
-	// correctly points at the in-flight proposal instead of our next input.
+	// Let pending worker events settle before exercising the stop button.
 	deadline := time.Now().Add(12 * time.Second)
 	for {
 		snap := get()
@@ -431,7 +450,7 @@ func testAccountChat(t *testing.T, role nodeinfo.Role) {
 			return view
 		}
 		cold := call("GET", "", 200)
-		if cold.Enabled || len(cold.Messages) > 0 {
+		if !cold.Enabled || cold.ProjectID == "" || cold.ProjectID == primaryProject || len(cold.Messages) > 0 {
 			t.Fatal("another profile's project leaked")
 		}
 		call("POST", fmt.Sprintf(`{"action":"message","body":"hello","request_id":"same","token":"%s"}`, cold.Token), 204)

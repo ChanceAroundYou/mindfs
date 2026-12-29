@@ -107,12 +107,22 @@ func preflightProjectRunRestart(ctx context.Context, store *TaskStore, taskID st
 // Project-dialog messages are scoped through the task's current project
 // context and owner. Background events are not user instructions.
 func projectUserMessageTx(ctx context.Context, tx *sql.Tx, taskID, messageID string) (string, string, error) {
+	first, hasFirst, readErr := ordinaryUserMessage(ctx, tx, taskID)
+	if readErr != nil {
+		return "", "", readErr
+	}
+	if hasFirst && messageID == first.ID {
+		return first.Body, formatProjectTime(first.At), nil
+	}
 	for _, table := range []string{"project_dialog_messages", "project_contexts"} {
 		present, err := projectExecTablePresent(ctx, tx, table)
 		if err != nil {
 			return "", "", err
 		}
 		if !present {
+			if hasFirst && messageID == "" {
+				return first.Body, formatProjectTime(first.At), nil
+			}
 			return "", "", sql.ErrNoRows
 		}
 	}
@@ -147,6 +157,9 @@ func projectUserMessageTx(ctx context.Context, tx *sql.Tx, taskID, messageID str
 		if err == nil && !projectMessageNamesOnlyTask(body, taskID, number) {
 			return "", "", sql.ErrNoRows
 		}
+	}
+	if hasFirst && messageID == "" && (errors.Is(err, sql.ErrNoRows) || err == nil && first.At.After(parseRouterTime(at))) {
+		return first.Body, formatProjectTime(first.At), nil
 	}
 	return body, at, err
 }

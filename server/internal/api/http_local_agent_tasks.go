@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,20 @@ import (
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/kanban"
 )
+
+// localTaskGatewayKey marks requests authenticated by the local task gateway.
+type localTaskGatewayKey struct{}
+
+// IsLocalTaskGateway reports whether the request passed the local task gateway.
+func IsLocalTaskGateway(ctx context.Context) bool {
+	return LocalTaskNodeID(ctx) != ""
+}
+
+// LocalTaskNodeID is set only by the authenticated local task gateway.
+func LocalTaskNodeID(ctx context.Context) string {
+	v, _ := ctx.Value(localTaskGatewayKey{}).(string)
+	return v
+}
 
 // handleLocalAgentTasks is the task-domain gateway. Data-plane calls run
 // in-process locally or through AgentRouter.DoNode on a remote node.
@@ -28,10 +43,29 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
 	isLocal := localAgentIsLocalTarget(h, targetNode)
 	taskID := taskIDFromTaskSuffix(suffix)
+	if isLocal && targetNode != "" {
+		targetNode = h.NodeName
+	}
+	if isLocal && identity.Role == agentgw.RoleChat && h.AppContext != nil &&
+		identity.UserID != "" && identity.UserID == h.AppContext.RuntimeUserID() &&
+		identity.NodeName == h.NodeName && h.NodeID != "" && identity.RootID != "" && identity.SessionKey != "" &&
+		identity.TaskID == "" && identity.RunflowID == "" && identity.RunflowNodeID == "" {
+		r = r.WithContext(context.WithValue(r.Context(), localTaskGatewayKey{}, h.NodeID))
+	}
 
 	body, err := readLocalAgentBody(r)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := validateTaskRoots(r, body); err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	action := taskActionFor(r.Method, suffix)
+	if isLocal && (h.LocalAgentAuthority != nil || (h.AppContext != nil && h.AppContext.RuntimeUserID() != "")) && identity.Role == agentgw.RoleChat &&
+		(action == agentgw.ActionRead || action == agentgw.ActionTaskCreate || action == agentgw.ActionTaskStart) && !IsLocalTaskGateway(r.Context()) {
+		respondError(w, http.StatusForbidden, errors.New("local task caller identity mismatch"))
 		return
 	}
 	meta := parseLocalAgentGovernanceMeta(r, body)
@@ -43,11 +77,19 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 
 	if r.Method == http.MethodGet && suffix != "" && suffix != "/overview" &&
 		!strings.Contains(strings.Trim(suffix, "/"), "/") {
+		// Chat detail reads use the same scope and stop checks as task lists.
+		if identity.Role == agentgw.RoleChat {
+			pin := agentgw.PolicyInput{Caller: identity, Action: agentgw.ActionRead,
+				TargetNode: targetNode, TargetRootID: queryOrBodyRoot(r, body, identity.RootID),
+				TargetTaskID: taskID, TargetSessionKey: identity.SessionKey}
+			if _, allowed := h.enforceLocalAgentPolicy(w, r, pin, "task read "+taskID, nil); !allowed {
+				return
+			}
+		}
 		h.serveLocalAgentTaskDetail(w, r, identity, targetNode, isLocal, taskID)
 		return
 	}
 
-	action := taskActionFor(r.Method, suffix)
 	// A tokenless CLI has local authority only; never forward it as an agent.
 	if action == agentgw.ActionTaskArchive && !isLocal && identity.Role == agentgw.RoleLocalCLI && len(r.Header.Values(callerTokenHeaderName)) == 0 {
 		respondError(w, http.StatusForbidden, errors.New("authenticated caller required for remote archive"))
@@ -70,7 +112,7 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 	}
 
 	if isLocal {
-		query, qerr := prepareLocalAgentForwardQuery(r.URL.RawQuery, true, identity.RootID, true)
+		query, qerr := prepareLocalAgentForwardQuery(r.URL.RawQuery, true, pin.TargetRootID, true)
 		if qerr != nil {
 			respondError(w, http.StatusBadRequest, qerr)
 			return
@@ -83,7 +125,7 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 			}
 			query = q.Encode()
 		}
-		body = defaultTaskBodyRoot(body, identity.RootID)
+		body = defaultTaskBodyRoot(body, pin.TargetRootID)
 		path := "/api/tasks" + suffix
 		if query != "" {
 			path += "?" + query
@@ -280,6 +322,48 @@ func taskMessagesPath(suffix string) bool {
 	}
 	parts := strings.Split(trimmed, "/")
 	return len(parts) >= 2 && parts[1] == "messages"
+}
+
+// validateTaskRoots prevents authorizing one root while the target handler uses another.
+func validateTaskRoots(r *http.Request, body []byte) error {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return errInvalidRequest("invalid query string")
+	}
+	var selected string
+	check := func(value string) error {
+		if value == "" {
+			return nil
+		}
+		if strings.TrimSpace(value) != value || (selected != "" && selected != value) {
+			return errInvalidRequest("conflicting task roots")
+		}
+		selected = value
+		return nil
+	}
+	for _, key := range []string{"root", "root_id"} {
+		if len(q[key]) > 1 {
+			return errInvalidRequest("duplicate task root")
+		}
+		if err := check(q.Get(key)); err != nil {
+			return err
+		}
+	}
+	var payload map[string]json.RawMessage
+	if len(body) > 0 && json.Unmarshal(body, &payload) == nil {
+		for _, key := range []string{"root", "root_id"} {
+			if raw, ok := payload[key]; ok {
+				var value string
+				if json.Unmarshal(raw, &value) != nil {
+					return errInvalidRequest("invalid task root")
+				}
+				if err := check(value); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func queryOrBodyRoot(r *http.Request, body []byte, fallback string) string {

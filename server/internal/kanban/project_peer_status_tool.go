@@ -45,7 +45,7 @@ func (s *Service) RecheckProjectPeerSource(ctx context.Context, turn *ProjectCon
 
 func (e *routerToolEnv) projectPeerStatus(turn *ProjectContextTurn) RouterToolSpec {
 	return RouterToolSpec{Name: "project_peer_status", Class: RouterToolRead, Mutability: RouterToolReadOnly, Object: RouterToolNode, Action: "project_peer_status",
-		Description: "查询已连接节点上有读取委托的项目工作台状态。node 和 root 必须是目标节点及其项目根。",
+		Description: "查询已连接节点上可读取的项目工作台状态。node 和 root 必须是目标节点及其项目根。",
 		InputSchema: objectSchema(map[string]any{"node": map[string]any{"type": "string", "minLength": 1}, "root": map[string]any{"type": "string", "minLength": 1}}, []string{"node", "root"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			if turn == nil || turn.holder == nil || turn.holder.service == nil || turn.holder.service.projectPeerReader() == nil {

@@ -83,12 +83,24 @@ func TestProjectReviewMissingSourceReceiptAndLatest(t *testing.T) {
 	if content, _, err := projectReviewMissingSourceTx(verified, tx, run, src); err != nil || content != `["logs"]` {
 		t.Fatalf("verified source: %q %v", content, err)
 	}
-	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: run.ID, Type: projectCorrectionFactEvent, Payload: map[string]any{"category": "evidence_missing"}, CreatedAt: time.Now()})
+	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: run.ID, Type: projectCorrectionFactEvent, Payload: map[string]any{"project_repair_fact": "review_missing:" + projectPayloadHash(`["logs"]`), "category": "evidence_missing"}, CreatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err = projectReviewMissingSourceTx(verified, tx, run, src); !errors.Is(err, errProjectRepairNoNewFact) {
 		t.Fatalf("replay: %v", err)
+	}
+	secondAt := time.Now().UTC().Add(time.Minute).Format(time.RFC3339Nano)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,updated_at) VALUES('review-next',?,?,'failed','{}','{}',?,?,?)`, run.TaskID, run.ID, run.Revision, run.GraphHash, secondAt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO project_review_evidence_missing VALUES('review-next',?,?,?,?)`, run.TaskID, run.ID, `["logs","checks"]`, secondAt); err != nil {
+		t.Fatal(err)
+	}
+	second := projectRepairSource{Kind: "review_missing", ID: "review-next"}
+	verifiedSecond := context.WithValue(ctx, verifiedReviewMissingKey{}, "review-next:"+projectPayloadHash("{}"))
+	if content, _, err := projectReviewMissingSourceTx(verifiedSecond, tx, run, second); err != nil || content != `["logs","checks"]` {
+		t.Fatalf("different evidence gap after a supplement: %q %v", content, err)
 	}
 }
 

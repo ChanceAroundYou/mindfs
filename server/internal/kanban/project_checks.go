@@ -21,6 +21,7 @@ const projectCheckReportLimit = 1 << 20
 // ProjectCheckResult is a snapshot of a Worker-produced report, not an
 // independently executed test. The caller must authorize project-main access.
 type ProjectCheckResult struct {
+	OrdinaryMessageID string                  `json:"ordinary_message_id,omitempty"`
 	ApprovedActionID  string                  `json:"approved_action_id"`
 	CutoverEffectID   string                  `json:"cutover_effect_id"`
 	ProjectGeneration int64                   `json:"project_generation"`
@@ -122,7 +123,7 @@ func (s *Service) ProjectCheckStatus(ctx context.Context, rootID, projectID, tas
 		old.StaleReason = err.Error()
 		return old, nil
 	}
-	if old.ApprovedActionID != current.ApprovedActionID || old.CutoverEffectID != current.CutoverEffectID || old.ProjectGeneration != current.ProjectGeneration || old.TaskBaseline != current.TaskBaseline || old.NodeBaseline != current.NodeBaseline || old.ReportSHA256 != current.ReportSHA256 || old.RunRevision != current.RunRevision || old.GraphHash != current.GraphHash || old.BindingVersion != current.BindingVersion || old.ExecutionGen != current.ExecutionGen || old.SessionKey != current.SessionKey || old.NodeStatus != current.NodeStatus || old.ReportPath != current.ReportPath {
+	if old.OrdinaryMessageID != current.OrdinaryMessageID || old.ApprovedActionID != current.ApprovedActionID || old.CutoverEffectID != current.CutoverEffectID || old.ProjectGeneration != current.ProjectGeneration || old.TaskBaseline != current.TaskBaseline || old.NodeBaseline != current.NodeBaseline || old.ReportSHA256 != current.ReportSHA256 || old.RunRevision != current.RunRevision || old.GraphHash != current.GraphHash || old.BindingVersion != current.BindingVersion || old.ExecutionGen != current.ExecutionGen || old.SessionKey != current.SessionKey || old.NodeStatus != current.NodeStatus || old.ReportPath != current.ReportPath {
 		old.Stale = true
 		old.StaleReason = "workflow, node, workspace, commit or report changed"
 	}
@@ -163,25 +164,31 @@ func (s *Service) inspectProjectCheck(ctx context.Context, rootID, projectID, ta
 		return fail(errors.New("project check: workflow graph does not match approved digest"))
 	}
 	var actionID, effectID, evidenceJSON string
-	err = store.db.QueryRowContext(ctx, `SELECT a.action_id,c.effect_id,c.evidence_json FROM router_launch_effects e JOIN project_authorized_actions a ON a.action_id=e.decision_id JOIN project_task_cutover_claims c ON c.root_id=a.root_id AND c.task_id=? AND c.run_id=e.run_id AND c.side='project' AND c.state='resolved' AND c.generation=? WHERE e.run_id=? AND e.seq=0 AND e.kind=? AND e.started=1 AND a.project_id=? AND a.node_id=? AND a.root_id=? AND a.root_instance=? AND a.revision=? AND a.scope=? LIMIT 1`, taskID, state.Generation, runID, string(RouterActionRunWorkflow), projectID, state.Binding.Ref.NodeID, rootID, state.Binding.Ref.RootInstance, state.Binding.Ref.Revision, projectActionScopeStartWorkflow).Scan(&actionID, &effectID, &evidenceJSON)
-	if errors.Is(err, sql.ErrNoRows) {
-		return fail(errors.New("project check: run lacks project-approved workflow provenance"))
-	}
+	ordinaryID, err := s.ordinaryCheckSource(ctx, state, run)
 	if err != nil {
 		return fail(err)
 	}
-	revoked, err := projectActionRevoked(ctx, store, state.Binding.Ref, actionID)
-	if err != nil {
-		return fail(err)
-	}
-	if revoked {
-		return fail(errors.New("project check: workflow approval revoked"))
-	}
-	var evidence projectCutoverExecutionEvidence
-	if json.Unmarshal([]byte(evidenceJSON), &evidence) != nil || evidence.Version != cutoverExecutionEvidenceVersion || evidence.EffectID != effectID || evidence.Entrypoint != cutoverExecutionEntryProject || evidence.Side != string(ProjectCutoverSideProject) || evidence.Kind != string(RouterActionRunWorkflow) || evidence.ActionID != actionID || evidence.TaskID != taskID || evidence.RunID != runID || evidence.GraphDigest != run.GraphHash {
-		return fail(errors.New("project check: approved workflow digest does not match run"))
-	}
+	if ordinaryID == "" {
+		err = store.db.QueryRowContext(ctx, `SELECT a.action_id,c.effect_id,c.evidence_json FROM router_launch_effects e JOIN project_authorized_actions a ON a.action_id=e.decision_id JOIN project_task_cutover_claims c ON c.root_id=a.root_id AND c.task_id=? AND c.run_id=e.run_id AND c.side='project' AND c.state='resolved' AND c.generation=? WHERE e.run_id=? AND e.seq=0 AND e.kind=? AND e.started=1 AND a.project_id=? AND a.node_id=? AND a.root_id=? AND a.root_instance=? AND a.revision=? AND a.scope=? LIMIT 1`, taskID, state.Generation, runID, string(RouterActionRunWorkflow), projectID, state.Binding.Ref.NodeID, rootID, state.Binding.Ref.RootInstance, state.Binding.Ref.Revision, projectActionScopeStartWorkflow).Scan(&actionID, &effectID, &evidenceJSON)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fail(errors.New("project check: run lacks project-approved workflow provenance"))
+		}
+		if err != nil {
+			return fail(err)
+		}
+		revoked, err := projectActionRevoked(ctx, store, state.Binding.Ref, actionID)
+		if err != nil {
+			return fail(err)
+		}
+		if revoked {
+			return fail(errors.New("project check: workflow approval revoked"))
+		}
+		var evidence projectCutoverExecutionEvidence
+		if json.Unmarshal([]byte(evidenceJSON), &evidence) != nil || evidence.Version != cutoverExecutionEvidenceVersion || evidence.EffectID != effectID || evidence.Entrypoint != cutoverExecutionEntryProject || evidence.Side != string(ProjectCutoverSideProject) || evidence.Kind != string(RouterActionRunWorkflow) || evidence.ActionID != actionID || evidence.TaskID != taskID || evidence.RunID != runID || evidence.GraphDigest != run.GraphHash {
+			return fail(errors.New("project check: approved workflow digest does not match run"))
+		}
 
+	}
 	var graphNode *WorkflowNode
 	for i := range run.Graph.Nodes {
 		if run.Graph.Nodes[i].ID == nodeID {
@@ -285,12 +292,19 @@ func (s *Service) inspectProjectCheck(ctx context.Context, rootID, projectID, ta
 	if _, err = store.ProjectCutover().ResolveMain(ctx, latest.Binding); err != nil {
 		return fail(err)
 	}
-	revoked, err = projectActionRevoked(ctx, store, latest.Binding.Ref, actionID)
-	if err != nil {
-		return fail(err)
-	}
-	if revoked {
-		return fail(errors.New("project check: workflow approval revoked during observation"))
+	if ordinaryID != "" {
+		id, err := s.ordinaryCheckSource(ctx, latest, run)
+		if err != nil || id != ordinaryID {
+			return fail(errors.New("project check: ordinary receipt changed during observation"))
+		}
+	} else {
+		revoked, err := projectActionRevoked(ctx, store, latest.Binding.Ref, actionID)
+		if err != nil {
+			return fail(err)
+		}
+		if revoked {
+			return fail(errors.New("project check: workflow approval revoked during observation"))
+		}
 	}
 	latestRun, ok, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil {
@@ -331,7 +345,7 @@ func (s *Service) inspectProjectCheck(ctx context.Context, rootID, projectID, ta
 	} else if tests == skipped {
 		result = "reported_inconclusive"
 	}
-	return ProjectCheckResult{ApprovedActionID: actionID, CutoverEffectID: effectID, ProjectGeneration: state.Generation, ProjectID: projectID, TaskID: taskID, RunID: runID, NodeID: nodeID, SessionKey: node.SessionKey, RunRevision: run.Revision, GraphHash: run.GraphHash, BindingVersion: node.BindingVersion, ExecutionGen: node.ExecutionGen, NodeStatus: node.Status, ReportPath: p.Rel, ReportSHA256: hex.EncodeToString(sum[:]), Untrusted: true, Source: "worker_report", Result: result, Tests: tests, Failures: failures, Errors: errs, Skipped: skipped, Output: output, OutputTruncated: truncated, TaskBaseline: taskBase, NodeBaseline: nodeBase, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
+	return ProjectCheckResult{OrdinaryMessageID: ordinaryID, ApprovedActionID: actionID, CutoverEffectID: effectID, ProjectGeneration: state.Generation, ProjectID: projectID, TaskID: taskID, RunID: runID, NodeID: nodeID, SessionKey: node.SessionKey, RunRevision: run.Revision, GraphHash: run.GraphHash, BindingVersion: node.BindingVersion, ExecutionGen: node.ExecutionGen, NodeStatus: node.Status, ReportPath: p.Rel, ReportSHA256: hex.EncodeToString(sum[:]), Untrusted: true, Source: "worker_report", Result: result, Tests: tests, Failures: failures, Errors: errs, Skipped: skipped, Output: output, OutputTruncated: truncated, TaskBaseline: taskBase, NodeBaseline: nodeBase, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
 }
 
 func projectCheckJUnit(data []byte) (tests, failures, errs, skipped int, err error) {

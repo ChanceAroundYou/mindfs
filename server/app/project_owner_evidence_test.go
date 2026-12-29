@@ -153,16 +153,17 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	must(err)
 	v, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
 	must(err)
-	must(v.Access.Initialize(ctx))
-	v, err = ws.ProjectPilotControl.Workspace(ctx, root.ID)
-	must(err)
+	if !v.Active {
+		t.Fatal("project owner requires activation")
+	}
 	main := v.Main
 	src := newProjectDialogReadGrantSource(mgr, svc).(*projectDialogReadGrantSource)
-	_, actor, _, err := src.resolveMandate(ctx, kanban.ProjectDialogReadGrantRequest{
+	access, err := src.resolveProjectAccess(ctx, kanban.ProjectDialogReadGrantRequest{
 		ProjectID: main.ProjectID, ContextKey: main.ContextKey, OwnerID: main.OwnerID, Ref: main.Ref, RootID: root.ID, RootPath: dir, Adapter: "claude",
 	})
 	must(err)
-	if actor != main.OwnerID || actor == svc.ApprovalUser() || !src.ProjectOwnerAccess(ctx, main, svc.ApprovalUser()) {
+	actor := access.ActorID
+	if !access.WorkspaceOwner || access.MandateGeneration != 0 || actor != main.OwnerID || actor == svc.ApprovalUser() || !src.ProjectOwnerAccess(ctx, main, svc.ApprovalUser()) {
 		t.Fatal("expected verified workspace owner with distinct project and account identities")
 	}
 	t.Logf("read actor=%s, pilot actor=workspace account, distinct=true, owner verified=true", actor)

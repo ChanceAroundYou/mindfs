@@ -234,8 +234,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 			services.Kanban.SetProjectDialogReadGrant(seam.readGrant(services))
 		}
 	}
-	// 生产接线：没有显式测试授权覆盖且存在控制端项目存储时，按当前项目归属/
-	// 有效委托动态解析只读授权；缺少可信来源时来源自身拒绝，不自动授予。
+	// 在当前账户的项目登记和负责人索引中核验读取身份。
 	projects, owners := m.shared.projectMap, m.shared.projectOwnerIndex
 	// Profiles have distinct registries and session stores. The same root ID can
 	// refer to unrelated directories, so scope Router bindings the same way.
@@ -252,6 +251,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	}
 	if projects != nil && owners != nil {
 		services.ChatProjects = projects
+		services.ChatProjectOwners = owners
 		services.Kanban.SetProjectOwnerIndexPort(&api.ProjectOwnerIndexAdapter{
 			Map: projects, Index: owners,
 		})
@@ -281,6 +281,10 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	services.WireRouterTranscriptReader(services.Kanban)
 	// 看板任务归档的会话级联只打标记、不删后代（#86，用户裁定 A）。
 	services.Kanban.SetSessionArchiver(api.NewTaskSessionArchiver(services))
+	// 节点级运行时上下文在 build 时落到账户的 AppContext：usecase 的临建
+	// Service 都靠它拿到 node/session 身份与 agent pool 的托管 env。
+	_, nodeName := m.NodeIdentity()
+	m.applyRuntimeContext(services, userID, nodeName, m.localLoopbackBase())
 	for _, root := range services.ListRoots() {
 		services.Kanban.SetWorkflowNodeCancellerForRoot(root.ID, workflowNodeCanceller{rootID: root.ID, svc: services})
 		// 取消只打断回合、不收进程；这条端口负责把节点专开的会话关掉（agent 池随之
@@ -296,10 +300,6 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 			log.Printf("[kanban/recover] root=%s recover error=%v", root.ID, err)
 		} else if plan.NeedsUser {
 			log.Printf("[kanban/recover] root=%s needs-user unknown=%v", root.ID, plan.UnknownTaskIDs)
-		}
-		// 对账后主动恢复两个执行模式的持久留言，不等下一条消息触发懒加载。
-		if mode := services.Kanban.RouterConfig().ModeForRoot(root.ID); mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate {
-			services.Kanban.RouterServiceForRoot(root.ID)
 		}
 	}
 	// 会话水位兜底（批次 4）：工具调用间隙没有帧，30s 节流不会触发，定时补写库内副本。
@@ -328,11 +328,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	}
 	services.GitHub = githubImportSvc
 
-	// 节点级运行时上下文在 build 时落到账户的 AppContext：usecase 的临建
-	// Service 都靠它拿到 node/session 身份与 agent pool 的托管 env。
-	_, nodeName := m.NodeIdentity()
-	m.applyRuntimeContext(services, userID, nodeName, m.localLoopbackBase())
-	// 只恢复已授权的权威项目主上下文；没有有效授权或 Router 未启用时不启动消费者。
+	// 只恢复已授权的权威项目主上下文。
 	services.Kanban.StartProjectDialogSupervisor(m.ctx)
 	services.StartTaskWakes(m.ctx)
 

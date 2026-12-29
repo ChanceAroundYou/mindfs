@@ -189,16 +189,7 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 		WorkflowChoice:     req.WorkflowChoice,
 		WorkflowVersionID:  req.WorkflowVersionID,
 	}
-	if h.createWorkspaceTask(w, r, create, false) {
-		return
-	}
-	detail, err := svc.CreateTask(r.Context(), create)
-	if err != nil {
-		respondError(w, http.StatusBadRequest, h.enrichRootNotFoundError(err, req.RootID, r.URL.Query().Get(userQueryParam)))
-		return
-	}
-	h.broadcastTaskUpdated(req.RootID, detail)
-	respondJSON(w, http.StatusOK, h.withTaskWake(r, detail))
+	h.createOrdinaryTask(w, r, svc, create)
 }
 
 func (h *HTTPHandler) handleKanbanTaskRunNow(w http.ResponseWriter, r *http.Request) {

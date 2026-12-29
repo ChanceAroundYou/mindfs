@@ -2,14 +2,12 @@ package api
 
 import (
 	"context"
-
 	"sync"
-	"time"
 
 	"mindfs/server/internal/kanban"
 )
 
-// Every profile can chat. Only the primary profile receives task control callbacks.
+// Workspace callbacks are bound to the current profile and project instance.
 // The token identifies a snapshot. It never grants permission by itself.
 type PilotControl struct {
 	mu        sync.Mutex
@@ -18,12 +16,7 @@ type PilotControl struct {
 }
 type PilotSnapshot struct {
 	Token                string
-	Generation           int64
-	ReadExpiresAt        time.Time
-	ReadReason           string
-	ReadRenewable        bool
 	Active, AdapterReady bool
 	Propose              func(context.Context, string) error
 	Initialize           func(context.Context) error
-	IssueRead            func(context.Context) error
 }

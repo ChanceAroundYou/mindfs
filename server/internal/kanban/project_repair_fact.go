@@ -125,7 +125,7 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			return fmt.Errorf("%w: evidence source not found", ErrProjectActionSubmitInvalid)
 		}
 		if err != nil {
-			return err
+			return fmt.Errorf("project repair evidence validation: %w", err)
 		}
 		if strings.TrimSpace(content) == "" {
 			return fmt.Errorf("%w: source has no verifiable content", ErrProjectActionSubmitInvalid)
@@ -246,12 +246,23 @@ func preflightProjectRepairFact(ctx context.Context, store *TaskStore, run *Runf
 }
 
 // The completion record already counts rejected decisions; never increment it
-// here. Independently count dispatched repairs so a new Run cannot reset the
-// cap. A matching legacy retry event and its fact receipt count only once.
+// here. An explicit cap also counts dispatched repairs in this Run so a fresh
+// completion rejection can authorize its corresponding retry, but later Runs
+// and distinct facts are not frozen by task-wide history. A matching legacy
+// retry event and its fact receipt count only once.
 func guardProjectRepairBudgetTx(ctx context.Context, tx *sql.Tx, run *Runflow) error {
 	max := completionRepairsMaxFor(run)
+	// The default completion budget limits automatic retries of the same
+	// unresolved completion. It must not become a task-wide ceiling on repairs
+	// backed by distinct, verified facts. An explicitly declared MaxRepairs is
+	// the author's hard cap and applies to this Run only; a new Run starts a new
+	// completion budget just as blockCompletion does.
+	explicitBudget := run.Graph.Completion != nil && run.Graph.Completion.MaxRepairs > 0
+	if !explicitBudget {
+		return nil
+	}
 	var used int
-	err := tx.QueryRowContext(ctx, `SELECT repairs_used FROM task_completion WHERE task_id=?`, run.TaskID).Scan(&used)
+	err := tx.QueryRowContext(ctx, `SELECT repairs_used FROM task_completion WHERE task_id=? AND run_id=?`, run.TaskID, run.ID).Scan(&used)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -259,7 +270,7 @@ func guardProjectRepairBudgetTx(ctx context.Context, tx *sql.Tx, run *Runflow) e
 		return fmt.Errorf("%w: completion repair limit reached", errProjectRepairNoNewFact)
 	}
 	var dispatched int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND ((e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')='defect') OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume') AND NOT EXISTS(SELECT 1 FROM runflow_events f WHERE f.run_id=e.run_id AND f.node_run_id=e.node_run_id AND f.type=? AND json_extract(f.payload_json,'$.execution_gen')=json_extract(e.payload_json,'$.execution_gen'))))`, run.TaskID, projectCorrectionFactEvent, WorkflowEventNodeRetried, projectCorrectionFactEvent).Scan(&dispatched)
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e WHERE e.run_id=? AND ((e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')='defect') OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume') AND NOT EXISTS(SELECT 1 FROM runflow_events f WHERE f.run_id=e.run_id AND f.node_run_id=e.node_run_id AND f.type=? AND json_extract(f.payload_json,'$.execution_gen')=json_extract(e.payload_json,'$.execution_gen'))))`, run.ID, projectCorrectionFactEvent, WorkflowEventNodeRetried, projectCorrectionFactEvent).Scan(&dispatched)
 	if err != nil {
 		return err
 	}

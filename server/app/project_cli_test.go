@@ -12,6 +12,7 @@ import (
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/nodeinfo"
+	"mindfs/server/internal/session"
 )
 
 // 走真实装配的本地网关和授权器，复用项目接管和审批；不连接外部模型。
@@ -36,10 +37,18 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sessions, err := ws.GetSessionManager(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := sessions.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := mgr.NewHTTPHandler(ws, "test")
 	wireApprovalLedger(ws, h)
 	test := &lifecycleAuthorityFixture{t: t, handler: h}
-	caller := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, RootID: root.ID, SessionKey: "chat-cli", Role: agentgw.RoleChat})
+	caller := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, RootID: root.ID, SessionKey: chat.Key, Role: agentgw.RoleChat})
 	send := func(verb, sub, body string, want int) map[string]any {
 		t.Helper()
 		rec := test.do(verb, "/local/api/agent/project"+sub+"?root="+root.ID, caller, body)
@@ -51,12 +60,12 @@ func TestProjectCLIHandOff(t *testing.T) {
 		}
 		return nil
 	}
-	if v := send("GET", "", "", 200); v["enabled"] != false || v["token"] != nil {
+	if v := send("GET", "", "", 200); v["enabled"] != true || v["active"] != true || v["token"] != nil {
 		t.Fatal(v)
 	}
 	send("POST", "/select", `{"agent":"claude","model":"missing"}`, 409)
-	if f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
-		t.Fatal("invalid model initialized project")
+	if !f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
+		t.Fatal("invalid model reset project")
 	}
 	send("POST", "/select", `{"agent":"claude","model":"pilot-demo"}`, 200)
 	if v := send("GET", "", "", 200); v["model"] != "claude pilot-demo" || v["occupied"] != nil {
@@ -66,14 +75,7 @@ func TestProjectCLIHandOff(t *testing.T) {
 		t.Fatal("project selection changed global defaults")
 	}
 
-	// Explicitly issue the initial read mandate; creating a card must not grant it.
-	before, err := ws.ProjectPilotControl.Workspace(ctx, root.ID)
-	if err != nil || before.Access.IssueRead == nil {
-		t.Fatalf("initial read: %v", err)
-	}
-	if err := before.Access.IssueRead(ctx); err != nil {
-		t.Fatal(err)
-	}
+	// No explicit read grant or activation precedes a project task.
 	out := send("POST", "/tasks", `{"name":"CLI takeover","input":"review pilot example"}`, 200)
 	task := out["task"].(map[string]any)
 	if task["root_id"] != root.ID || out["project_handoff_pending"] != nil {
@@ -105,46 +107,74 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mandate, found, err := f.owners.WorkMandate(workspace.ProjectID, workspace.Main.OwnerID, controlsync.ProjectReadMandateRole, "", "")
-	if err != nil || !found {
-		t.Fatalf("mandate: %+v %v", mandate, err)
+	// Ordinary chat can repeatedly create, inspect and start local tasks without
+	// a separately issued work mandate.
+	for i := 0; i < 2; i++ {
+		created := test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"ordinary task"}`)
+		if created.Code != 200 {
+			t.Fatalf("ordinary create %d: %d %s", i, created.Code, created.Body)
+		}
+		taskID := fmt.Sprint(decodeLifecycleBody(t, created)["task"].(map[string]any)["id"])
+		for _, path := range []string{"/local/api/agent/tasks?root=" + root.ID, "/local/api/agent/tasks/" + taskID + "?root=" + root.ID} {
+			response := test.do("GET", path, caller, "")
+			if response.Code != 200 {
+				t.Fatalf("read %s: %d %s", path, response.Code, response.Body)
+			}
+		}
+		response := test.do("POST", "/local/api/agent/tasks/"+taskID+"/start?root="+root.ID, caller, `{}`)
+		if response.Code != 200 {
+			t.Fatalf("start: %d %s", response.Code, response.Body)
+		}
 	}
-
-	denied := test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"unauthorized task"}`)
-	if denied.Code != 403 {
-		t.Fatalf("unauthorized task create: %d %s", denied.Code, denied.Body)
-	}
-
-	// Keep the caller's own, separate task creation grant.
-	_, err = f.owners.GrantWorkMandate(f.projects, workspace.Main.Ref, controlsync.ProjectMandate{ActorID: ws.RuntimeUserID(), Role: "chat", SessionKey: "chat-cli", Generation: 1, DecisionVersion: mandate.DecisionVersion, Scopes: []string{"task.create"}, ExpiresAt: time.Now().Add(time.Hour)})
+	other, err := ws.Dirs.Upsert(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = controlsync.IssueProjectReadMandate(f.owners, f.projects, workspace.Main.Ref, workspace.Main.OwnerID, mandate.Generation+1, mandate.DecisionVersion, time.Now().Add(time.Second))
+	missingSession := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, RootID: root.ID, SessionKey: "missing", Role: agentgw.RoleChat})
+	forged := reg.Issue(agentgw.CallerIdentity{UserID: "another-user", NodeName: lcGrantNodeID, RootID: root.ID, SessionKey: "forged", Role: agentgw.RoleChat})
+	for _, tc := range []struct{ token, path string }{
+		{caller, "/local/api/agent/tasks?root=" + other.ID},
+		{caller, "/local/api/agent/tasks?root=" + root.ID + "&node=other-node"},
+		{forged, "/local/api/agent/tasks?root=" + root.ID},
+		{missingSession, "/local/api/agent/tasks?root=" + root.ID},
+	} {
+		response := test.do("POST", tc.path, tc.token, `{"input":"denied"}`)
+		if response.Code != 403 {
+			t.Fatalf("invalid actor or root: %d %s", response.Code, response.Body)
+		}
+	}
+	store, err := ws.Kanban.TaskStoreForRoot(root.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1100 * time.Millisecond)
-	view = send("GET", "", "", 200)
-	if view["read_renewable"] == true || view["active"] != true || view["read_generation"] != nil {
-		t.Fatalf("legacy owner lost access: %v", view)
+	version, err := kanban.NewProjectOwnership(store, workspace.Main.Ref.NodeID, nil).ProjectDecisionVersion(ctx, workspace.ProjectID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	pre, err := ws.Kanban.ProjectTaskRoute(ctx, root.ID, id)
-	if err != nil || !pre.Eligible {
-		t.Fatalf("legacy task lost management: %+v %v", pre, err)
+	ownership := kanban.NewProjectOwnership(store, workspace.Main.Ref.NodeID, nil)
+	_, err = ownership.RequestProjectStop(ctx, workspace.Main.Ref, kanban.ProjectStopRequest{RequestID: "stop-local-task", ActionID: "blocked-local-task", TargetNodeID: workspace.Main.Ref.NodeID, TargetRootID: root.ID, Reachable: true})
+	if err != nil {
+		t.Fatal(err)
 	}
-	normal := test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"ordinary task with active authority"}`)
-	if normal.Code != 200 {
-		t.Fatalf("ordinary create: %d %s", normal.Code, normal.Body)
+	stopped := test.do("POST", "/local/api/agent/tasks?root="+root.ID+"&action_id=blocked-local-task", caller, `{"input":"stopped"}`)
+	if stopped.Code != 403 {
+		t.Fatalf("stopped: %d %s", stopped.Code, stopped.Body)
 	}
-	normalBody := decodeLifecycleBody(t, normal)
-	if normalBody["project_handoff_pending"] != nil {
-		t.Fatalf("ordinary task not handed off: %v", normalBody)
+	_, err = f.owners.GrantWorkMandate(f.projects, workspace.Main.Ref, controlsync.ProjectMandate{ActorID: ws.RuntimeUserID(), Role: "chat", SessionKey: chat.Key, Generation: 1, DecisionVersion: version, Scopes: []string{"task.create"}, ExpiresAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
 	}
-	normalTask := normalBody["task"].(map[string]any)
-	normalPre, err := ws.Kanban.ProjectTaskRoute(ctx, root.ID, fmt.Sprint(normalTask["id"]))
-	if err != nil || !normalPre.Eligible {
-		t.Fatalf("ordinary pilot: %+v %v", normalPre, err)
+	if _, err := f.owners.RevokeWorkMandate(workspace.ProjectID, ws.RuntimeUserID(), "chat", "", chat.Key); err != nil {
+		t.Fatal(err)
 	}
-
+	reg.RevokeSession(chat.Key)
+	response := test.do("GET", "/local/api/agent/tasks?root="+root.ID, caller, "")
+	if response.Code != 401 {
+		t.Fatalf("revoked session token: %d %s", response.Code, response.Body)
+	}
+	caller = reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: lcGrantNodeID, RootID: root.ID, SessionKey: chat.Key, Role: agentgw.RoleChat})
+	response = test.do("POST", "/local/api/agent/tasks?root="+root.ID, caller, `{"input":"revoked"}`)
+	if response.Code != 403 {
+		t.Fatalf("revoked: %d %s", response.Code, response.Body)
+	}
 }

@@ -19,7 +19,7 @@ const agentCLITaskUsage = `usage:
   mindfs task get <id|#N> [--task-number <N>]
   mindfs task runs <id>
   mindfs task overview
-  mindfs task create <输入...> [--name <N>] [--worktree] [--workflow-choice <C>] [--workflow-version-id <V>]
+  mindfs task create <输入...> [--name <N>] [--agent <A>] [--model <M>] [--effort <E>] [--defer] [--worktree] [--workflow-choice <C>] [--workflow-version-id <V>]
   mindfs task message <id> <正文...> [--agent <A>] [--workflow-choice <C>] [--workflow-version-id <V>]
   mindfs task start|complete|cancel <id> [--reason <R>]
   mindfs task archive|unarchive <task_id> [--root <root>] [--node <node>]
@@ -53,6 +53,8 @@ type taskCLIFlags struct {
 	workflow          string
 	workflowVersionID string
 	agent             string
+	model, effort     string
+	deferStart        bool
 	action            string
 	target            string
 	params            string
@@ -109,8 +111,11 @@ func kanbanRequest(client *agentCLIClient, method, path string, body any, quiet 
 		printGovernanceHint(stderr, err)
 		return agentCLIExitWithError(stderr, wrapCallerTokenHint(err))
 	}
+	if reason, _ := out["dispatch_error"].(string); reason != "" {
+		fmt.Fprintln(stderr, "任务已保留，执行未确认，请核对原卡，勿重复建卡。", reason)
+	}
 	if pending, _ := out["project_handoff_pending"].(bool); pending {
-		fmt.Fprintln(stderr, "任务已创建，项目接管尚未完成；请用原任务 ID 查看预检，不要重复创建。")
+		fmt.Fprintln(stderr, "项目接管尚未完成，请用原任务 ID 查询 Run 和执行节点，不要重复创建。")
 	}
 	if !quiet {
 		printCLIOutput(stdout, false, out, nil)
@@ -201,6 +206,12 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 		}
 		setQueryBody(body, "root_id", root)
 		setQueryBody(body, "name", f.name)
+		setQueryBody(body, "agent", f.agent)
+		setQueryBody(body, "model", f.model)
+		setQueryBody(body, "effort", f.effort)
+		if f.deferStart {
+			body["start_immediately"] = false
+		}
 		setQueryBody(body, "workflow_choice", choice)
 		setQueryBody(body, "workflow_version_id", versionID)
 		if f.worktree {
@@ -292,10 +303,11 @@ func parseTaskFlags(args []string) (*taskCLIFlags, []string, error) {
 			"--status": &f.status, "--archived": &f.archived, "--limit": &f.limit, "--task-number": &f.taskNumber,
 			"--name": &f.name, "--workflow": &f.workflow, "--workflow-choice": &f.workflow,
 			"--workflow-version-id": &f.workflowVersionID,
-			"--agent":               &f.agent, "--action": &f.action, "--target": &f.target, "--params": &f.params,
+			"--model":               &f.model, "--effort": &f.effort,
+			"--agent": &f.agent, "--action": &f.action, "--target": &f.target, "--params": &f.params,
 			"--file": &f.file, "--reason": &f.reason,
 		},
-		map[string]*bool{"--confirm": &f.confirm, "--worktree": &f.worktree})
+		map[string]*bool{"--confirm": &f.confirm, "--worktree": &f.worktree, "--defer": &f.deferStart})
 	if err != nil {
 		return nil, nil, err
 	}

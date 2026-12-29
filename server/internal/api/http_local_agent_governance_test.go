@@ -75,6 +75,7 @@ func newGovernanceFixture(t *testing.T) *governanceFixture {
 		AppContext:      &AppContext{Kanban: svc},
 		LocalListenAddr: "127.0.0.1:7433",
 		NodeName:        "home",
+		NodeID:          "home",
 		NodeRole:        nodeinfo.RoleController,
 		CallerRegistry:  reg,
 		ApprovalCreator: approvals,

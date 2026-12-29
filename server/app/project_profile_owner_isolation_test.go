@@ -126,8 +126,8 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 				proposed = true
 			}
 		}
-		if !proposed {
-			t.Fatalf("profile %d task proposal missing", i)
+		if proposed || item["runflow_id"] == nil {
+			t.Fatalf("profile %d ordinary task required project decision: %v", i, task)
 		}
 	}
 	if roots[0] != roots[1] {

@@ -404,6 +404,15 @@ func (s *TaskStore) DeleteTask(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
+	for _, table := range []string{"ordinary_launch_receipts", "ordinary_permit_dispatches", "ordinary_permit_starts"} {
+		if present, err := projectExecTablePresent(ctx, tx, table); err != nil {
+			return err
+		} else if present {
+			if _, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE task_id=?", id); err != nil {
+				return err
+			}
+		}
+	}
 	// workflow 的三张表按 run 归属：node_run / run_event 没有 task_id 列，只能先
 	// 按 run_id 子查询。子表必须先删，否则删 run 后子行再也找不到归属。
 	runOwned := []string{

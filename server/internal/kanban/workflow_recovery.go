@@ -187,11 +187,18 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 //     session is reachable and resumable; otherwise park as recovery-required.
 func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, store *TaskStore, probe SessionStateProbe) (RecoveryPlan, error) {
 	plan := RecoveryPlan{}
+	if err := ensureOrdinarySchema(ctx, store); err != nil {
+		return plan, err
+	}
+	if err := ensurePermitSchema(ctx, store); err != nil {
+		return plan, err
+	}
 	rows, err := store.db.QueryContext(ctx,
 		`SELECT e.task_id, e.runflow_id, t.status FROM task_execution_engines e
 		 JOIN tasks t ON t.id=e.task_id
 		 JOIN runflows r ON r.id=e.runflow_id
-		 WHERE e.engine=? AND e.runflow_id<>'' AND r.triggered_by<>? ORDER BY e.task_id`,
+		 WHERE e.engine=? AND e.runflow_id<>'' AND r.triggered_by<>?
+ ORDER BY e.task_id`,
 		EngineWorkflow, WorkflowTriggeredByLegacyImport)
 	if err != nil {
 		return plan, err
@@ -213,6 +220,14 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 	// 活动属于正在继续的一轮，历史回填绝不能结算。
 	liveRuns := map[string]bool{}
 	for _, b := range bounds {
+		held, err := s.recoverUnhandedOrdinaryPermit(ctx, store, b.taskID, b.runID)
+		if err != nil {
+			return plan, err
+		}
+		if held {
+			plan.NeedsUser = true
+			continue
+		}
 		// A sealed terminal decision with unsettled evidence must not be resumed.
 		// It is left for reconciliation rather than replaying a stale attempt.
 		if !isTerminalStatus(b.status) {

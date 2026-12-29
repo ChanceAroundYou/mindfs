@@ -35,7 +35,7 @@ type ProjectDialogReadGrant struct {
 	DecisionVersion   int64
 }
 
-// ProjectDialogReadGrantRequest 是服务侧从受管身份、项目归属与有效委托解析
+// ProjectDialogReadGrantRequest 是服务侧从受管身份和项目归属解析
 // 单项目只读授权的输入。它只承载已核对的上下文事实，不是权限凭证。
 type ProjectDialogReadGrantRequest struct {
 	ProjectID  string
@@ -49,7 +49,7 @@ type ProjectDialogReadGrantRequest struct {
 }
 
 // ProjectDialogReadGrantSource 由装配层按项目解析可信只读授权；返回值必须
-// 同时经过当前项目映射、负责人索引、有效委托、决定版本和适配器能力校验。
+// 同时经过当前项目映射、负责人索引、决定版本和适配器能力校验。
 type ProjectDialogReadGrantSource interface {
 	ResolveProjectDialogReadGrant(ctx context.Context, req ProjectDialogReadGrantRequest) (*ProjectDialogReadGrant, error)
 }
@@ -160,7 +160,7 @@ func sameProjectDialogReadGrant(a, b ProjectDialogReadGrant) bool {
 		a.Capability.ExternalToolsDisabled == b.Capability.ExternalToolsDisabled
 }
 
-// projectDialogToolSpecs 绑定主对话读取工具。按原始消息和负责人身份或委托审批通道绑定建卡工具。
+// projectDialogToolSpecs 绑定主对话读取工具。按原始消息和负责人身份或审批通道绑定建卡工具。
 // 仅在服务侧注入了匹配当前项目/根实例/当前根路径且未过期的授权后才启用；
 // 未装配授权来源且没有静态授权时返回 nil,nil（默认关闭）；来源缺失、
 // 未授权、撤销或过期时返回明确拒绝错误。
@@ -294,14 +294,18 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 				tools = append(tools, env.projectNodeSession(turn, bound))
 			}
 		}
-		if workspaceTaskRequest(msg) && (owner || s.ApprovalCreator() != nil) && s.ApprovalUser() != "" {
+		origin := msg
+		if owner && msg.Origin == ProjectDialogOriginEvent {
+			origin, _ = turn.holder.eventIntakeOrigin(ctx, projectDialogMainBinding(turn), msg, false)
+		}
+		if workspaceTaskRequest(origin) && (owner || s.ApprovalCreator() != nil) && s.ApprovalUser() != "" {
 			turn.canCreate = true
 			tools = append(tools, env.projectCreateTask(turn, msg))
 		}
 	}
 	if s.projectPeerReader() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
 		tools = append(tools, env.projectPeerStatus(turn))
-		if turn.CanCreateProjectTask() && s.peerWriter() != nil {
+		if turn.CanCreateProjectTask() && workspaceTaskRequest(msg) && s.peerWriter() != nil {
 			tools = append(tools, env.projectPeerWrites(turn, msg)...)
 		}
 	}
@@ -333,6 +337,9 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 	}
 	for i := range tools {
 		handler, name := tools[i].Handler, tools[i].Name
+		if handler == nil {
+			continue
+		}
 		tools[i].Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
 			if bound, ok := ProjectContextTurnFromContext(ctx); !ok || bound != turn {
 				return "", ErrProjectContextTurnInactive

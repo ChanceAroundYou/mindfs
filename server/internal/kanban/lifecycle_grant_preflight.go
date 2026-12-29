@@ -24,6 +24,48 @@ func (s *Service) CheckOneTimeTaskGrantSupported(ctx context.Context, rootID, ta
 		return err
 	}
 	if !hasWorkflow {
+		if ready, err := ordinaryInitialReady(ctx, store, taskID); err != nil {
+			return err
+		} else if ready {
+			return checkOrdinaryPermitEntry(ctx, store, taskID)
+		}
+		return ErrProjectGrantUnsupported
+	}
+	return nil
+}
+
+// A permit must reach an agent without executing or parking on an earlier node.
+func checkOrdinaryPermitEntry(ctx context.Context, store *TaskStore, taskID string) error {
+	msg, err := store.MessageQueue().GetMessage(ctx, "project-initial-"+taskID)
+	if err != nil {
+		return err
+	}
+	p, err := decodeTaskMessagePayload(msg.PayloadJSON)
+	if err != nil {
+		return err
+	}
+	if p.WorkflowChoice != CommentWorkflowChoiceSpecified {
+		return nil
+	}
+	if p.ProjectWorkflowSnapshot == nil {
+		return ErrProjectGrantUnsupported
+	}
+	graph := p.ProjectWorkflowSnapshot.Graph
+	incoming := make(map[string]bool, len(graph.Edges))
+	for _, edge := range graph.Edges {
+		incoming[edge.To] = true
+	}
+	found := false
+	for _, node := range graph.Nodes {
+		if incoming[node.ID] {
+			continue
+		}
+		if node.Kind != NodeKindAgent {
+			return ErrProjectGrantUnsupported
+		}
+		found = true
+	}
+	if !found {
 		return ErrProjectGrantUnsupported
 	}
 	return nil

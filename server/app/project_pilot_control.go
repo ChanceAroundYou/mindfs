@@ -6,10 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"mindfs/server/internal/api"
-	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
 )
 
@@ -92,30 +90,6 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 	if err != nil {
 		return v, err
 	}
-	mandate, found, err := src.owners.WorkMandate(main.ProjectID, main.OwnerID, controlsync.ProjectReadMandateRole, "", "")
-	if err != nil {
-		return v, err
-	}
-	v.Generation = mandate.Generation
-	if !found {
-		v.ReadReason = "read mandate missing"
-	} else {
-		ownerAccess := src.workspaceProjectOwner(req)
-		if !ownerAccess {
-			v.ReadExpiresAt = mandate.ExpiresAt
-		}
-		switch {
-		case mandate.Revoked:
-			v.ReadReason = "read mandate revoked"
-		case !ownerAccess && mandate.DecisionVersion != version:
-			v.ReadReason = "read mandate decision version changed"
-		case len(mandate.Scopes) != 1 || mandate.Scopes[0] != controlsync.ProjectReadMandateScope:
-			v.ReadReason = "read mandate scope changed"
-		case !ownerAccess && !mandate.ExpiresAt.IsZero() && !time.Now().UTC().Before(mandate.ExpiresAt):
-			v.ReadReason = "read mandate expired"
-		}
-		v.ReadRenewable = !ownerAccess && !mandate.Revoked && !mandate.ExpiresAt.IsZero() && !time.Now().UTC().Before(mandate.ExpiresAt) && mandate.DecisionVersion == version && len(mandate.Scopes) == 1 && mandate.Scopes[0] == controlsync.ProjectReadMandateScope
-	}
 	// Preflight never creates SDK directories or starts a provider.
 	if src.capability.test {
 		_, err = src.resolveCapability(ctx, req)
@@ -125,39 +99,12 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 	} else if cfg.Agent == "codex" {
 		v.AdapterReady = api.CheckProjectCodexAdapter(ws.Agents, cfg.Agent) == nil
 	}
-	_, _, _, err = src.resolveMandate(ctx, req)
+	_, err = src.resolveProjectAccess(ctx, req)
 	v.Active = err == nil
-	if v.Active {
-		v.ReadReason = ""
-	} else if v.ReadReason == "" {
-		v.ReadReason = err.Error()
-	}
-
-	raw, err := json.Marshal([]any{ws.RuntimeUserID(), main, cfg.Agent, cfg.Model, version, mandate})
+	raw, err := json.Marshal([]any{ws.RuntimeUserID(), main, cfg.Agent, cfg.Model, version, v.Active})
 	if err != nil {
 		return v, err
 	}
 	v.Token = fmt.Sprintf("%x", sha256.Sum256(raw))
-	v.IssueRead = func(ctx context.Context) error {
-		if _, err := src.resolveCapability(ctx, req); err != nil {
-			return err
-		}
-		if !src.workspaceOwner(ws) {
-			return unavailable
-		}
-		if !src.role.IsController() && !src.nodeWorkspaceRead(main.Ref) {
-			return unavailable
-		}
-		if err := src.checkTrustedFacts(ctx, req); err != nil {
-			return err
-		}
-		in := ProjectReadMandateInput{
-			Ref: main.Ref, ActorID: main.OwnerID, Action: ProjectReadMandateIssue,
-			ExpectedGeneration: mandate.Generation + 1, ownerBound: true,
-		}
-		_, err := m.applyBoundProjectRead(ctx, ws, in, src.projects, src.owners)
-		return err
-	}
-
 	return v, nil
 }

@@ -12,7 +12,9 @@ import (
 
 func TestProjectReviewMissingRealDeliveryAndAvailability(t *testing.T) {
 	ctx := context.Background()
-	store, svc, run, root := newWorkflowCommentFixture(t, "real-evidence-task", "real-evidence-run", agentGraph("worker"))
+	graph := agentGraph("worker")
+	graph.Completion = &CompletionContract{MaxRepairs: 1}
+	store, svc, run, root := newWorkflowCommentFixture(t, "real-evidence-task", "real-evidence-run", graph)
 	git := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", root.RootPath}, args...)...)
@@ -156,7 +158,8 @@ func TestProjectReviewMissingRealDeliveryAndAvailability(t *testing.T) {
 	}
 	svc.workflowDrives = map[string]*workflowDrive{workflowDriveKey(root.ID, run.TaskID): {done: make(chan struct{})}}
 	verified = context.WithValue(verified, projectRepairSourceKey{}, src)
-	if _, err = svc.requestProjectRepair(verified, root.ID, run.TaskID, run.ID, row.ID, "仅补证"); err != nil {
+	row, err = svc.requestProjectRepair(verified, root.ID, run.TaskID, run.ID, row.ID, "仅补证：补充运行记录")
+	if err != nil {
 		t.Fatalf("supplement dispatch: %v", err)
 	}
 	if projectReviewMissingAvailable(ctx, svc, store, task, run, src) {
@@ -164,5 +167,60 @@ func TestProjectReviewMissingRealDeliveryAndAvailability(t *testing.T) {
 	}
 	if _, ok := inspect()["repair_source"]; ok {
 		t.Fatal("inspect exposed consumed source")
+	}
+	if err = store.BeginRunflowNode(ctx, row, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.FinishRunflowNode(ctx, row, RunflowNodeSuccess, map[string]any{"summary": "supplemented logs"}, time.Now(), WorkflowEventNodeSucceeded, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.UpdateTaskStatus(ctx, run.TaskID, StatusPending, false); err != nil {
+		t.Fatal(err)
+	}
+	run, _, err = svc.runflowForTask(ctx, store, run.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err = store.RunflowNodeByID(ctx, row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondAt := time.Now().UTC().Add(time.Minute).Format(time.RFC3339Nano)
+	_, err = store.db.ExecContext(ctx, `INSERT INTO project_delivery_reviews(action_id,task_id,run_id,status,selection_json,baseline_json,run_revision,graph_hash,updated_at) SELECT 'review-second',task_id,run_id,'failed',selection_json,baseline_json,?,?,? FROM project_delivery_reviews WHERE action_id='review-real'`, run.Revision, run.GraphHash, secondAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.db.ExecContext(ctx, `UPDATE project_delivery_reviews SET run_revision=?,graph_hash=? WHERE action_id='review-second'`, run.Revision, run.GraphHash); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.db.ExecContext(ctx, `INSERT INTO project_review_evidence_missing(action_id,task_id,run_id,missing_json,created_at) VALUES('review-second',?,?,?,?)`, run.TaskID, run.ID, `["验收记录缺失"]`, secondAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondSource := projectRepairSource{Kind: "review_missing", ID: "review-second"}
+	verifiedSecond, err := withVerifiedReviewMissing(ctx, svc, store, task, run, &secondSource)
+	if err != nil {
+		t.Fatalf("verify second evidence gap: %v", err)
+	}
+	if !projectReviewMissingAvailable(verifiedSecond, svc, store, task, run, secondSource) {
+		t.Fatal("new evidence gap after first supplement was not available")
+	}
+	if err = preflightProjectRepairFact(verifiedSecond, store, run, row, &secondSource); err != nil {
+		t.Fatalf("second supplement preflight: %v", err)
+	}
+	verifiedSecond = context.WithValue(verifiedSecond, projectRepairSourceKey{}, secondSource)
+	tx, err = store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = guardProjectRepairFactTx(verifiedSecond, tx, run, row, time.Now().UTC()); err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("second supplement transaction guard: %v", err)
+	}
+	if err = tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.requestProjectRepair(verifiedSecond, root.ID, run.TaskID, run.ID, row.ID, "仅补证：补充验收记录"); err != nil {
+		t.Fatalf("second distinct supplement dispatch: %v", err)
 	}
 }

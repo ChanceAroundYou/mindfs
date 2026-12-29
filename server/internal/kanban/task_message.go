@@ -58,6 +58,7 @@ type TaskMessage struct {
 // taskMessagePayload 是随消息落库的选择元数据。它参与幂等载荷比较：
 // 同一 client_message_id 重复投递时，元数据不同即冲突。
 type taskMessagePayload struct {
+	OrdinaryInitial         bool                      `json:"ordinary_initial,omitempty"`
 	ProjectWorkflowSnapshot *WorkflowVersion          `json:"project_workflow_snapshot,omitempty"`
 	ClientMessageID         string                    `json:"client_message_id,omitempty"`
 	WorkflowChoice          string                    `json:"workflow_choice,omitempty"`

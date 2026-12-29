@@ -183,3 +183,18 @@ func TestCLITaskCreateWorkflowConflictIsUsageError(t *testing.T) {
 		t.Fatal("conflicting refs must fail before calling the gateway")
 	}
 }
+
+func TestCLIOrdinaryTaskSelection(t *testing.T) {
+	var hits []kanbanHit
+	client := newSessionTestClient(t, recordKanbanHits(&hits, http.StatusOK, `{"task":{"id":"task_1"},"dispatch_error":"unavailable"}`), "")
+	var stdout, stderr strings.Builder
+	args := []string{"create", "investigate", "--agent", "codex", "--model", "test-terra", "--effort", "high", "--defer"}
+	if code := agentCLITask(args, client, &stdout, &stderr); code != exitOK || len(hits) != 1 || !strings.Contains(stderr.String(), "unavailable") {
+		t.Fatalf("exit=%d requests=%v stderr=%s", code, hits, stderr.String())
+	}
+	for key, want := range map[string]any{"agent": "codex", "model": "test-terra", "effort": "high", "start_immediately": false} {
+		if hits[0].body[key] != want {
+			t.Fatalf("missing selection %s in %v", key, hits[0].body)
+		}
+	}
+}

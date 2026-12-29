@@ -13,7 +13,8 @@ import (
 )
 
 func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDialogReadGrantSource) func(context.Context, string) (api.ProjectWorkspace, error) {
-	return func(ctx context.Context, id string) (api.ProjectWorkspace, error) {
+	var workspace func(context.Context, string, bool) (api.ProjectWorkspace, error)
+	workspace = func(ctx context.Context, id string, initialize bool) (api.ProjectWorkspace, error) {
 		v := api.ProjectWorkspace{RootID: id, State: "disabled"}
 		denied := errors.New("local project unavailable")
 		node, _ := m.NodeIdentity()
@@ -50,6 +51,12 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 				if err != nil {
 					return v, err
 				}
+				if v.Access.Active {
+					// Existing cards with ambiguous history remain outside project authority.
+					if _, err = svc.BindUnambiguousLegacyTasks(ctx, main); err != nil {
+						return v, err
+					}
+				}
 				v.ProjectPlan, err = v.Store.ProjectPlan(ctx, main)
 				if err != nil {
 					return v, err
@@ -59,10 +66,9 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 				v.Effort = cfg.Effort
 				v.Token = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%q/%q/%q", v.Token, cfg.Agent, cfg.Model, cfg.Effort))))
 				v.Model = strings.TrimSpace(cfg.Agent + " " + cfg.Model)
-				mode := cfg.ModeForRoot(id)
 				v.Enabled = true
 				v.Active = v.Access.Active
-				v.Ready = v.Access.AdapterReady && (mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate)
+				v.Ready = v.Access.AdapterReady
 				v.ManagedTasks = make([]api.ProjectTaskSummary, 0)
 				for _, task := range svc.ProjectDialogActionPilotStatuses(ctx, main) {
 					if !task.Eligible {
@@ -101,6 +107,16 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 			_, err := svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: id, Ref: target, ContextKey: kanban.ProjectMainContextKey})
 			return err
 		}
-		return v, nil
+		if !src.role.IsController() && m.shared.projectPrimaryLink != nil {
+			return v, nil
+		}
+		if !initialize {
+			return v, denied
+		}
+		if err := v.Access.Initialize(ctx); err != nil {
+			return v, err
+		}
+		return workspace(ctx, id, false)
 	}
+	return func(ctx context.Context, id string) (api.ProjectWorkspace, error) { return workspace(ctx, id, true) }
 }

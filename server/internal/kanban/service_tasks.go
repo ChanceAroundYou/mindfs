@@ -69,6 +69,7 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 	if err != nil {
 		return TaskDetail{}, err
 	}
+	_, ordinary := ctx.Value(ordinaryCreateKey{}).(CreateTaskInput)
 	var main *ProjectContext
 	if bound, ok := ctx.Value(boundProjectMainKey{}).(ProjectContext); ok {
 		if !project || bound.RootID != rootID || bound.ContextKey != ProjectMainContextKey || bound.TaskID != "" || bound.ProjectID != bound.Ref.ProjectID || bound.RootID != bound.Ref.RootID || bound.NodeID != bound.Ref.NodeID || bound.RootInstance != bound.Ref.RootInstance || bound.Revision != bound.Ref.Revision || bound.OwnerID == "" {
@@ -96,12 +97,15 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
-	projectQueue := project && input != "" && (in.StartImmediately != nil && !*in.StartImmediately || in.ProjectQueueRequired())
+	projectQueue := project && input != "" && (ordinary || in.StartImmediately != nil && !*in.StartImmediately || in.ProjectQueueRequired())
 	initialMessageID := ""
 	if projectQueue {
 		initialMessageID = "project-initial-" + taskID
 	}
-	payload := map[string]any{"input": input, "project_intake": project}
+	payload := map[string]any{"input": input, "project_intake": project, "ordinary_intake": ordinary}
+	if ordinary && main != nil {
+		payload["ordinary_binding"] = main
+	}
 	if project {
 		// Preserve the exact request and structured dispatch choices for recovery.
 		payload["input"] = in.Input
@@ -141,30 +145,21 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 	if projectQueue {
 		initialMessageID = "project-initial-" + taskID
 	}
-	// 勾了 worktree 就在建卡时把树真正建出来：用户要的是「勾上就有」，而不是等到
-	// 第一个节点要跑才发现活全在主 checkout 里。失败就把刚建的任务删掉并返回错误
-	// （fail closed）—— 留一张「勾了却没树」的卡比直接报错更误导。
+	// 先准备工作树。普通和项目任务已保存原始指令，失败时保留原卡供核对。
 	if task.CreateWorktree {
 		ensured, werr := s.ensureTaskWorktree(ctx, store, task)
 		if werr != nil {
-			if main == nil {
-				_ = store.DeleteTask(ctx, taskID)
-			}
-			if main != nil {
+			if main != nil || ordinary {
 				detail, _ := store.GetDetail(ctx, taskID)
 				return detail, fmt.Errorf("create task worktree: %w", werr)
 			}
+			_ = store.DeleteTask(ctx, taskID)
 			return TaskDetail{}, fmt.Errorf("create task worktree: %w", werr)
 		}
 		task = ensured
 	}
-	// 建任务 = 发出第一条留言。任务行先提交（ActivityService 会重新读它），
-	// 再把这条留言交给 Router：Router 自己决定这一轮跑工作流还是普通会话。
-	// 留言创建失败时删掉刚建的空任务，不让用户看到一张没有输入的卡。
-	//
-	// 「立即执行」勾掉时（StartImmediately=false）留言带 deferred 标记入队、
-	// 不派发：任务立刻出现在看板上，用户之后点「立即执行」（RunNow）再交给 Router。
-	if input != "" && (!project || projectQueue) {
+	// 普通任务已与首条留言一并提交。其余入口沿用原有讨论或规划路径。
+	if !ordinary && input != "" && (!project || projectQueue) {
 		activitySvc, actErr := s.ActivityServiceForRoot(rootID)
 		if actErr == nil {
 			var choice string
@@ -190,7 +185,7 @@ func (s *Service) createTask(ctx context.Context, in CreateTaskInput, project bo
 		}
 		// 已持久入队的首条指令不能因 Router 暂不可用而回滚任务。
 		if actErr != nil && !errors.Is(actErr, ErrRouterUnavailable) {
-			if main == nil {
+			if main == nil && !ordinary {
 				_ = store.DeleteTask(ctx, taskID)
 			}
 			if main != nil {
@@ -219,7 +214,7 @@ func (s *Service) ResolveProjectSelectedWorkflow(ctx context.Context, rootID, re
 
 // normalizeCreateTaskWorkflow 规整建任务时带的工作流选择。
 //
-// 空串按 `empty`（交给 Router 自动挑）处理；版本只在 specified 时下发。
+// 空串按 `empty` 处理；版本只在 specified 时下发。
 // 非法选择不在这里吞掉 —— 交给 ActivityService 的 normalizeWorkflowChoice 报错，
 // 让用户在建卡这一步就看见问题，而不是任务建好、留言却派发失败。
 //

@@ -79,6 +79,10 @@ func (s *ActivityService) persistBuiltInRun(ctx context.Context, task Task, body
 		triggerActivityID = agentAct.ID
 	}
 	selection = s.resolveBuiltInSelection(ctx, task.ID, selection)
+	if ctx.Value(ordinaryLaunchKey{}) != nil {
+		// The executor reads literal user text from the committed launch receipt.
+		body = ""
+	}
 	graph := builtinWorkflowGraph(selection, body)
 	run := &Runflow{
 		ID:             pickRunID(runID),
@@ -113,7 +117,7 @@ func (s *ActivityService) persistBuiltInRun(ctx context.Context, task Task, body
 		s.broadcastUpdated(agentAct, map[string]any{"runflow_id": run.ID})
 		activityID = agentAct.ID
 	}
-	if s.executor != nil {
+	if s.executor != nil && !ordinaryPermitStart(ctx) {
 		s.runTurn(ctx, func(ctx context.Context) {
 			s.executeRunflow(ctx, task, run, activityID)
 		})

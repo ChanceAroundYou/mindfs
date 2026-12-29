@@ -328,8 +328,7 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 }
 
 // prepareWorkspace runs only during an explicit user send/create, under c.mu.
-// A legacy pause revoked the old read grant. Never reuse that grant. Only a
-// fresh send/create can request a new generation after checking current access.
+// Reading or sending never overrides a revoked owner.
 func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace) (ProjectWorkspace, error) {
 	denied := errInvalidRequest("project unavailable")
 	var err error
@@ -345,31 +344,15 @@ func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace)
 			return v, err
 		}
 	}
-	if !v.Enabled || !v.Ready {
+	if !v.Enabled || !v.Ready || !v.Active {
 		return v, denied
 	}
-	if v.Active {
-		return v, nil
-	}
-	if v.Access.IssueRead == nil {
-		return v, denied
-	}
-	if err = v.Access.IssueRead(ctx); err != nil {
-		return v, err
-	}
-	next, err := c.Workspace(ctx, v.RootID)
-	if err != nil {
-		return v, err
-	}
-	if !next.Active || !next.Ready || next.Main.Ref != v.Main.Ref || next.Main.OwnerID != v.Main.OwnerID {
-		return v, denied
-	}
-	return next, nil
+	return v, nil
 }
 
 // DialogTaskIntake reuses the same primary workspace lock and cutover as Web/CLI.
 // The model supplies a title and optional delivery goal; the workspace binds the project, actor and worker.
-// Never renew a revoked read mandate from a tool callback.
+// A tool callback cannot undo an explicit revocation.
 func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntake {
 	return c.projectTaskIntake(app, false)
 }

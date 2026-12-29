@@ -15,7 +15,26 @@ import (
 // This exact prompt is shown on the human gate before the approval is recorded.
 // User approval classifies the delivery; it does not replace independent review.
 const projectNonfileGatePrompt = "确认本任务仅交付非文件内容，不包含代码、文件修改或需要文件核验的成果。"
+const projectNonfileGateSuffix = "（确认本任务仅交付不包含代码或文件修改的非文件内容；此确认不替代独立核验。）"
 const projectNonfilePrefix = "nonfile:v1:"
+
+func projectNonfileGatePromptFor(node WorkflowNode) (string, bool) {
+	custom, _ := node.Params["prompt"].(string)
+	custom = strings.TrimSpace(custom)
+	if node.Params["delivery_kind"] == "nonfile" {
+		if custom == "" {
+			return "", false
+		}
+		if strings.HasSuffix(custom, projectNonfileGateSuffix) {
+			return custom, true
+		}
+		return custom + projectNonfileGateSuffix, true
+	}
+	if custom == projectNonfileGatePrompt {
+		return custom, true
+	}
+	return "", false
+}
 
 type projectNonfileSource struct {
 	Reference string `json:"evidence_ref"`
@@ -56,15 +75,15 @@ func projectNonfileEvidence(ctx context.Context, store *TaskStore, task Task, ru
 	if err != nil {
 		return fail()
 	}
-	if ask.RootID != task.RootID || ask.TaskID != task.ID || ask.RunflowID != run.ID || ask.Source != PendingAskSourceWorkflowGate || ask.Kind != PendingAskKindApproval || ask.ActionKind != PendingAskActionWorkflowGate || ask.Status != PendingAskStatusExecuted || ask.DecidedBy != PendingAskActorUser || ask.UserID == "" || ask.DecidedAt == nil || ask.CreatedAt.IsZero() || ask.DecidedAt.Before(ask.CreatedAt) || ask.ActionReason != projectNonfileGatePrompt || ask.ActionSummary != "等待你确认："+projectNonfileGatePrompt {
-		return fail()
-	}
-	prompt, _ := ask.ActionPayload["prompt"].(string)
-	if prompt != projectNonfileGatePrompt {
+	if ask.RootID != task.RootID || ask.TaskID != task.ID || ask.RunflowID != run.ID || ask.Source != PendingAskSourceWorkflowGate || ask.Kind != PendingAskKindApproval || ask.ActionKind != PendingAskActionWorkflowGate || ask.Status != PendingAskStatusExecuted || ask.DecidedBy != PendingAskActorUser || ask.UserID == "" || ask.DecidedAt == nil || ask.CreatedAt.IsZero() || ask.DecidedAt.Before(ask.CreatedAt) {
 		return fail()
 	}
 	gate, ok := run.Graph.node(ask.NodeID)
-	if !ok || gate.Kind != NodeKindHumanGate || gate.Params["prompt"] != projectNonfileGatePrompt {
+	if !ok || gate.Kind != NodeKindHumanGate {
+		return fail()
+	}
+	prompt, eligible := projectNonfileGatePromptFor(gate)
+	if !eligible || ask.ActionReason != prompt || ask.ActionSummary != "等待你确认："+prompt || ask.ActionPayload["prompt"] != prompt {
 		return fail()
 	}
 	rows, err := store.ListRunflowNodes(ctx, run.ID)
@@ -147,7 +166,7 @@ func projectNonfileCandidates(ctx context.Context, store *TaskStore, taskID, run
 	}
 	var out []projectNonfileSource
 	for _, ask := range asks {
-		if ask.ActionReason != projectNonfileGatePrompt || ask.DecidedBy != PendingAskActorUser {
+		if ask.DecidedBy != PendingAskActorUser {
 			continue
 		}
 		for _, node := range nodes {

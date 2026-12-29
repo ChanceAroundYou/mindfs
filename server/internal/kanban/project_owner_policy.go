@@ -23,6 +23,10 @@ func projectActionGrantCurrent(revision int64) bool {
 	return revision < 0 || (revision > 0 && time.Now().UnixNano() < revision)
 }
 
+// IsRoutineProjectGraph applies the same node policy to explicit task dispatch
+// as to unattended owner decisions.
+func IsRoutineProjectGraph(g WorkflowDefinition) bool { return routineProjectGraph(g) }
+
 func routineProjectGraph(g WorkflowDefinition) bool {
 	if len(g.Nodes) == 0 {
 		return false

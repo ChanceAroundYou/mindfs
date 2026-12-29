@@ -203,8 +203,11 @@ const (
 )
 
 type TaskDetail struct {
-	Task   Task        `json:"task"`
-	Events []TaskEvent `json:"events"`
+	// Set only on creation. A retained card is not a launch receipt.
+	ProjectHandoffPending bool        `json:"project_handoff_pending,omitempty"`
+	DispatchError         string      `json:"dispatch_error,omitempty"`
+	Task                  Task        `json:"task"`
+	Events                []TaskEvent `json:"events"`
 }
 
 type WorktreeInfo struct {

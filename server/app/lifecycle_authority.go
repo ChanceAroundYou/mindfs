@@ -10,18 +10,21 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/session"
 )
 
 // lifecycleAuthorityResolver 把 1c Authorizer 接到真实 1a ProjectMap、1b 本地
 // 归属存储与负责人索引上的有效委托/停止记录。任何依赖缺失都返回拒绝错误，
 // 绝不放行。
 type lifecycleAuthorityResolver struct {
-	projects     *controlsync.ProjectMap
-	owners       *controlsync.ProjectOwnerIndex
-	kanban       *kanban.Service
-	link         kanban.ProjectPrimaryLink
-	controllerID string
-	sessionLinks *sessionLinkPolicy
+	projects      *controlsync.ProjectMap
+	owners        *controlsync.ProjectOwnerIndex
+	kanban        *kanban.Service
+	link          kanban.ProjectPrimaryLink
+	controllerID  string
+	localNodeID   string
+	localNodeName string
+	sessionLinks  *sessionLinkPolicy
 }
 
 func newLifecycleAuthorityResolver(
@@ -38,7 +41,11 @@ func (r *lifecycleAuthorityResolver) ResolveProjectRef(nodeID, rootID string) (c
 	if r == nil || r.projects == nil {
 		return controlsync.ProjectRef{}, controlsync.ErrProjectNotFound
 	}
-	ref, ok, err := r.projects.Resolve(strings.TrimSpace(nodeID), strings.TrimSpace(rootID))
+	nodeID = strings.TrimSpace(nodeID)
+	if r.localNodeID != "" && nodeID == r.localNodeName {
+		nodeID = r.localNodeID
+	}
+	ref, ok, err := r.projects.Resolve(nodeID, strings.TrimSpace(rootID))
 	if err != nil {
 		return controlsync.ProjectRef{}, err
 	}
@@ -186,6 +193,9 @@ func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req
 	if exactScope == "" && r != nil && r.sessionLinks.allowed(ctx, req) {
 		return nil
 	}
+	if api.IsLocalTaskGateway(ctx) && localTaskAction(req.Action) && (r == nil || !r.localTaskChatOpen(ctx, req.Actor)) {
+		return actionclass.ErrMandateMissing
+	}
 	if strings.TrimSpace(ref.ProjectID) == "" {
 		// 未映射根没有项目委托可兜底。入队前再核验，避免已归档或
 		// 已停用的会话沿用首次判定。
@@ -218,7 +228,13 @@ func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req
 		return err
 	}
 	if !own.PrimaryAvailable() {
-		return actionclass.ErrOwnershipUnavailable
+		// A missing primary configuration on a local edge/worker does not
+		// invalidate its own registered workspace. An explicitly configured
+		// disconnected link still fails closed.
+		_, implicitUnavailable := r.link.(unavailableProjectPrimary)
+		if !implicitUnavailable || !localTaskCommand(ctx, req) {
+			return actionclass.ErrOwnershipUnavailable
+		}
 	}
 	binding, ok, err := r.owners.Owner(ref.ProjectID)
 	if err != nil {
@@ -246,6 +262,18 @@ func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req
 	// 本机项目工作台由登录账户、同根普通会话与工作台实例共同核准。
 	// 登记项目只创建主上下文；原 Task 的 WorkMandate 不代表工作台选型或建卡权限。
 	// 不用于其他入口，任务执行仍需独立审批。
+	if localTaskCommand(ctx, req) {
+		// An explicit legacy revocation remains a stop; absent, expired, or
+		// otherwise obsolete mandates do not gate ordinary local task work.
+		record, found, err := r.owners.WorkMandate(ref.ProjectID, req.Actor.UserID, string(req.Actor.Role), req.Actor.TaskID, req.Actor.SessionKey)
+		if err != nil {
+			return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+		}
+		if found && record.Revoked {
+			return actionclass.ErrMandateStale
+		}
+		return recheckProjectStops(ctx, own, req)
+	}
 	if localWorkspaceCommand(req) || verifiedRouterTurn {
 		return recheckProjectStops(ctx, own, req)
 	}
@@ -272,6 +300,38 @@ func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req
 		return actionclass.ErrMandateMissing
 	}
 	return recheckProjectStops(ctx, own, req)
+}
+
+func localTaskCommand(ctx context.Context, req actionclass.Request) bool {
+	if !api.IsLocalTaskGateway(ctx) {
+		return false
+	}
+	if !localTaskAction(req.Action) {
+		return false
+	}
+	a, t := req.Actor, req.Target
+	return a.Resolved && a.Role == actionclass.RoleChat &&
+		(a.Source == actionclass.SourceManagedToken || a.Source == actionclass.SourceSessionChannel) &&
+		a.UserID != "" && a.NodeID != "" && a.NodeID == t.NodeID &&
+		(t.ProjectRef.ProjectID == "" || (api.LocalTaskNodeID(ctx) == t.ProjectRef.NodeID && t.RootID == t.ProjectRef.RootID)) && a.RootID != "" && a.RootID == t.RootID &&
+		a.SessionKey != "" && a.SessionKey == t.SessionKey && a.TaskID == ""
+}
+
+func localTaskAction(action actionclass.Action) bool {
+	return action == actionclass.ActionRead || action == actionclass.ActionTaskCreate || action == actionclass.ActionTaskStart
+}
+
+func (r *lifecycleAuthorityResolver) localTaskChatOpen(ctx context.Context, a actionclass.ManagedActor) bool {
+	if r.sessionLinks == nil || r.sessionLinks.app == nil {
+		return false
+	}
+	mgr, err := r.sessionLinks.app.GetSessionManager(a.RootID)
+	if err != nil {
+		return false
+	}
+	meta, err := mgr.GetMeta(ctx, a.SessionKey)
+	return err == nil && meta != nil && meta.Key == a.SessionKey && meta.Type == session.TypeChat &&
+		meta.TaskID == "" && meta.ParentSessionKey == "" && meta.ArchivedAt == nil && meta.ClosedAt == nil
 }
 
 func localWorkspaceCommand(req actionclass.Request) bool {
@@ -355,14 +415,19 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	if link == nil && !handler.NodeRole.IsController() {
 		link = unavailableProjectPrimary{}
 	}
-	resolver := newLifecycleAuthorityResolver(shared.projectMap, shared.projectOwnerIndex, svc, link)
+	projects, owners := shared.projectMap, shared.projectOwnerIndex
+	if handler.AppContext != nil && handler.AppContext.ChatProjects != nil && handler.AppContext.ChatProjectOwners != nil {
+		projects, owners = handler.AppContext.ChatProjects, handler.AppContext.ChatProjectOwners
+	}
+	resolver := newLifecycleAuthorityResolver(projects, owners, svc, link)
+	resolver.localNodeID, resolver.localNodeName = handler.NodeID, handler.NodeName
 	if handler.NodeRole.IsController() {
 		resolver.controllerID = handler.NodeID
 		handler.LifecyclePrimaryCheck = resolver.checkPrimaryGrant
 	}
 	var verifier actionclass.ProjectVerifier
-	if shared.projectMap != nil {
-		verifier = shared.projectMap
+	if projects != nil {
+		verifier = projects
 	}
 	authority := actionclass.NewAuthorizer(verifier, resolver)
 	if handler.LocalAgentAuthority == nil && handler.AppContext != nil && shared.projectMap != nil {

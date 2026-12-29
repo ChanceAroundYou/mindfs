@@ -21,6 +21,8 @@ export const zhCNTasks = {
   "task.goneRemoved": "该任务已在服务器上删除，已从看板移除",
   "task.saveFailed": "任务保存失败",
   "task.startHint": "点击蓝点或发消息开始",
+  "task.dispatchFailed": "任务 #{id} 已保留，启动未确认。请在原卡查看，勿重复建卡。{reason}",
+  "task.managementPending": "任务 #{id} 已创建，项目管理状态待核对。执行进度请查看原卡。",
   "task.createDialogTitle": "创建任务",
   "task.startImmediately": "立即执行",
   "task.startImmediatelyHint": "建完任务就立刻派发首条留言",

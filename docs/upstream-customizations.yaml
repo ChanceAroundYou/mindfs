@@ -9627,7 +9627,7 @@ groups:
       - 'server/internal/kanban/activity_route_apply.go:if decision.TriggerKind == RouterTriggerUserMessage {'
       - 'server/internal/kanban/router_agreement.go:func routerAgreement(legacy *RouterLegacyAction, actions []RouterAction) string {'
       - 'server/internal/kanban/router_prompt.md:**运行期事件回合**'
-      - 'server/app/workspace_build.go:if mode := services.Kanban.RouterConfig().ModeForRoot(root.ID); mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate {'
+      - 'server/app/workspace_build.go:services.Kanban.RecoverOnStartupForRoot(m.ctx, root.ID, probe)'
 
   # ── Router 运行期证据 brief 与里程碑汇报（T8）：事件回合只看自己的 Run ─────
   - id: G-MJ
@@ -26667,10 +26667,10 @@ groups:
       - 'server/internal/kanban/project_dialog_stop_test.go:func TestProjectDialogStop('
       - 'server/internal/api/http_project_workspace.go:svc.StopProjectDialog(ctx, v.Main, cmd.MessageID)'
       - 'web/src/components/task/ProjectWorkspace.tsx:onCancelCurrentTurn={w.stop}'
-      # 项目对话无手动暂停。显式发送或接管建卡时按当前权限签发新一代只读委托。
+      # 项目对话按当前身份持续可用。显式撤销后发送消息不能恢复访问。
       - 'web/tests/project-workspace-layout.test.mjs:project chat has no persistent pause control'
-      - 'server/internal/api/http_project_workspace.go:if err = v.Access.IssueRead(ctx); err != nil {'
-      - 'server/app/project_workspace_test.go:an explicit message should renew access on the same main session'
+      - 'server/app/project_pilot_control.go:_, err = src.resolveProjectAccess(ctx, req)'
+      - 'server/app/project_workspace_test.go:an explicit message should reuse the same project'
       - 'server/app/project_workspace_test.go:func TestProjectWorkspaceAccountChat('
       - 'server/internal/api/http_project_workspace.go:!corsOriginAllowed(h.AppContext.GetPreferences(), origin)'
       - 'server/internal/api/project_workspace_status.go:func (h *HTTPHandler) projectOriginAllowed('
@@ -29086,6 +29086,103 @@ groups:
       - 'server/internal/kanban/project_review_fence_test.go:func TestProjectReviewFenceChecksFactsBeyondTimestamp('
       - 'server/internal/kanban/project_review_delivery_test.go:func TestProjectReviewDeliveryPageUsesStableRowIDCursor('
       - 'server/internal/kanban/project_owner_tool_failure_test.go:func TestProjectOwnerDecisionToolFailureScope('
+
+  - id: G-WVE
+    title: 普通任务独立首发与项目负责人自动管理
+    kind: feature
+    symptom: 第一次建卡后再次派发被拒，普通指令等待负责人模型，重启可能丢失指令或重复启动。
+    why: 同根会话和项目负责人按实际身份管理任务。保留用户执行选择、拒绝越界的检查、独立回执与新事实返修，避免把建卡或排队当成执行。
+    files:
+      - AGENTS.md
+      - cli/cmd/agent_cli_task.go
+      - docs/plans/2026-12-29-ordinary-task-execution.md
+      - docs/project-router.md
+      - internal/agentskills/skills/mindfs-core.md
+      - server/app/lifecycle_authority.go
+      - server/app/project_dialog_grant.go
+      - server/app/project_pilot_control.go
+      - server/app/project_workspace.go
+      - server/app/workspace_build.go
+      - server/internal/api/appcontext.go
+      - server/internal/api/http_local_agent_tasks.go
+      - server/internal/api/http_ordinary_task.go
+      - server/internal/api/http_project_pilot_control.go
+      - server/internal/api/http_project_workspace.go
+      - server/internal/api/http_tasks.go
+      - server/internal/kanban/activity_builtin_turn.go
+      - server/internal/kanban/activity_service_turns.go
+      - server/internal/kanban/lifecycle_grant_preflight.go
+      - server/internal/kanban/lifecycle_start.go
+      - server/internal/kanban/ordinary_evidence.go
+      - server/internal/kanban/ordinary_launch.go
+      - server/internal/kanban/ordinary_recovery.go
+      - server/internal/kanban/project_auto_owner.go
+      - server/internal/kanban/project_checks.go
+      - server/internal/kanban/project_closeout_nonfile.go
+      - server/internal/kanban/project_dialog_action.go
+      - server/internal/kanban/project_dialog_read.go
+      - server/internal/kanban/project_dialog_supervisor_discover.go
+      - server/internal/kanban/project_dialog_tasks.go
+      - server/internal/kanban/project_event_intake.go
+      - server/internal/kanban/project_observation.go
+      - server/internal/kanban/project_optional_tools.go
+      - server/internal/kanban/project_owner_policy.go
+      - server/internal/kanban/project_peer_status_tool.go
+      - server/internal/kanban/project_repair_fact.go
+      - server/internal/kanban/project_repair_source.go
+      - server/internal/kanban/project_router_prompt.md
+      - server/internal/kanban/project_run_restart.go
+      - server/internal/kanban/router_user_message_truth.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_recover_startup.go
+      - server/internal/kanban/service_run_moves.go
+      - server/internal/kanban/service_tasks.go
+      - server/internal/kanban/task_conversation.go
+      - server/internal/kanban/task_message.go
+      - server/internal/kanban/task_store.go
+      - server/internal/kanban/task_store_create.go
+      - server/internal/kanban/task_store_workflow_runs.go
+      - server/internal/kanban/types.go
+      - server/internal/kanban/workflow_driver.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/kanban/workflow_recovery.go
+      - web/src/i18n/locales/en-US-tasks.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/services/task/crud.ts
+    tests:
+      - cli/cmd/agent_cli_task_workflow_ref_test.go
+      - server/app/lifecycle_cross_node_forward_test.go
+      - server/app/ordinary_local_test.go
+      - server/app/project_cli_test.go
+      - server/app/project_dialog_dispatch_test.go
+      - server/app/project_owner_evidence_test.go
+      - server/app/project_profile_owner_isolation_test.go
+      - server/app/project_workspace_test.go
+      - server/internal/api/http_local_agent_governance_test.go
+      - server/internal/api/http_ordinary_task_test.go
+      - server/internal/api/http_session_channel_linux_test.go
+      - server/internal/kanban/ordinary_launch_test.go
+      - server/internal/kanban/ordinary_permit_regression_test.go
+      - server/internal/kanban/ordinary_recovery_test.go
+      - server/internal/kanban/project_auto_owner_test.go
+      - server/internal/kanban/project_closeout_nonfile_test.go
+      - server/internal/kanban/project_dialog_supervisor_test.go
+      - server/internal/kanban/project_event_intake_test.go
+      - server/internal/kanban/project_optional_tools_test.go
+      - server/internal/kanban/project_repair_cycle_regression_test.go
+      - server/internal/kanban/project_repair_source_integration_test.go
+      - server/internal/kanban/project_repair_source_test.go
+      - web/tests/task-ordinary-dispatch.test.ts
+    anchors:
+      - 'server/app/ordinary_local_test.go:func TestOrdinaryLocalNodeTasks('
+      - 'server/app/lifecycle_authority.go:func localTaskCommand('
+      - 'server/internal/api/http_ordinary_task_test.go:func TestOrdinaryGatewayWithoutRouter('
+      - 'server/internal/kanban/ordinary_launch.go:func commitOrdinaryLaunch('
+      - 'server/internal/kanban/ordinary_recovery.go:func (s *Service) recoverUnhandedOrdinaryPermit('
+      - 'server/internal/kanban/project_event_intake_test.go:func TestProjectEventContinuesOriginalSplit('
+      - 'server/internal/kanban/project_auto_owner.go:func (s *Service) BindUnambiguousLegacyTasks('
+      - 'server/internal/kanban/project_repair_cycle_regression_test.go:func TestProjectRepairDefaultBudgetDoesNotCapNewVerifiedFacts('
+      - 'web/tests/task-ordinary-dispatch.test.ts:preserves a retained card and reports dispatch failure without retrying'
 
   - id: G-WVF
     title: 跨端项目文件传输与重试

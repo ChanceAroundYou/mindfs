@@ -205,6 +205,9 @@ func (s *ActivityService) persistRunflow(ctx context.Context, task Task, version
 			input = act.Body
 		}
 	}
+	if fact, ok := ctx.Value(ordinaryLaunchKey{}).(*ordinaryLaunch); ok {
+		input = fact.message.Body
+	}
 	if strings.TrimSpace(input) == "" {
 		input = WorkflowPromptValues(ctx, s.tasks, &Runflow{TaskID: task.ID}, task)["previous_input"]
 	}
@@ -236,7 +239,7 @@ func (s *ActivityService) persistRunflow(ctx context.Context, task Task, version
 		})
 		activityID = agentAct.ID
 	}
-	if s.executor != nil {
+	if s.executor != nil && !ordinaryPermitStart(ctx) {
 		// The HTTP request returns before the run finishes; the turn is detached
 		// from the response writer but still tracked for test/shutdown waits.
 		s.runTurn(ctx, func(ctx context.Context) {

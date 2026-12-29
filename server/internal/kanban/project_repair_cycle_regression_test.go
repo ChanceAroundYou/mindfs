@@ -371,6 +371,52 @@ func TestProjectRepairCompletionBudgetIsAdditionalCap(t *testing.T) {
 	}
 }
 
+func TestProjectRepairDefaultBudgetDoesNotCapNewVerifiedFacts(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "repair-default-budget-task", "repair-default-budget-run", agentGraph("worker"))
+	_, err := store.db.ExecContext(ctx, `INSERT INTO task_completion(task_id,run_id,status,repairs_used,updated_at) VALUES(?,?,?,?,?)`, run.TaskID, run.ID, CompletionStatusBlocked, 99, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < defaultCompletionMaxRepairs+1; i++ {
+		if _, err = store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, NodeID: "worker", RunflowNodeID: fmt.Sprintf("node-%d", i), Type: projectCorrectionFactEvent, Payload: map[string]any{"project_repair_fact": fmt.Sprintf("failure:%d", i), "category": "defect"}, CreatedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err = guardProjectRepairBudgetTx(ctx, tx, run); err != nil {
+		t.Fatalf("default budget must allow a distinct verified fact: %v", err)
+	}
+}
+
+func TestProjectRepairExplicitBudgetStartsFreshOnNewRun(t *testing.T) {
+	ctx := context.Background()
+	graph := agentGraph("worker")
+	graph.Completion = &CompletionContract{MaxRepairs: 1}
+	store, _, run, _ := newWorkflowCommentFixture(t, "repair-new-run-budget-task", "repair-new-run-budget-old", graph)
+	_, err := store.db.ExecContext(ctx, `INSERT INTO task_completion(task_id,run_id,status,repairs_used,updated_at) VALUES(?,?,?,?,?)`, run.TaskID, run.ID, CompletionStatusBlocked, 99, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, NodeID: "worker", RunflowNodeID: "old-node", Type: projectCorrectionFactEvent, Payload: map[string]any{"project_repair_fact": "old-fact", "category": "defect"}, CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	next := *run
+	next.ID = "repair-new-run-budget-new"
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err = guardProjectRepairBudgetTx(ctx, tx, &next); err != nil {
+		t.Fatalf("old run budget must not cap a new run: %v", err)
+	}
+}
+
 func TestProjectRepairDependencyRejectsStaleAndOldRun(t *testing.T) {
 	for _, oldRun := range []bool{false, true} {
 		t.Run(fmt.Sprint("old_run=", oldRun), func(t *testing.T) {

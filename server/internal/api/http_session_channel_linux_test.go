@@ -17,6 +17,7 @@ import (
 	"mindfs/internal/sessionipc"
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
+	"mindfs/server/internal/api/usecase"
 )
 
 func TestManagedSessionPeer(t *testing.T) {
@@ -104,6 +105,7 @@ func TestManagedSessionPeer(t *testing.T) {
 	ch := agentgw.NewSessionChannels(l.Addr().String())
 	f := newGovernanceFixture(t)
 	h := f.handler
+	h.AppContext.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: h.NodeName}, "u")
 	h.LocalAgentAuthority = actionclass.NewAuthorizer(nil, nil)
 	srv := NewSessionChannelServer(ch, h.Routes())
 	go srv.Serve(l)

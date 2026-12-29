@@ -22,6 +22,8 @@ export const enUSTasks = {
   "task.saveFailed": "Failed to save task",
   "task.startHint": "Click the blue dot or send a message to start",
   // The task name already shows in the title slot; don't repeat it.
+  "task.dispatchFailed": "Task #{id} was saved. Check it before retrying. Dispatch is unconfirmed. {reason}",
+  "task.managementPending": "Task #{id} was saved. Project management is pending. Check the task for execution progress.",
   "task.createDialogTitle": "Create task",
   "task.startImmediately": "Run now",
   "task.startImmediatelyHint": "Dispatch the first message as soon as the task is created",

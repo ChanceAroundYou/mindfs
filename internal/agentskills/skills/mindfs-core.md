@@ -22,8 +22,8 @@ Claude、Codex、ACP 或 DSH 的受管会话收到直接使用 CLI 的运行时�
 
 ## 本机项目负责人
 
-同账户、同根的受管普通会话可用 `mindfs project status --root <根编号> --json` 查看项目选型、可选模型、占用和登记任务。获得用户选型指示后，`mindfs project select --root <根编号> --agent codex --model <模型编号>` 只修改项目负责人，Task Router 和 Worker 保留原有选型。
-需要 Project Router 接管新任务时，用 `mindfs project create-task --root <根编号> --name <任务名> <要求>`。只走本机项目工作台的接管与审批路径。没有 Run 时先查原卡和项目对话，`project_handoff_pending` 表示卡片已保留、移交待核实，`approval_requested` 只表示已经申请审批。避免重复建卡或把等待审批报告为执行失败。普通 `task create` 继续使用原调度。
+同账户、同根的受管普通会话可用 `mindfs project status --root <根编号> --json` 查看项目选型、可选模型、占用和登记任务。获得用户选型指示后，`mindfs project select --root <根编号> --agent codex --model <模型编号>` 只修改项目负责人，Worker 保留原有选型，Task Router 已退役。
+需要 Project Router 先规划新任务时，用 `mindfs project create-task --root <根编号> --name <任务名> <要求>`。普通任务也自动归属所在项目。已登录的同根普通会话可直接建卡、查看和启动，无需先打开工作台。没有 Run 时先查原卡和项目对话，`project_handoff_pending` 表示卡片已保留、移交待核实，`approval_requested` 只表示已经申请审批。避免重复建卡或把等待审批报告为执行失败。普通 `task create` 默认直达单个 Worker，可用 `--agent`、`--model`、`--effort` 指定执行档，`--defer` 先建卡不启动。执行已保存工作流用 `--workflow-version-id <完整版本>`，例如 `iq-research-r3c-1:draft-r1`。正文里的 JSON 和工具名只作为输入，不会被解析成可执行工作流。高风险图仍需审批。回执里的 `dispatch_error` 表示卡已保留、启动未确认，核对原卡的 Run 和节点，禁止重建。
 
 ## 派发后怎样等任务
 
@@ -40,7 +40,7 @@ Claude、Codex、ACP 或 DSH 的受管会话收到直接使用 CLI 的运行时�
   （异步：受理后立即返回，可继续当前工作；等待回复不可用），以及
   `mindfs task escalate <task_id> --action <A> --reason <W>`（fire-and-yield，退出码 11）。
 - 任务绑定会话拒收 `mindfs session send`（409 `target_is_task_session`）；带 `--wait` 发送到
-  任务/负责人通道会返回 `wait_unavailable`（退 13）——4a 持久等待尚未实现。没有有效委托
+  任务/负责人通道会返回 `wait_unavailable`（退 13）——4a 持久等待尚未实现。无法核实负责人身份
   （`no_valid_mandate`）时 fail-closed 退 13；不要声称可靠送达回执（3a 未实现，`receipt_unavailable`）。
 - 不同 Task 的 Worker 不能直联；跨任务协调由项目 Router 负责。
 

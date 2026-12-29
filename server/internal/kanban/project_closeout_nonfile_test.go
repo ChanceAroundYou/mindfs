@@ -9,10 +9,14 @@ import (
 )
 
 func nonfileFixture(t *testing.T) (*Service, *TaskStore, Task, *Runflow, RunflowNode) {
+	return nonfileFixtureWithGatePrompt(t, map[string]any{"prompt": projectNonfileGatePrompt})
+}
+
+func nonfileFixtureWithGatePrompt(t *testing.T, params map[string]any) (*Service, *TaskStore, Task, *Runflow, RunflowNode) {
 	t.Helper()
 	ctx := t.Context()
 	gate := wfNode("gate", NodeKindHumanGate)
-	gate.Params = map[string]any{"prompt": projectNonfileGatePrompt}
+	gate.Params = params
 	graph := wfDef(wfNode("build", NodeKindAgent), gate)
 	graph.Completion = nodeDoneContract()
 	graph.Edges = []WorkflowEdge{{From: "build", To: "gate"}}
@@ -22,7 +26,11 @@ func nonfileFixture(t *testing.T) (*Service, *TaskStore, Task, *Runflow, Runflow
 	must(t, store.UpsertRunflowNode(ctx, node), "build")
 	must(t, store.UpsertRunflowNode(ctx, nr), "gate")
 	run.NodeOutputs = map[string]map[string]any{"build": node.Output}
-	must(t, svc.ensureWorkflowGatePendingAsk(ctx, store, run, gate, nr, projectNonfileGatePrompt), "create gate")
+	prompt, ok := projectNonfileGatePromptFor(gate)
+	if !ok {
+		prompt, _ = gate.Params["prompt"].(string)
+	}
+	must(t, svc.ensureWorkflowGatePendingAsk(ctx, store, run, gate, nr, prompt), "create gate")
 	if len(projectNonfileCandidates(ctx, store, run.TaskID, run.ID)) != 0 {
 		t.Fatal("pending gate accepted")
 	}
@@ -55,6 +63,45 @@ func TestProjectCloseoutNonfileGateSource(t *testing.T) {
 	must(t, err, "new generation")
 	if _, err := projectNonfileEvidence(ctx, store, task, run, ref); err == nil {
 		t.Fatal("expired evidence")
+	}
+}
+
+func TestProjectNonfileGatePromptKeepsCustomExplanationAndAddsSafetySuffix(t *testing.T) {
+	legacy, ok := projectNonfileGatePromptFor(WorkflowNode{Params: map[string]any{"prompt": projectNonfileGatePrompt}})
+	if !ok || legacy != projectNonfileGatePrompt {
+		t.Fatalf("legacy prompt changed: %q %t", legacy, ok)
+	}
+	custom := "请确认本任务的口头分析已经交付"
+	got, ok := projectNonfileGatePromptFor(WorkflowNode{Params: map[string]any{"delivery_kind": "nonfile", "prompt": custom}})
+	if !ok || got != custom+projectNonfileGateSuffix || !strings.Contains(got, "不包含代码或文件修改") {
+		t.Fatalf("nonfile prompt=%q accepted=%t", got, ok)
+	}
+	if got, ok = projectNonfileGatePromptFor(WorkflowNode{Params: map[string]any{"delivery_kind": "nonfile"}}); ok || got != "" {
+		t.Fatalf("missing custom explanation accepted: %q %t", got, ok)
+	}
+	wrongKind, ok := projectNonfileGatePromptFor(WorkflowNode{Params: map[string]any{"delivery_kind": "file", "prompt": custom}})
+	if ok || wrongKind != "" {
+		t.Fatalf("other delivery kind accepted: %q %t", wrongKind, ok)
+	}
+}
+
+func TestProjectCloseoutStructuredNonfileGateUsesVisibleConfirmation(t *testing.T) {
+	ctx := t.Context()
+	custom := "请确认本任务的口头分析已经交付"
+	want := custom + projectNonfileGateSuffix
+	svc, store, task, run, _ := nonfileFixtureWithGatePrompt(t, map[string]any{"delivery_kind": "nonfile", "prompt": custom})
+	ask, err := NewPendingAskStore(store.db).GetPendingAsk(ctx, workflowGatePendingAskID(runflowNodeID(run.ID, "gate", "", 0)))
+	must(t, err, "pending ask")
+	if ask.ActionReason != want || ask.ActionSummary != "等待你确认："+want || ask.ActionPayload["prompt"] != want {
+		t.Fatalf("visible confirmation did not preserve the explanation and suffix: %+v", ask)
+	}
+	refs := projectNonfileCandidates(ctx, store, task.ID, run.ID)
+	if len(refs) != 1 {
+		t.Fatalf("confirmed structured nonfile gate was not available: %+v", refs)
+	}
+	args := projectCloseoutArgs{TaskID: task.ID, RunID: run.ID, Items: []AcceptanceItemInput{{NodeID: "build", Text: "analysis", EvidenceClass: AcceptanceIndependentVerification, EvidenceRef: refs[0].Reference}}}
+	if _, _, _, err := checkProjectCloseout(ctx, svc, store, task.RootID, "record_acceptance", args); err == nil {
+		t.Fatal("structured user confirmation replaced independent review")
 	}
 }
 

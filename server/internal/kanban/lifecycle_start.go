@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -12,13 +13,66 @@ var ErrProjectInstructionPending = errors.New("kanban: task instruction is queue
 
 type grantReceiptKey struct{}
 
+type grantDispatch struct {
+	mu         sync.Mutex
+	ctx        context.Context
+	receipt    chan string
+	store      *TaskStore
+	taskID     string
+	expired    bool
+	dispatched bool
+}
+
 func reportGrantDispatch(ctx context.Context, id string) {
-	if ch, ok := ctx.Value(grantReceiptKey{}).(chan string); ok {
-		select {
-		case ch <- id:
-		default:
+	_ = claimGrantDispatch(ctx, id)
+}
+
+// claimGrantDispatch serializes expiration with the final handoff to the runner.
+func claimGrantDispatch(ctx context.Context, id string) error {
+	g, ok := ctx.Value(grantReceiptKey{}).(*grantDispatch)
+	if !ok {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.dispatched {
+		return nil
+	}
+	if g.expired {
+		return context.DeadlineExceeded
+	}
+	if err := g.ctx.Err(); err != nil {
+		return err
+	}
+	if g.store != nil {
+		tx, err := g.store.db.BeginTx(g.ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(g.ctx, `INSERT OR IGNORE INTO ordinary_permit_dispatches(task_id) SELECT task_id FROM ordinary_permit_starts WHERE task_id=?`, g.taskID); err != nil {
+			return err
+		}
+		if err := g.ctx.Err(); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
 		}
 	}
+	g.dispatched = true
+	g.receipt <- id
+	return nil
+}
+
+func (g *grantDispatch) expire(err error) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.dispatched {
+		return <-g.receipt, nil
+	}
+	g.expired = true
+	return "", err
 }
 
 // RunNowWithReceipt 用于一次性跨节点许可。普通 RunNow 保留幂等空操作，
@@ -35,8 +89,37 @@ func (s *Service) RunNowWithReceipt(ctx context.Context, in MoveInput) (string, 
 	if err != nil {
 		return "", err
 	}
-	receipt := make(chan string, 1)
-	ctx = context.WithValue(ctx, grantReceiptKey{}, receipt)
+	if err := ensurePermitSchema(ctx, store); err != nil {
+		return "", err
+	}
+	grantCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	grant := &grantDispatch{ctx: grantCtx, receipt: make(chan string, 1), store: store, taskID: task.ID}
+	ctx = context.WithValue(grantCtx, grantReceiptKey{}, grant)
+	if !wf {
+		ready, err := ordinaryInitialReady(ctx, store, task.ID)
+		if err != nil {
+			return "", err
+		}
+		if ready {
+			if err = checkOrdinaryPermitEntry(ctx, store, task.ID); err != nil {
+				return "", err
+			}
+			if err = store.ensureDispatchSchema(ctx); err != nil {
+				return "", err
+			}
+			if err = ensurePermitSchema(ctx, store); err != nil {
+				return "", err
+			}
+			if ok, err := s.StartOrdinaryTask(ctx, in.RootID, task.ID); err != nil || !ok {
+				if err != nil {
+					return "", err
+				}
+				return "", ErrNoGrantDispatch
+			}
+			wf = true
+		}
+	}
 	if !wf {
 		svc, err := s.ActivityServiceForRoot(task.RootID)
 		if err != nil {
@@ -77,24 +160,20 @@ func (s *Service) RunNowWithReceipt(ctx context.Context, in MoveInput) (string, 
 		if err != nil {
 			return "", err
 		}
-		timer := time.NewTimer(10 * time.Second)
-		defer timer.Stop()
 		select {
-		case id := <-receipt:
+		case id := <-grant.receipt:
 			return id, nil
 		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-timer.C:
-			return "", context.DeadlineExceeded
+			return grant.expire(ctx.Err())
 		case <-done:
 		}
 	}
 	// 快速完成的节点可能在调用方开始等待前就已发出回执并退出。
 	select {
-	case id := <-receipt:
+	case id := <-grant.receipt:
 		return id, nil
 	default:
-		return "", ErrNoGrantDispatch
+		return grant.expire(ErrNoGrantDispatch)
 	}
 }
 

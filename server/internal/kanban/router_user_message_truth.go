@@ -1,7 +1,7 @@
 package kanban
 
 // 新运行时的用户留言真值（G-WTQ runtime5）：用户留言不再落 task_activities，
-// message_queue 行被消费后即删 —— 唯一持久副本是 router_decisions.brief_json
+// message_queue 行被消费后即删 —— 普通执行读 ordinary_launch_receipts，历史决策读 router_decisions.brief_json
 // 里的 trigger.user_message（正文按 routerBriefTriggerBodyLimit 截断）。本文件
 // 提供对该真值的只读查询，供完成复核、回合摘要、事件简报与启动对账使用；
 // 没有任何写路径。旧库的用户留言仍留在 task_activities，读兼容由调用方显式
@@ -35,6 +35,10 @@ type routerBriefWithTrigger struct {
 // user_message 触发的决策（事件回合等）直接跳过；单条 brief 解析失败不拦整表
 // —— 缺的只是那一条留言的背景，不是全部历史。
 func listRouterUserMessages(ctx context.Context, db *sql.DB, taskID string) ([]routerUserMessageRecord, error) {
+	first, found, err := ordinaryUserMessage(ctx, db, taskID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT brief_json, created_at FROM router_decisions
 		WHERE task_id = ? AND trigger_kind = ? ORDER BY created_at ASC, id ASC`,
@@ -44,6 +48,9 @@ func listRouterUserMessages(ctx context.Context, db *sql.DB, taskID string) ([]r
 	}
 	defer rows.Close()
 	var out []routerUserMessageRecord
+	if found {
+		out = append(out, first)
+	}
 	for rows.Next() {
 		var raw, createdRaw string
 		if err := rows.Scan(&raw, &createdRaw); err != nil {

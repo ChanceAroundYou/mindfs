@@ -301,7 +301,7 @@ type CreateTaskInput struct {
 	Name   string // 可选：任务名；缺省时前端用默认名回退
 	// Agent 是首条留言显式选择的 Agent；空值沿用主会话默认。
 	Agent string
-	// Model 是首条留言显式选择的模型；空值沿用 Router / 主会话配置。
+	// Model 是首条留言显式选择的模型；空值沿用执行 Agent 默认配置。
 	Model string
 	// Effort / FastService / Mode 是首条留言显式选择的执行档位；空值沿用默认。
 	Effort             string
@@ -310,12 +310,12 @@ type CreateTaskInput struct {
 	CreateWorktree     bool
 	WorktreeBranchMode string
 	WorktreeBranch     string
-	// StartImmediately 控制首条留言是否立刻交给 Router。nil 视为 true（老调用方
+	// StartImmediately 控制首条留言是否立刻执行。nil 视为 true（老调用方
 	// 的「建完就开跑」行为保持不变）；false 时留言以 queued 状态落库，
 	// 任务停在「待开始」，由 RunNow（立即执行）再派发。
 	StartImmediately *bool
 	// WorkflowChoice / WorkflowVersionID 是首条留言的工作流选择，语义与
-	// POST /api/tasks/{id}/activities 的同名字段一致（空串 = 交给 Router 自动挑）。
+	// POST /api/tasks/{id}/activities 的同名字段一致（普通建卡空串 = 单 Worker）。
 	// 排队时一并落在留言行上，RunNow 派发按原选择执行。
 	WorkflowChoice          string
 	WorkflowVersionID       string

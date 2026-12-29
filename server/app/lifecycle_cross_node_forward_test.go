@@ -5,13 +5,18 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"mindfs/server/internal/actionclass"
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
+	"mindfs/server/internal/fs"
 	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/session"
 )
 
 // 1bc 跨节点生产调用链：请求经源端 NewHTTPHandler 授权后由
@@ -183,6 +188,30 @@ func TestLCCrossNodeForwardRunNowEntry(t *testing.T) {
 // 合法本机操作不携带跨节点许可，必须继续走原目标端入口。
 func TestLCCrossNodeForwardKeepsLocalTaskStartUsable(t *testing.T) {
 	f := newLifecycleCrossNodeFixture(t)
+	// The local gateway checks the real active chat, not just the token's
+	// claimed session key. Attach the fixture's root to the account registry.
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	raw, err := json.Marshal(map[string]any{"dirs": []fs.RootInfo{f.rootA}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(registryPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	registry := fs.NewRegistry(registryPath)
+	if err := registry.Load(); err != nil {
+		t.Fatal(err)
+	}
+	f.handler.AppContext.Dirs = registry
+	manager, err := f.handler.AppContext.GetSessionManager(f.rootA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := manager.Create(f.ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.callerToken = f.handler.CallerRegistry.Issue(agentgw.CallerIdentity{UserID: "acct-1", NodeName: "home", RootID: f.rootA.ID, SessionKey: chat.Key, Role: agentgw.RoleChat})
 	target := "/local/api/agent/tasks/" + f.taskA + "/start?root=" + f.rootA.ID + "&reason=local"
 	req := httptest.NewRequest(http.MethodPost, target,
 		strings.NewReader(`{"root_id":"`+f.rootA.ID+`","reason":"local"}`))

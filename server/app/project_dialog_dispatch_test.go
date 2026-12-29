@@ -139,15 +139,8 @@ func TestProjectDialogDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = v.Access.Initialize(ctx); err != nil {
-		t.Fatal(err)
-	}
-	v, err = workspace(ctx, root.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = v.Access.IssueRead(ctx); err != nil {
-		t.Fatal(err)
+	if !v.Enabled || !v.Active {
+		t.Fatal("project unavailable without an explicit grant")
 	}
 	message, _, err := ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: v.Main.ContextKey, Source: "workspace", Timeline: "project-main", Origin: kanban.ProjectDialogOriginUser, ClientMessageID: "workspace-test", Body: "implement from workspace"})
 	if err != nil {

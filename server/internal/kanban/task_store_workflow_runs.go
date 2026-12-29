@@ -88,6 +88,9 @@ func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow)
 	}
 	var engine, boundRunID string
 	err = tx.QueryRowContext(ctx, `SELECT engine, runflow_id FROM task_execution_engines WHERE task_id=?`, run.TaskID).Scan(&engine, &boundRunID)
+	if ctx.Value(ordinaryLaunchKey{}) != nil && err == nil {
+		return errors.New("ordinary launch cannot replace an existing engine")
+	}
 	if err == nil && engine == EngineWorkflow {
 		// D14：历史 Run 可以并存，但绑定中的 Run 必须已结束（投影终态，或每个
 		// 节点都已终态而任务头仍保持待处理），否则同一任务会同时推进两条活运行。
@@ -116,6 +119,14 @@ func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow)
 	}
 	if err := saveNodeFacts(ctx, tx, run, now); err != nil {
 		return err
+	}
+	if fact, ok := ctx.Value(ordinaryLaunchKey{}).(*ordinaryLaunch); ok {
+		if err := commitOrdinaryLaunch(ctx, tx, run, fact); err != nil {
+			return err
+		}
+		if err := s.reserveOrdinaryPermit(ctx, tx, run.TaskID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

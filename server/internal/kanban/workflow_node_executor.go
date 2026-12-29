@@ -218,6 +218,12 @@ func WorkflowPromptValues(ctx context.Context, store *TaskStore, run *Runflow, t
 	triggerID := strings.TrimSpace(run.ActivityID)
 	triggerBody := ""
 	lastBody := ""
+	if first, found, err := ordinaryUserMessage(ctx, store.db, task.ID); err == nil && found {
+		values["task_initial_input"], lastBody = first.Body, first.Body
+		if triggerID == first.ID {
+			triggerBody = first.Body
+		}
+	}
 	for _, activity := range activities {
 		if activity == nil || !isUserInputActivity(activity) {
 			continue
@@ -309,9 +315,20 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	// 已发布版本的 Run 在创建点已 fail-closed 绑定完全部 {param.*}，执行期不再
 	// 扫描（也不查控制面 store）：残留占位符是内容。ad-hoc Run 没有绑定步骤，
 	// 仍需严格守卫。
-	prompt, err := resolveWorkflowNodePrompt(node, rawPrompt, values, runflowIsAdhoc(run))
-	if err != nil {
-		return WorkflowNodeExecution{}, err
+	var prompt string
+	if run.WorkflowID == WorkflowBuiltInID && run.ID == routeLaunchRunID("ordinary:"+task.ID, 0) {
+		// User text can itself contain placeholders or literal JSON. It must
+		// never be evaluated a second time as workflow template syntax.
+		original, found, readErr := ordinaryUserMessage(ctx, store.db, task.ID)
+		if readErr != nil || !found || original.ID != run.ActivityID {
+			return WorkflowNodeExecution{}, errors.New("ordinary worker input unavailable")
+		}
+		prompt = original.Body
+	} else {
+		prompt, err = resolveWorkflowNodePrompt(node, rawPrompt, values, runflowIsAdhoc(run))
+		if err != nil {
+			return WorkflowNodeExecution{}, err
+		}
 	}
 	prompt = withUserAnswerPrompt(ctx, store, runflowNode, prompt)
 	prompt = withPrevAttemptPrompt(ctx, store, runflowNode, prompt)
@@ -434,7 +451,9 @@ func (s *Service) RunPreparedWorkflowNode(ctx context.Context, exec WorkflowNode
 	if runner == nil {
 		return WorkflowNodeResult{}, errors.New("workflow node runner not configured")
 	}
-	reportGrantDispatch(ctx, exec.RunflowNode.ID)
+	if err := claimGrantDispatch(ctx, exec.RunflowNode.ID); err != nil {
+		return WorkflowNodeResult{}, err
+	}
 	result, err := runner.RunWorkflowNode(ctx, exec)
 	if err != nil {
 		return WorkflowNodeResult{}, err

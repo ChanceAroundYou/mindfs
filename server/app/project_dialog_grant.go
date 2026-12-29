@@ -14,11 +14,8 @@ import (
 	"mindfs/server/internal/nodeinfo"
 )
 
-// G-WTQ P2 项目主对话只读授权来源（服务端装配）。
-//
-// 只有当前项目映射、负责人索引、本地归属、项目决定版本、有效 Router 只读委托
-// 与逐项验证的适配器能力同时成立时才解析出授权。撤销、过期、换绑或任一事实
-// 缺失时返回明确拒绝，绝不自动补授权，也不把启用 Router 当成授权。
+// 本地项目的访问依据是当前账户、目录实例和负责人绑定。历史记录只保留
+// 显式撤销的效力。导入的外部项目仍须单独证明读取范围。
 
 // 默认关闭：未安装经验证的适配器能力来源时，只返回明确的阻塞原因。
 var (
@@ -71,7 +68,7 @@ func (r *projectDialogReadGrantSource) ResolveProjectDialogReadGrant(ctx context
 	if err := r.checkTrustedFacts(ctx, req); err != nil {
 		return nil, err
 	}
-	mandate, ownerID, currentVersion, err := r.resolveMandate(ctx, req)
+	access, err := r.resolveProjectAccess(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -79,14 +76,10 @@ func (r *projectDialogReadGrantSource) ResolveProjectDialogReadGrant(ctx context
 	if err != nil {
 		return nil, err
 	}
-	return &kanban.ProjectDialogReadGrant{
-		WorkspaceOwner: r.workspaceProjectOwner(req),
-		ActorID:        ownerID, ProjectID: req.Ref.ProjectID,
-		RootID: req.Ref.RootID, RootInstance: req.Ref.RootInstance, Revision: req.Ref.Revision,
-		RootPath: strings.TrimSpace(req.RootPath), Capability: capability,
-		ExpiresAt:         mandate.ExpiresAt.UTC(),
-		MandateGeneration: mandate.Generation, DecisionVersion: currentVersion,
-	}, nil
+	access.ProjectID, access.RootID = req.Ref.ProjectID, req.Ref.RootID
+	access.RootInstance, access.Revision = req.Ref.RootInstance, req.Ref.Revision
+	access.RootPath, access.Capability = strings.TrimSpace(req.RootPath), capability
+	return &access, nil
 }
 
 func (r *projectDialogReadGrantSource) checkTrustedFacts(ctx context.Context,
@@ -135,97 +128,98 @@ func (r *projectDialogReadGrantSource) checkTrustedFacts(ctx context.Context,
 	return nil
 }
 
-func (r *projectDialogReadGrantSource) resolveMandate(ctx context.Context,
-	req kanban.ProjectDialogReadGrantRequest) (controlsync.ProjectMandate, string, int64, error) {
+func (r *projectDialogReadGrantSource) resolveProjectAccess(ctx context.Context,
+	req kanban.ProjectDialogReadGrantRequest) (kanban.ProjectDialogReadGrant, error) {
 	binding, ok, err := r.owners.Owner(req.ProjectID)
 	if err != nil {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project owner lookup failed: %v", err)
 	}
 	if !ok || strings.TrimSpace(binding.OwnerID) == "" ||
 		binding.NodeID != req.Ref.NodeID || binding.RootID != req.Ref.RootID ||
 		binding.RootInstance != req.Ref.RootInstance || binding.Revision != req.Ref.Revision {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project owner binding is missing or stale")
 	}
 	ownerID := strings.TrimSpace(binding.OwnerID)
 	if ownerID != strings.TrimSpace(req.OwnerID) {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project context owner %q does not match owner binding %q", req.OwnerID, ownerID)
 	}
 	store, err := r.kanban.TaskStoreForRoot(req.RootID)
 	if err != nil {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("local task store unavailable: %v", err)
 	}
 	local := kanban.NewProjectOwnership(store, req.Ref.NodeID, r.link)
 	if !local.PrimaryAvailable() && !r.nodeWorkspaceRead(req.Ref) {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project primary is unavailable")
 	}
 	owner, found, err := local.ProjectOwner(ctx, req.ProjectID)
 	if err != nil {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("local project owner lookup failed: %v", err)
 	}
 	if !found || owner.OwnerID != ownerID || owner.NodeID != req.Ref.NodeID ||
 		owner.RootID != req.Ref.RootID || owner.RootInstance != req.Ref.RootInstance ||
 		owner.Revision != req.Ref.Revision {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("local project owner is missing or does not match binding")
 	}
 	currentVersion, err := local.ProjectDecisionVersion(ctx, req.ProjectID)
 	if err != nil {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project decision version unavailable: %v", err)
 	}
 	if owner.DecisionVersion != currentVersion {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("local project owner decision version is stale")
 	}
 	role := string(actionclass.RoleRouter)
 	mandate, ok, err := r.owners.WorkMandate(req.ProjectID, ownerID, role, "", "")
 	if err != nil {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project read mandate lookup failed: %v", err)
 	}
-	if !ok {
-		if r.workspaceProjectOwner(req) {
-			// Owner authority derives from the verified binding, not a stored lease.
-			return controlsync.ProjectMandate{}, ownerID, currentVersion, nil
+	// Permanent owners use the verified project instance. A historical
+	// explicit revocation still prevents access, without reviving ticket expiry,
+	// generation, or role/scope requirements.
+	if r.workspaceProjectOwner(req) {
+		if ok && mandate.Revoked {
+			return kanban.ProjectDialogReadGrant{}, projectDialogGrantDenied("project owner access revoked")
 		}
-		return controlsync.ProjectMandate{}, "", 0,
-			projectDialogGrantDenied("project read mandate missing for actor %q role %q", ownerID, role)
+		return kanban.ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: ownerID, DecisionVersion: currentVersion}, nil
+	}
+	// A local registration can never fall back to an imported-project record.
+	if strings.HasPrefix(req.Ref.RootInstance, pilotRootPrefix) || !ok {
+		return kanban.ProjectDialogReadGrant{}, projectDialogGrantDenied("project owner unavailable")
 	}
 	if mandate.ProjectID != req.ProjectID || mandate.ActorID != ownerID ||
 		mandate.Role != role || mandate.TaskID != "" || mandate.SessionKey != "" ||
 		mandate.Generation <= 0 {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project read mandate is malformed")
 	}
 	if mandate.Revoked {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project read mandate revoked")
 	}
-	ownerAccess := r.workspaceProjectOwner(req)
 	now := r.clockNow()
-	if !ownerAccess && !mandate.ExpiresAt.IsZero() && !now.Before(mandate.ExpiresAt.UTC()) {
-		return controlsync.ProjectMandate{}, "", 0,
+	if !mandate.ExpiresAt.IsZero() && !now.Before(mandate.ExpiresAt.UTC()) {
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project read mandate expired")
 	}
-	if !ownerAccess && mandate.DecisionVersion != currentVersion && !local.OnlyApprovedTaskActions(ctx, req.Ref, ownerID, "", mandate.DecisionVersion, currentVersion) {
-		return controlsync.ProjectMandate{}, "", 0,
+	if mandate.DecisionVersion != currentVersion && !local.OnlyApprovedTaskActions(ctx, req.Ref, ownerID, "", mandate.DecisionVersion, currentVersion) {
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project read mandate decision version %d is stale (current %d)",
 				mandate.DecisionVersion, currentVersion)
 	}
 	if !mandateHasScope(mandate.Scopes, actionclass.ScopeRead) {
-		return controlsync.ProjectMandate{}, "", 0,
+		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("project read mandate lacks %q scope", actionclass.ScopeRead)
 	}
-	if ownerAccess {
-		mandate.ExpiresAt = time.Time{}
-	}
-	return mandate, ownerID, currentVersion, nil
+	return kanban.ProjectDialogReadGrant{ActorID: ownerID, DecisionVersion: currentVersion, ExpiresAt: mandate.ExpiresAt.UTC(), MandateGeneration: mandate.Generation}, nil
 }
 
 func (r *projectDialogReadGrantSource) resolveCapability(ctx context.Context,
@@ -311,6 +305,6 @@ func (r *projectDialogReadGrantSource) ProjectOwnerAccess(ctx context.Context, m
 	if !r.workspaceProjectOwner(req) || r.checkTrustedFacts(ctx, req) != nil {
 		return false
 	}
-	_, _, _, err = r.resolveMandate(ctx, req)
+	_, err = r.resolveProjectAccess(ctx, req)
 	return err == nil
 }

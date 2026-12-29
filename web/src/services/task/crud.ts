@@ -3,6 +3,8 @@ import type { WorkflowChoice } from "../../shared/taskComments";
 import { appURL } from "../net/base";
 import { requireProjectNode } from "./projectWorkspace";
 import { getRootNodeId } from "../net/rootNode";
+import { translateNow } from "../../i18n";
+import { reportError } from "../net/error";
 import { protectedJSON } from "../net/api";
 
 /** Older servers ignore projection and return complete details instead. */
@@ -39,11 +41,10 @@ export async function fetchTaskDetails(rootId: string, filters?: {
 /**
  * 建任务 = 一条用户留言 + 可选的 worktree 配置。
  *
- * 不再随包带流水/阶段：后端把这条留言交给 router，由它决定这一轮是直接回话、
- * 还是挑一个已发布的 workflow 来跑（AGENTS.md 事实 13）。
+ * 普通建卡默认直达 Worker。已指定的工作流由服务端固定版本。
  *
  * startImmediately=false 时首条留言以 queued 状态落库、不派发，任务停在
- * 「待开始」，之后由 {@link runTaskNow} 再交给 router。
+ * 「待开始」，之后由 {@link runTaskNow} 按原选择启动。
  */
 export async function createTask(
   rootId: string,
@@ -55,22 +56,22 @@ export async function createTask(
   options?: {
     name?: string;
     startImmediately?: boolean;
-    /** 首条留言的工作流选择；缺省交给 Router 自动挑。 */
+    /** 首条留言的工作流选择；缺省由单个 Worker 执行。 */
     workflowChoice?: WorkflowChoice;
     workflowVersionId?: string;
     /** 首条留言显式选择的 agent；缺省交给主会话默认。 */
     agent?: string;
-    /** 首条留言显式选择的模型；缺省沿用 agent / Router 默认。 */
+    /** 首条留言显式选择的模型；缺省沿用执行 Agent 默认。 */
     model?: string;
     /** 首条留言显式选择的执行档位；缺省沿用默认。 */
     effort?: string;
     fastService?: "" | "on" | "off";
     mode?: string;
   },
-): Promise<TaskDetail & { project_handoff_pending?: boolean }> {
+): Promise<TaskCreationResult> {
   nodeId = nodeId || getRootNodeId(rootId);
   if (nodeId) requireProjectNode(nodeId);
-  return protectedJSON<TaskDetail>(appURL("/api/tasks", undefined, nodeId), {
+  const detail = await protectedJSON<TaskCreationResult>(appURL("/api/tasks", undefined, nodeId), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -90,10 +91,25 @@ export async function createTask(
       ...(options?.mode ? { agent_mode: options.mode } : {}),
     }),
   });
+  if (detail.dispatch_error) {
+    reportError("task.action_failed", translateNow("task.dispatchFailed", {
+      id: detail.task.task_number || detail.task.id, reason: detail.dispatch_error,
+    }));
+  } else if (detail.project_handoff_pending) {
+    reportError("task.action_failed", translateNow("task.managementPending", {
+      id: detail.task.task_number || detail.task.id,
+    }), { severity: "warning" });
+  }
+  return detail;
 }
 
+type TaskCreationResult = TaskDetail & {
+  dispatch_error?: string;
+  project_handoff_pending?: boolean;
+};
+
 /**
- * 立即执行：把排队中的首条留言交给 router。
+ * 立即执行：启动排队中的首条留言或唤醒原 Run。
  * 没有排队留言时服务端是幂等空操作（纯对话任务的回合仍由发留言驱动）。
  */
 export async function runTaskNow(rootId: string, taskId: string, nodeId?: string): Promise<TaskDetail> {
