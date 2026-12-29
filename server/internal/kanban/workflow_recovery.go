@@ -180,6 +180,13 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 	return true, err
 }
 
+// Explicit continuation clears the previous result and timestamps, but may
+// keep the worker session. Older blocked/silent rows have no pending reason.
+func workflowNodeUnsent(n RunflowNode) bool {
+	return n.Status == RunflowNodePending && n.PendingReason == "" && n.StartedAt.IsZero() &&
+		n.FinishedAt.IsZero() && !workflowNodeParked(n.Output)
+}
+
 // recoverRunflowsOnStartup applies D8/D9 to persisted RunflowNodes:
 //   - pending-not-sent is safe to resume;
 //   - running without a bound session cannot have sent a turn yet → safe;
@@ -249,7 +256,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			for _, nr := range open {
 				// 等用户答复/审批的行保留诊断原因：终态任务上它没有收口方，
 				// 但事实是已知的，不改成 recovery-pending。
-				if nr.Status == RunflowNodePending && workflowNodeAwaitingUser(nr.PendingReason) {
+				if nr.Status == RunflowNodePending && (workflowNodeAwaitingUser(nr.PendingReason) || workflowNodeParked(nr.Output)) {
 					continue
 				}
 				// 已经停成 recovery-pending 的行：目标状态已达成。旧的 unknown
@@ -298,11 +305,22 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			}
 			reason := ""
 			switch {
-			case nr.Status == RunflowNodePending && nr.PendingReason == "":
+			case workflowNodeUnsent(nr):
 				reason = "startup_pending_not_sent"
 			case nr.Status == RunflowNodePending:
-				// 等用户答复/审批或 recovery-pending 的 parked 行：启动对账
-				// 不动它们——前者留给用户，后者由复核按会话证据裁决。
+				// The process can exit after committing the worker result but before
+				// projecting it. A sibling wake must still see the parked node.
+				if nr.LoopPath == "" && nr.PendingReason == "" && workflowNodeParked(nr.Output) {
+					run, err := store.RunflowByID(ctx, b.runID)
+					if err != nil {
+						return plan, err
+					}
+					if !workflowNodeParked(run.NodeOutputs[nr.NodeID]) {
+						if _, err := s.saveWorkflowNodeProjection(ctx, store, run, nr, nr.Status, nr.Output); err != nil {
+							return plan, err
+						}
+					}
+				}
 				continue
 			case nr.Status == RunflowNodeRunning && strings.TrimSpace(nr.SessionKey) == "":
 				reason = "startup_started_without_session"

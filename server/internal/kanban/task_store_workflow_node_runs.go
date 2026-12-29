@@ -178,6 +178,10 @@ func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (Runflo
 	return existing, false, nil
 }
 
+// A worker can finish blocked and return to pending in the same generation.
+// Both dispatch and startup requeue must reject that intervening result.
+const unsentNodeGuard = " AND started_at='' AND finished_at='' AND pending_reason=''"
+
 // BeginRunflowNode moves a claimed row pending→running and records the
 // started event in the same transaction. A rejected transition returns an
 // error so the caller never starts an external turn on a row it does not own.
@@ -194,7 +198,7 @@ func (s *TaskStore) BeginRunflowNode(ctx context.Context, runflowNode RunflowNod
 	// 行只是历史，不会被重新派发。parked 行（pending_reason 非空、等待核实或
 	// 等待用户）由调用方先经事实判定，不会走到这里。
 	res, err := tx.ExecContext(ctx,
-		`UPDATE runflow_nodes SET status=?, started_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND EXISTS (
+		`UPDATE runflow_nodes SET status=?, started_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`+unsentNodeGuard+` AND EXISTS (
 			SELECT 1 FROM runflows wr JOIN tasks t ON t.id = wr.task_id
 			WHERE wr.id = runflow_nodes.run_id AND t.status NOT IN (?,?)
 		)`,

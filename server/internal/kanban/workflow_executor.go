@@ -68,7 +68,7 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 		// A persisted queued row is not "already executed": it is the restart or
 		// retry path. Only queued rows may be begun; running/terminal rows are
 		// somebody else's living attempt (or history) and are never re-dispatched.
-		if claimed.Status != RunflowNodePending || !claimed.StartedAt.IsZero() {
+		if !workflowNodeUnsent(claimed) {
 			return claimed, nil
 		}
 	}

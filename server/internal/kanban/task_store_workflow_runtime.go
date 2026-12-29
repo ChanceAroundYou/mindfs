@@ -107,8 +107,12 @@ func (s *TaskStore) transitionRunflowNode(ctx context.Context, n RunflowNode, fr
 	// trace of an in-flight turn disappear exactly when an operator cancelled.
 	var res sql.Result
 	if resetStart {
+		guard := ""
+		if eventType == WorkflowEventNodeRequeued && n.Status == RunflowNodePending {
+			guard = unsentNodeGuard
+		}
 		res, err = tx.ExecContext(ctx,
-			`UPDATE runflow_nodes SET status=?, pending_reason=?, execution_gen=execution_gen+1, started_at='', finished_at='', output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
+			`UPDATE runflow_nodes SET status=?, pending_reason=?, execution_gen=execution_gen+1, started_at='', finished_at='', output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`+guard,
 			append([]any{to, pendingReason, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)...)
 	} else {
 		res, err = tx.ExecContext(ctx,
@@ -161,7 +165,10 @@ func statusArgs(statuses []string) []any {
 // ledger, so the retry is auditable. 重新排队清空诊断原因：这一行重新变成
 // 「可执行」，等待解释不再成立。
 func (s *TaskStore) RequeueRunflowNode(ctx context.Context, n RunflowNode, reason string) (bool, error) {
-	return s.transitionRunflowNode(ctx, n, activeRunflowNodeStatuses, RunflowNodePending, "", WorkflowEventNodeRequeued,
+	if n.Status != RunflowNodeRunning && !workflowNodeUnsent(n) {
+		return false, nil
+	}
+	return s.transitionRunflowNode(ctx, n, []string{n.Status}, RunflowNodePending, "", WorkflowEventNodeRequeued,
 		map[string]any{"reason": reason}, true)
 }
 

@@ -29206,6 +29206,10 @@ groups:
     symptom: 第一次建卡后再次派发被拒，普通指令等待负责人模型，重启可能丢失指令或重复启动。
     why: 同根会话和项目负责人按实际身份管理任务。保留用户执行选择、拒绝越界的检查、独立回执与新事实返修，避免把建卡或排队当成执行。
     files:
+      - server/internal/kanban/task_store_workflow_node_runs.go
+      - server/internal/kanban/task_store_workflow_runtime.go
+      - server/internal/kanban/workflow_executor.go
+      - server/internal/kanban/workflow_recovery_parked_test.go
       - AGENTS.md
       - cli/cmd/agent_cli_task.go
       - docs/plans/2026-12-29-ordinary-task-execution.md
@@ -29263,6 +29267,7 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/services/task/crud.ts
     tests:
+      - server/internal/kanban/workflow_recovery_parked_test.go
       - cli/cmd/agent_cli_task_workflow_ref_test.go
       - server/app/lifecycle_cross_node_forward_test.go
       - server/app/ordinary_local_test.go
@@ -29287,6 +29292,9 @@ groups:
       - server/internal/kanban/project_repair_source_test.go
       - web/tests/task-ordinary-dispatch.test.ts
     anchors:
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:const unsentNodeGuard'
+      - 'server/internal/kanban/workflow_recovery.go:func workflowNodeUnsent('
+      - 'server/internal/kanban/workflow_recovery_parked_test.go:func TestStartupRecoveryPreservesWorkerWait('
       - 'server/app/ordinary_local_test.go:func TestOrdinaryLocalNodeTasks('
       - 'server/app/lifecycle_authority.go:func localTaskCommand('
       - 'server/internal/api/http_ordinary_task_test.go:func TestOrdinaryGatewayWithoutRouter('
