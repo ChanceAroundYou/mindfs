@@ -1021,8 +1021,8 @@ groups:
   - id: G-AH
     title: 文件树 / Git 视图 / 文档预览
     kind: feature
-    symptom: "切项目后文件树不刷新；Git 面板拉的是别的节点的仓库；word/pdf/图片预览打不开或整页崩；会话与看板里的 +N −M 徽标全空；界面对后台的请求风暴（实测 80 个关联文件时 3706 次请求/小时、约 24 MB/小时，标签页卡死甚至崩溃）；长期开着标签页翻 git 历史时内存一路涨，或 localStorage 写满配额后静默丢失。"
-    why: "文件与 Git 请求必须带 nodeId；文档预览把 docx/pptx 转成可渲染结构；根视图拆成 Root{Git,Related,Worktree}ContentView 三个页签。关联文件统计必须走批量端点 POST /api/git/related-files/stats（上游逐文件取完整 diff，80 文件实测 480 次子进程）。客户端 git 缓存必须有上限：三个 Map 走 setBounded、localStorage 走 capStorageByPrefix；in-flight map 刻意不设上限（它们在 .finally 里就删了）。"
+    symptom: "切项目后文件树不刷新；Git 面板拉的是别的节点的仓库；word/pdf/图片预览打不开或整页崩；会话与看板里的 +N −M 徽标全空；界面对后台的请求风暴（实测 80 个关联文件时 3706 次请求/小时、约 24 MB/小时，标签页卡死甚至崩溃）；长期开着标签页翻 git 历史时内存一路涨，或 localStorage 写满配额后静默丢失。只查看会话也会触发机械盘上的 Git 全仓扫描。"
+    why: "文件与 Git 请求必须带 nodeId；文档预览把 docx/pptx 转成可渲染结构；根视图拆成 Root{Git,Related,Worktree}ContentView 三个页签。关联文件统计必须走批量端点 POST /api/git/related-files/stats（上游逐文件取完整 diff，80 文件实测 480 次子进程）。客户端 git 缓存必须有上限：三个 Map 走 setBounded、localStorage 走 capStorageByPrefix；in-flight map 刻意不设上限（它们在 .finally 里就删了）。聊天页或文件面板收起时，普通切换和文件变更不应扫描 Git。展开 Git 才取状态和历史，关联面板只拉状态与统计，结果绑定发起时的节点和根目录。"
     anchors:
       - 'web/src/components/file/CodeViewer.tsx:CUSTOM(G-AH)'
       - 'web/src/components/git/useGitStatusPanel.ts:confirmDialog'
@@ -1031,6 +1031,9 @@ groups:
       - 'web/src/services/upload.ts:getRootNodeId'
       - 'server/internal/gitview/gitview_history_stats.go:func ReadRelatedFileStats'
       - 'server/internal/api/http_routes.go:/api/git/related-files/stats'
+      - 'web/src/app/useAppBootstrapEffects.ts:const needsHistory = currentRootIsGitRepo && visibleGitTab'
+      - 'web/src/app/useGitData.ts:scopedRootKey(rootID) === cacheKey'
+      - 'web/tests/git-demand.test.ts:keeps a delayed status'
     files:
       - web/src/components/file/CodeViewer.tsx
       - web/src/components/DocumentViewer.tsx
@@ -1056,6 +1059,18 @@ groups:
       - server/internal/api/http_git_related_files_stats_test.go
       - web/tests/related-file-stats-batch.test.mjs
       - web/tests/git-cache-bounds.test.mjs
+      - 'web/src/app/useAppBootstrapEffects.ts'
+      - 'web/src/app/useAppDomainLayer.ts'
+      - 'web/src/app/useAppDomainLayerTypes.ts'
+      - 'web/src/app/useAppViewComposition.ts'
+      - 'web/src/app/useAppViewCompositionTypes.ts'
+      - 'web/src/app/useRootContentView.ts'
+      - 'web/src/app/useRealtimeEvents.ts'
+      - 'web/src/app/useRealtimeEventsContext.ts'
+      - 'web/src/app/realtimeWsFileChangedHandlers.ts'
+      - 'web/src/components/file/fileTreeEntries.tsx'
+      - 'web/tests/git-demand.test.ts'
+      - 'web/tests/node-url-normalize.test.mjs'
     tests:
       - web/tests/document-preview.test.mjs
       - web/tests/project-add-path-browse.test.mjs
@@ -1065,6 +1080,7 @@ groups:
       - web/tests/node-url-normalize.test.mjs
       - server/internal/gitview/gitview_history_test.go
       - server/internal/api/http_git_related_files_stats_test.go
+      - 'web/tests/git-demand.test.ts'
 
   - id: G-AI
     title: PWA / 陈旧资源自愈 / 子路径 ServiceWorker

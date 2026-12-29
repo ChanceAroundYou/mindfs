@@ -26,8 +26,8 @@ export function relatedFileStatKey(file: RelatedFileStatTarget): string {
 /**
  * refreshKey 变化后的合并窗口。
  *
- * refreshKey 由 git status 派生，而 git status 是**每次文件变更**都要重拉的，于是
- * agent 干活时它会连着变。窗口取 300ms，与 scheduleMultiProjectSessionReload 同档：
+ * 关联文件面板可见时，refreshKey 随 git status 变化，agent 干活时可能连着变。
+ * 窗口取 300ms，与 scheduleMultiProjectSessionReload 同档：
  * 足够把一串变更合并成一次请求，又短到用户感知不到徽标延迟。
  */
 const RELATED_FILE_STATS_DEBOUNCE_MS = 300;
@@ -52,6 +52,8 @@ export function useRelatedFileStats(
   // 上一轮的请求参数：只有「这批文件真的换了」才清空已显示的徽标。
   // 单纯 refreshKey 变化（git status 变了）不该让徽标闪一下再回来。
   const activeSignatureRef = useRef("");
+  const signature = JSON.stringify([nodeId, rootId, filesSignature]);
+  const matchesSelection = activeSignatureRef.current === signature;
 
   useEffect(() => {
     const targets = Array.from(
@@ -81,7 +83,6 @@ export function useRelatedFileStats(
       return;
     }
 
-    const signature = targets.map((target) => target.id).join("\u0001");
     if (activeSignatureRef.current !== signature) {
       // 换了一批文件：旧徽标对新列表没有意义，先清掉再拉。
       activeSignatureRef.current = signature;
@@ -106,7 +107,7 @@ export function useRelatedFileStats(
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [filesSignature, refreshKey, rootId, nodeId]);
+  }, [signature, refreshKey, rootId, nodeId]);
 
-  return statsByKey;
+  return matchesSelection ? statsByKey : {};
 }

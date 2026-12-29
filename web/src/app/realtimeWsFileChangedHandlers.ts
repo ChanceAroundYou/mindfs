@@ -7,8 +7,8 @@ export function createRealtimeWsFileChangedHandlers(ctx: RealtimeEventsContext) 
   const {
     refs: { currentRootIdRef, fileRef, invalidTreeCacheKeysRef, selectedDirRef },
     setters: { setGitDiff },
-    actions: { invalidatePluginsForRoot, refreshCurrentFileContent, refreshGitStatus, refreshTreeDir },
-    values: { gitDiff, treeCacheKey },
+    actions: { getNodeIdForRoot, invalidatePluginsForRoot, refreshCurrentFileContent, refreshGitStatus, refreshTreeDir },
+    values: { gitDiff, gitPanelVisible, treeCacheKey },
   } = ctx;
   const dirname = (path: string): string => {
     const clean = (path || "").replace(/^\/+|\/+$/g, "");
@@ -78,39 +78,28 @@ export function createRealtimeWsFileChangedHandlers(ctx: RealtimeEventsContext) 
       void refreshCurrentFileContent(rootID, currentFile.path);
     }
 
-    void refreshGitStatus(rootID).then((next) => {
-      if (!next?.available) {
-        if (rootID === currentRootIdRef.current) {
-          setGitDiff(null);
-        }
-        return;
-      }
-      const changedDiffPath = gitDiff?.path || "";
-      if (
-        rootID === currentRootIdRef.current &&
-        changedDiffPath &&
-        paths.includes(changedDiffPath)
-      ) {
-        const target = next.items.find(
-          (item) => item.path === changedDiffPath,
-        );
+    const changedDiffPath = gitDiff?.path && paths.includes(gitDiff.path) ? gitDiff.path : "";
+    if (rootID === currentRootIdRef.current && (gitPanelVisible || changedDiffPath)) {
+      const nodeId = getNodeIdForRoot(rootID);
+      const stillCurrent = () => rootID === currentRootIdRef.current && getNodeIdForRoot(rootID) === nodeId;
+      void refreshGitStatus(rootID).then(async (next) => {
+        if (!changedDiffPath || !stillCurrent()) return;
+        const target = next?.available && next.items.find((item) => item.path === changedDiffPath);
         if (!target) {
-          setGitDiff(null);
+          setGitDiff((prev) => prev === gitDiff ? null : prev);
           return;
         }
-        void fetchGitDiff(rootID, changedDiffPath, {
-          cacheSignature: buildGitDiffCacheSignature(target),
-        })
-          .then(setGitDiff)
-          .catch((err) => {
-            console.error("[git.diff.refresh] failed", {
-              rootID,
-              changedPath: changedDiffPath,
-              err,
-            });
+        try {
+          const diff = await fetchGitDiff(rootID, changedDiffPath, {
+            cacheSignature: buildGitDiffCacheSignature(target),
+            nodeId,
           });
-      }
-    });
+          if (stillCurrent()) setGitDiff((prev) => prev === gitDiff ? diff : prev);
+        } catch (err) {
+          console.error("[git.diff.refresh] failed", { rootID, changedPath: changedDiffPath, err });
+        }
+      });
+    }
 
     const currentDir = currentDirAPI(rootID);
     for (const dir of dirs) {

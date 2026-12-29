@@ -24,6 +24,7 @@ type RelatedSessionSnapshot =
   | undefined;
 
 type RootContentViewProps = {
+  relatedPanelVisible: boolean;
   selectedKanbanTask: KanbanTask | null | undefined;
   taskRelatedFilesById: Record<string, RelatedFile[]>;
   relatedSessionSnapshot: RelatedSessionSnapshot;
@@ -43,6 +44,7 @@ type RootContentViewProps = {
  * （那些有 abort、force 语义，留在 App 里）。
  */
 export function useRootContentView({
+  relatedPanelVisible,
   selectedKanbanTask,
   taskRelatedFilesById,
   relatedSessionSnapshot,
@@ -176,7 +178,7 @@ export function useRootContentView({
   );
 
   const selectedRelatedFileStatsByKey = useRelatedFileStats(
-    relatedSessionRootId || currentRootId,
+    relatedPanelVisible ? relatedSessionRootId || currentRootId : null,
     selectedSessionRelatedFiles,
     gitStatsRefreshKey,
     relatedSessionNodeId,

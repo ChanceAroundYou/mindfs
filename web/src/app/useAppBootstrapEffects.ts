@@ -5,13 +5,18 @@ import { APP_DOCUMENT_TITLE } from "./appMisc";
 import type { SessionItem } from "./appSession";
 import type { BootstrapState } from "../services/net/bootstrap";
 import type { GitDiffPayload, GitHistoryPayload, GitStatusPayload } from "../services/git";
+import type { ProjectTreeTab } from "../components/file/fileTreeTypes";
 
 /**
- * 启动期的 5 条 effect：切 root 后的 git/插件加载、bootstrap 订阅、文档标题。
+ * 项目切换、可见的 Git 面板、插件加载、bootstrap 订阅与文档标题。
  */
 export type UseAppBootstrapEffectsParams = {
   currentRootId: string | null;
   currentRootNodeId: string | null;
+  isLeftOpen: boolean;
+  expanded: string[];
+  projectTreeTab: ProjectTreeTab;
+  currentRootIsGitRepo: boolean;
   refreshGitStatus: (rootID: string) => Promise<GitStatusPayload | null>;
   refreshGitHistory: (rootID: string, options?: { force?: boolean; waitForIncremental?: boolean; }) => Promise<GitHistoryPayload | null>;
   setGitStatus: React.Dispatch<React.SetStateAction<GitStatusPayload | null>>;
@@ -46,19 +51,30 @@ export function useAppBootstrapEffects(params: UseAppBootstrapEffectsParams) {
   }, [currentRootId, currentRootNodeId]);
 
   useEffect(() => {
+    setGitStatus(null);
+    setGitHistory(null);
+    setGitDiff(null);
     if (!currentRootId) {
-      setGitStatus(null);
-      setGitHistory(null);
-      setGitDiff(null);
       setSessionListMode("local");
       setExternalSessions([]);
       setExternalSelectedKey("");
-      return;
     }
-    void refreshGitStatus(currentRootId);
-    void refreshGitHistory(currentRootId);
-    setGitDiff(null);
-  }, [currentRootId, currentRootNodeId, refreshGitHistory, refreshGitStatus]);
+  }, [currentRootId, currentRootNodeId]);
+
+  // 桌面端侧栏收起时仍挂载；交换左右栏后 isLeftOpen 仍对应文件树。
+  const { isLeftOpen, expanded, projectTreeTab, currentRootIsGitRepo } = params;
+  const visibleGitTab = currentRootId && isLeftOpen &&
+    (projectTreeTab === "git" || projectTreeTab === "related") &&
+    expanded.includes(scopedRootKey(currentRootId)) ? projectTreeTab : null;
+  const needsStatus = currentRootIsGitRepo && !!visibleGitTab;
+  const needsHistory = currentRootIsGitRepo && visibleGitTab === "git";
+  useEffect(() => {
+    if (currentRootId && needsStatus) void refreshGitStatus(currentRootId);
+  }, [currentRootId, currentRootNodeId, needsStatus, refreshGitStatus]);
+
+  useEffect(() => {
+    if (currentRootId && needsHistory) void refreshGitHistory(currentRootId);
+  }, [currentRootId, currentRootNodeId, needsHistory, refreshGitHistory]);
 
   useEffect(() => {
     if (!currentRootId) return;
@@ -76,4 +92,5 @@ export function useAppBootstrapEffects(params: UseAppBootstrapEffectsParams) {
     document.title = APP_DOCUMENT_TITLE;
   }, []);
 
+  return { gitPanelVisible: needsStatus, relatedPanelVisible: visibleGitTab === "related" };
 }

@@ -193,21 +193,15 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
 
 
   let workspaceView: React.ReactNode;
-  const gitStatusAvailable = gitStatus?.available === true;
-  const gitHistoryAvailable = gitHistory?.available === true;
-  const gitStatusExpanded = currentRootId ? gitStatusExpandedByRoot[scopedRootKey(currentRootId)] !== false : true;
-  const gitHistoryExpandedCommits = currentRootId ? gitHistoryExpandedByRoot[scopedRootKey(currentRootId)] || {} : {};
-  const shouldRenderGitPanel =
-    gitStatusLoading || gitStatusAvailable;
-  const shouldRenderGitHistoryPanel =
-    gitHistoryLoading || (gitHistoryAvailable && (gitHistory?.items.length || 0) > 0);
   const activePendingPluginTrust =
     pendingPluginTrust && pendingPluginTrust.rootId === currentRootId ? pendingPluginTrust : null;
-  const relatedSessionSnapshot =
+  const relatedCandidate =
     selectedKanbanTaskSessionSnapshot ||
     selectedSessionSnapshot ||
     drawerSessionSnapshot ||
     lastMainSessionSnapshotRef.current;
+  const relatedSessionSnapshot = currentRootNodeId && relatedCandidate?._nodeId &&
+    currentRootNodeId !== relatedCandidate._nodeId ? null : relatedCandidate;
   const relatedSessionRootId =
     (relatedSessionSnapshot?.root_id as string | undefined) ||
     selectedKanbanTask?.root_id ||
@@ -215,7 +209,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     currentRootId;
   const relatedSessionKey = relatedSessionSnapshot?.key || relatedSessionSnapshot?.session_key;
   const relatedSessionNodeId =
-    String((relatedSessionSnapshot as any)?._nodeId || "").trim() || undefined;
+    String((relatedSessionSnapshot as any)?._nodeId || "").trim() || currentRootNodeId || undefined;
   const relatedSelectedPath = gitDiff?.path || file?.path || "";
   // 任务侧优先，但不是无条件优先：任务记录的 worktree 目录已经被删时（worktree_missing，
   // 服务端派生），拿它去展开 git 面板只会打开一个不存在的目录 —— 而会话侧可能已经
@@ -233,6 +227,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     gitStatsRefreshKey,
     selectedRelatedFileStatsByKey,
   } = useRootContentView({
+    relatedPanelVisible: params.relatedPanelVisible && relatedSessionRootId === currentRootId,
     selectedKanbanTask,
     taskRelatedFilesById,
     relatedSessionSnapshot,

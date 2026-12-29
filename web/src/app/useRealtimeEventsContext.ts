@@ -118,6 +118,7 @@ export type RealtimeEventsContext = {
   values: {
     currentRootId: string | null;
     gitDiff: GitDiffPayload | null;
+    gitPanelVisible: boolean;
     handleImportedSessionConfirmed: (agentSessionID: string, agentName: string) => void;
     multiProjectSessionsEnabled: boolean;
     rootSessionKey: (rootId: string, sessionKey: string) => string;

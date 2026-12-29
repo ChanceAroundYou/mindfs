@@ -263,8 +263,10 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
   );
 
 
-  useAppBootstrapEffects({
+  const { gitPanelVisible, relatedPanelVisible } = useAppBootstrapEffects({
     currentRootId, currentRootNodeId, refreshGitStatus, refreshGitHistory,
+    isLeftOpen: params.isLeftOpen, expanded: params.expanded, projectTreeTab: params.projectTreeTab,
+    currentRootIsGitRepo: !!currentRootId && managedRootByIdRef.current[currentRootId]?.is_git_repo === true,
     setGitStatus, setGitHistory, setGitDiff, scopedRootKey,
     ensurePluginsLoaded, pluginsLoadedByRootRef, setBootstrapState, setSessionListMode,
     setExternalSessions, setExternalSelectedKey, getNodeIdForRoot,
@@ -372,6 +374,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
     values: { // 稳定值
       currentRootId,
       gitDiff,
+      gitPanelVisible,
       handleImportedSessionConfirmed,
       multiProjectSessionsEnabled,
       rootSessionKey,
@@ -419,6 +422,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
   return {
     ...derived,
     ...steer,
+    relatedPanelVisible,
     actionHandlers, actionHandlersRef,
     creatingRootBusy, creatingRootKind, creatingRootName, findManagedRootByPath,
     gitFileStatsByPath, handleClearFileContext, handleCreateRootCancel, handleCreateRootStart,

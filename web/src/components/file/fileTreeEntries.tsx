@@ -174,13 +174,15 @@ const renderEntries = (items: FileEntry[], depth: number, branchRoot: string, gr
         onToggleDir?.(entry, entryRoot);
       };
 
-      const rootExtraContent = isManagedRootNode
+      // Git 与关联文件都按当前项目取镜像，另一台机器的同名行不能复用它。
+      const otherNodeAlias = entry.path === rootId && !!rootNodeId && entryNodeId !== rootNodeId;
+      const rootExtraContent = isManagedRootNode && isOpen
         ? projectTreeTab === "git"
-          ? renderRootExtraContent?.(entry.path)
+          ? !otherNodeAlias && renderRootExtraContent?.(entry.path)
           : projectTreeTab === "worktrees"
             ? renderRootWorktreeContent?.(entry.path)
           : projectTreeTab === "related"
-            ? renderRootRelatedContent?.(entry.path)
+            ? !otherNodeAlias && renderRootRelatedContent?.(entry.path)
             : null
         : null;
       const shouldRenderChildren = projectTreeTab === "files" || !isManagedRootNode;

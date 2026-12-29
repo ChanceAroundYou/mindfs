@@ -59,6 +59,7 @@ export type UseAppViewCompositionParams = {
   getProjectLabel: (rootId: string, nodeId?: string | null) => string;
   getSessionSnapshot: (rootId: string | null | undefined, session: Session | SessionItem | null | undefined) => any;
   gitDiff: GitDiffPayload | null;
+  relatedPanelVisible: boolean;
   gitFileStatsByPath: Record<string, GitFileStat>;
   gitHistory: GitHistoryPayload | null;
   gitHistoryByRoot: Record<string, GitHistoryPayload | null>;

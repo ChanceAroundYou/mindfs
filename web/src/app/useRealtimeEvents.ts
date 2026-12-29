@@ -339,6 +339,8 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
       ...fileChangedHandlers,
     });
   }, [
+    ctx.values.gitPanelVisible,
+    ctx.values.gitDiff,
     scheduleMultiProjectSessionReload,
     loadSessionsForRoot,
     scheduleSessionListReload,

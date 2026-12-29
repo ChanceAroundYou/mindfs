@@ -33,7 +33,7 @@ export function useGitData({
   const [gitStatusLoading, setGitStatusLoading] = useState(false);
   const [gitHistory, setGitHistory] = useState<GitHistoryPayload | null>(null);
   const [gitHistoryLoading, setGitHistoryLoading] = useState(false);
-  const [gitHistoryLoadingMore, setGitHistoryLoadingMore] = useState(false);
+  const [loadingMoreByRoot, setLoadingMoreByRoot] = useState<Record<string, boolean>>({});
   const [gitStatusByRoot, setGitStatusByRoot] = useState<Record<string, GitStatusPayload | null>>({});
   const [gitStatusLoadingByRoot, setGitStatusLoadingByRoot] = useState<Record<string, boolean>>({});
   const [gitHistoryByRoot, setGitHistoryByRoot] = useState<Record<string, GitHistoryPayload | null>>({});
@@ -68,6 +68,7 @@ export function useGitData({
    * 后来的直接复用那个 Promise，语义不变（调用方本来就在 await 同一个结果），
    * 但重复的 git 子进程与往返没有了。
    */
+  // 请求跨越切项目时，后续增量请求和缓存写入仍使用发起时的节点和作用域键。
   const gitStatusInflightRef = useRef<Map<string, Promise<GitStatusPayload | null>>>(new Map());
 
   const refreshGitStatus = useCallback((rootID: string): Promise<GitStatusPayload | null> => {
@@ -78,34 +79,35 @@ export function useGitData({
       }
       return Promise.resolve(null);
     }
-    const inflightKey = `${getNodeIdForRoot(rootID) || ""}\u0000${rootID}`;
-    const inflight = gitStatusInflightRef.current.get(inflightKey);
+    const nodeId = getNodeIdForRoot(rootID);
+    const cacheKey = scopedRootKey(rootID);
+    const inflight = gitStatusInflightRef.current.get(cacheKey);
     if (inflight) {
       return inflight;
     }
     const task = (async (): Promise<GitStatusPayload | null> => {
-      const shouldApply = () => currentRootIdRef.current === rootID;
+      const shouldApply = () => currentRootIdRef.current === rootID && scopedRootKey(rootID) === cacheKey;
       if (!isGitRepo(rootID)) {
         const fallback = {
           available: false,
           dirty_count: 0,
           items: [],
         } as GitStatusPayload;
-        setGitStatusByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: fallback }));
-        setGitStatusLoadingByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: false }));
+        setGitStatusByRoot((prev) => ({ ...prev, [cacheKey]: fallback }));
+        setGitStatusLoadingByRoot((prev) => ({ ...prev, [cacheKey]: false }));
         if (shouldApply()) {
           setGitStatus(fallback);
           setGitStatusLoading(false);
         }
         return fallback;
       }
-      setGitStatusLoadingByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: true }));
+      setGitStatusLoadingByRoot((prev) => ({ ...prev, [cacheKey]: true }));
       if (shouldApply()) {
         setGitStatusLoading(true);
       }
       try {
-        const next = await fetchGitStatus(rootID, getNodeIdForRoot(rootID));
-        setGitStatusByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: next }));
+        const next = await fetchGitStatus(rootID, nodeId);
+        setGitStatusByRoot((prev) => ({ ...prev, [cacheKey]: next }));
         if (shouldApply()) {
           setGitStatus(next);
         }
@@ -117,21 +119,21 @@ export function useGitData({
           dirty_count: 0,
           items: [],
         } as GitStatusPayload;
-        setGitStatusByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: fallback }));
+        setGitStatusByRoot((prev) => ({ ...prev, [cacheKey]: fallback }));
         if (shouldApply()) {
           setGitStatus(fallback);
         }
         return fallback;
       } finally {
-        setGitStatusLoadingByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: false }));
+        setGitStatusLoadingByRoot((prev) => ({ ...prev, [cacheKey]: false }));
         if (shouldApply()) {
           setGitStatusLoading(false);
         }
       }
     })().finally(() => {
-      gitStatusInflightRef.current.delete(inflightKey);
+      gitStatusInflightRef.current.delete(cacheKey);
     });
-    gitStatusInflightRef.current.set(inflightKey, task);
+    gitStatusInflightRef.current.set(cacheKey, task);
     return task;
   }, [currentRootIdRef, getNodeIdForRoot, isGitRepo, scopedRootKey]);
 
@@ -144,30 +146,33 @@ export function useGitData({
       setGitHistoryLoading(false);
       return null;
     }
-    const shouldApply = () => currentRootIdRef.current === rootID;
+    const nodeId = getNodeIdForRoot(rootID);
+    const cacheKey = scopedRootKey(rootID);
+    const shouldApply = () => currentRootIdRef.current === rootID && scopedRootKey(rootID) === cacheKey;
     if (!options?.force) {
-      const cachedHead = getCachedGitHistoryHead(rootID, 10, getNodeIdForRoot(rootID));
+      const cachedHead = getCachedGitHistoryHead(rootID, 10, nodeId);
       if (cachedHead && cachedHead.items.length > 0) {
-        setGitHistoryByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: cachedHead }));
+        setGitHistoryByRoot((prev) => ({ ...prev, [cacheKey]: cachedHead }));
         if (shouldApply()) {
           setGitHistory(cachedHead);
+          setGitHistoryLoading(false);
         }
         const newest = cachedHead.items[0]?.hash || "";
         if (newest) {
           const refreshAfterNewest = async () => {
             try {
-              const next = await fetchGitHistory(rootID, { afterCommit: newest, nodeId: getNodeIdForRoot(rootID) });
+              const next = await fetchGitHistory(rootID, { afterCommit: newest, nodeId: nodeId });
               if (next.commit_missing || (next.items || []).length > 0) {
-                clearGitHistoryCache(rootID, getNodeIdForRoot(rootID));
-                const fresh = await fetchGitHistory(rootID, { force: true, nodeId: getNodeIdForRoot(rootID) });
-                setGitHistoryByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: fresh }));
+                clearGitHistoryCache(rootID, nodeId);
+                const fresh = await fetchGitHistory(rootID, { force: true, nodeId });
+                setGitHistoryByRoot((prev) => ({ ...prev, [cacheKey]: fresh }));
                 if (shouldApply()) {
                   setGitHistory(fresh);
                 }
                 return fresh;
               }
-              const fresh = getCachedGitHistoryHead(rootID, 10, getNodeIdForRoot(rootID)) || next;
-              setGitHistoryByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: fresh }));
+              const fresh = getCachedGitHistoryHead(rootID, 10, nodeId) || next;
+              setGitHistoryByRoot((prev) => ({ ...prev, [cacheKey]: fresh }));
               if (shouldApply()) {
                 setGitHistory(fresh);
               }
@@ -185,22 +190,22 @@ export function useGitData({
         return cachedHead;
       }
     }
-    setGitHistoryLoadingByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: true }));
+    setGitHistoryLoadingByRoot((prev) => ({ ...prev, [cacheKey]: true }));
     if (shouldApply()) {
       setGitHistoryLoading(true);
     }
     try {
-      const next = await fetchGitHistory(rootID, { force: options?.force, nodeId: getNodeIdForRoot(rootID) });
+      const next = await fetchGitHistory(rootID, { force: options?.force, nodeId });
       if (next.commit_missing) {
-        clearGitHistoryCache(rootID, getNodeIdForRoot(rootID));
-        const fresh = await fetchGitHistory(rootID, { force: true, nodeId: getNodeIdForRoot(rootID) });
-        setGitHistoryByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: fresh }));
+        clearGitHistoryCache(rootID, nodeId);
+        const fresh = await fetchGitHistory(rootID, { force: true, nodeId });
+        setGitHistoryByRoot((prev) => ({ ...prev, [cacheKey]: fresh }));
         if (shouldApply()) {
           setGitHistory(fresh);
         }
         return fresh;
       }
-      setGitHistoryByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: next }));
+      setGitHistoryByRoot((prev) => ({ ...prev, [cacheKey]: next }));
       if (shouldApply()) {
         setGitHistory(next);
       }
@@ -208,13 +213,13 @@ export function useGitData({
     } catch (err) {
       console.error("[git.history] failed", { rootID, err });
       const fallback = { available: false, items: [], has_more: false } as GitHistoryPayload;
-      setGitHistoryByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: fallback }));
+      setGitHistoryByRoot((prev) => ({ ...prev, [cacheKey]: fallback }));
       if (shouldApply()) {
         setGitHistory(fallback);
       }
       return fallback;
     } finally {
-      setGitHistoryLoadingByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: false }));
+      setGitHistoryLoadingByRoot((prev) => ({ ...prev, [cacheKey]: false }));
       if (shouldApply()) {
         setGitHistoryLoading(false);
       }
@@ -223,30 +228,32 @@ export function useGitData({
 
   const loadMoreGitHistory = useCallback(async (targetRootID?: string) => {
     const rootID = targetRootID || currentRootIdRef.current;
-    if (!rootID || gitHistoryLoadingMore) {
-      return;
-    }
+    if (!rootID) return;
+    const nodeId = getNodeIdForRoot(rootID);
+    const cacheKey = scopedRootKey(rootID);
+    if (loadingMoreByRoot[cacheKey]) return;
+    const shouldApply = () => currentRootIdRef.current === rootID && scopedRootKey(rootID) === cacheKey;
     const currentItems =
-      (targetRootID ? gitHistoryByRoot[scopedRootKey(rootID)]?.items : gitHistory?.items) || [];
+      (targetRootID ? gitHistoryByRoot[cacheKey]?.items : gitHistory?.items) || [];
     const beforeCommit = currentItems[currentItems.length - 1]?.hash || "";
     if (!beforeCommit) {
       return;
     }
-    setGitHistoryLoadingMore(true);
+    setLoadingMoreByRoot((prev) => ({ ...prev, [cacheKey]: true }));
     try {
-      const next = await fetchGitHistory(rootID, { beforeCommit, nodeId: getNodeIdForRoot(rootID) });
+      const next = await fetchGitHistory(rootID, { beforeCommit, nodeId });
       if (next.commit_missing) {
-        clearGitHistoryCache(rootID, getNodeIdForRoot(rootID));
-        const fresh = await fetchGitHistory(rootID, { force: true, nodeId: getNodeIdForRoot(rootID) });
-        setGitHistoryByRoot((prev) => ({ ...prev, [scopedRootKey(rootID)]: fresh }));
-        if (currentRootIdRef.current === rootID) {
+        clearGitHistoryCache(rootID, nodeId);
+        const fresh = await fetchGitHistory(rootID, { force: true, nodeId });
+        setGitHistoryByRoot((prev) => ({ ...prev, [cacheKey]: fresh }));
+        if (shouldApply()) {
           setGitHistory(fresh);
         }
         return;
       }
-      const cached = getCachedGitHistory(rootID, getNodeIdForRoot(rootID));
+      const cached = getCachedGitHistory(rootID, nodeId);
       const loadedCount = currentItems.length + next.items.length;
-      if (currentRootIdRef.current === rootID) {
+      if (shouldApply()) {
         if (cached) {
           setGitHistory({
             ...cached,
@@ -259,7 +266,7 @@ export function useGitData({
       }
       setGitHistoryByRoot((prev) => ({
         ...prev,
-        [scopedRootKey(rootID)]: cached
+        [cacheKey]: cached
           ? {
               ...cached,
               items: cached.items.slice(0, loadedCount),
@@ -270,9 +277,9 @@ export function useGitData({
     } catch (err) {
       console.error("[git.history.more] failed", { rootID, beforeCommit, err });
     } finally {
-      setGitHistoryLoadingMore(false);
+      setLoadingMoreByRoot((prev) => ({ ...prev, [cacheKey]: false }));
     }
-  }, [currentRootIdRef, getNodeIdForRoot, gitHistory, gitHistoryByRoot, gitHistoryLoadingMore, scopedRootKey]);
+  }, [currentRootIdRef, getNodeIdForRoot, gitHistory, gitHistoryByRoot, loadingMoreByRoot, scopedRootKey]);
 
   return {
     gitStatus,
@@ -283,7 +290,7 @@ export function useGitData({
     setGitHistory,
     gitHistoryLoading,
     setGitHistoryLoading,
-    gitHistoryLoadingMore,
+    gitHistoryLoadingMore: !!currentRootId && loadingMoreByRoot[scopedRootKey(currentRootId)] === true,
     gitStatusByRoot,
     setGitStatusByRoot,
     gitStatusLoadingByRoot,

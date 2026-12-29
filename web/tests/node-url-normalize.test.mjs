@@ -99,9 +99,10 @@ assert.match(gitService, /const scopedNodeId = nodeId \|\| getRootNodeId\(rootId
 assert.match(gitService, /appURL\("\/api\/git\/related-files\/stats", undefined, scopedNodeId\)/, "the batch stats request must carry the resolved node");
 
 const appSource = fs.readFileSync(path.join(root, "src/app/useAppViewComposition.ts"), "utf8");
-assert.match(appSource, /const relatedSessionNodeId =\s*String\(\(relatedSessionSnapshot as any\)\?\._nodeId \|\| ""\)\.trim\(\) \|\| undefined;/, "App must resolve the related session's node");
+assert.match(appSource, /currentRootNodeId !== relatedCandidate\._nodeId \? null : relatedCandidate/, "App must discard a stale snapshot from another node");
+assert.match(appSource, /const relatedSessionNodeId =\s*String\(\(relatedSessionSnapshot as any\)\?\._nodeId \|\| ""\)\.trim\(\) \|\| currentRootNodeId \|\| undefined;/, "App must prefer the session node and fall back to the current project's node");
 const rootContentView = fs.readFileSync(path.join(root, "src/app/useRootContentView.ts"), "utf8");
-assert.match(rootContentView, /useRelatedFileStats\(\s*relatedSessionRootId \|\| currentRootId,\s*selectedSessionRelatedFiles,\s*gitStatsRefreshKey,\s*relatedSessionNodeId,/, "App related-file stats must route by the related session's node");
+assert.match(rootContentView, /useRelatedFileStats\(\s*relatedPanelVisible \? relatedSessionRootId \|\| currentRootId : null,\s*selectedSessionRelatedFiles,\s*gitStatsRefreshKey,\s*relatedSessionNodeId,/, "App related-file stats must route by the related session's node");
 
 console.log("node-url-normalize.test.mjs: OK");
 });

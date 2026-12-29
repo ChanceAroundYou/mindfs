@@ -45,6 +45,9 @@ export type UseAppDomainLayerParams = {
   drawerSessionByRootRef: React.RefObject<Record<string, SessionItem | null>>;
   entriesByPathRef: React.RefObject<Record<string, FileEntry[]>>;
   expandedRef: React.RefObject<string[]>;
+  expanded: string[];
+  isLeftOpen: boolean;
+  projectTreeTab: import("../components/file/fileTreeTypes").ProjectTreeTab;
   file: FilePayload | null;
   fileCursorRef: React.RefObject<number>;
   fileEditStore: FileEditStore;
