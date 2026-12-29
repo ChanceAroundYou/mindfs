@@ -250,12 +250,19 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 		Tools:                 metered,
 		ToolPolicy:            policy,
 	})
+	if runErr == nil && in.dialog != nil && in.dialog.Origin == ProjectDialogOriginUser {
+		runErr = turnCtx.Err()
+	}
 	cancel()
 	// 取消回合后仍须在独立的短时限内保存诊断，不能用已取消的 ctx 写库。
 	persistCtx, finishPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishPersist()
 	if runErr == nil && in.dialog != nil && in.dialog.Origin == ProjectDialogOriginUser {
-		runErr = commitProjectDialogAnswerWithPlan(persistCtx, rs.taskStore(), *in.dialog, result.FinalText, c, in.dialogPlan, &result.FinalText)
+		if strings.TrimSpace(result.FinalText) == "" {
+			result.FinalText, runErr = rs.finishEmptyDialog(persistCtx, c, *in.dialog, turn.projectSendStarted())
+		} else {
+			runErr = commitProjectDialogAnswerWithPlan(persistCtx, rs.taskStore(), *in.dialog, result.FinalText, c, in.dialogPlan, &result.FinalText)
+		}
 	}
 	if in.dialog != nil && runErr != nil {
 		// 未提交或已撤权的文本不能作为可交付答复返回。

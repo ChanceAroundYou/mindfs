@@ -12,6 +12,7 @@ const (
 	dialogRejectedTools       = "project_rejected_tools"
 	dialogRejectedPreparation = "project_rejected_preparation"
 	dialogRejectedSend        = "project_rejected_send"
+	dialogEmptyReply          = "project_empty_reply"
 )
 
 func dialogFailureCode(reason string) string {
@@ -22,6 +23,8 @@ func dialogFailureCode(reason string) string {
 		return "prepare_failed"
 	case dialogRejectedSend:
 		return "send_rejected"
+	case dialogEmptyReply:
+		return "empty_reply"
 	}
 	return ""
 }

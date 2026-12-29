@@ -107,6 +107,7 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 	scanner.Buffer(make([]byte, 8192), 8<<20)
 	structured := types.RouterOutputSchemaFromContext(ctx) != nil
 	review := reviewResponse{stats: types.ReviewOutputFromContext(ctx)}
+	ordinary := routerTerminalResponse{}
 	var event, completion string
 	var dataSeen, terminal, delimited, doneSeen bool
 	phase, kind := "stream", "protocol"
@@ -131,6 +132,10 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 		value = strings.TrimPrefix(value, " ")
 		switch {
 		case line == "":
+			if ordinary.blankFrame != "" && dataSeen {
+				event, dataSeen = "", false
+				continue
+			}
 			if completion != "" {
 				delimited = true
 			}
@@ -144,8 +149,13 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 				return errors.New("unsupported router SSE event")
 			}
 			event = value
+			if event != "response.completed" {
+				if err := ordinary.flushBlank(w); err != nil {
+					return err
+				}
+			}
 			// Hold the label until any missing item event has been forwarded.
-			if structured && event == "response.completed" {
+			if event == "response.completed" || !structured && event == "response.output_item.done" {
 				continue
 			}
 		case field == "data" && !dataSeen:
@@ -168,6 +178,18 @@ func copyRouterEvents(ctx context.Context, w http.ResponseWriter, r io.Reader, t
 				}
 				if err := filter.checkEvent(event, payload); err != nil {
 					return err
+				}
+				if !structured {
+					if event == "response.completed" || event == "response.output_item.done" {
+						line = "event: " + event + "\n" + line
+					}
+					hold, err := ordinary.observe(w, payload, line)
+					if err != nil {
+						return err
+					}
+					if hold {
+						continue
+					}
 				}
 				if structured {
 					if err := review.observe(w, payload); err != nil {

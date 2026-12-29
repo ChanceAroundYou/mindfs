@@ -98,22 +98,27 @@ func (s *Service) closeDialogInput(ctx context.Context, inbox *ProjectInboxStore
 		if reason != projectDialogUserStop && result.State != ProjectInboxConsumed {
 			return ErrProjectInboxConflict
 		}
-		now := inbox.clockNow()
-		res, err := tx.ExecContext(ctx, `UPDATE project_inbox_messages SET state='revoked', revoke_reason=?, revoked_at=?
- WHERE request_id=? AND (state='received' OR (state='consumed' AND turn_id=request_id))`,
-			reason, formatProjectTime(now), req)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return ErrProjectInboxConflict
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM project_dialog_process WHERE request_id=?", req); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE router_pending_user_inputs SET state='cancelled', updated_at=?
- WHERE root_id=? AND scope_key=? AND message_id=? AND state='pending'`, formatRouterReplyTime(now), c.RootID, projectDialogScopeKey(c.ProjectID, c.ContextKey), id)
-		return err
+		return retireDialogInputTx(ctx, tx, inbox, c, req, id, reason)
 	})
 	return result.State != ProjectInboxProcessed, err
+}
+
+// Callers have verified the message, its current binding and its state in tx.
+func retireDialogInputTx(ctx context.Context, tx *sql.Tx, inbox *ProjectInboxStore, c ProjectContext, req, id, reason string) error {
+	now := inbox.clockNow()
+	res, err := tx.ExecContext(ctx, `UPDATE project_inbox_messages SET state='revoked', revoke_reason=?, revoked_at=?
+ WHERE request_id=? AND (state='received' OR (state='consumed' AND turn_id=request_id))`,
+		reason, formatProjectTime(now), req)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return ErrProjectInboxConflict
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM project_dialog_process WHERE request_id=?", req); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE router_pending_user_inputs SET state='cancelled', updated_at=?
+ WHERE root_id=? AND scope_key=? AND message_id=? AND state='pending'`, formatRouterReplyTime(now), c.RootID, projectDialogScopeKey(c.ProjectID, c.ContextKey), id)
+	return err
 }

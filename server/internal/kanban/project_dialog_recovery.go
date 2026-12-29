@@ -78,7 +78,7 @@ func (s *Service) recoverDialogReplies(ctx context.Context, store *TaskStore, c 
 			if err := s.readProjectDialogResult(ctx, tx, c, &out, true); err != nil {
 				return err
 			}
-			if out.State != ProjectInboxConsumed || len(out.Actions) == 0 {
+			if out.State != ProjectInboxConsumed {
 				return nil
 			}
 			msg, err := scanProjectDialogMessage(tx.QueryRowContext(ctx, projectDialogSelect+" WHERE id=?", id))
@@ -114,15 +114,10 @@ func (s *Service) recoverDialogReplies(ctx context.Context, store *TaskStore, c 
 					return nil
 				}
 			}
-			var runs []string
-			for _, a := range out.Actions {
-				ok, err := verifiedDialogLaunch(ctx, tx, c, request, a)
-				if err != nil || !ok {
-					return err
-				}
-				runs = append(runs, a.RunID)
+			text, err := verifiedDialogReply(ctx, tx, c, msg, out.Actions)
+			if err != nil || text == "" {
+				return err
 			}
-			text := fmt.Sprintf("上轮回复中断。已核实以下工作流启动过，恢复时没有重复派发。\n\n%s\n\n这条回执只确认启动，任务完成和验收情况仍需核实。", strings.Join(runs, "\n"))
 			return commitDialogReplyTx(ctx, tx, inbox, msg, &text, c, nil)
 		})
 		if err != nil && !errors.Is(err, ErrProjectInboxRevoked) && !errors.Is(err, ErrProjectDialogResultTargetMismatch) {
@@ -180,4 +175,114 @@ func verifiedDialogLaunch(ctx context.Context, tx *sql.Tx, c ProjectContext, req
 		ActionID: a.ActionID, TaskID: task, RunID: a.RunID, GraphDigest: hash,
 	}
 	return ev == want, nil
+}
+
+func verifiedDialogReply(ctx context.Context, tx *sql.Tx, c ProjectContext, msg ProjectDialogMessage, actions []ProjectDialogActionFact) (string, error) {
+	if len(actions) == 0 {
+		return verifiedCreationReply(ctx, tx, c, msg)
+	}
+	request := projectDialogInboxRequestID(msg.ID)
+	var runs []string
+	for _, a := range actions {
+		ok, err := verifiedDialogLaunch(ctx, tx, c, request, a)
+		if err != nil || !ok {
+			return "", err
+		}
+		runs = append(runs, a.RunID)
+	}
+	text := fmt.Sprintf("上轮回复中断。已核实以下工作流启动过，恢复时没有重复派发。\n\n%s\n\n这条回执只确认启动，任务完成和验收情况仍需核实。", strings.Join(runs, "\n"))
+	return text, nil
+}
+
+var errDialogEmptyReply = errors.New("project dialog: completed without a final reply")
+
+// Only a completed call can retire a workspace input as empty. In particular,
+// keep unresolved launch receipts available for reconciliation after restart.
+func (rs *RouterService) finishEmptyDialog(ctx context.Context, c ProjectContext, msg ProjectDialogMessage, started bool) (string, error) {
+	inbox := rs.taskStore().ProjectInbox()
+	var text string
+	err := inbox.runTx(ctx, func(tx *sql.Tx) error {
+		out := ProjectDialogResult{MessageID: msg.ID}
+		if err := rs.service.readProjectDialogResult(ctx, tx, c, &out, true); err != nil {
+			return err
+		}
+		if out.State != ProjectInboxConsumed {
+			return ErrProjectInboxConflict
+		}
+		req := projectDialogInboxRequestID(msg.ID)
+		reply, err := verifiedDialogReply(ctx, tx, c, msg, out.Actions)
+		if err != nil {
+			return err
+		}
+		if reply != "" {
+			text = reply
+			return commitDialogReplyTx(ctx, tx, inbox, msg, &text, c, nil)
+		}
+		if len(out.Actions) > 0 {
+			return ErrProjectDialogResultEvidenceMissing
+		}
+		if !started || !workspaceTaskRequest(msg) || c.ContextKey != ProjectMainContextKey {
+			return errors.New("project dialog: user message and nonblank answer required")
+		}
+		return retireDialogInputTx(ctx, tx, inbox, c, req, msg.ID, dialogEmptyReply)
+	})
+	if err != nil {
+		return "", err
+	}
+	if text == "" {
+		return "", errDialogEmptyReply
+	}
+	return text, nil
+}
+
+// A created card is a durable effect even when it has no Run. Verify every
+// child before closing the input so splitOrigin can still resume its siblings.
+func verifiedCreationReply(ctx context.Context, tx *sql.Tx, c ProjectContext, msg ProjectDialogMessage) (string, error) {
+	if !workspaceTaskRequest(msg) || c.ContextKey != ProjectMainContextKey {
+		return "", nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.name,t.create_worktree,e.payload_json
+ FROM task_events e JOIN tasks t ON t.id=e.task_id
+ WHERE t.root_id=? AND e.type='task_created' AND json_valid(e.payload_json)
+ AND json_extract(e.payload_json,'$.project_split.message_id')=?
+ ORDER BY json_extract(e.payload_json,'$.project_split.sequence')`, c.RootID, msg.ID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var ids []string
+	seen := make(map[int]bool)
+	for rows.Next() {
+		var id, name, raw string
+		var worktree bool
+		if err := rows.Scan(&id, &name, &worktree, &raw); err != nil {
+			return "", err
+		}
+		data := parseProjectReviewOrigin(raw)
+		if !data.Intake || data.Input != msg.Body || data.Split.MessageID != msg.ID || data.Split.Sequence < 0 || seen[data.Split.Sequence] {
+			return "", ErrProjectDialogResultEvidenceMissing
+		}
+		seen[data.Split.Sequence] = true
+		key := newProjectIntakeIdentity(c.RootID, data.Split, name, data.Input)
+		if worktree {
+			key.payload = projectIntakeDigest([]string{"worktree", key.payload})
+		}
+		var matches bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_task_intakes i
+ JOIN project_task_routes r ON r.root_id=i.root_id AND r.task_id=i.task_id
+ WHERE i.root_id=? AND i.task_id=? AND i.identity_hash=? AND i.payload_hash=?
+ AND r.project_id=? AND r.node_id=? AND r.owner_id=? AND r.root_instance=? AND r.binding_revision=?
+ AND r.phase='active' AND r.owner_side='project')`, c.RootID, id, key.key, key.payload, c.ProjectID, c.NodeID, c.OwnerID, c.RootInstance, c.Revision).Scan(&matches)
+		if err != nil {
+			return "", err
+		}
+		if !matches {
+			return "", ErrProjectDialogResultEvidenceMissing
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil || len(ids) == 0 {
+		return "", err
+	}
+	return "回复中断，已核实建卡记录。执行进度仍需核对。\n\n" + strings.Join(ids, "\n"), nil
 }

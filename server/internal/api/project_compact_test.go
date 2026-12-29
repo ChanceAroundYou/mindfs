@@ -29,10 +29,17 @@ import (
 // is local. Read the ledger through the same use case as the composer.
 func TestProjectCompactSDK(t *testing.T) {
 	for _, name := range []string{"codex", "claude"} {
-		t.Run(name, func(t *testing.T) { checkProjectCompactSDK(t, name) })
+		t.Run(name, func(t *testing.T) { checkProjectCompactSDK(t, name, false) })
 	}
 }
-func checkProjectCompactSDK(t *testing.T, name string) {
+
+// The terminal event may be the only place a final answer survives.
+// Exercise the real isolated CLI and both ledgers without a paid request.
+func TestProjectTerminalSDK(t *testing.T) {
+	checkProjectCompactSDK(t, "codex", true)
+}
+
+func checkProjectCompactSDK(t *testing.T, name string, terminalOnly bool) {
 	cli, err := exec.LookPath(name)
 	if err != nil {
 		t.Skip("CLI unavailable")
@@ -69,6 +76,22 @@ func checkProjectCompactSDK(t *testing.T, name string) {
 			return
 		}
 		id := n.Add(1)
+		if terminalOnly && id >= 3 && id <= 5 {
+			w.Header().Set("Content-Type", "text/event-stream")
+			output := fmt.Sprintf(`{"type":"message","id":"msg_%d","role":"assistant","status":"completed","phase":"final_answer","content":[{"type":"output_text","text":"received"}]}`, id)
+			if id == 4 {
+				output = ""
+			}
+			fmt.Fprint(w, `data: {"type":"response.created","response":{"id":"rt"}}`+"\n\n")
+			if id == 5 {
+				// Same message ID, but the intermediate done frame had only whitespace.
+				fmt.Fprintf(w, "event: response.output_item.done\ndata: %s\n\n",
+					`{"type":"response.output_item.done","item":`+strings.Replace(output, "received", "  ", 1)+`}`)
+			}
+			fmt.Fprintf(w, "event: response.completed\ndata: %s\n\n",
+				`{"type":"response.completed","response":{"id":"rt","status":"completed","output":[`+output+`],"usage":{"input_tokens":200,"output_tokens":10,"total_tokens":210}}}`)
+			return
+		}
 		tool, args := prefix+"project_tasks", "{}"
 		switch id {
 		case 1:
@@ -165,6 +188,23 @@ func checkProjectCompactSDK(t *testing.T, name string) {
 	}
 	if n.Load() != 3 || result.Result.FinalText != "received" {
 		t.Fatalf("wrong response: %d requests", n.Load())
+	}
+	if terminalOnly {
+		for i, body := range []string{"只返回空终态", "下一次独立查询"} {
+			next, _, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: body, Origin: kanban.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: fmt.Sprintf("next-%d", i)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, runErr := svc.RunProjectDialogTurn(t.Context(), next, 25*time.Second)
+			page, err := svc.WorkspaceChatPage(t.Context(), result.Context, 0)
+			if err != nil || len(page.Messages) != i+2 || page.ReplyPending || page.StopMessageID != "" || n.Load() != int32(i+4) {
+				t.Fatalf("turn %d: page=%+v requests=%d err=%v turnErr=%v", i, page, n.Load(), err, runErr)
+			}
+			if page.Messages[0].Answer != "received" || page.Messages[1].State != "failed" || page.Messages[1].FailureCode != "empty_reply" || page.Messages[1].Answer != "" || (i == 0) != (runErr != nil) || i == 1 && page.Messages[2].Answer != "received" {
+				t.Fatalf("turn %d: page=%+v turnErr=%v", i, page, runErr)
+			}
+		}
+		return
 	}
 	view, err := (&usecase.Service{Registry: app}).GetSessionContextSaving(t.Context(), usecase.GetSessionContextSavingInput{RootID: root.ID, Key: result.Result.SessionKey})
 	if err != nil || view.ProjectCompactStatus != "ready" || view.Requests != 2 || view.Latest.FirstForward == nil || view.Latest.FirstForward.ReadBacks.ToolReads != 1 || view.Latest.SavedBytes < 2000 || view.Latest.ReqBytes-view.Latest.FoldedBytes != view.Latest.SavedBytes {

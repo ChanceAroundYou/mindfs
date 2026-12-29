@@ -9,7 +9,7 @@ import (
 )
 
 func TestProjectDialogRecoveryAfterLaunch(t *testing.T) {
-	for _, mode := range []string{"failed", "transient", "stopped", "wrong_run", "unresolved", "busy", "revoked", "moved", "wrong_graph", "frozen", "missing_owner"} {
+	for _, mode := range []string{"failed", "empty", "transient", "stopped", "wrong_run", "unresolved", "busy", "revoked", "moved", "wrong_graph", "frozen", "missing_owner"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			var fx *lcDialogActionFixture
@@ -27,6 +27,9 @@ func TestProjectDialogRecoveryAfterLaunch(t *testing.T) {
 				}
 				close(ready)
 				<-unblock
+				if mode == "empty" {
+					return RouterAgentResult{FinalText: " \n "}, nil
+				}
 				return RouterAgentResult{}, errors.New("lost model reply")
 			})
 			fx.switchTaskToProject(t, "task-a")
@@ -62,8 +65,8 @@ func TestProjectDialogRecoveryAfterLaunch(t *testing.T) {
 				return
 			}
 			close(unblock)
-			if err := <-done; err == nil {
-				t.Fatal("expected interrupted turn")
+			if err := <-done; (mode == "empty") != (err == nil) {
+				t.Fatalf("unexpected result: %v", err)
 			}
 			if launch.RunID == "" {
 				t.Fatal("no run")
@@ -160,7 +163,7 @@ BEGIN SELECT RAISE(ABORT,'database is locked'); END`); err != nil {
 			for range 2 {
 				r, err := svc.ProjectDialogResult(ctx, c, msg.ID)
 				switch mode {
-				case "failed", "transient":
+				case "failed", "empty", "transient":
 					if err != nil || r.State != ProjectInboxProcessed || !strings.Contains(r.Body, launch.RunID) || !strings.Contains(r.Body, "中断") {
 						t.Fatalf("no verified recovery: %+v err=%v", r, err)
 					}
@@ -214,5 +217,59 @@ func TestProjectDialogProcessWriteFailure(t *testing.T) {
 	r, err = fx.svc.ProjectDialogResult(ctx, c, msg.ID)
 	if err != nil || r.State != ProjectInboxProcessed || r.Body != "ok" || len(fx.agent.seen) != 1 {
 		t.Fatalf("retry failed: %+v err=%v calls=%d", r, err, len(fx.agent.seen))
+	}
+}
+
+func TestProjectEmptyReplyKeepsSplit(t *testing.T) {
+	for _, tc := range []string{"verified", "changed", "wrong-binding"} {
+		t.Run(tc, func(t *testing.T) {
+			ctx := t.Context()
+			f := nativeDialogFixture(t, "empty-split", nil)
+			main := f.binds["main"]
+			msg, _, err := f.svc.PostProjectDialogMessage(ctx, ProjectDialogMessageInput{RootID: f.rootID, Ref: f.ref, Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "create", Body: "分别核对两份材料"})
+			must(t, err, "post")
+			var ids []string
+			f.agent.run = func(call context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+				turn, _ := ProjectContextTurnFromContext(call)
+				turn.MarkProjectSendStarted()
+				for i, title := range []string{"A", "B"} {
+					split := WithProjectTaskSplit(call, ProjectTaskSplit{MessageID: msg.ID, Sequence: i, Goal: title})
+					card, _, _, err := f.svc.CreateBoundProjectTaskOnce(split, CreateTaskInput{RootID: f.rootID, Name: title, Input: msg.Body}, main)
+					must(t, err, "create")
+					ids = append(ids, card.Task.ID)
+				}
+				switch tc {
+				case "changed":
+					_, err = f.store.db.ExecContext(ctx, "UPDATE project_task_intakes SET payload_hash='changed' WHERE task_id=?", ids[1])
+				case "wrong-binding":
+					_, err = f.store.db.ExecContext(ctx, "UPDATE project_contexts SET revision=revision+1 WHERE task_id=?", ids[1])
+				}
+				must(t, err, "mutate")
+				return RouterAgentResult{SessionKey: req.SessionKey}, nil
+			}
+			result, turnErr := f.svc.RunProjectDialogTurn(ctx, msg, 0)
+			r, err := f.svc.ProjectDialogResult(ctx, main, msg.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc != "verified" {
+				if turnErr == nil || r.State != ProjectInboxConsumed || r.Body != "" {
+					t.Fatalf("unverified intake: %+v %v", r, turnErr)
+				}
+				return
+			}
+			if turnErr != nil || r.State != ProjectInboxProcessed || !strings.Contains(r.Body, "建卡") || result.Result.FinalText != r.Body || len(ids) != 2 {
+				t.Fatalf("lost intake: %+v %v", r, turnErr)
+			}
+			for _, id := range ids {
+				origin, err := splitOrigin(ctx, f.store, main, id)
+				if err != nil || origin.ID != msg.ID || strings.Count(r.Body, id) != 1 {
+					t.Fatalf("lost split %s: %+v %v", id, r, err)
+				}
+			}
+			if _, err := f.svc.RunProjectDialogTurn(ctx, msg, 0); err == nil || len(f.agent.seen) != 1 {
+				t.Fatal("duplicate dispatch")
+			}
+		})
 	}
 }

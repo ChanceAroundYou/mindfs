@@ -183,3 +183,75 @@ func TestRouterStructuredMessageBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterTerminalTurnItems(t *testing.T) {
+	const msg = `{"id":"m","type":"agentMessage","phase":"final_answer","text":"whole"}`
+	const comment = `{"id":"c","type":"agentMessage","phase":"commentary","text":"thinking"}`
+	const tool = `{"id":"x","type":"dynamicToolCall"}`
+	const completed = `{"method":"item/completed","params":{"threadId":"t","turnId":"v","item":` + msg + "}}\n"
+	for _, tc := range []struct{ name, before, items, want string }{
+		{"final", "", tool + "," + comment + "," + msg, "whole"},
+		{"already-emitted", completed, msg, "whole"},
+		{"commentary-relabel", strings.Replace(completed, "final_answer", "commentary", 1), msg, ""},
+		{"tool-after-final", "", msg + "," + tool, ""},
+		{"multiple", "", msg + "," + msg, ""},
+		{"missing-phase", "", strings.Replace(msg, `"phase":"final_answer",`, "", 1), ""},
+		{"missing-id", "", strings.Replace(msg, `"id":"m",`, "", 1), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var text string
+			s := routerSession{model: "astra", tools: routerWireTestSpecs(), update: func(e types.Event) {
+				if e.Type == types.EventTypeMessageChunk {
+					text += e.Data.(types.MessageChunk).Content
+				}
+			}}
+			end := strings.Replace(doneRouter, `"status":"completed"`, `"status":"completed","items":[`+tc.items+`]`, 1)
+			if err := s.exchange(t.Context(), strings.NewReader(readyRouter+tc.before+end), &bytes.Buffer{}, "brief"); err != nil {
+				t.Fatal(err)
+			}
+			if text != tc.want {
+				t.Fatalf("got %q want %q", text, tc.want)
+			}
+		})
+	}
+}
+
+func TestRouterBlankFinalRPC(t *testing.T) {
+	const msg = `{"id":"m","type":"agentMessage","phase":"final_answer","text":"whole"}`
+	const done = `{"method":"item/completed","params":{"threadId":"t","turnId":"v","item":` + msg + "}}\n"
+	blank := strings.Replace(done, "whole", "  ", 1)
+	for _, tc := range []struct{ name, before, items, want string }{
+		{"blank", blank, msg, "whole"},
+		{"empty", strings.Replace(done, "whole", "", 1), msg, "whole"},
+		{"changed-id", blank, strings.Replace(msg, `"m"`, `"x"`, 1), ""},
+		{"changed-phase", blank, strings.Replace(msg, "final_answer", "commentary", 1), ""},
+		{"commentary", strings.Replace(blank, "final_answer", "commentary", 1), msg, ""},
+		{"duplicate", blank + blank, msg, ""},
+		{"conflict", blank + strings.Replace(blank, `"m"`, `"x"`, 1), msg, ""},
+		{"already-sent", strings.Replace(done, "whole", "prior", 1), msg, "prior"},
+		{"tool", blank + callRouter + callRouter, msg, ""},
+		{"structured", blank, msg, "  "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.name == "structured" {
+				ctx = types.WithRouterOutputSchema(ctx, json.RawMessage(`{"type":"object"}`))
+			}
+			var chunks []string
+			s := routerSession{model: "astra", tools: routerWireTestSpecs(), update: func(e types.Event) {
+				if chunk, ok := e.Data.(types.MessageChunk); ok {
+					chunks = append(chunks, chunk.Content)
+				}
+			}}
+			calls := 0
+			s.tools[0].Handler = func(context.Context, json.RawMessage) (string, error) { calls++; return "ok", nil }
+			end := strings.Replace(doneRouter, `"status":"completed"`, `"status":"completed","items":[`+tc.items+`]`, 1)
+			if err := s.exchange(ctx, strings.NewReader(readyRouter+tc.before+end), &bytes.Buffer{}, "brief"); err != nil {
+				t.Fatal(err)
+			}
+			if len(chunks) > 1 || strings.Join(chunks, "") != tc.want || (tc.name == "tool") != (calls == 1) {
+				t.Fatalf("chunks=%q tool calls=%d", chunks, calls)
+			}
+		})
+	}
+}

@@ -243,3 +243,77 @@ func TestReviewStreamTail(t *testing.T) {
 		})
 	}
 }
+
+func TestRouterOrdinaryTerminalMessage(t *testing.T) {
+	const msg = `{"id":"m","type":"message","role":"assistant","phase":"final_answer","status":"completed","content":[{"type":"output_text","text":"whole"}]}`
+	const done = `data: {"type":"response.output_item.done","item":` + msg + "}\n\n"
+	const end = "event: response.completed\n" + `data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[` + msg + "]}}\n\n"
+	for _, tc := range []struct {
+		name, input string
+		count       int
+	}{
+		{"terminal", end, 1},
+		{"mirror", done + end, 1},
+		{"delta", `data: {"type":"response.output_text.delta","item_id":"m","delta":"part"}` + "\n\n" + end, 1},
+		{"multiple", strings.Replace(end, msg, msg+","+msg, 1), 0},
+		{"tool", strings.Replace(end, msg, wireDoneItem+","+msg, 1), 0},
+		{"commentary", strings.Replace(end, "final_answer", "commentary", 1), 0},
+		{"unknown-phase", strings.Replace(end, `"phase":"final_answer",`, "", 1), 0},
+		{"incomplete-message", strings.Replace(end, `"status":"completed"`, `"status":"in_progress"`, 1), 0},
+		{"incomplete-response", strings.Replace(end, `"status":"completed"`, `"status":"incomplete"`, 1), 0},
+		{"same-id-commentary", strings.Replace(done, "final_answer", "commentary", 1) + end, 1},
+		{"missing-id", strings.Replace(end, `"id":"m",`, "", 1), 0},
+		{"multi-part", strings.Replace(end, `"content":[`, `"content":[{"type":"output_text","text":"partial"},`, 1), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			if err := copyRouterEvents(t.Context(), w, strings.NewReader(tc.input), routerWireTestSpecs()); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Count(w.Body.String(), `"type":"response.output_item.done"`); got != tc.count {
+				t.Fatalf("got %d: %s", got, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestRouterBlankFinalSSE(t *testing.T) {
+	const msg = `{"id":"m","type":"message","role":"assistant","phase":"final_answer","status":"completed","content":[{"type":"output_text","text":"whole"}]}`
+	const done = "event: response.output_item.done\n" + `data: {"type":"response.output_item.done","item":` + msg + "}\n\n"
+	const end = "event: response.completed\n" + `data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[` + msg + "]}}\n\n"
+	const tool = `data: {"type":"response.output_item.done","item":` + wireDoneItem + "}\n\n"
+	blank := strings.Replace(done, "whole", "  ", 1)
+	for _, tc := range []struct{ name, before, terminal, want string }{
+		{"blank", blank, end, "whole"},
+		{"empty", strings.Replace(done, "whole", "", 1), end, "whole"},
+		{"no-label", strings.TrimPrefix(blank, "event: response.output_item.done\n"), end, "whole"},
+		{"changed-id", blank, strings.Replace(end, `"m"`, `"x"`, 1), ""},
+		{"changed-phase", blank, strings.Replace(end, "final_answer", "commentary", 1), ""},
+		{"commentary", strings.Replace(blank, "final_answer", "commentary", 1), end, ""},
+		{"conflict", blank + strings.Replace(blank, `"m"`, `"x"`, 1), end, ""},
+		{"already-sent", strings.Replace(done, "whole", "prior", 1), end, "prior"},
+		{"tool", blank + tool, end, ""},
+		{"structured", blank, end, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.name == "structured" {
+				ctx = types.WithRouterOutputSchema(ctx, json.RawMessage(`{"type":"object"}`))
+			}
+			w := httptest.NewRecorder()
+			err := copyRouterEvents(ctx, w, strings.NewReader(tc.before+tc.terminal), routerWireTestSpecs())
+			if (tc.name == "structured") != (err != nil) {
+				t.Fatalf("unexpected err %v", err)
+			}
+			body := w.Body.String()
+			if tc.want == "whole" {
+				if strings.Count(body, `"type":"response.output_item.done"`) != 1 || strings.Count(body, "whole") != 2 ||
+					!strings.HasSuffix(body, tc.terminal) || !strings.Contains(body, "event: response.output_item.done\ndata: ") {
+					t.Fatalf("expected one restored final before original terminal: %s", body)
+				}
+			} else if err == nil && body != tc.before+tc.terminal {
+				t.Fatalf("changed conflicting response: %s", body)
+			}
+		})
+	}
+}

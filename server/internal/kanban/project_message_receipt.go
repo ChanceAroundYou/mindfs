@@ -34,6 +34,10 @@ func projectMessageReceipt(ctx context.Context, svc *Service, s *TaskStore, b Pr
 		}
 		result := ProjectDialogResult{MessageID: m.ID}
 		if err := svc.readProjectDialogResult(ctx, tx, b, &result, false); err != nil {
+			if errors.Is(err, ErrProjectInboxRevoked) && result.failureCode != "" {
+				out["receipt_state"], out["reply_recorded"], out["failure_code"] = result.State, false, result.failureCode
+				return nil
+			}
 			return err
 		}
 		out["receipt_state"], out["reply_recorded"] = result.State, result.ReplyID != "" && result.Body != ""

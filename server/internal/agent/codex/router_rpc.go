@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"strings"
 
 	"mindfs/server/internal/agent/types"
@@ -30,16 +31,20 @@ type routerAnswer struct {
 }
 
 type routerRPC struct {
-	s            *routerSession
-	encoder      *json.Encoder
-	thread, turn string
-	calls        map[string]routerAnswer
-	usage        *types.TokenUsage
-	window       types.ContextWindow
-	imageBytes   int
-	structured   bool
-	sentText     bool
-	stats        *types.ReviewOutput
+	s                          *routerSession
+	encoder                    *json.Encoder
+	thread, turn               string
+	calls                      map[string]routerAnswer
+	usage                      *types.TokenUsage
+	window                     types.ContextWindow
+	imageBytes                 int
+	structured                 bool
+	sentText                   bool
+	stats                      *types.ReviewOutput
+	doneItems                  map[string]bool
+	blankFinal                 string
+	invalidFinal               bool
+	messageEvents, deltaEvents int
 }
 
 func (r *routerRPC) request(id int, method string, params any) error {
@@ -57,7 +62,7 @@ func (r *routerRPC) startThread() error {
 	return r.request(2, "thread/start", map[string]any{
 		"model": r.s.model, "allowProviderModelFallback": false, "ephemeral": true, "environments": []string{},
 		"approvalPolicy": "never", "sandbox": "read-only", "dynamicTools": specs,
-		"baseInstructions":      "You are the MindFS Task Router. Use only the provided router functions.",
+		"baseInstructions":      "Follow the supplied MindFS role instructions. Use only the provided router functions.",
 		"developerInstructions": r.s.instructions,
 	})
 }
@@ -98,6 +103,9 @@ func (r *routerRPC) reply(ctx context.Context, f routerFrame) error {
 	var c routerCall
 	if f.Method != "item/tool/call" || len(f.ID) == 0 || json.Unmarshal(f.Params, &c) != nil || c.ThreadID != r.thread || c.TurnID != r.turn || r.turn == "" || c.CallID == "" || c.Namespace != "" || len(c.Arguments) == 0 || c.Arguments[0] != '{' {
 		return errors.New("unexpected Codex router callback")
+	}
+	if r.blankFinal != "" {
+		r.invalidFinal = true
 	}
 	a, ok := r.calls[c.CallID]
 	if ok {
@@ -228,10 +236,13 @@ func (s *routerSession) exchange(ctx context.Context, src io.Reader, dst io.Writ
 func (r *routerRPC) notification(f routerFrame) (bool, error) {
 	var p struct {
 		ThreadID, TurnID string
-		Turn             struct{ ID, Status string }
-		Item             json.RawMessage
-		Delta            string
-		TokenUsage       struct {
+		Turn             struct {
+			ID, Status string
+			Items      []json.RawMessage
+		}
+		Item       json.RawMessage
+		Delta      string
+		TokenUsage struct {
 			Last               struct{ TotalTokens int }
 			ModelContextWindow int
 			Total              struct {
@@ -253,6 +264,12 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 		if p.Turn.ID != r.turn || p.Turn.Status != "completed" {
 			return false, fmt.Errorf("Codex router turn not completed (status %q)", p.Turn.Status)
 		}
+		if !r.structured && !r.sentText {
+			r.restoreTerminalItem(p.Turn.Items)
+			if !r.sentText {
+				log.Printf("[agent/codex] router.empty_final completed_messages=%d text_deltas=%d terminal_items=%d", r.messageEvents, r.deltaEvents, len(p.Turn.Items))
+			}
+		}
 		r.s.emit(types.EventTypeMessageDone, types.MessageDone{TokenUsage: r.usage, ContextWindow: r.window})
 		return true, nil
 	}
@@ -262,6 +279,9 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 	// Keep the idle watchdog informed without duplicating text or exposing private reasoning.
 	if f.Method == "item/reasoning/summaryTextDelta" || f.Method == "item/reasoning/textDelta" || f.Method == "item/agentMessage/delta" {
 		if p.Delta != "" {
+			if f.Method == "item/agentMessage/delta" {
+				r.deltaEvents++
+			}
 			phase := types.RouterThinking
 			if f.Method == "item/agentMessage/delta" {
 				phase = types.RouterGenerating
@@ -279,13 +299,29 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 		r.usage = &types.TokenUsage{InputTokens: total.InputTokens, OutputTokens: total.OutputTokens, CacheReadTokens: total.CachedInputTokens}
 		return false, nil
 	}
-	var item struct{ Type, Text, Phase string }
+	var item struct{ ID, Type, Text, Phase string }
 	if err := json.Unmarshal(p.Item, &item); err != nil {
 		return false, err
 	}
 	started := f.Method == "item/started"
 	switch item.Type {
 	case "agentMessage":
+		if !started {
+			r.messageEvents++
+			if !r.structured && item.Phase != "commentary" && strings.TrimSpace(item.Text) == "" {
+				if item.Phase != "final_answer" || item.ID == "" || r.doneItems[item.ID] || r.blankFinal != "" {
+					r.invalidFinal = true
+				}
+				r.blankFinal = item.ID
+				return false, nil
+			}
+			if r.doneItems == nil {
+				r.doneItems = make(map[string]bool)
+			}
+			if item.ID != "" {
+				r.doneItems[item.ID] = true
+			}
+		}
 		if !started && r.stats != nil {
 			if item.Phase == "commentary" {
 				r.stats.Commentary.Add(1)
@@ -302,6 +338,9 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 			r.s.emit(types.EventTypeMessageChunk, types.MessageChunk{Content: item.Text})
 		}
 	case "dynamicToolCall":
+		if r.blankFinal != "" {
+			r.invalidFinal = true
+		}
 		if tool, ok := mapDynamicToolCall(p.Item, started); ok {
 			tool.Meta["input"] = tool.Meta["arguments"]
 			event := types.EventTypeToolUpdate
@@ -315,4 +354,38 @@ func (r *routerRPC) notification(f routerFrame) (bool, error) {
 		return false, fmt.Errorf("unexpected Codex router item %q", item.Type)
 	}
 	return false, nil
+}
+
+// The turn snapshot is authoritative only for this confirmed turn. Require one
+// explicitly final message after all tool calls and never replay a completed item.
+func (r *routerRPC) restoreTerminalItem(items []json.RawMessage) {
+	var final string
+	var found bool
+	for _, raw := range items {
+		var item struct{ ID, Type, Text, Phase string }
+		if json.Unmarshal(raw, &item) != nil {
+			return
+		}
+		switch item.Type {
+		case "agentMessage":
+			if item.Phase == "commentary" {
+				continue
+			}
+			if found || item.Phase != "final_answer" || item.ID == "" || r.doneItems[item.ID] || r.invalidFinal || (r.blankFinal != "" && item.ID != r.blankFinal) || strings.TrimSpace(item.Text) == "" {
+				return
+			}
+			final, found = item.Text, true
+		case "dynamicToolCall":
+			if found {
+				return
+			}
+		case "userMessage", "reasoning":
+		default:
+			return
+		}
+	}
+	if found {
+		r.sentText = true
+		r.s.emit(types.EventTypeMessageChunk, types.MessageChunk{Content: final})
+	}
 }

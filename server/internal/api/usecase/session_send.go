@@ -492,8 +492,8 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if err := manager.UpdateAgentState(persistCtx, current, in.Agent, linesBeforeThisTurn+2, sess.SessionID()); err != nil {
 		return err
 	}
-	if review && isCanceledTurnError(sendErr) {
-		return sendErr // An interrupted review has no receipt to parse.
+	if current.Type == session.TypeRouter && (review || in.TurnScopedTools) && isCanceledTurnError(sendErr) {
+		return sendErr // A cancelled Router turn cannot attest a reply, even if it emitted partial text.
 	}
 	return s.finishSendTurn(in, current, sendErr, lastContextWindow)
 }

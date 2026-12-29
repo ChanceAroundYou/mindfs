@@ -19,7 +19,7 @@ func (a *dispatchTestAgent) RunRouterTurn(ctx context.Context, req RouterAgentRe
 }
 
 func TestProjectDispatchStatus(t *testing.T) {
-	for _, tc := range []string{"rejected", "unknown", "stopped"} {
+	for _, tc := range []string{"rejected", "unknown", "stopped", "empty", "stopped_empty", "cancelled"} {
 		t.Run(tc, func(t *testing.T) {
 			f := newLCDeltaFixture(t, "pr_"+tc)
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -70,6 +70,16 @@ func TestProjectDispatchStatus(t *testing.T) {
 				if tc == "unknown" {
 					return failure
 				}
+				if tc == "empty" || tc == "stopped_empty" || tc == "cancelled" {
+					turn.MarkProjectSendStarted()
+					if tc == "cancelled" {
+						turn.cancel()
+					}
+					if tc == "stopped_empty" {
+						return f.svc.StopProjectDialog(ctx, c, msg.ID)
+					}
+					return nil
+				}
 				if tc == "stopped" {
 					if err := f.svc.StopProjectDialog(ctx, c, msg.ID); err != nil {
 						t.Fatal(err)
@@ -77,7 +87,7 @@ func TestProjectDispatchStatus(t *testing.T) {
 				}
 				return ProjectSendRejected(failure, true)
 			}})
-			if _, err := f.svc.RunProjectDialogTurn(ctx, msg, 0); !errors.Is(err, failure) {
+			if _, err := f.svc.RunProjectDialogTurn(ctx, msg, 0); err == nil || (tc == "rejected" && !errors.Is(err, failure)) || (tc == "cancelled" && !errors.Is(err, context.Canceled)) {
 				t.Fatalf("dispatch: %v", err)
 			}
 			p := page()
@@ -89,7 +99,7 @@ func TestProjectDispatchStatus(t *testing.T) {
 			if _, err := f.svc.RunProjectDialogTurn(ctx, msg, 0); err == nil || calls != 1 {
 				t.Fatalf("duplicate %v, calls %d", err, calls)
 			}
-			if tc == "unknown" {
+			if tc == "unknown" || tc == "cancelled" {
 				if m.State != "consumed" || m.Phase != "unknown" || p.StopMessageID != msg.ID {
 					t.Fatalf("unknown: %+v", p)
 				}
@@ -111,13 +121,21 @@ func TestProjectDispatchStatus(t *testing.T) {
 			if p.StopMessageID != "" {
 				t.Fatalf("stale stop: %+v", p)
 			}
-			if tc == "stopped" {
+			if tc == "stopped" || tc == "stopped_empty" {
 				if m.State != "stopped" {
 					t.Fatal(m)
 				}
 				return
 			}
-			if m.State != "failed" || m.Phase != "failed" || m.FailureCode != "tool_binding" {
+			want := "tool_binding"
+			if tc == "empty" {
+				want = "empty_reply"
+				receipt := map[string]any{}
+				if err := projectMessageReceipt(ctx, f.svc, f.rs.taskStore(), c, msg.ID, receipt); err != nil || receipt["failure_code"] != want || receipt["reply_recorded"] != false {
+					t.Fatalf("empty reply receipt: %v %v", receipt, err)
+				}
+			}
+			if m.State != "failed" || m.Phase != "failed" || m.FailureCode != want {
 				t.Fatal(m)
 			}
 			if err := commitProjectDialogAnswer(ctx, f.rs.taskStore(), msg, "late"); !errors.Is(err, ErrProjectInboxRevoked) {

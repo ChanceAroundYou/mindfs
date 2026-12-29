@@ -117,6 +117,10 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 		}
 		out, runErr := rs.runBoundDialogTurn(ctx, binding, msg, 0)
 		if runErr != nil {
+			if errors.Is(runErr, errDialogEmptyReply) {
+				log.Printf("[router] project dialog root=%s project=%s message=%s code=empty_reply", binding.RootID, binding.ProjectID, msg.ID)
+				continue
+			}
 			if !errors.Is(runErr, ErrProjectDialogAlreadyConsumed) && !stoppedDialogInput(ctx, store, msg) {
 				return fmt.Errorf("project dialog: dispatch %s: %w", msg.ID, runErr)
 			}
