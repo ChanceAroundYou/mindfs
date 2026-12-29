@@ -188,7 +188,7 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				}
 				reviewSummaries = store.ProjectReviewSummaries(ctx, ids)
 			}
-			var priorReviewRuns map[string]string
+			var priorReviewRuns map[string]bool
 			var executionSummaries map[string]map[string]any
 			if args.Progress {
 				priorReviewRuns = projectTaskPriorReviewRuns(ctx, store, visible, reviewSummaries != nil)
@@ -201,7 +201,7 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				name, _ := redactRouterReadContent(task.Name)
 				runes := []rune(name)
 				row := map[string]any{"task_id": task.ID, "task_number": task.TaskNumber, "name": string(runes[:min(len(runes), 120)]), "status": task.Status, "started_at": task.StartedAt, "archived_at": task.ArchivedAt}
-				if !exact && projectHintID(task.RunflowID) {
+				if !exact && !args.Progress && projectHintID(task.RunflowID) {
 					row["run_id"] = task.RunflowID
 				}
 				if exact {
@@ -220,18 +220,28 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 						execution = map[string]any{"run_state": "unavailable", "next_step": "retry the batch execution snapshot"}
 					}
 					runID, _ := execution["run_id"].(string)
+					if runID != "" {
+						row["run_id"] = runID
+					}
 					review := map[string]any{"state": "no_record"}
-					if reviewSummaries == nil {
-						review = map[string]any{"state": "unknown"}
+					if reviewSummaries == nil || execution["run_state"] == "conflict" || execution["run_state"] == "unavailable" {
+						review["state"] = "unknown"
 					} else if summary := reviewSummaries[task.ID]; summary != nil {
-						review = map[string]any{"state": summary.State, "run_id": summary.RunID}
-						if runID != "" && summary.RunID != runID {
-							review = map[string]any{"state": "outdated", "run_id": summary.RunID}
+						switch {
+						case summary.RunID != runID:
+							review["state"] = "outdated"
+						case strings.HasPrefix(summary.State, "owner_"):
+							execution["owner_decision"] = summary.State
+							if summary.reviewState != "" {
+								review["state"] = summary.reviewState
+							}
+						default:
+							review["state"] = summary.State
 						}
-					} else if prior := priorReviewRuns[task.ID]; prior != "" {
-						review = map[string]any{"state": "outdated", "run_id": prior}
+					} else if priorReviewRuns[task.ID] {
+						review["state"] = "outdated"
 					} else if priorReviewRuns == nil {
-						review = map[string]any{"state": "unknown"}
+						review["state"] = "unknown"
 					}
 					execution["review"] = review
 					row["progress"] = execution

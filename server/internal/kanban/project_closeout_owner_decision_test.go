@@ -322,6 +322,23 @@ func TestProjectOwnerDecisionEvidencePages(t *testing.T) {
 		t.Fatalf("incomplete evidence received snapshot")
 	}
 	next := int(first["next_offset"].(float64))
+	f.switchTaskToProject(t, "task-b")
+	f.registerPilot(t, "task-b", 2)
+	otherID := f.tasks["task-b"]
+	run := &Runflow{ID: "run-second", TaskID: otherID, Revision: 1, Graph: wfDef(wfNode("build", NodeKindAgent))}
+	must(t, f.store.CreateRunflowAndSetEngine(t.Context(), run), "second Run")
+	must(t, f.store.UpsertRunflowNode(t.Context(), RunflowNode{ID: "other-build", RunID: run.ID, NodeID: "build", Status: RunflowNodeSuccess, Output: map[string]any{"outcome": "done"}}), "second receipt")
+	tieredOriginEvent(t, f.store, otherID, "second-origin", "核对第二张卡")
+	if _, err := pages.inspect(t.Context(), f.svc, f.store, otherID, run.ID, 0, 8000); err != nil {
+		t.Fatal(err)
+	}
+	f.registerPilot(t, "task-a", 2)
+	if _, err := read(next); err != nil {
+		t.Fatalf("interleaved cards lost cursor: %v", err)
+	}
+	first, err = read(0)
+	must(t, err, "reset first")
+	next = int(first["next_offset"].(float64))
 	tieredReviewDemand(t, f, "new requirement")
 	if _, err := read(next); err == nil {
 		t.Fatal("mixed versions")
@@ -345,6 +362,13 @@ func TestProjectOwnerDecisionEvidencePages(t *testing.T) {
 	var largePage map[string]any
 	if err = json.Unmarshal([]byte(large), &largePage); err != nil || largePage["snapshot"] == nil || largePage["next_offset"] != nil {
 		t.Fatalf("bounded large page did not finish snapshot: %v %s", err, large)
+	}
+	start := strings.Index(full, "逐页核实")
+	if _, err := pages.inspect(t.Context(), f.svc, f.store, f.tasks["task-a"], f.runID, 0, start); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pages.inspect(t.Context(), f.svc, f.store, f.tasks["task-a"], f.runID, start, 1); err == nil || !strings.Contains(err.Error(), "INVALID_PAGE_SIZE") {
+		t.Fatalf("non-advancing UTF-8 page: %v", err)
 	}
 }
 

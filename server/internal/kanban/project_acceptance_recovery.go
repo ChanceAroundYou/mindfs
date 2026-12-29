@@ -223,8 +223,9 @@ func reviewDisplayState(root string, r ProjectDeliveryReview) string {
 
 // ProjectReviewSummary describes the latest receipt, not completion readiness.
 type ProjectReviewSummary struct {
-	RunID string `json:"run_id"`
-	State string `json:"state"`
+	RunID       string `json:"run_id"`
+	State       string `json:"state"`
+	reviewState string
 }
 
 // ProjectReviewSummaries reads the workspace's pilot rows in one query.
@@ -275,7 +276,11 @@ func (s *TaskStore) ProjectReviewSummaries(ctx context.Context, ids []string) ma
 		if decisions.Scan(&id, &run, &outcome) != nil {
 			return nil
 		}
-		out[id] = &ProjectReviewSummary{RunID: run, State: "owner_" + outcome}
+		decision := &ProjectReviewSummary{RunID: run, State: "owner_" + outcome}
+		if review := out[id]; review != nil && review.RunID == run {
+			decision.reviewState = review.State
+		}
+		out[id] = decision
 	}
 	if decisions.Err() != nil {
 		return nil

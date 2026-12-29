@@ -87,6 +87,9 @@ func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *T
 		return "", ErrProjectActionSubmitConflict
 	}
 	content, more := truncateRouterReadContent(ev.body[offset:], pageSize)
+	if more && content == "" {
+		return "", errors.New("INVALID_PAGE_SIZE: increase page_size to fit the next UTF-8 character")
+	}
 	out := map[string]any{"task_id": id, "run_id": runID, "revision": run.Revision, "commit": ev.baseline.Commit, "base": ev.fork, "offset": offset, "content": content, "policy_questions": ev.policy, "previous_action": prior.action}
 	if more {
 		if p.page == nil {
