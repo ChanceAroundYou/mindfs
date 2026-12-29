@@ -28963,6 +28963,7 @@ groups:
       - web/tests/project-chat-progress.test.ts
     anchors:
       - 'web/src/components/session/useTargetSeqScroll.ts:await keepPosition()'
+      - 'web/tests/reading-anchor.test.mjs:steers keep the original turn clock and deep reading address'
       - 'web/tests/reading-anchor.test.mjs:定位失败只保留原阅读位置'
       - 'web/src/components/session/useTargetSeqScroll.ts:  const jumpToCurrentTurn = () => {'
       - 'web/src/components/session/readingWindow.ts:export async function probeReadingAnchor('

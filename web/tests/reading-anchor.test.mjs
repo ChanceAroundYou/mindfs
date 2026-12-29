@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
-import { test, expect } from "vitest";
+import { test, expect, vi } from "vitest";
 import { capture, locateReadingAnchor } from "../src/components/session/readingAnchor";
-import { readingLimit } from "../src/components/session/readingWindow";
+import { readingLimit, probeReadingAnchor } from "../src/components/session/readingWindow";
+
+import { buildTimelineItemMeta } from "../src/components/session/buildTimelineItemMeta";
+import { buildBaseTimeline } from "../src/hooks/sessionTimeline";
+import { getSessionWindow } from "../src/services/session";
+
+vi.mock("../src/services/session", () => ({ SESSION_WINDOW_SIZE: 8, getSessionWindow: vi.fn() }));
 
 const user = { type: "user_text", id: "question", seq: 12 };
 const call = { kind: "project", callId: "project-12-3" };
@@ -9,7 +15,7 @@ const tool = { type: "tool", id: call.callId, toolCall: call };
 
 function captureLast(rows) {
   const wrapper = { dataset: { readingIndex: rows.length - 1 }, hasAttribute: () => true,
-    getBoundingClientRect: () => ({top: -4, bottom: 50}) };
+    querySelectorAll: () => [], getBoundingClientRect: () => ({top: -4, bottom: 50}) };
   return capture({ querySelectorAll: () => [wrapper], clientHeight: 200,
     getBoundingClientRect: () => ({top: 0}) }, rows);
 }
@@ -47,4 +53,21 @@ test("定位失败只保留原阅读位置，不进入错误或重试提示通�
   expect(hook).toContain("await keepPosition()");
   const styles = readFileSync(new URL("../src/components/session/sessionViewerStyles.ts", import.meta.url), "utf8");
   expect(styles).not.toContain("readingDelay");
+});
+
+test("steers keep the original turn clock and deep reading address", async () => {
+  const exchange = { seq: 12, role: "user", content: "original", timestamp: "2026-12-29T01:00:00Z" };
+  const [original] = buildBaseTimeline([exchange], {}, {});
+  const steer = { id: "steer:12:t:q", type: "user_text", steerStatus: "confirmed", content: "more" };
+  const timeline = [original, { type: "assistant_text", id: "a" }, steer];
+  const anchor = captureLast(timeline);
+  expect(anchor).toMatchObject({ seq: 12, motherId: original.id, id: steer.id });
+  getSessionWindow.mockResolvedValue({ session: { exchanges: [exchange] } });
+  expect(await probeReadingAnchor("root", "key", undefined, anchor)).toBe("present");
+  expect(await probeReadingAnchor("root", "key", undefined, { ...anchor, motherId: "stale" })).toBe("missing");
+  expect(locateReadingAnchor(timeline, anchor)).toBe(2);
+  expect(locateReadingAnchor([original], anchor)).toBe(0);
+  const meta = buildTimelineItemMeta([...timeline, { ...steer, timestamp: "later" }, { type: "assistant_text" }]);
+  expect(meta[2].userIndex).toBe(2);
+  expect(meta[4].prevUserTs).toBe(exchange.timestamp);
 });

@@ -14,7 +14,7 @@ export async function probeReadingAnchor(root: string, key: string, node: string
   // also depend on auxiliary tool/block reads, so a missing tool is inconclusive.
   if (row.role === "user") {
     const [user] = buildBaseTimeline([row], {}, page.session.blocks || {});
-    if (user?.type === "user_text" && user.id !== anchor.id) return "missing";
+    if (user?.type === "user_text" && user.id !== (anchor.motherId ?? anchor.id)) return "missing";
   }
   return "present";
 }

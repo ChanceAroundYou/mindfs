@@ -6,7 +6,7 @@ export type Anchor = {
   offset: number;
   /** Stable turn identity lets transient tool rows survive regrouping. */
   turnKey?: string;
-  /** Persisted user row that owns a transient Router project tool. */
+  /** Persisted user row that owns an appended instruction or a Router project tool. */
   motherId?: string;
   toolCallId?: string;
   block?: number;
@@ -75,7 +75,15 @@ export function capture(el: HTMLElement, timeline: TimelineItem[]): Anchor | und
   const toolKind = item.type === "tool" ? String(item.toolCall.kind || "").toLowerCase()
     : item.type === "tool_group" ? String(item.kind || "").toLowerCase() : "";
   const isProjectTool = toolKind === "project";
-  if (isProjectTool) {
+  if (item.type === "user_text" && item.steerStatus) {
+    // A steer is rendered between responses but stored with the original prompt.
+    for (let i = hit.index - 1; i >= 0; i--) {
+      const row = timeline[i];
+      if (row.type !== "user_text" || row.steerStatus) continue;
+      if (row.seq && item.id.startsWith(`steer:${row.seq}:`)) address = row;
+      break;
+    }
+  } else if (isProjectTool) {
     // Router project rows carry no turnMeta. Their owner is the nearest user
     // message before any assistant response, bounded by the previous user.
     for (let i = hit.index - 1; i >= 0; i--) {
