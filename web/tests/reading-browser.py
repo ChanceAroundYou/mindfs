@@ -28,10 +28,31 @@ with sync_playwright() as pw:
               };
             }""")
         mount()
+        # A vanished streaming row has no cursor. Reopening must never walk
+        # backwards through unrelated history looking for its old transient ID.
+        page.evaluate("""localStorage.setItem('mindfs.reading.v1', JSON.stringify([
+          ['test::paging-test', {id:'expired-live-row', seq:0, offset:-52}]
+        ]))""")
+        page.evaluate("check.setPagingDelay(65)")
+        page.evaluate("check.paging()")
+        page.wait_for_timeout(1300)
+        assert page.evaluate("check.prepends() === 0 && gap() < 2"), page.evaluate("[check.prepends(),gap(),marker()]")
+        page.evaluate("check.setPagingDelay(0)")
+        page.evaluate("scrollBox().scrollTop -= Math.floor(scrollBox().clientHeight/2)")
+        page.wait_for_timeout(350)
+        assert page.evaluate("gap() > 20"), "shallow reading should not snap back while open"
+        page.evaluate("check.short()")
+        page.wait_for_timeout(250)
         page.evaluate("check.paging()")
         page.wait_for_timeout(600)
         page.wait_for_function("document.querySelector('[data-index]') && gap() < 2")
         page.wait_for_timeout(350)
+        # Late content growth must follow the tail even after settling.
+        page.evaluate("scrollBox().firstElementChild.style.paddingBottom='480px'")
+        page.wait_for_timeout(450)
+        assert page.evaluate("gap()<2"), page.evaluate("[gap(),marker()]")
+        page.evaluate("scrollBox().firstElementChild.style.paddingBottom=''")
+        page.wait_for_timeout(300)
         page.evaluate("scrollBox().scrollTop=0")
         page.wait_for_function("check.prepends()>0")
         page.wait_for_timeout(700)

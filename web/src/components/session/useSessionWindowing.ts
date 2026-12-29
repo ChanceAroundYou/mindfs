@@ -464,12 +464,17 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         setArmEpoch((n) => n + 1);
       }
     };
+    let previousTop = root.scrollTop;
     const onScroll = () => {
+      // A scrollbar drag can go directly from the compensated position to
+      // zero. The request itself also started at zero, so compare both.
+      const from = previousTop;
+      previousTop = root.scrollTop;
       if (root.scrollTop > PREPEND_REARM_PX) topIntentConsumedRef.current = false;
       if (armedRef.current) return;
       const anchor = armWatchRef.current;
       if (anchor.key !== sessionKey) return;
-      if (root.scrollTop < anchor.top - PREPEND_REARM_PX) {
+      if (!isPrependingRef.current && !ctx.navigating.current && root.scrollTop < Math.max(from, anchor.top) - PREPEND_REARM_PX) {
         armedRef.current = true;
         // 重建 observer：上一页回补时它已经在提前量之内 intersecting 过一次，
         // 之后没有状态变化就不会再投递 —— 只置 ref 的话，下一页永远等不到触发。

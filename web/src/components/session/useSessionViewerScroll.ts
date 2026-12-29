@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject, MutableRefObject, Dispatch, SetStateAction } from "react";
 import { convergeScrollToBottom, STICK_REARM_PX } from "../common/scrollToBottom";
 
@@ -61,7 +61,7 @@ export function useSessionViewerScrollPositionEffects({
   viewportStickFrameRef: MutableRefObject<number | null>;
   stickSessionToBottom: (behavior?: ScrollBehavior) => void;
 }) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = activeScrollRef.current;
     if (isPrependingRef.current) {
       // 顶部插入（loadMore 历史段）不触发底部跟随，视口由 loadMore 的 rAF 回补。
@@ -81,6 +81,8 @@ export function useSessionViewerScrollPositionEffects({
       return;
     }
     if (shouldStickToBottomRef.current) {
+      // Start at the tail before painting a newly mounted history window.
+      container.scrollTop = container.scrollHeight;
       stickSessionToBottom("auto");
     }
   }, [sessionKey, timelineLength, timelineTailId, isStreaming, streamVersion, slashCommandResult]);
@@ -105,10 +107,23 @@ export function useSessionViewerScrollPositionEffects({
         stickSessionToBottom("auto");
       });
     };
+    // Markdown, tool cards and the virtual spacer may resize after the
+    // initial convergence loop has stopped, without changing timeline length.
+    const sizeObserver = new ResizeObserver(() => {
+      if (shouldStickToBottomRef.current && !isPrependingRef.current && container.clientHeight &&
+          container.scrollHeight - container.scrollTop - container.clientHeight > STICK_REARM_PX) {
+        // ResizeObserver runs before paint. Waiting two more frames here
+        // exposes each intermediate estimate on slow virtualized lists.
+        container.scrollTop = container.scrollHeight;
+      }
+    });
+    sizeObserver.observe(container);
+    if (container.firstElementChild) sizeObserver.observe(container.firstElementChild, { box: "border-box" });
     window.visualViewport?.addEventListener("resize", queueStickToBottom);
     window.visualViewport?.addEventListener("scroll", queueStickToBottom);
     window.addEventListener("mindfs:safe-area-updated", queueStickToBottom as EventListener);
     return () => {
+      sizeObserver.disconnect();
       window.visualViewport?.removeEventListener("resize", queueStickToBottom);
       window.visualViewport?.removeEventListener("scroll", queueStickToBottom);
       window.removeEventListener("mindfs:safe-area-updated", queueStickToBottom as EventListener);

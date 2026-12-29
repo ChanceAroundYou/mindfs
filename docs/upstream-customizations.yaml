@@ -28861,7 +28861,7 @@ groups:
     kind: feature
     symptom: "长回复难以回到本轮开头，切换会话后首次窗口加载会把读者拉回底部。"
     why: "沿用原有浮动按钮，轻点回最新，上拖回当前轮开头，避免增加遮挡正文的控件。"
-    boundary: "保留按钮现有显示条件；触摸、鼠标及键盘操作分离，手势取消时不触发点击。普通会话和项目主控按身份保存本机阅读锚点，沿实际游标连续加载旧页，用户操作优先。"
+    boundary: "保留按钮现有显示条件；触摸、鼠标及键盘操作分离，手势取消时不触发点击。普通会话和项目主控按身份保存本机阅读锚点，沿实际游标连续加载旧页，用户操作优先。重新进入时距底部半屏内跟随最新，失效的无序号锚点不可触发历史回翻。"
     files:
       - web/src/components/common/ScrollToBottomButton.tsx
       - web/src/components/session/SessionViewer.tsx

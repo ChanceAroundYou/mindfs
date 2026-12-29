@@ -5,6 +5,7 @@ import type { SessionViewerProps } from "./sessionViewerTypes";
 import type { TimelineNavigation } from "./useSessionTimelineVirtualizer";
 import type { useSessionWindowApply } from "./useSessionWindowApply";
 import { adjustment, capture, readAnchor, rowElement, saveAnchor, seqOf, type Anchor } from "./readingAnchor";
+import { distanceFromBottom } from "../common/scrollToBottom";
 import { useReportError } from "../../hooks/useReportError";
 import { useI18n } from "../../i18n";
 
@@ -59,6 +60,11 @@ export function useTargetSeqScroll(ctx: Context) {
     const valid = () => generation.current === token && el.isConnected;
     navigating.current = true;
     shouldStickToBottomRef.current = false;
+    const followLatest = () => {
+      saveAnchor(identity);
+      shouldStickToBottomRef.current = true;
+      el.scrollTop = el.scrollHeight;
+    };
     const missed = () => report("session.sync_failed", t("session.readingUnavailable"));
     try {
       // Wait for the initial tail and for React to commit each page before
@@ -75,9 +81,15 @@ export function useTargetSeqScroll(ctx: Context) {
         let index = locate(timeline, goal);
         if (index < 0) {
           const seq = goal.kind === "search" ? goal.seq : goal.anchor.seq;
+          // A stale transient row has no historical address. Fetching older
+          // windows one by one would display every page back to the beginning.
+          if (goal.kind === "restore" && (!Number.isSafeInteger(seq) || seq <= 0)) {
+            followLatest();
+            return;
+          }
           const older = externalHistory ? externalHistory.olderCursor :
             windowMeta.hasMore && windowMeta.minSeq > 0 ? String(windowMeta.minSeq) : "";
-          const needEarlier = goal.kind === "turn" || !seq ||
+          const needEarlier = goal.kind === "turn" ||
             (externalHistory ? seq < Number(older) * 2 : seq < windowMeta.minSeq);
           if (older && needEarlier) {
             if (older === previousCursor || (externalHistory && !externalHistory.loadOlder)) {
@@ -102,7 +114,7 @@ export function useTargetSeqScroll(ctx: Context) {
                 if (!page || !page.meta.minSeq || page.meta.minSeq >= beforeSeq) { missed(); return; }
                 pages.push(page);
                 beforeSeq = page.meta.minSeq;
-                if (!page.meta.hasMore || !seq || (goal.kind === "turn"
+                if (!page.meta.hasMore || (goal.kind === "turn"
                   ? page.session.exchanges?.some((row: {role?: string}) => row.role === "user")
                   : beforeSeq <= seq)) break;
               }
@@ -151,6 +163,8 @@ export function useTargetSeqScroll(ctx: Context) {
       if (valid()) missed();
     } finally {
       if (valid()) {
+        // Older saved positions predate the half-screen rule.
+        if (goal.kind === "restore" && distanceFromBottom(el) <= el.clientHeight / 2) followLatest();
         navigating.current = false;
         el.dispatchEvent(new Event("scroll"));
       }
@@ -167,7 +181,9 @@ export function useTargetSeqScroll(ctx: Context) {
     let timer = 0;
     const remember = () => {
       if (navigating.current || !el.clientHeight) return;
-      if (shouldStickToBottomRef.current) {
+      // Re-entry policy only. Keep the live scroll threshold at 2px so
+      // even a small intentional scroll pauses following until the user returns.
+      if (shouldStickToBottomRef.current || distanceFromBottom(el) <= el.clientHeight / 2) {
         last = undefined;
         saveAnchor(identity);
       } else {
