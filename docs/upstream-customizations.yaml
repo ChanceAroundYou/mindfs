@@ -12175,7 +12175,7 @@ groups:
     anchors:
       # G-WTQ：活动正文抽取/类型胶囊/排队活动选择随活动栈退役；队列与滚动改钉新实现。
       - 'web/src/components/task/ConversationView.tsx:style={{ display: "flex", flexDirection: "column", minWidth: 0, maxWidth: "100%", flex: "1 0 auto" }}'
-      - 'web/src/components/task/ConversationView.tsx:if (initialScrollKeyRef.current === scrollKey) return;'
+      - 'web/src/components/task/ConversationView.tsx:}, [nodeId, rootId, taskId, firstSeq]);'
       - 'web/src/components/task/ConversationView.tsx:data-testid="conversation-scroll-anchor"'
       - 'web/src/components/task/conversationScroll.ts:export function alignPanelToBottom(anchor: HTMLElement): HTMLElement | null {'
       - 'web/src/components/task/conversationScroll.ts:return Math.max(0, input.scrollHeight - input.clientHeight);'
