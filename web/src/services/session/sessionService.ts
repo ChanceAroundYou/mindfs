@@ -369,7 +369,7 @@ class SessionService {
     return removeSessionRelatedFile(rootId, sessionKey, path, head, repoPath, repoKind, nodeId);
   }
 
-  async deleteSession(rootId: string, sessionKey: string, nodeId?: string): Promise<boolean> {
+  async deleteSession(rootId: string, sessionKey: string, nodeId?: string): Promise<boolean | "missing"> {
     return deleteSession(rootId, sessionKey, nodeId);
   }
 
@@ -391,7 +391,7 @@ class SessionService {
     sessionKey: string,
     archived: boolean,
     nodeId?: string,
-  ): Promise<Session | null> {
+  ): Promise<Session | null | "missing"> {
     return setSessionArchived(rootId, sessionKey, archived, nodeId);
   }
 

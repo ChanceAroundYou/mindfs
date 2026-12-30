@@ -1,3 +1,4 @@
+import { currentAccountKey } from "./useMultiProjectSessions";
 import { mergeRestoredSelection } from "./mergeRestoredSelection";
 import type { SessionWindow } from "../shared/sessionTypes";
 import { sessionHistoryBlocks } from "./sessionHistoryBlocks";
@@ -40,6 +41,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
   const { isMobile } = useResponsive();
   const {
     anchorSeqRef,
+    invalidateSessionRef,
     applyPendingToMultiProjectGroups,
     applyPinSnapshot,
     boundSessionByRootRef,
@@ -104,6 +106,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
       sessionKey: string | null | undefined,
       nodeID?: string | null,
     ): Promise<Session | null> => {
+      const account = currentAccountKey();
       const resolvedRoot = String(rootID || "");
       const resolvedKey = String(sessionKey || "");
       if (!resolvedRoot || !resolvedKey || resolvedKey.startsWith("pending-")) {
@@ -111,11 +114,11 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
       }
       const resolvedNodeId =
         String(nodeID || "").trim() || getNodeIdForRoot(resolvedRoot) || undefined;
-      const cacheKey = rootSessionKey(resolvedRoot, resolvedKey);
+      const cacheKey = rootSessionKey(resolvedRoot, resolvedKey, resolvedNodeId);
       const selection = windowSelection(resolvedRoot, resolvedKey, resolvedNodeId);
       let revision = selection?.revision;
       const owner = {};
-      const isCurrent = () => (loadingSessionRef.current[cacheKey] as any)?.owner === owner
+      const isCurrent = () => currentAccountKey() === account && (loadingSessionRef.current[cacheKey] as any)?.owner === owner
         && selection === windowSelection(resolvedRoot, resolvedKey, resolvedNodeId)
         && selection?.revision === revision;
       const inflight = loadingSessionRef.current[cacheKey] as unknown as Promise<Session | null> | undefined;
@@ -270,6 +273,10 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
             wake = undefined;
             if (selection && revision !== selection.revision && selection.refresh) continue;
             if (!isCurrent()) return null;
+            if (snapshot && "failure" in snapshot && snapshot.failure?.sessionMissing) {
+              invalidateSessionRef.current(resolvedRoot, resolvedKey, resolvedNodeId || "");
+              return null;
+            }
             if (!snapshot?.session) {
               if (fallback) {
                 sessionLoadFailureRef.current[cacheKey] = { at: Date.now(), status: (snapshot && "failure" in snapshot && snapshot.failure?.status) || 0 };

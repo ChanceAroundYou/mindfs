@@ -12,6 +12,7 @@ import type { SessionListWrites } from "./appSessionWrites";
 
 export type UseSessionLifecycleParams = {
   anchorSeqRef: MutableRefObject<number>;
+  invalidateSessionRef: MutableRefObject<(root: string, key: string, node: string) => void>;
   applyPendingToMultiProjectGroups: (groups: MultiProjectSessionGroup[], pendingByKey: Record<string, boolean>) => any;
   applyPinSnapshot: <T extends { root_id?: string; pinned_at?: string | null }>(items: T[], rootId: string,) => T[];
   boundSessionByRootRef: MutableRefObject<Record<string, string | null>>;
@@ -35,7 +36,7 @@ export type UseSessionLifecycleParams = {
   pluginQuery: Record<string, string>;
   replaceURLState: (next: URLState) => any;
   resolvePendingForSession: (rootID: string | null | undefined, sessionKey: string | null | undefined, fallback?: boolean,) => boolean;
-  rootSessionKey: (rootId: string, sessionKey: string) => any;
+  rootSessionKey: (rootId: string, sessionKey: string, nodeId?: string) => any;
   scopedRootKey: (rootId: string) => string;
   selectRootNode: (rootId: string, nodeId?: string) => any;
   selectedSessionByRootRef: MutableRefObject<Record<string, string | null>>;

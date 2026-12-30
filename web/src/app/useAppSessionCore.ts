@@ -11,6 +11,7 @@ import { useMultiProjectSessions } from "./useMultiProjectSessions";
 import { useSessionStreamCache } from "./useSessionStreamCache";
 
 export function useAppSessionCore(params: UseAppSessionLayerParams) {
+  const invalidateSessionRef = useRef<(root: string, key: string, node: string) => void>(() => {});
   const { MULTI_PROJECT_RELOAD_DEBOUNCE_MS, applyPinSnapshot, archiveOpen, archiveReloadToken,
     attachedFileContext, boundSessionByRootRef, cacheVersion, cancelRequestedBySessionRef,
     currentRootId, currentRootIdRef, currentRootNodeId, currentRootNodeIdRef,
@@ -44,8 +45,8 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
     updateState } = params;
 
   const rootSessionKey = useCallback(
-    (rootId: string, sessionKey: string) =>
-      scopeSessionKey(getNodeIdForRoot(rootId) ?? "", rootId, sessionKey),
+    (rootId: string, sessionKey: string, nodeId?: string) =>
+      scopeSessionKey(nodeId ?? getNodeIdForRoot(rootId) ?? "", rootId, sessionKey),
     [getNodeIdForRoot],
   );
   const bumpCacheVersion = useCallback(() => setCacheVersion((v) => v + 1), []);
@@ -128,6 +129,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
     handleSyncSession,
   } = useSessionLifecycle({
     anchorSeqRef,
+    invalidateSessionRef,
     applyPendingToMultiProjectGroups,
     applyPinSnapshot,
     boundSessionByRootRef,
@@ -215,6 +217,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
   const {
     promotePendingSessionForRoot,
     loadMultiProjectSessionGroups,
+    invalidateMultiProjectNode,
   } = useMultiProjectSessions({
     applyPendingToMultiProjectGroups,
     applyPinSnapshot,
@@ -275,7 +278,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
 
 
   return {
-    rootSessionKey, bumpCacheVersion, bumpCacheVersionDebounced, applyPendingToMultiProjectGroups,
+    invalidateSessionRef, rootSessionKey, bumpCacheVersion, bumpCacheVersionDebounced, applyPendingToMultiProjectGroups,
     clearSlashCommandResultForSession, setMultiProjectSessionPending, resolveRootForSessionKey,
     getSessionSnapshot, resolvePendingForSession, clearLocalPendingForSession,
     markSessionStale, clearSessionStale, isSessionStale,
@@ -284,7 +287,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
     handleRenameSession, handleSyncSession,
     updateSessionRelatedFilesForKey, updateSessionRelatedWorktreeForKey,
     updateSessionAgentForKey, getInputSession, handleSetPlanMode,
-    promotePendingSessionForRoot, loadMultiProjectSessionGroups,
+    promotePendingSessionForRoot, loadMultiProjectSessionGroups, invalidateMultiProjectNode,
     resolveRuntimeMetaForSession, appendAgentChunkForSession, appendThoughtChunkForSession,
     appendToolCallForSession, appendTodoUpdateForSession, appendPlanUpdateForSession,
     appendCompactNoticeForSession, attachContextWindowToLatestAssistant,

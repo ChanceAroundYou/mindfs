@@ -287,7 +287,7 @@ export async function removeSessionRelatedFile(
   }
 }
 
-export async function deleteSession(rootId: string, sessionKey: string, nodeId?: string): Promise<boolean> {
+export async function deleteSession(rootId: string, sessionKey: string, nodeId?: string): Promise<boolean | "missing"> {
   try {
     nodeId = nodeId || getRootNodeId(rootId);
     const params = new URLSearchParams({ root: rootId });
@@ -296,6 +296,10 @@ export async function deleteSession(rootId: string, sessionKey: string, nodeId?:
       { method: "DELETE" },
     );
     if (!res.ok) {
+      if (res.status === 404) {
+        const payload = await res.json().catch(() => ({} as any));
+        if (payload?.error === "session not found") return "missing";
+      }
       throw new Error("Failed to delete session");
     }
     return true;
@@ -361,7 +365,7 @@ export async function setSessionArchived(
   sessionKey: string,
   archived: boolean,
   nodeId?: string,
-): Promise<Session | null> {
+): Promise<Session | null | "missing"> {
   try {
     nodeId = nodeId || getRootNodeId(rootId);
     const params = new URLSearchParams({ root: rootId });
@@ -381,6 +385,8 @@ export async function setSessionArchived(
     );
     return data as Session;
   } catch (err) {
+    const failure = err as { status?: number; payload?: { error?: unknown } };
+    if (failure?.status === 400 && failure.payload?.error === "session not found") return "missing";
     console.error("[Session] Failed to update session archive state:", err);
     return null;
   }

@@ -39,5 +39,5 @@ test("window fetch: only successful results are reused", () => {
 });
 
 test("window fetch: reuse key keeps nodeId and all window params", () => {
-  assert.match(fetchSrc, /JSON\.stringify\(\[user\?\.id \|\| "", user\?\.username \|\| "", nodeId \|\| "", params\.toString\(\), url\]\)/);
+  assert.match(fetchSrc, /const inflightKey = JSON\.stringify\(\[\s*user\?\.id \|\| "",\s*user\?\.username \|\| "",\s*nodeId \|\| "",\s*rootId,\s*sessionKey,\s*params\.toString\(\),\s*url,?\s*\]\);/);
 });

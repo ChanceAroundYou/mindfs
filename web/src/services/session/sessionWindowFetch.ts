@@ -64,6 +64,31 @@ function identity(root: string, session: string, node?: string) {
   return JSON.stringify([user?.id, user?.username, root, session, node || ""]);
 }
 
+export function clearSessionWindowCache(root: string, session: string, node?: string): void {
+  const user = currentUser();
+  const resolvedNode = node || getRootNodeId(root) || "";
+  for (const cache of [windowInflight, windowSettled]) {
+    for (const key of cache.keys()) {
+      try {
+        const parts = JSON.parse(key) as unknown[];
+        if (parts[0] === (user?.id || "") && parts[1] === (user?.username || "") &&
+            parts[2] === resolvedNode && parts[3] === root && parts[4] === session) {
+          cache.delete(key);
+        }
+      } catch {
+        // Keep unrelated entries if an internal key format is ever changed.
+      }
+    }
+  }
+  if (opening?.identity === identity(root, session, resolvedNode)) {
+    opening.revision++;
+    opening.result = undefined;
+    opening.refresh = undefined;
+    opening.key = undefined;
+    opening.readers.clear();
+  }
+}
+
 export function beginWindowSelection(root: string, session: string, node?: string) {
   const previous = opening;
   opening = { identity: identity(root, session, node || getRootNodeId(root)), revision: 0, readers: new Set(), listeners: new Set() };
@@ -104,7 +129,9 @@ export async function fetchSessionWindow(
     }
     const user = currentUser();
     const url = appURL(`/api/sessions/${encodeURIComponent(sessionKey)}`, params, nodeId);
-    const inflightKey = JSON.stringify([user?.id || "", user?.username || "", nodeId || "", params.toString(), url]);
+    const inflightKey = JSON.stringify([
+      user?.id || "", user?.username || "", nodeId || "", rootId, sessionKey, params.toString(), url,
+    ]);
     pruneSettled(Date.now());
     // Explicit zero is a refresh: do not join a snapshot started before the refresh.
     const forceFresh = opts?.reuseWithinMs === 0;

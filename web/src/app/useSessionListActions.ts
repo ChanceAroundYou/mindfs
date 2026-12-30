@@ -227,8 +227,8 @@ export function useSessionListActions(params: UseSessionListActionsParams) {
   const pruneSubtreeFromSessionState = useCallback(
     (rootID: string, sessionKey: string, sessionNodeId: string) => {
       const knownItems: SessionTreeItem[] = [
-        ...sessionsRef.current,
-        ...multiProjectSessionGroupsRef.current.flatMap((group) => group.sessions || []),
+        ...sessionsRef.current.filter((item) => String(item.root_id || currentRootIdRef.current || "") === rootID && String(item._nodeId || getNodeIdForRoot(rootID) || "") === sessionNodeId),
+        ...multiProjectSessionGroupsRef.current.filter((group) => group.rootId === rootID && String(group._nodeId || "") === sessionNodeId).flatMap((group) => group.sessions || []),
       ];
       const affected = new Set<string>(
         collectSessionSubtreeKeys(knownItems, sessionKey),
@@ -236,7 +236,7 @@ export function useSessionListActions(params: UseSessionListActionsParams) {
       if (affected.size <= 0) {
         return affected;
       }
-      sessionWrites.removeItems((item) => affected.has(item.key || item.session_key || ""));
+      sessionWrites.removeItems((item) => affected.has(item.key || item.session_key || "") && String(item.root_id || currentRootIdRef.current || "") === rootID && String(item._nodeId || getNodeIdForRoot(rootID) || "") === sessionNodeId);
       setMultiProjectSessionGroups((prev) =>
         prev
           .map((group) => {
@@ -252,10 +252,10 @@ export function useSessionListActions(params: UseSessionListActionsParams) {
             return {
               ...group,
               sessions,
-              totalCount: Math.max(0, group.totalCount - (group.sessions.length - sessions.length)),
+              totalCount: Math.max(0, group.totalCount - group.sessions.filter((item) => affected.has(item.key || item.session_key || "") && !item.parent_session_key).length),
             };
           })
-          .filter((group) => group.totalCount > 0 || group.sessions.length > 0),
+          .filter((group) => group.rootId !== rootID || String(group._nodeId || "") !== sessionNodeId || group.totalCount > 0 || group.sessions.length > 0),
       );
       return affected;
     },

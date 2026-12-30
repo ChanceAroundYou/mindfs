@@ -278,6 +278,7 @@ export function useSendMessage(params: SendMessageParams): {
             key: tempSessionKey,
             session_key: tempSessionKey,
             root_id: activeRoot,
+            _nodeId: getNodeIdForRoot(activeRoot),
             created_at: now,
             updated_at: now,
           });
@@ -285,10 +286,11 @@ export function useSendMessage(params: SendMessageParams): {
             sessionWrites.mergeIncoming([draftItem]);
             // 新建会话立即同步进右侧多项目列表，避免依赖 WS 重拉（断连/竞态时永不出现）
             setMultiProjectSessionGroups((prev) => {
-              const existing = prev.find((g) => g.rootId === activeRoot);
+              const draftNodeId = getNodeIdForRoot(activeRoot) || "";
+              const existing = prev.find((g) => g.rootId === activeRoot && String(g._nodeId || "") === draftNodeId);
               if (existing) {
                 return prev.map((g) =>
-                  g.rootId === activeRoot
+                  g.rootId === activeRoot && String(g._nodeId || "") === draftNodeId
                     ? { ...g, sessions: mergeSessionItems(g.sessions, [draftItem]) }
                     : g,
                 );
@@ -299,6 +301,7 @@ export function useSendMessage(params: SendMessageParams): {
               return [
                 {
                   rootId: activeRoot,
+                  _nodeId: draftNodeId || undefined,
                   rootName,
                   latestSessionTime: draftItem.updated_at || now,
                   sessions: [draftItem],

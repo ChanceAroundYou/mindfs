@@ -83,7 +83,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
 
 
   const {
-    rootSessionKey, bumpCacheVersion, bumpCacheVersionDebounced, applyPendingToMultiProjectGroups,
+    invalidateSessionRef, rootSessionKey, bumpCacheVersion, bumpCacheVersionDebounced, applyPendingToMultiProjectGroups,
     clearSlashCommandResultForSession, setMultiProjectSessionPending, resolveRootForSessionKey,
     getSessionSnapshot, resolvePendingForSession, clearLocalPendingForSession,
     markSessionStale, clearSessionStale, isSessionStale,
@@ -92,7 +92,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
     handleRenameSession, handleSyncSession,
     updateSessionRelatedFilesForKey, updateSessionRelatedWorktreeForKey,
     updateSessionAgentForKey, getInputSession, handleSetPlanMode,
-    promotePendingSessionForRoot, loadMultiProjectSessionGroups,
+    promotePendingSessionForRoot, loadMultiProjectSessionGroups, invalidateMultiProjectNode,
     resolveRuntimeMetaForSession, appendAgentChunkForSession, appendThoughtChunkForSession,
     appendToolCallForSession, appendTodoUpdateForSession, appendPlanUpdateForSession,
     appendCompactNoticeForSession, attachContextWindowToLatestAssistant,
@@ -262,9 +262,13 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
   const {
     handleDeleteSession,
     handleArchiveSession,
+    invalidateSession,
   } = useSessionArchive({
     boundSessionByRootRef,
     bumpCacheVersion,
+    invalidateMultiProjectNode,
+    sessionListLoadSeqRef,
+    sessionListAbortRef,
     cancelRequestedBySessionRef,
     currentRootIdRef,
     drawerSessionByRootRef,
@@ -302,6 +306,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
     staleSessionKeysRef,
   });
 
+  invalidateSessionRef.current = invalidateSession;
 
   useArchiveSync({SESSION_PAGE_SIZE, archiveOpen, archiveReloadToken, getNodeIdForRoot, managedRootByKeyRef, managedRootIdsRef, rootNodeKey, sessionService, setArchiveLoading, setArchivedGroups, toSessionItem, useEffect});
 

@@ -30,8 +30,11 @@ import { confirmDialog } from "../services/dialog";
 import { type FilePayload } from "../services/file";
 import { reportError } from "../services/net/error";
 import { type Session, deleteCachedSession, deleteCachedSessionLists, sessionService } from "../services/session";
+import { clearSessionWindowCache } from "../services/session/sessionWindowFetch";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { type SessionTreeItem, collectSessionSubtreeKeys } from "../shared/sessionTree";
+import { scopeKey, scopeSessionKey } from "../shared/scope";
+import { currentAccountKey } from "./useMultiProjectSessions";
 import { unreadCompletedRemove, unreadKey } from "../shared/unreadCompleted";
 import type { SessionListWrites } from "./appSessionWrites";
 
@@ -73,6 +76,9 @@ export type UseSessionArchiveParams = {
   setSessionSearchResults: ReturnType<typeof useSessionSearch>["setSessionSearchResults"];
   sessionWrites: SessionListWrites;
   staleSessionKeysRef: ReturnType<typeof useSessionCache>["staleSessionKeysRef"];
+  invalidateMultiProjectNode: (nodeId: string) => void;
+  sessionListLoadSeqRef: MutableRefObject<number>;
+  sessionListAbortRef: MutableRefObject<AbortController | null>;
 };
 
 export function useSessionArchive(params: UseSessionArchiveParams) {
@@ -115,80 +121,60 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
     setSessionSearchResults,
     sessionWrites,
     staleSessionKeysRef,
+    invalidateMultiProjectNode,
+    sessionListLoadSeqRef,
+    sessionListAbortRef,
   } = params;
 
-  const handleDeleteSession = useCallback(
-    async (session: SessionItem, options?: { confirm?: boolean }) => {
-      const sessionKey = session?.key || session?.session_key;
-      const rootID =
-        (session?.root_id as string | undefined) || currentRootIdRef.current;
-      if (!rootID || !sessionKey) return;
-
-      // 删除是不可撤销的（归档才是那条可回头的路），且后端会连带删掉整棵子树。
-      // 放在唯一的删除出口而不是每个调用点，菜单/快捷键/未来入口全都覆盖到。
-      // confirm:false 只给任务分组的批量删除用 —— 那一层先确认过整组（写明条数），
-      // 逐条再弹一次就是 N 个框；除它之外任何调用点都不许传这个开关。
-      const sessionName = String(session?.name || sessionKey.slice(0, 8));
-      if (options?.confirm !== false) {
-        if (
-          !(await confirmDialog({
-            message: t("sessionList.confirmDeleteSession", { name: sessionName }),
-            danger: true,
-          }))
-        ) {
-          return;
-        }
-      }
-
-      const sessionNodeId = String((session as any)?._nodeId || "") || getNodeIdForRoot(rootID) || "";
-      const deleted = await sessionService.deleteSession(rootID, sessionKey, sessionNodeId);
-      if (!deleted) {
-        reportError("session.delete_failed", t("session.deleteFailed"));
-        return;
-      }
-
+  const invalidateSession = useCallback((rootID: string, sessionKey: string, sessionNodeId: string) => {
+      const matchesScope = (item: SessionItem) => String(item.root_id || currentRootIdRef.current || "") === rootID && String(item._nodeId || getNodeIdForRoot(rootID) || "") === sessionNodeId;
       // 后端已按 parent_session_key 级联删掉整棵子树；这里要在**全部**本地状态里
       // 摘掉同一批 key。只看 sessionsRef 会漏掉只存在于多项目分组里的子会话，
       // 漏掉的那些会被树构建当成孤儿提升成顶层整宽行 —— 面板就此撑爆且收不回去。
+      if (currentRootIdRef.current === rootID && (getNodeIdForRoot(rootID) || "") === sessionNodeId) {
+        ++sessionListLoadSeqRef.current;
+        sessionListAbortRef.current?.abort();
+      }
       const knownItems: SessionTreeItem[] = [
-        ...sessionsRef.current,
-        ...multiProjectSessionGroupsRef.current.flatMap((group) => group.sessions || []),
+        ...sessionsRef.current.filter(matchesScope),
+        ...multiProjectSessionGroupsRef.current.filter((group) => group.rootId === rootID && String(group._nodeId || "") === sessionNodeId).flatMap((group) => group.sessions || []),
       ];
       const deletedKeys = new Set<string>(collectSessionSubtreeKeys(knownItems, sessionKey));
 
-      sessionWrites.removeItems((item) => deletedKeys.has(item.key || item.session_key || ""));
+      sessionWrites.removeItems((item) => deletedKeys.has(item.key || item.session_key || "") && matchesScope(item));
 
       for (const deletedKey of deletedKeys) {
-        const cacheKey = rootSessionKey(rootID, deletedKey);
+        const cacheKey = scopeSessionKey(sessionNodeId, rootID, deletedKey);
         delete sessionCacheRef.current[cacheKey];
         delete loadedSessionRef.current[cacheKey];
         delete loadingSessionRef.current[cacheKey];
         delete pendingBySessionRef.current[cacheKey];
         delete cancelRequestedBySessionRef.current[cacheKey];
         staleSessionKeysRef.current.delete(cacheKey);
-        void deleteCachedSession(rootID, deletedKey, getNodeIdForRoot(rootID));
+        clearSessionWindowCache(rootID, deletedKey, sessionNodeId);
+        void deleteCachedSession(rootID, deletedKey, sessionNodeId);
       }
 
       // 搜索结果独立于两棵列表 state，删掉的会话会继续挂在结果里；
       // 列表快照同理——只删单个会话记录不动列表快照的话，下次进面板已删的行会从缓存里复活。
       setSessionSearchResults((prev) =>
-        prev.filter((item) => !deletedKeys.has(item.key || item.session_key || "")),
+        prev.filter((item) => !(deletedKeys.has(item.key || item.session_key || "") && matchesScope(item))),
       );
-      void deleteCachedSessionLists(rootID, getNodeIdForRoot(rootID));
+      void deleteCachedSessionLists(rootID, sessionNodeId);
 
-      if (deletedKeys.has(boundSessionByRootRef.current[scopedRootKey(rootID)] || "")) {
+      if (sessionNodeId === (getNodeIdForRoot(rootID) || "") && deletedKeys.has(boundSessionByRootRef.current[scopeKey(sessionNodeId, rootID)] || "")) {
         resetSessionLockForRoot(rootID);
       }
-      if (deletedKeys.has(selectedSessionByRootRef.current[scopedRootKey(rootID)] || "")) {
-        selectedSessionByRootRef.current[scopedRootKey(rootID)] = null;
+      if (deletedKeys.has(selectedSessionByRootRef.current[scopeKey(sessionNodeId, rootID)] || "")) {
+        selectedSessionByRootRef.current[scopeKey(sessionNodeId, rootID)] = null;
       }
-      if (deletedKeys.has(drawerSessionByRootRef.current[scopedRootKey(rootID)]?.key || "")) {
+      if (sessionNodeId === (getNodeIdForRoot(rootID) || "") && deletedKeys.has(drawerSessionByRootRef.current[scopeKey(sessionNodeId, rootID)]?.key || "")) {
         setDrawerSessionForRoot(rootID, null);
         setDrawerOpenForRoot(rootID, false);
       }
       setMultiProjectSessionGroups((prev) =>
         prev.map((group) => {
-          if (group.rootId !== rootID || ((session as any)?._nodeId && (group as any)._nodeId !== (session as any)?._nodeId)) {
+          if (group.rootId !== rootID || String(group._nodeId || "") !== sessionNodeId) {
             return group;
           }
           const sessions = group.sessions.filter(
@@ -197,12 +183,12 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
           return {
             ...group,
             sessions,
-            totalCount: Math.max(0, group.totalCount - (group.sessions.length - sessions.length)),
+            totalCount: Math.max(0, group.totalCount - group.sessions.filter((item) => deletedKeys.has(item.key || item.session_key || "") && !item.parent_session_key).length),
           };
-        }).filter((group) => group.totalCount > 0 || group.sessions.length > 0),
+        }).filter((group) => group.rootId !== rootID || String(group._nodeId || "") !== sessionNodeId || group.totalCount > 0 || group.sessions.length > 0),
       );
       for (const deletedKey of deletedKeys) {
-        setMultiProjectSessionPending(rootID, deletedKey, false);
+        if (sessionNodeId === (getNodeIdForRoot(rootID) || "")) setMultiProjectSessionPending(rootID, deletedKey, false);
         // 删除的会话不再有完成提示，本地徽标立即撤掉（服务端回执会覆盖其他设备）。
         unreadCompletedRemove(unreadKey(sessionNodeId, rootID, deletedKey));
       }
@@ -213,7 +199,7 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
       const selectedRoot =
         (selectedSessionRef.current?.root_id as string | undefined) ||
         currentRootIdRef.current;
-      if (deletedKeys.has(selectedKey || "") && selectedRoot === rootID) {
+      if (deletedKeys.has(selectedKey || "") && selectedRoot === rootID && String(selectedSessionRef.current?._nodeId || getNodeIdForRoot(selectedRoot) || "") === sessionNodeId) {
         setSelectedSession(null);
         setSelectedSessionLoading(false);
         replaceURLState({
@@ -225,20 +211,34 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
         });
       }
 
+      setArchivedGroups((prev) => prev.map((group) => {
+        if (group.rootId !== rootID || String(group._nodeId || "") !== sessionNodeId) return group;
+        const removed = group.sessions.filter((item) => deletedKeys.has(item.key || item.session_key || ""));
+        return { ...group, sessions: group.sessions.filter((item) => !deletedKeys.has(item.key || item.session_key || "")),
+          totalCount: Math.max(0, group.totalCount - removed.filter((item) => !item.parent_session_key).length) };
+      }).filter((group) => group.rootId !== rootID || String(group._nodeId || "") !== sessionNodeId || group.totalCount > 0 || group.sessions.length > 0));
+      invalidateMultiProjectNode(sessionNodeId);
       bumpCacheVersion();
-    },
-    [
-      bumpCacheVersion,
-      pluginQuery,
-      replaceURLState,
-      rootSessionKey,
-      setBoundSessionForRoot,
-      setDrawerOpenForRoot,
-      setDrawerSessionForRoot,
-      setMultiProjectSessionPending,
-      resetSessionLockForRoot,
-    ],
-  );
+  }, [invalidateMultiProjectNode, bumpCacheVersion, pluginQuery, replaceURLState]);
+
+  const handleDeleteSession = useCallback(async (session: SessionItem, options?: { confirm?: boolean }) => {
+    const sessionKey = session?.key || session?.session_key;
+    const rootID = (session?.root_id as string | undefined) || currentRootIdRef.current;
+    if (!rootID || !sessionKey) return;
+    const sessionNodeId = String(session._nodeId || "") || getNodeIdForRoot(rootID) || "";
+    const account = currentAccountKey();
+    if (options?.confirm !== false) {
+      if (!(await confirmDialog({
+        message: t("sessionList.confirmDeleteSession", { name: String(session.name || sessionKey.slice(0, 8)) }),
+        danger: true,
+      }))) return;
+    }
+    if (currentAccountKey() !== account) return;
+    const deleted = await sessionService.deleteSession(rootID, sessionKey, sessionNodeId);
+    if (currentAccountKey() !== account) return;
+    if (!deleted) { reportError("session.delete_failed", t("session.deleteFailed")); return; }
+    invalidateSession(rootID, sessionKey, sessionNodeId);
+  }, [invalidateSession, t]);
   const handleArchiveSession = useCallback(
     async (session: SessionItem, archived: boolean) => {
       const sessionKey = session?.key || session?.session_key;
@@ -250,12 +250,19 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
         getNodeIdForRoot(rootID) ||
         "";
 
+      const account = currentAccountKey();
       const updated = await sessionService.setSessionArchived(
         rootID,
         sessionKey,
         archived,
         sessionNodeId,
       );
+      if (currentAccountKey() !== account) return false;
+      if (updated === "missing") {
+        invalidateSession(rootID, sessionKey, sessionNodeId);
+        reportError("session.not_found", t("error.session.notFound"));
+        return false;
+      }
       if (!updated) {
         reportError("session.archive_failed", t("session.archiveFailed"));
         return false;
@@ -322,19 +329,22 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
         }
       }
       setSessionSearchResults((prev) =>
-        prev.filter((item) => !affected.has(item.key || item.session_key || "")),
+        prev.filter((item) => !(affected.has(item.key || item.session_key || "") && String(item.root_id || currentRootIdRef.current || "") === rootID && String(item._nodeId || getNodeIdForRoot(rootID) || "") === sessionNodeId)),
       );
       // 归档区快照已过期：取消归档会往里加行，归档会摘掉一行。计数也别手动加减 ——
       // 下面的 effect 是唯一的真相源，重拉一次比在这里猜差多少可靠。
       setArchivedGroups((prev) =>
         prev
-          .map((group) => ({
-            ...group,
-            sessions: group.sessions.filter(
-              (item) => !affected.has(item.key || item.session_key || ""),
-            ),
-          }))
-          .filter((group) => group.sessions.length > 0),
+          .map((group) => {
+            if (group.rootId !== rootID || String(group._nodeId || "") !== sessionNodeId) return group;
+            const removed = group.sessions.filter((item) => affected.has(item.key || item.session_key || ""));
+            return {
+              ...group,
+              sessions: group.sessions.filter((item) => !affected.has(item.key || item.session_key || "")),
+              totalCount: Math.max(0, group.totalCount - removed.filter((item) => !item.parent_session_key).length),
+            };
+          })
+          .filter((group) => group.rootId !== rootID || String(group._nodeId || "") !== sessionNodeId || group.totalCount > 0 || group.sessions.length > 0),
       );
       setArchiveReloadToken((token) => token + 1);
       void deleteCachedSessionLists(rootID, sessionNodeId);
@@ -346,5 +356,6 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
   return {
     handleDeleteSession,
     handleArchiveSession,
+    invalidateSession,
   };
 }

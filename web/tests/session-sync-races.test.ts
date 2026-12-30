@@ -30,12 +30,13 @@ beforeEach(() => {
 function fixture(){
   beginWindowSelection("r","s","node");
   const cache:Record<string,any>={};
+  const invalidate = vi.fn();
   const {restoreActiveSession}=useSessionLifecycle({
-    sessionCacheRef:{current:cache}, rootSessionKey:()=>"r::s",anchorSeqRef:{current:0},
+    invalidateSessionRef:{current:invalidate}, sessionCacheRef:{current:cache}, rootSessionKey:()=>"r::s",anchorSeqRef:{current:0},
     sessionCacheAccessRef:{current:{}},loadingSessionRef:{current:{}},sessionLoadFailureRef:{current:failures},
     clearLocalPendingForSession:vi.fn(),resolvePendingForSession:()=>true,enforceSessionCacheBound:vi.fn(),bumpCacheVersion:vi.fn(),
   } as any);
-  return {cache,open:()=>restoreActiveSession("r","s","node")};
+  return {cache, invalidate, open:()=>restoreActiveSession("r","s","node")};
 }
 const failures:any={};
 const local=vi.hoisted(()=>({base:vi.fn(),error:vi.fn(),refresh:vi.fn()}));
@@ -52,6 +53,16 @@ it.each([404, 503])("records a %i when both reads fail", async status => {
   local.base.mockResolvedValue(null);
   expect(await open()).toBeNull();
   expect(failures["r::s"].status).toBe(status);
+  expect(io.ready).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("invalidates explicit missing detail with cached base=%s", async cached => {
+  const { open, invalidate } = fixture();
+  io.read.mockResolvedValue(null);
+  io.sync.mockRejectedValue(Object.assign(new Error("missing"), { status: 404, payload: { error: "session not found" } }));
+  local.base.mockResolvedValue(cached ? response("old").session : null);
+  expect(await open()).toBeNull();
+  expect(invalidate).toHaveBeenCalledWith("r", "s", "node");
   expect(io.ready).not.toHaveBeenCalled();
 });
 

@@ -53,7 +53,13 @@ export async function syncSession(
       ? await sessionService.syncExternalSession(rootId, sessionKey, seq, options?.nodeId)
       : await sessionService.getSession(rootId, sessionKey, seq, options?.nodeId, true);
   } catch (err) {
-    return { session: base, hasDelta: false, failure: { status: Number((err as { status?: number })?.status) || 0 } };
+    const failure = err as { status?: number; payload?: { error?: unknown } };
+    const sessionMissing = failure?.status === 404 && failure.payload?.error === "session not found";
+    return {
+      session: base,
+      hasDelta: false,
+      failure: { status: Number(failure?.status) || 0, ...(sessionMissing ? { sessionMissing: true } : {}) },
+    };
   }
   if (!incoming || options?.isCurrent?.() === false) {
     return { session: base, hasDelta: false, failure: { status: 0 } };

@@ -36,7 +36,7 @@ import { multiProjectGroupScope } from "../services/session/groupScope";
 import type { SessionListWrites } from "./appSessionWrites";
 import { NodeRequestFlights } from "./nodeRequestFlights";
 
-function currentAccountKey(): string {
+export function currentAccountKey(): string {
   const user = currentUser();
   return JSON.stringify([user?.id || "", user?.username || ""]);
 }
@@ -58,7 +58,7 @@ export type UseMultiProjectSessionsParams = {
   multiProjectPendingRef: MutableRefObject<Record<string, boolean>>;
   multiProjectSessionsEnabled: any;
   notifyNodeLoadFailedRef: MutableRefObject<(node: { id: string; name: string }) => void>;
-  rootSessionKey: (rootId: string, sessionKey: string) => any;
+  rootSessionKey: (rootId: string, sessionKey: string, nodeId?: string) => any;
   scopedRootKey: (rootId: string) => string;
   selectRootNode: (rootId: string, nodeId?: string) => any;
   selectedSessionByRootRef: MutableRefObject<Record<string, string | null>>;
@@ -133,8 +133,9 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         return;
       }
 
-      const pendingCacheKey = rootSessionKey(rootID, pendingKey);
-      const realCacheKey = rootSessionKey(rootID, sessionKey);
+      const nodeId = String((fallback as any)?._nodeId || getNodeIdForRoot(rootID) || "");
+      const pendingCacheKey = rootSessionKey(rootID, pendingKey, nodeId);
+      const realCacheKey = rootSessionKey(rootID, sessionKey, nodeId);
       const pendingCached = sessionCacheRef.current[pendingCacheKey];
       const realCached = sessionCacheRef.current[realCacheKey];
       const drawer = drawerSessionByRootRef.current[scopedRootKey(rootID)];
@@ -189,13 +190,14 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         cacheChanged = true;
       }
 
-      if (boundSessionByRootRef.current[scopedRootKey(rootID)] === pendingKey) {
+      const currentNode = getNodeIdForRoot(rootID) || "";
+      if (currentNode === nodeId && boundSessionByRootRef.current[scopedRootKey(rootID)] === pendingKey) {
         setBoundSessionForRoot(rootID, sessionKey);
       }
-      if (selectedSessionByRootRef.current[scopedRootKey(rootID)] === pendingKey) {
+      if (currentNode === nodeId && selectedSessionByRootRef.current[scopedRootKey(rootID)] === pendingKey) {
         selectedSessionByRootRef.current[scopedRootKey(rootID)] = sessionKey;
       }
-      if (drawer?.key === pendingKey) {
+      if (currentNode === nodeId && drawer?.key === pendingKey) {
         setDrawerSessionForRoot(rootID, {
           ...(drawer as any),
           ...(latestReal as any),
@@ -209,7 +211,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
       }
       if (currentRootIdRef.current === rootID) {
         sessionWrites.patchItems(
-          (item) => (item.key || item.session_key) === pendingKey,
+          (item) => (item.key || item.session_key) === pendingKey && String(item.root_id || rootID) === rootID && String(item._nodeId || getNodeIdForRoot(rootID) || "") === nodeId,
           (item) =>
             ({
               ...(item as any),
@@ -228,7 +230,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
 
       // pending-* 临时键换成真键时，把「在跑」这条乐观标记一起搬过去 ——
       // 唯一真相是 multiProjectPendingByKey，键不跟着搬就会在 promote 那一刻灭灯。
-      if (multiProjectPendingRef.current[pendingCacheKey]) {
+      if (currentNode === nodeId && multiProjectPendingRef.current[pendingCacheKey]) {
         setMultiProjectSessionPending(rootID, pendingKey, false);
         setMultiProjectSessionPending(rootID, sessionKey, true);
       }
@@ -236,7 +238,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
       // pending 会话 promote 为真实会话时，同步替换右侧多项目列表中的临时条目
       setMultiProjectSessionGroups((prev) =>
         prev.map((group) => {
-          if (group.rootId !== rootID) {
+          if (group.rootId !== rootID || String(group._nodeId || "") !== nodeId) {
             return group;
           }
           const sessions = group.sessions.map((item) => {
@@ -265,7 +267,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         const prevKey = prev?.key || prev?.session_key;
         const prevRoot =
           (prev?.root_id as string | undefined) || currentRootIdRef.current;
-        if (!prev || prevKey !== pendingKey || prevRoot !== rootID) return prev;
+        if (!prev || prevKey !== pendingKey || prevRoot !== rootID || String(prev._nodeId || getNodeIdForRoot(prevRoot) || "") !== nodeId) return prev;
         return toSessionItem(rootID, {
           ...(prev as any),
           ...(latestReal as any),
@@ -286,7 +288,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
     },
     [rootSessionKey, setBoundSessionForRoot, setDrawerSessionForRoot, bumpCacheVersion],
   );
-  const loadMultiProjectSessionGroups = useCallback(async (retryNode?: string, invalidate = false) => {
+  const loadMultiProjectSessionGroups = useCallback(async (retryNode?: string, invalidate = false, forceTarget = false) => {
     if (!multiProjectSessionsEnabled || !protectedAPIReady()) {
       return;
     }
@@ -309,7 +311,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
       if (fallback) {
         nodeIds.push(getNodeIdForRoot(String(currentRootIdRef.current || "")) || String(getActiveNode()?.id || "").trim());
       }
-      const targets = retryNode && nodeIds.includes(retryNode) ? [retryNode] : nodeIds;
+      const targets = retryNode && (forceTarget || nodeIds.includes(retryNode)) ? [retryNode] : nodeIds;
       await Promise.all(targets.map(nodeId => {
         const flightKey = JSON.stringify([account, nodeId]);
         return flights.current.run(flightKey, invalidate, async () => {
@@ -436,5 +438,10 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
   return {
     promotePendingSessionForRoot,
     loadMultiProjectSessionGroups,
+    invalidateMultiProjectNode: (nodeId: string) => {
+      const key = JSON.stringify([currentAccountKey(), nodeId]);
+      latestRequests.current.set(key, ++multiProjectLoadSeqRef.current);
+      void loadMultiProjectSessionGroups(nodeId, true, true);
+    },
   };
 }
