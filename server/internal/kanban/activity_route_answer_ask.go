@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -29,8 +30,16 @@ func (s *ActivityService) applyRouteAnswerAsk(
 	if err != nil {
 		return err
 	}
+	// Legacy batch replay treats a closed question as a no-op. Only an
+	// individual project action can acquire a receipt for the original answer.
+	delivered := func(current PendingAsk) error {
+		if state != nil {
+			return nil
+		}
+		return matchRouteAnswerReceipt(current, decision, task, action)
+	}
 	if ask.Status == PendingAskStatusDelivered {
-		return nil
+		return delivered(ask)
 	}
 	if ask.Kind != PendingAskKindQuestion {
 		return fmt.Errorf("pending ask %s is %s, not a question", ask.ID, ask.Kind)
@@ -53,7 +62,7 @@ func (s *ActivityService) applyRouteAnswerAsk(
 	})
 	if err != nil {
 		if current, getErr := store.GetPendingAsk(ctx, ask.ID); getErr == nil && current.Status == PendingAskStatusDelivered {
-			return nil
+			return delivered(current)
 		}
 		return err
 	}
@@ -94,4 +103,20 @@ func (s *ActivityService) applyRouteAnswerAsk(
 
 func (s *ActivityService) releaseAnswerAsk(ctx context.Context, store *PendingAskStore, id, token string) {
 	_, _ = store.ReleaseQuestionAnswerClaim(ctx, id, token)
+}
+
+// A delivered answer is idempotent only for the action that claimed it.
+func matchRouteAnswerReceipt(ask PendingAsk, decision *RouterDecision, task Task, action RouterAction) error {
+	if decision == nil || strings.TrimSpace(decision.ID) == "" || ask.ID != strings.TrimSpace(action.AskID) ||
+		ask.RootID != task.RootID || ask.TaskID != task.ID || ask.Kind != PendingAskKindQuestion ||
+		ask.Source != PendingAskSourceNode || ask.Status != PendingAskStatusDelivered ||
+		ask.AnswerClaimedBy != PendingAskActorRouter || ask.SessionKey == "" || ask.ToolCallID == "" ||
+		ask.AnswerClaimToken != fmt.Sprintf("router-answer-ask:%s:%d", decision.ID, action.Seq) {
+		return ErrPendingAskClaimMismatch
+	}
+	answer, err := PendingAskAnswerFromLiveAnswers(ask, action.Answers)
+	if err != nil || !reflect.DeepEqual(answer, ask.Answer) {
+		return ErrPendingAskClaimMismatch
+	}
+	return nil
 }

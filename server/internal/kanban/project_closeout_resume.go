@@ -22,7 +22,7 @@ type projectCloseoutProposal struct {
 	Generation int64
 	Version    int64
 	Decision   string
-	// Only new, transaction-backed edits and repairs can prove rollback
+	// Only new, transaction-backed edits, projection corrections and repairs can prove rollback
 	// by the absence of a receipt. Never infer that from a legacy snapshot.
 	HasWriteReceipt bool `json:"has_write_receipt,omitempty"`
 	RoutineEdit     bool `json:"routine_edit,omitempty"`
@@ -293,7 +293,7 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context, releaseApprova
 	case "manage", "disposition", "archive_task", "request_repair", "record_acceptance":
 		ctx = context.WithValue(ctx, projectEffectKey{}, r.effect(p))
 	}
-	if p.Kind == "control_run" && p.HasWriteReceipt {
+	if p.Kind == "control_run" && p.HasWriteReceipt || p.Kind == "control_node" && (a.Operation == "resume" || a.Operation == "reconcile") {
 		ctx = context.WithValue(ctx, projectEffectKey{}, r.effect(p))
 	}
 	switch p.Kind {

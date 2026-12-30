@@ -43,13 +43,16 @@ var ErrNodeStateReconcileNoRun = errors.New("no workflow run for this task")
 // 核实只发生在显式目标上：blanket 校正是对账，核实必须是看着会话做出的决定
 // （证据口径由校验层把住，这里只落库留痕）。
 func (s *Service) ReconcileNodeStateForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) (NodeStateReconcile, error) {
-	return s.reconcileNodeProjection(ctx, rootID, taskID, nodeID, reason, nil)
+	return s.reconcileNodeProjection(ctx, rootID, taskID, nodeID, reason, nil, nil)
 }
 
-func (s *Service) reconcileNodeProjection(ctx context.Context, rootID, taskID, nodeID, reason string, expected *RunflowNode) (NodeStateReconcile, error) {
+func (s *Service) reconcileNodeProjection(ctx context.Context, rootID, taskID, nodeID, reason string, expected *RunflowNode, expectedRun *Runflow) (NodeStateReconcile, error) {
 	store, _, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return NodeStateReconcile{}, err
+	}
+	if expected != nil {
+		return store.reconcileProjectNodeTx(ctx, taskID, strings.TrimSpace(nodeID), strings.TrimSpace(reason), expected, expectedRun)
 	}
 	run, ok, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil {
@@ -66,12 +69,7 @@ func (s *Service) reconcileNodeProjection(ctx context.Context, rootID, taskID, n
 	}
 	latest := latestRunflowNodeStatus(runflowNodes)
 	out := NodeStateReconcile{RunID: run.ID}
-	if expected != nil {
-		nr := workflowLatestTopLevelRunflowNodes(runflowNodes)[nodeID]
-		if expected.RunID != run.ID || nr.ID != expected.ID || nr.ExecutionGen != expected.ExecutionGen || nr.Status != expected.Status || nr.BindingVersion != expected.BindingVersion || nr.SessionKey != expected.SessionKey {
-			return NodeStateReconcile{}, ErrProjectActionSubmitConflict
-		}
-	} else if nodeID != "" {
+	if nodeID != "" {
 		if nr, found := latestRunflowNodeRow(runflowNodes, nodeID); found {
 			settled := nr.Status == RunflowNodeSuccess || nr.Status == RunflowNodeSkipped
 			if unverified, _ := nr.Output["unverified"].(bool); settled && unverified {

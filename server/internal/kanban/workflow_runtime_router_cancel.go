@@ -160,6 +160,8 @@ func (s *Service) PauseRunflowForRouter(ctx context.Context, rootID, taskID, rea
 // 停摆、投影冻结成 cancelled，任务头落回 pending（待处理）。
 // paused/waiting_user 已退休：停止现场由 eventType 与 Run 投影区分。
 func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, eventType string) error {
+	transitionCtx := ctx
+	ctx = withoutProjectTransition(ctx)
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
@@ -169,6 +171,9 @@ func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, event
 	}
 	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
+		return err
+	}
+	if err := validateProjectTransitionBinding(transitionCtx, task, run); err != nil {
 		return err
 	}
 	if !found {
@@ -185,7 +190,7 @@ func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, event
 	if err := s.projectRunCancelled(ctx, store, run.ID, reason); err != nil {
 		return err
 	}
-	if _, err := s.setTaskStatus(ctx, rootID, task.ID, StatusPending, eventType, reason, false); err != nil {
+	if _, err := s.setTaskStatus(transitionCtx, rootID, task.ID, StatusPending, eventType, reason, false); err != nil {
 		return err
 	}
 	// 投影写回之后再读一次，settleWorkflowReply 才会看到「全部终态」。

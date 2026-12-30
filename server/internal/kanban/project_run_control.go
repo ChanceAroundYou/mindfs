@@ -98,8 +98,10 @@ func (r *projectActionResume) applyRunControl(ctx context.Context, p projectClos
 	defer cancel()
 	switch c.Mode {
 	case "pause":
+		ctx = context.WithValue(context.WithValue(ctx, projectEffectKey{}, struct{}{}), projectTransitionKey{}, projectTransition{effect: r.effect(p), event: "task_paused"})
 		return r.svc.PauseRunflow(ctx, task.RootID, task.ID, c.Reason)
 	case "resume":
+		ctx = context.WithValue(context.WithValue(ctx, projectEffectKey{}, struct{}{}), projectTransitionKey{}, projectTransition{effect: r.effect(p), event: "resumed"})
 		_, err := r.svc.Resume(ctx, MoveInput{RootID: task.RootID, TaskID: task.ID, Reason: c.Reason})
 		return err
 	case "answer":

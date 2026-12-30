@@ -37,13 +37,25 @@ func (s *Service) Pause(ctx context.Context, in MoveInput) (TaskDetail, error) {
 }
 
 func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) {
+	transitionCtx := ctx
+	ctx = withoutProjectTransition(ctx)
 	store, task, err := s.loadForMove(ctx, in.RootID, in.TaskID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
 	if task.Status != StatusPending {
+		if _, ok := transitionCtx.Value(projectTransitionKey{}).(projectTransition); ok {
+			return TaskDetail{}, ErrProjectActionSubmitUnknown
+		}
 		// running 幂等返回；终态任务不唤醒——重开与重试走 Reopen / RetryWorkflowTask。
 		return store.GetDetail(ctx, task.ID)
+	}
+	run, wf, err := s.runflowForTask(ctx, store, task.ID)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	if err := validateProjectTransitionBinding(transitionCtx, task, run); err != nil {
+		return TaskDetail{}, err
 	}
 	if err := rejectActiveTerminalScope(ctx, store, task.ID); err != nil {
 		return TaskDetail{}, err
@@ -51,15 +63,13 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	if err := resumeMigratedProjectPause(ctx, store, task); err != nil {
 		return TaskDetail{}, err
 	}
-	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
-		return TaskDetail{}, werr
-	} else if wf {
+	if wf {
 		// 停摆时本轮 open 行被取消/打断；恢复先为这些行重开 attempt，再唤醒同一个
 		// run。等用户答复/审批的 parked 行不在重开之列，留给用户收口。
-		if err := s.retryPausedWorkflowNodes(ctx, store, in.RootID, task.ID, in.Reason); err != nil {
+		if err := s.retryPausedWorkflowNodes(ctx, store, in.RootID, task.ID, in.Reason, run, transitionCtx); err != nil {
 			return TaskDetail{}, err
 		}
-		if err := s.ResumeRunflow(ctx, in.RootID, task.ID, in.Reason); err != nil {
+		if err := s.ResumeRunflow(transitionCtx, in.RootID, task.ID, in.Reason); err != nil {
 			return TaskDetail{}, err
 		}
 		return store.GetDetail(ctx, task.ID)
@@ -73,7 +83,7 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	} else if err != nil {
 		return TaskDetail{}, err
 	}
-	if _, err := s.setTaskStatus(ctx, in.RootID, in.TaskID, StatusRunning, "resumed", in.Reason, false); err != nil {
+	if _, err := s.setTaskStatus(transitionCtx, in.RootID, in.TaskID, StatusRunning, "resumed", in.Reason, false); err != nil {
 		return TaskDetail{}, err
 	}
 	// 旧任务沿用原队列恢复路径。

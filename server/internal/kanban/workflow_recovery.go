@@ -306,6 +306,15 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			reason := ""
 			switch {
 			case workflowNodeUnsent(nr):
+				// An unsent project instruction is already durable; requeueing would
+				// change its generation and invalidate the correction binding.
+				if _, correction := nr.Input["project_correction"]; correction || nr.Input["user_answer_activity_id"] == routerNodeAnswerPrefix+"project-repair" {
+					if b.status == StatusRunning {
+						wake = true
+						plan.ResumeRunflowNodeIDs = append(plan.ResumeRunflowNodeIDs, nr.ID)
+					}
+					continue
+				}
 				reason = "startup_pending_not_sent"
 			case nr.Status == RunflowNodePending:
 				// The process can exit after committing the worker result but before
@@ -347,13 +356,15 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 					return plan, err
 				}
 				if changed {
-					plan.ResumeRunflowNodeIDs = append(plan.ResumeRunflowNodeIDs, nr.ID)
 					if nr.LoopPath == "" {
 						if err := s.resetWorkflowNodeProjection(ctx, store, b.runID, nr.NodeID); err != nil {
 							return plan, err
 						}
 					}
-					wake = true
+					if b.status == StatusRunning || !unboundProjectCorrection(nr, reason) {
+						plan.ResumeRunflowNodeIDs = append(plan.ResumeRunflowNodeIDs, nr.ID)
+						wake = true
+					}
 				}
 				continue
 			}

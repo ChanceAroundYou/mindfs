@@ -13,26 +13,28 @@ import (
 // Every management proposal is task-scoped and uses the same frozen approval,
 // claim and effect record as the other project actions.
 type projectManagement struct {
-	Op      string           `json:"op"`
-	Check   string           `json:"check,omitempty"`
-	Edit    *projectTaskEdit `json:"edit,omitempty"`
-	EventID string           `json:"event_id,omitempty"`
-	At      string           `json:"at,omitempty"`
-	Version *int64           `json:"version,omitempty"`
-	Entry   string           `json:"entry,omitempty"`
+	Op         string           `json:"op"`
+	ApprovalID string           `json:"approval_id,omitempty"`
+	Check      string           `json:"check,omitempty"`
+	Edit       *projectTaskEdit `json:"edit,omitempty"`
+	EventID    string           `json:"event_id,omitempty"`
+	At         string           `json:"at,omitempty"`
+	Version    *int64           `json:"version,omitempty"`
+	Entry      string           `json:"entry,omitempty"`
 }
 
 func projectManagementSchema() map[string]any {
 	return objectSchema(map[string]any{
-		"op":    map[string]any{"type": "string", "enum": []string{"verify", "merge", "reclaim", "update", "cancel_check", "reschedule", "decision", "risk", "milestone"}},
-		"check": map[string]any{"type": "string", "enum": []string{"git-diff-check", "go-test", "browser", "main-git-diff-check", "main-go-test"}},
-		"edit":  projectTaskEditSchema(), "version": map[string]any{"type": "integer", "minimum": 0},
+		"approval_id": map[string]any{"type": "string", "description": "仅 reconcile_action，原审批记录的 approval_id"},
+		"op":          map[string]any{"type": "string", "enum": []string{"reconcile_action", "verify", "merge", "reclaim", "update", "cancel_check", "reschedule", "decision", "risk", "milestone"}},
+		"check":       map[string]any{"type": "string", "enum": []string{"git-diff-check", "go-test", "browser", "main-git-diff-check", "main-go-test"}},
+		"edit":        projectTaskEditSchema(), "version": map[string]any{"type": "integer", "minimum": 0},
 		"entry":    map[string]any{"type": "string", "maxLength": 1024},
 		"event_id": map[string]any{"type": "string"}, "at": map[string]any{"type": "string", "description": "RFC3339"},
 	}, []string{"op"})
 }
 func (m projectManagement) validate() error {
-	if (m.Op == "update") != (m.Edit != nil) || (m.Op == "verify") != (m.Check != "") || (m.Op == "reschedule" || m.Op == "cancel_check") != (m.EventID != "") || (m.Op == "reschedule") != (m.At != "") {
+	if m.ApprovalID != "" || (m.Op == "update") != (m.Edit != nil) || (m.Op == "verify") != (m.Check != "") || (m.Op == "reschedule" || m.Op == "cancel_check") != (m.EventID != "") || (m.Op == "reschedule") != (m.At != "") {
 		return ErrProjectActionSubmitInvalid
 	}
 	plan := m.Op == "risk" || m.Op == "decision" || m.Op == "milestone"

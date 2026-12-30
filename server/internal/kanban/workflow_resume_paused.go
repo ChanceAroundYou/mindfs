@@ -12,10 +12,12 @@ import (
 // 当前行，只为 fail/cancelled/recovery-pending 重排（workflowNodeRetryable）；
 // 等用户答复/审批的 parked 行必须留给用户，不能被 resume 吞掉。Loop 子行不在此
 // 处理（与 RetryWorkflowTask 同一口径，只重开顶层节点）。
-func (s *Service) retryPausedWorkflowNodes(ctx context.Context, store *TaskStore, rootID, taskID, reason string) error {
-	run, found, err := s.runflowForTask(ctx, store, taskID)
-	if err != nil || !found || run == nil {
-		return err
+func (s *Service) retryPausedWorkflowNodes(ctx context.Context, store *TaskStore, rootID, taskID, reason string, run *Runflow, transitionCtx context.Context) error {
+	if run == nil {
+		return ErrProjectActionSubmitUnknown
+	}
+	if _, ok := transitionCtx.Value(projectTransitionKey{}).(projectTransition); ok {
+		ctx = context.WithValue(ctx, projectTransitionRunKey{}, run.ID)
 	}
 	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {

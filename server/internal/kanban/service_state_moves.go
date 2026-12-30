@@ -69,6 +69,13 @@ func (s *Service) setTaskStatus(ctx context.Context, rootID, taskID, status, eve
 // setTaskStatusWithSeal 允许调用方复用已经完成的终态封板与撤权结果，避免
 // 同一次取消在写终态时重复调用 Worker/外部作业撤权端口。
 func (s *Service) setTaskStatusWithSeal(ctx context.Context, rootID, taskID, status, eventType, reason string, terminal bool, preSealed *StopScopeResult) (TaskDetail, error) {
+	transition, hasTransition := ctx.Value(projectTransitionKey{}).(projectTransition)
+	if hasTransition && transition.event != eventType {
+		return TaskDetail{}, ErrProjectActionSubmitConflict
+	}
+	if hasTransition {
+		ctx = withoutProjectTransition(ctx)
+	}
 	store, err := s.taskStore(rootID)
 	if err != nil {
 		return TaskDetail{}, err
@@ -79,6 +86,9 @@ func (s *Service) setTaskStatusWithSeal(ctx context.Context, rootID, taskID, sta
 		currentTask = current
 		existingSummary = strings.TrimSpace(current.ResultSummary)
 		if isTerminalStatus(current.Status) {
+			if hasTransition {
+				return TaskDetail{}, ErrProjectActionSubmitUnknown
+			}
 			// 状态没变（已经是终态了），刻意不播：推一条与现状相同的 task.updated
 			// 只会让每个客户端白做一次重渲染。
 			return store.GetDetail(ctx, current.ID)
@@ -113,20 +123,27 @@ func (s *Service) setTaskStatusWithSeal(ctx context.Context, rootID, taskID, sta
 	} else if err := s.sealStopRunIfNeeded(ctx, store, currentTask, reason, eventType); err != nil {
 		return TaskDetail{}, err
 	}
-	if err := store.UpdateTaskStatus(ctx, taskID, status, terminal); err != nil {
-		return TaskDetail{}, err
+	event := TaskEvent{
+		ID: newID("event"), TaskID: strings.TrimSpace(taskID), Type: eventType,
+		Payload: eventPayload(map[string]any{"reason": strings.TrimSpace(reason)}), CreatedAt: time.Now().UTC(),
+	}
+	if hasTransition {
+		if err := recordProjectTransition(ctx, store, strings.TrimSpace(taskID), status, event, transition); err != nil {
+			return TaskDetail{}, err
+		}
+	} else {
+		if err := store.UpdateTaskStatus(ctx, taskID, status, terminal); err != nil {
+			return TaskDetail{}, err
+		}
 	}
 	var confirmErr error
 	if sealRes != nil {
 		confirmErr = s.confirmStopScopeResult(ctx, store, *sealRes)
 	}
-	_ = store.AddEvent(ctx, TaskEvent{
-		ID:        newID("event"),
-		TaskID:    strings.TrimSpace(taskID),
-		Type:      eventType,
-		Payload:   eventPayload(map[string]any{"reason": strings.TrimSpace(reason)}),
-		CreatedAt: time.Now().UTC(),
-	})
+	if !hasTransition {
+		_ = store.AddEvent(ctx, event)
+	}
+
 	detail, err := store.GetDetail(ctx, taskID)
 	// Pause/Resume/Cancel/Fail 的界面反馈全靠这条推送。以前不发、只由 HTTP handler
 	// 补，于是任何非 HTTP 调用方推不出去，别的客户端看到的还是暂停前的状态。

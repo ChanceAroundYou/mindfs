@@ -28,8 +28,12 @@ func (s *TaskStore) RunflowNodeByID(ctx context.Context, id string) (RunflowNode
 }
 
 func (s *TaskStore) WorkflowNodeHasSession(ctx context.Context, runID, nodeID, sessionKey string) (bool, error) {
+	return workflowNodeHasSession(ctx, s.db, runID, nodeID, sessionKey)
+}
+
+func workflowNodeHasSession(ctx context.Context, q queryRower, runID, nodeID, sessionKey string) (bool, error) {
 	var count int
-	err := s.db.QueryRowContext(ctx,
+	err := q.QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM runflow_nodes WHERE run_id=?1 AND node_id=?2 AND session_key=?3
  UNION ALL SELECT 1 FROM runflow_events WHERE run_id=?1 AND node_id=?2 AND type IN (?4,?5) AND json_extract(payload_json,'$.previous_session_key')=?3)`,
 		strings.TrimSpace(runID), strings.TrimSpace(nodeID), strings.TrimSpace(sessionKey), WorkflowEventNodeQueued, WorkflowEventNodeSessionBound).Scan(&count)
@@ -98,13 +102,20 @@ func (s *TaskStore) transitionRunflowNode(ctx context.Context, n RunflowNode, fr
 	// trace of an in-flight turn disappear exactly when an operator cancelled.
 	var res sql.Result
 	if resetStart {
-		guard := ""
+		guard, update := "", ""
+		args := append([]any{to, pendingReason, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)
 		if eventType == WorkflowEventNodeRequeued && n.Status == RunflowNodePending {
 			guard = unsentNodeGuard
 		}
+		// Only an unbound startup attempt can carry its instruction across
+		// generations. A concurrent session bind must win over this requeue.
+		if eventType == WorkflowEventNodeRequeued && unboundProjectCorrection(n, payload["reason"]) {
+			update = `,input_json=json_set(input_json,'$.project_correction_gen',CAST(execution_gen+1 AS TEXT))`
+			guard = ` AND session_key='' AND json_extract(input_json,'$.project_correction')=? AND json_extract(input_json,'$.project_correction_gen')=?`
+			args = append(args, n.Input["project_correction"], fmt.Sprint(n.ExecutionGen))
+		}
 		res, err = tx.ExecContext(ctx,
-			`UPDATE runflow_nodes SET status=?, pending_reason=?, execution_gen=execution_gen+1, started_at='', finished_at='', output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`+guard,
-			append([]any{to, pendingReason, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)...)
+			`UPDATE runflow_nodes SET status=?, pending_reason=?, execution_gen=execution_gen+1, started_at='', finished_at='', output_json=?, updated_at=?`+update+` WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`+guard, args...)
 	} else {
 		res, err = tx.ExecContext(ctx,
 			`UPDATE runflow_nodes SET status=?, pending_reason=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
@@ -297,7 +308,7 @@ func (s *TaskStore) createRetryRunflowNodeWithSessionMode(ctx context.Context, r
 	if err != nil {
 		return RunflowNode{}, false, err
 	}
-	if changed {
+	if changed && ctx.Value(projectCorrectionFactKey{}) == nil {
 		if _, aerr := NewPendingAskStore(s.db).EndOpenWorkflowQuestionAsksForRunflowNode(ctx, original.ID, "workflow node left awaiting answer"); aerr != nil {
 			return RunflowNode{}, false, aerr
 		}
@@ -363,4 +374,9 @@ func cloneWorkflowOutput(in map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+func unboundProjectCorrection(n RunflowNode, reason any) bool {
+	instruction, _ := n.Input["project_correction"].(string)
+	return reason == "startup_started_without_session" && n.Status == RunflowNodeRunning && n.SessionKey == "" && instruction != "" && n.Input["project_correction_gen"] == fmt.Sprint(n.ExecutionGen)
 }

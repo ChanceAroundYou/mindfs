@@ -27,12 +27,15 @@ func TestProjectCloseoutRecoveryAfterEffect(t *testing.T) {
 	testProjectCloseoutApprovals(t, true, true)
 }
 func TestProjectRepairHTTPResolvesInterruptedWrite(t *testing.T) {
-	testProjectApprovalCycle(t, false, false, true)
+	testProjectApprovalCycle(t, false, false, "request_repair")
+}
+func TestProjectReconcileHTTPResolvesInterruptedWrite(t *testing.T) {
+	testProjectApprovalCycle(t, false, false, "control_node")
 }
 func testProjectCloseoutApprovals(t *testing.T, recovery, interrupt bool) {
-	testProjectApprovalCycle(t, recovery, interrupt, false)
+	testProjectApprovalCycle(t, recovery, interrupt, "")
 }
-func testProjectApprovalCycle(t *testing.T, recovery, interrupt, repair bool) {
+func testProjectApprovalCycle(t *testing.T, recovery, interrupt bool, interruptedKind string) {
 	f := newPendingAskAnswerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -49,6 +52,10 @@ func testProjectApprovalCycle(t *testing.T, recovery, interrupt, repair bool) {
 	f.svc.SetRouterAgent(projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
 		args := map[string]any{"action_seq": 0, "task_id": f.taskID, "run_id": runID}
 		switch kind {
+		case "control_node":
+			args["operation"] = "reconcile"
+			args["node_run_id"] = "node-closeout-http"
+			args["instruction"] = "align projection"
 		case "request_repair":
 			args["node_run_id"] = "node-closeout-http"
 			args["instruction"] = "fill the missing result"
@@ -113,9 +120,9 @@ func testProjectApprovalCycle(t *testing.T, recovery, interrupt, repair bool) {
 		t.Fatal(err)
 	}
 	actions := []string{"record_acceptance", "complete_task", "archive_task"}
-	if repair {
-		actions = []string{"request_repair"}
-		lcSetApprovalPort(t, f, &lcApprovalCounter{err: kanban.ErrProjectActionSubmitUnknown}, "request_repair")
+	if interruptedKind != "" {
+		actions = []string{interruptedKind}
+		lcSetApprovalPort(t, f, &lcApprovalCounter{err: kanban.ErrProjectActionSubmitUnknown}, interruptedKind)
 	}
 	for i, action := range actions {
 		kind = action
@@ -170,9 +177,9 @@ func testProjectApprovalCycle(t *testing.T, recovery, interrupt, repair bool) {
 			}
 		}
 		final, err := f.store.GetPendingAsk(ctx, card.ID)
-		if repair {
+		if interruptedKind != "" {
 			if err != nil || final.Status != kanban.PendingAskStatusFailed {
-				t.Fatalf("unstarted repair not settled: %v %s %v", err, final.Status, final.ExecutionError)
+				t.Fatalf("unstarted write not settled: %v %s %v", err, final.Status, final.ExecutionError)
 			}
 			continue
 		}

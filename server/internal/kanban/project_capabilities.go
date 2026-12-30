@@ -185,7 +185,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			}
 			if name == "project_manage" {
 				row.Approval = true
-				row.ApprovalPolicy = "requires_user_approval"
+				row.ApprovalPolicy = "requires_user_approval; reconcile_action_checks_existing_receipt_only"
 			}
 			if name == "project_review" {
 				row.ApprovalPolicy += "; direct_reply_requires_approval"

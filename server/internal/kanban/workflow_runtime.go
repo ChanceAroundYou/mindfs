@@ -130,6 +130,8 @@ func (s *Service) PauseRunflow(ctx context.Context, rootID, taskID, reason strin
 // ResumeRunflow requires a non-terminal task, marks it running and wakes
 // the same run. The driver reloads the run and continues from persisted state.
 func (s *Service) ResumeRunflow(ctx context.Context, rootID, taskID, reason string) error {
+	transitionCtx := ctx
+	ctx = withoutProjectTransition(ctx)
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
@@ -137,7 +139,7 @@ func (s *Service) ResumeRunflow(ctx context.Context, rootID, taskID, reason stri
 	if isTerminalStatus(task.Status) {
 		return fmt.Errorf("%w: task is terminal (%s)", ErrRunflowNodeNotActionable, task.Status)
 	}
-	if _, err := s.setTaskStatus(ctx, rootID, task.ID, StatusRunning, "resumed", reason, false); err != nil {
+	if _, err := s.setTaskStatus(transitionCtx, rootID, task.ID, StatusRunning, "resumed", reason, false); err != nil {
 		return err
 	}
 	s.resumeWorkflowReply(ctx, store, task.ID)
@@ -336,6 +338,9 @@ func (s *Service) retryWorkflowNodeBound(ctx context.Context, rootID, taskID, ru
 	if !found {
 		return RunflowNode{}, fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
 	}
+	if expected, ok := ctx.Value(projectTransitionRunKey{}).(string); ok && expected != "" && run.ID != expected {
+		return RunflowNode{}, ErrProjectActionSubmitUnknown
+	}
 	original, err := store.RunflowNodeByID(ctx, strings.TrimSpace(runflowNodeID))
 	if err != nil {
 		return RunflowNode{}, err
@@ -454,6 +459,10 @@ func (s *Service) retryWorkflowNodeBound(ctx context.Context, rootID, taskID, ru
 		original.Input["prev_attempt_progress"] = progress
 	}
 	original.NotBefore = notBefore
+	gate := &projectRepairGateState{}
+	if correction != nil {
+		ctx = context.WithValue(ctx, projectRepairGateStateKey{}, gate)
+	}
 	retried, created, err := store.createRetryRunflowNodeWithSessionMode(ctx, run, original, sessionMode, targetSessionKey)
 	if err != nil {
 		return RunflowNode{}, err
@@ -471,27 +480,16 @@ func (s *Service) retryWorkflowNodeBound(ctx context.Context, rootID, taskID, ru
 		return RunflowNode{}, fmt.Errorf("%w: node %s is %s and cannot be requeued",
 			ErrRunflowNodeNotActionable, retried.NodeID, retried.Status)
 	}
-	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
-		RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: original.NodeID, RunflowNodeID: retried.ID,
-		Payload: map[string]any{"execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode},
-	}); err != nil {
-		return RunflowNode{}, err
-	}
-	queued := false
-	if err := store.UpdateTaskStatus(ctx, task.ID, StatusRunning, false); err != nil {
-		// 并发闸满额：重试节点已排队（pending 行已建），执行等释放后补位。
-		if !errors.Is(err, ErrProjectExecLimitReached) {
+	queued := gate.hit
+	if correction == nil {
+		queued, err = finishOrdinaryRetry(ctx, store, run, task, original, retried, reason, sessionMode)
+		if err != nil {
 			return RunflowNode{}, err
 		}
-		queued = true
 	}
-	_ = store.AddEvent(ctx, TaskEvent{
-		ID: newID("event"), TaskID: task.ID, Type: "workflow_node_retried",
-		Payload:   eventPayload(map[string]any{"graph_node_id": original.NodeID, "node_id": retried.ID, "execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode}),
-		CreatedAt: time.Now().UTC(),
-	})
+	noteWorkflowRetry(ctx, store, task.ID, original.NodeID, retried, reason, sessionMode)
 	if !queued {
-		if err := s.WakeRunflow(ctx, rootID, task.ID, "retry"); err != nil {
+		if err := s.WakeRunflow(workflowWakeContext(ctx), rootID, task.ID, "retry"); err != nil {
 			return RunflowNode{}, err
 		}
 	}

@@ -84,7 +84,7 @@ func (r *projectActionResume) applyProjectNodeControl(ctx context.Context, p pro
 		}
 		return nil
 	case "reconcile":
-		result, err := r.svc.reconcileNodeProjection(ctx, task.RootID, task.ID, row.NodeID, a.Instruction, &row)
+		result, err := r.svc.reconcileNodeProjection(ctx, task.RootID, task.ID, row.NodeID, a.Instruction, &row, run)
 		if err != nil {
 			return err
 		}

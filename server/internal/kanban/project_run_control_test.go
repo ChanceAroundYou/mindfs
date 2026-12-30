@@ -31,7 +31,25 @@ func TestProjectRunControlBoundQuestion(t *testing.T) {
 	}
 	control.AskID = card.ID
 	f.request(t, "control_run", fields, false)
-	f.approve(t, card)
+	claimed := claimResume(t, f.life, card)
+	result, err := f.svc.ResumeApprovedProjectAction(ctx, claimed)
+	must(t, err, "answer")
+	replayed, err := f.svc.ResumeApprovedProjectAction(ctx, claimed)
+	if err != nil || !replayed.Processed || replayed.ActionID != result.ActionID || replayed.Started {
+		t.Fatalf("replay %+v: %v", replayed, err)
+	}
+	_, err = f.store.db.Exec("UPDATE project_task_cutover_claims SET state='unknown',evidence_json='',run_id='' WHERE effect_id=?", result.ActionID)
+	must(t, err, "interrupt settlement")
+	_, err = f.life.MarkInterruptedTaskApprovalExecutionsUnknown(ctx, "interrupted")
+	must(t, err, "mark interrupted")
+	old, err := f.life.GetTaskApproval(ctx, card.ID)
+	must(t, err, "read original")
+	must(t, f.svc.ReconcileInterruptedProjectCloseout(ctx, old, card.UserID), "recover answer")
+	after, err := f.life.GetTaskApproval(ctx, card.ID)
+	must(t, err, "recovered")
+	if after.Status != PendingAskStatusExecuted {
+		t.Fatalf("status %s", after.Status)
+	}
 	if port.calls != 1 || port.answers["q_0"] != "B" || port.sessionKey != "session-A" {
 		t.Fatalf("answer delivery %+v", port)
 	}

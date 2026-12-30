@@ -15,10 +15,15 @@ func (r *projectActionResume) verifyCloseoutReceipt(ctx context.Context, p proje
 	case "manage", "disposition", "archive_task", "request_repair", "record_acceptance":
 		return r.verifyProjectEffect(ctx, p)
 	case "control_run":
-		if !p.HasWriteReceipt || p.Args.Control == nil || p.Args.Control.Mode != "edit" {
-			return missing("no transaction receipt for this control")
+		if c := p.Args.Control; c != nil && (c.Mode == "pause" || c.Mode == "resume" || c.Mode == "edit" && p.HasWriteReceipt) {
+			return r.verifyProjectEffect(ctx, p)
 		}
-		return r.verifyProjectEffect(ctx, p)
+		return r.verifyControlReceipt(ctx, p)
+	case "control_node":
+		if p.Args.Operation == "resume" || p.Args.Operation == "reconcile" {
+			return r.verifyProjectEffect(ctx, p)
+		}
+		return r.verifyControlReceipt(ctx, p)
 	case "schedule_check":
 		var ok bool
 		err := r.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM router_events WHERE task_id=? AND run_id=? AND kind=? AND instance_key=? AND json_extract(payload_json,'$.action_id')=?)`, p.Args.TaskID, p.Args.RunID, RouterEventScheduledCheck, "project-check:"+p.actionID(), p.actionID()).Scan(&ok)
@@ -83,7 +88,7 @@ func (r *projectActionResume) recoverCloseoutClaim(ctx context.Context, p projec
 	if err != nil {
 		return err
 	}
-	if state.Generation != p.Generation || claim.BindingHash != projectCutoverBindingDigest(state.Binding) {
+	if state.Owner != ProjectCutoverSideProject || state.Generation != p.Generation || (claim.RunID != "" && claim.RunID != p.Args.RunID) || claim.BindingHash != projectCutoverBindingDigest(state.Binding) {
 		return unknown("original claim binding changed")
 	}
 	dec, found, err := loadProjectDecisionByID(ctx, r.store, p.Ref.ProjectID, p.Decision)
@@ -109,6 +114,10 @@ func (r *projectActionResume) recoverCloseoutClaim(ctx context.Context, p projec
 // ReconcileInterruptedProjectCloseout only accounts for durable effects. It
 // cannot claim an action, dispatch a review, or run completion a second time.
 func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a PendingAsk, user string) error {
+	return s.reconcileProjectCloseout(ctx, a, user, nil)
+}
+
+func (s *Service) reconcileProjectCloseout(ctx context.Context, a PendingAsk, user string, target *ProjectCutoverState) error {
 	if user == "" || s.ApprovalUser() != user || a.UserID != user || a.Status != PendingAskStatusExecutionUnknown || !isProjectCloseoutAction(a.ActionKind) {
 		return ErrPendingAskUnauthorized
 	}
@@ -140,6 +149,15 @@ func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a Pen
 	claim, ok, err := loadCutoverClaimTx(ctx, tx, a.RootID, a.TaskID, p.actionID())
 	if err != nil {
 		return err
+	}
+	if target != nil {
+		if p.Ref != target.Binding.Ref || p.Owner != target.Binding.OwnerID || p.Generation != target.Generation || a.TaskID != target.TaskID {
+			return ErrProjectCutoverTargetMismatch
+		}
+		state, err := currentCutoverOwnerTx(ctx, tx, a.RootID, a.TaskID, target.Binding)
+		if err != nil || state.Owner != ProjectCutoverSideProject || state.Generation != p.Generation || ok && claim.BindingHash != projectCutoverBindingDigest(state.Binding) {
+			return ErrProjectCutoverBindingMismatch
+		}
 	}
 	if atomicProjectOperation(p) && (!ok || claim.State != ProjectCutoverClaimResolved) {
 		var applied bool
@@ -270,7 +288,8 @@ func (r *projectActionResume) settleUnappliedAction(ctx context.Context, tx *sql
 // can succeed before a receipt is written, so absence is not proof for them.
 func atomicProjectOperation(p projectCloseoutProposal) bool {
 	if p.HasWriteReceipt {
-		return p.Kind == "request_repair" || p.Kind == "control_run" && p.Args.Control != nil && p.Args.Control.Mode == "edit"
+		return p.Kind == "request_repair" || p.Kind == "control_run" && p.Args.Control != nil && p.Args.Control.Mode == "edit" ||
+			p.Kind == "control_node" && p.Args.Operation == "reconcile"
 	}
 	if p.Kind == "disposition" {
 		return p.Args.Disposition.forced()

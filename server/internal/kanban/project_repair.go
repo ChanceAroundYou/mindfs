@@ -184,16 +184,13 @@ func (s *Service) requestProjectRepair(ctx context.Context, rootID, taskID, runI
 	if !changed {
 		return RunflowNode{}, ErrRunflowNodeNotActionable
 	}
-	if _, err = store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: row.NodeID, RunflowNodeID: retried.ID, Payload: map[string]any{"execution_gen": retried.ExecutionGen, "reason": "project_repair", "session_mode": mode}}); err != nil {
-		return RunflowNode{}, err
-	}
-	_ = store.AddEvent(ctx, TaskEvent{ID: newID("event"), TaskID: task.ID, Type: "workflow_node_retried", Payload: eventPayload(map[string]any{"graph_node_id": row.NodeID, "node_id": retried.ID, "execution_gen": retried.ExecutionGen, "reason": "project_repair", "session_mode": mode}), CreatedAt: time.Now().UTC()})
+	noteWorkflowRetry(ctx, store, task.ID, row.NodeID, retried, "project_repair", mode)
 	if repairGate.hit {
 		// 满额：返修指令已排队（节点重排 + project_exec_queue），任务保持 pending，
 		// 释放后补位放行再唤醒，不抢占在跑任务。
 		return retried, nil
 	}
-	if err = s.WakeRunflow(ctx, rootID, taskID, "project_repair"); err != nil {
+	if err = s.WakeRunflow(workflowWakeContext(ctx), rootID, taskID, "project_repair"); err != nil {
 		return RunflowNode{}, err
 	}
 	return retried, nil
@@ -203,26 +200,8 @@ func (s *Service) requestProjectRepair(ctx context.Context, rootID, taskID, runI
 type projectRepairGuardKey struct{}
 
 func guardProjectRepairTx(ctx context.Context, tx *sql.Tx, run *Runflow, row RunflowNode, now time.Time) error {
-	bound, err := runflowIDForTaskTx(ctx, tx, run.TaskID)
-	if err != nil {
+	if err := checkCurrentWorkflowTx(ctx, tx, run.TaskID, run.ID); err != nil {
 		return err
-	}
-	// Legacy workflow bindings can omit runflow_id. Resolve the latest run just
-	// as runflowForTask does, while still holding the SQLite writer lock.
-	if bound == "" {
-		var engine string
-		if err := tx.QueryRowContext(ctx, `SELECT engine FROM task_execution_engines WHERE task_id=?`, run.TaskID).Scan(&engine); err != nil {
-			return err
-		}
-		if engine != EngineWorkflow {
-			return ErrRunflowNodeNotActionable
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM runflows WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1`, run.TaskID).Scan(&bound); err != nil {
-			return err
-		}
-	}
-	if bound != run.ID {
-		return fmt.Errorf("%w: current run changed", ErrRunflowNodeNotActionable)
 	}
 	if err := guardOtherRunningRuns(ctx, tx, run); err != nil {
 		return err
@@ -244,15 +223,36 @@ func guardProjectRepairTx(ctx context.Context, tx *sql.Tx, run *Runflow, row Run
 	// 项目并发闸（Task-306）：返修是重新开始执行，在 writer lock 内原子判定；
 	// 满额时节点照常重排、任务保持 pending 并登记排队，提交后由补位放行，
 	// 不抢占在跑任务，也不整单回滚吞掉返修指令。
+	return admitRequeuedNodeTx(ctx, tx, run.TaskID, now)
+}
+
+// An empty workflow ID on older cards refers to the latest Run of the task.
+// Never follow that fallback after an engine switch.
+func checkCurrentWorkflowTx(ctx context.Context, tx *sql.Tx, taskID, runID string) error {
+	var matches bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM task_execution_engines e JOIN runflows r ON r.task_id=e.task_id
+ WHERE e.task_id=? AND e.engine=? AND r.id=? AND r.id=COALESCE(NULLIF(trim(e.runflow_id),''),
+ (SELECT id FROM runflows WHERE task_id=e.task_id ORDER BY created_at DESC,rowid DESC LIMIT 1)))`, taskID, EngineWorkflow, runID).Scan(&matches)
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return fmt.Errorf("%w: current run changed", ErrRunflowNodeNotActionable)
+	}
+	return nil
+}
+
+func admitRequeuedNodeTx(ctx context.Context, tx *sql.Tx, taskID string, now time.Time) error {
 	gate := repairGateFrom(ctx)
-	if err := gateProjectExecInTx(ctx, tx, run.TaskID, now, gate); err != nil {
+	if err := gateProjectExecInTx(ctx, tx, taskID, now, gate); err != nil {
 		return err
 	}
 	if gate != nil && gate.hit {
 		return nil
 	}
 	stamp := now.Format(time.RFC3339Nano)
-	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?, updated_at=?, started_at=CASE WHEN started_at='' THEN ? ELSE started_at END, archived_at='', archive_dismissed_at='', completed_at='' WHERE id=? AND status=?`, StatusRunning, stamp, stamp, run.TaskID, StatusPending)
+	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?, updated_at=?, started_at=CASE WHEN started_at='' THEN ? ELSE started_at END, archived_at='', archive_dismissed_at='', completed_at='' WHERE id=? AND status=?`, StatusRunning, stamp, stamp, taskID, StatusPending)
 	if err != nil {
 		return err
 	}

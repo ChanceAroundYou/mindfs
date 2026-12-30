@@ -123,7 +123,7 @@ func (s *Service) applyProjectOwnerPolicy(ctx context.Context, store *TaskStore,
 		// pre-launch failure blocking the task until the next restart.
 		var original projectCloseoutProposal
 		atomic := json.Unmarshal([]byte(snap.Payload), &original) == nil && atomicProjectOperation(original)
-		if err == nil && (i.Scope == "review" || atomic) {
+		if err == nil && (i.Scope == "review" || i.Scope == "control_node" || i.Scope == "control_run" || atomic) {
 			err = s.ReconcileInterruptedProjectCloseout(finish, unknown, a.UserID)
 			if err == nil {
 				settled, readErr := askStore.GetPendingAsk(finish, a.ID)

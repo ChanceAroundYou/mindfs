@@ -57,7 +57,7 @@ func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecuti
 // Manual approval and the owner policy share the original receipt check.
 // Reconciliation never repeats the operation or infers a result from task status.
 func (h *HTTPHandler) reconcileProjectWrite(ctx context.Context, a kanban.PendingAsk, user string) (kanban.PendingAsk, error) {
-	if (a.ActionKind != "project.control_run" && a.ActionKind != "project.request_repair") || h.AppContext == nil || h.AppContext.Kanban == nil {
+	if (a.ActionKind != "project.control_run" && a.ActionKind != "project.control_node" && a.ActionKind != "project.request_repair") || h.AppContext == nil || h.AppContext.Kanban == nil {
 		return a, nil
 	}
 	svc := h.AppContext.Kanban

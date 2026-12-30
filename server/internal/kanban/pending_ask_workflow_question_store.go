@@ -12,6 +12,10 @@ func (s *PendingAskStore) EndOpenWorkflowQuestionAsksForRunflowNode(ctx context.
 	if err := s.ready(); err != nil {
 		return 0, err
 	}
+	return endWorkflowQuestionAsks(ctx, s.db, runflowNodeID, reason, s.now().UTC().Format(pendingAskTimeLayout))
+}
+
+func endWorkflowQuestionAsks(ctx context.Context, q messageQueueExecer, runflowNodeID, reason, nowText string) (int64, error) {
 	runflowNodeID = strings.TrimSpace(runflowNodeID)
 	if runflowNodeID == "" {
 		return 0, fmt.Errorf("%w: runflow node id is required", ErrPendingAskInvalid)
@@ -21,8 +25,7 @@ func (s *PendingAskStore) EndOpenWorkflowQuestionAsksForRunflowNode(ctx context.
 		reason = "workflow node ask closed"
 	}
 	prefix := workflowQuestionToolCallPrefix + runflowNodeID + ":"
-	nowText := s.now().UTC().Format(pendingAskTimeLayout)
-	res, err := s.db.ExecContext(ctx, `
+	res, err := q.ExecContext(ctx, `
 UPDATE pending_asks
 SET status = ?, answer_claim_token = '', answer_claimed_by = '',
     answer_claimed_at = '', end_reason = ?, ended_by = ?, ended_at = ?, updated_at = ?

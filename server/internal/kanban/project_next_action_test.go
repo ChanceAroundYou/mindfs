@@ -28,6 +28,12 @@ func TestProjectNodeActionAfterBlocked(t *testing.T) {
 	if s := read(); s["next_action"] != "project_request_repair" || s["continuations"] == nil {
 		t.Fatalf("no actionable handoff: %+v", s)
 	}
+	must(t, f.store.AddEvent(ctx, TaskEvent{ID: "prior-repair-effect", TaskID: id, Type: "project_effect", Payload: `{"kind":"request_repair","run_id":"` + f.runID + `"}`, CreatedAt: time.Now().UTC()}), "prior repair effect")
+	if s := read(); s["continuations"] != nil || s["next_action"] != "inspect_nodes" {
+		t.Fatalf("prior correction was suggested again: %+v", s)
+	} else if blockers, ok := s["continuation_blockers"].([]projectContinuationBlocker); !ok || len(blockers) != 1 || blockers[0].Reason != "new_fact_required" {
+		t.Fatalf("missing safe blocker summary: %+v", s["continuation_blockers"])
+	}
 	row.Output["outcome"] = "silent"
 	must(t, f.store.UpsertRunflowNode(ctx, row), "silent")
 	if s := read(); s["continuations"] != nil || s["next_action"] == "project_request_repair" {
