@@ -114,6 +114,10 @@ test-fast:
 test-kanban:
 	@bash scripts/test.sh kanban
 
+# 可选的完整包快速反馈。发布仍走 test 和 go test ./...。
+test-kanban-sharded:
+	@bash scripts/test.sh kanban-sharded
+
 test-changed:
 	@bash scripts/test.sh changed $(BASE)
 

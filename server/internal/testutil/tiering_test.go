@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ func TestTestTieringWiring(t *testing.T) {
 	for _, want := range []string{
 		"test-fast:",
 		"test-kanban:",
+		"test-kanban-sharded:",
 		"test-changed:",
 		// 全量门禁必须仍是 `go test ./...`，分层不能悄悄降级发布保护。
 		"$(GO) test ./...",
@@ -40,6 +42,7 @@ func TestTestTieringWiring(t *testing.T) {
 		"internal/kanban",
 		"fast)",
 		"kanban)",
+		"kanban-sharded)",
 		"changed)",
 		"full)",
 		// test-changed 要含反向依赖，影响面过大时退回全量。
@@ -50,5 +53,19 @@ func TestTestTieringWiring(t *testing.T) {
 		if !strings.Contains(sh, want) {
 			t.Errorf("scripts/test.sh 缺少 %q（分层入口被覆盖或删掉了）", want)
 		}
+	}
+}
+
+// 分组器必须拒绝漏跑、重复和失败；使用小型纯内存用例，不启动业务服务。
+func TestShardedRunnerContracts(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 unavailable")
+	}
+	root := filepath.Join("..", "..", "..")
+	cmd := exec.Command(python, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_shards_test.py")
+	cmd.Dir = root
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sharded runner contracts: %v\n%s", err, output)
 	}
 }

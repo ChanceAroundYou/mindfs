@@ -13,6 +13,7 @@
 # 用法：
 #   bash scripts/test.sh fast            # 默认反馈：除慢包外的全部 Go 测试包
 #   bash scripts/test.sh kanban          # 只跑 internal/kanban（慢，约 6-7min）
+#   bash scripts/test.sh kanban-sharded  # 两个独立进程并行，核对全部顶层用例
 #   bash scripts/test.sh changed [BASE]  # 只跑 git 改动波及的包（影响面触发）
 #   bash scripts/test.sh full            # 全量 go test ./...（与 make test 等价）
 #
@@ -55,6 +56,10 @@ case "$cmd" in
 
   kanban)
     run_pkgs ./server/internal/kanban/
+    ;;
+
+  kanban-sharded)
+    GO="$GO" exec python3 scripts/test_shards.py
     ;;
 
   full)
@@ -147,6 +152,6 @@ case "$cmd" in
     ;;
 
   *)
-    die "未知档位 '$cmd'（可选：fast | kanban | changed | full）"
+    die "未知档位 '$cmd'（可选：fast | kanban | kanban-sharded | changed | full）"
     ;;
 esac
