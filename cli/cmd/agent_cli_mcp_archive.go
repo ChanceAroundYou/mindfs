@@ -10,7 +10,7 @@ import (
 
 func (m *mcpToolset) archiveTool(name, description string, archived bool) mcpserver.Tool {
 	return mcpserver.Tool{Name: name, Description: description, InputSchema: mcpSchema([]string{"task_id"}, map[string]any{
-		"task_id": mcpString("任务 ID"), "root_id": mcpString("项目根路径，可选"), "node": mcpString("目标节点，可选"),
+		"task_id": mcpString("任务 ID"), "root_id": mcpString("已登记的项目根 ID，可选"), "node": mcpString("目标节点，可选"),
 	}), Call: func(ctx context.Context, args map[string]any) (any, error) {
 		id, err := mcpRequired(args, "task_id")
 		if err != nil {

@@ -30,7 +30,7 @@ func NewSessionChannelServer(channels *agentgw.SessionChannels, next http.Handle
 		},
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			conn, _ := r.Context().Value(sessionConnKey{}).(net.Conn)
-			id, ok := resolveChannelCaller(channels, conn)
+			id, ok := resolveChannelCaller(channels, conn, isTaskReportPost(r))
 			q := r.URL.Query()
 			if !ok || len(r.Header.Values("Cookie")) != 0 || !strings.HasPrefix(r.URL.Path, "/local/api/agent/") || path.Clean(r.URL.Path) != r.URL.Path ||
 				r.URL.RawPath != "" || r.URL.IsAbs() || len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values(callerTokenHeaderName)) != 0 ||
@@ -47,7 +47,16 @@ func NewSessionChannelServer(channels *agentgw.SessionChannels, next http.Handle
 	return srv
 }
 
-func resolveChannelCaller(ch *agentgw.SessionChannels, conn net.Conn) (agentgw.CallerIdentity, bool) {
+func isTaskReportPost(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	rest, ok := strings.CutPrefix(r.URL.Path, "/local/api/agent/tasks/")
+	id, suffix, found := strings.Cut(rest, "/")
+	return ok && found && id != "" && suffix == "messages"
+}
+
+func resolveChannelCaller(ch *agentgw.SessionChannels, conn net.Conn, report bool) (agentgw.CallerIdentity, bool) {
 	if ch == nil {
 		return agentgw.CallerIdentity{}, false
 	}
@@ -57,6 +66,9 @@ func resolveChannelCaller(ch *agentgw.SessionChannels, conn net.Conn) (agentgw.C
 	pid, err := sessionipc.RuntimePID(conn)
 	if err != nil {
 		return agentgw.CallerIdentity{}, false
+	}
+	if report {
+		return ch.ResolveReport(pid)
 	}
 	return ch.Resolve(pid)
 }

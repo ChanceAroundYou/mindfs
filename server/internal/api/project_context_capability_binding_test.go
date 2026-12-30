@@ -95,9 +95,15 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				if owner {
+					bindOptionalOwnerTools(svc)
+				}
 				called := false
-				svc.SetRouterAgent(projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+				svc.SetRouterAgent(fullProjectModel{projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
 					called = true
+					if owner {
+						checkOwnerSurface(t, req)
+					}
 					turn, ok := kanban.ProjectContextTurnFromContext(ctx)
 					if !ok {
 						return kanban.RouterAgentResult{}, errors.New("missing turn")
@@ -116,7 +122,7 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 					if err != nil {
 						return kanban.RouterAgentResult{}, err
 					}
-					in := usecase.SendMessageInput{RootID: root.ID, Agent: adapter, TurnScopedTools: true, ConfigDir: cfg, RuntimeRootPath: work, Tools: routerAgentToolSpecs(req.Tools), ToolPolicy: routerAgentToolPolicy(req.ToolPolicy)}
+					in := usecase.SendMessageInput{Key: req.SessionKey, RootID: root.ID, Agent: adapter, TurnScopedTools: true, ConfigDir: cfg, RuntimeRootPath: work, Tools: routerAgentToolSpecs(req.Tools), ToolPolicy: routerAgentToolPolicy(req.ToolPolicy)}
 					if err := app.checkProjectSend(ctx, turn, req, &in); err != nil {
 						return kanban.RouterAgentResult{}, err
 					}
@@ -170,7 +176,7 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 						}
 					}
 					return kanban.RouterAgentResult{FinalText: "ok"}, nil
-				}))
+				})})
 				input := kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "请派发任务", Origin: kanban.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "message"}
 				msg, queued, err := svc.PostProjectDialogMessage(t.Context(), input)
 				if err != nil || !queued {

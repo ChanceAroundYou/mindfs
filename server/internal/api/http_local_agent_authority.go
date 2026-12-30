@@ -87,13 +87,15 @@ func (h *HTTPHandler) localAgentActionRequest(r *http.Request, in agentgw.Policy
 		RunflowID: in.Caller.RunflowID, RunflowNodeID: in.Caller.RunflowNodeID,
 		Source: source, Resolved: true,
 	}
+	report, _ := r.Context().Value(localWorkerMessageKey{}).(bool)
 	requestedVersion := parseDecisionVersion(r)
 	if requestedVersion < 0 {
 		requestedVersion = 0
 	}
 	return actionclass.Request{
-		Actor:  actor,
-		Action: actionclass.Action(in.Action),
+		Actor:        actor,
+		WorkerReport: report,
+		Action:       actionclass.Action(in.Action),
 		Target: actionclass.Target{
 			ProjectRef: ref,
 			NodeID:     targetNode,

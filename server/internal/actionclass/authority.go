@@ -212,7 +212,7 @@ func (a *Authorizer) checkActorScope(req Request, class ActionClass) (Code, stri
 
 	switch actor.Role {
 	case RoleWorker:
-		if actor.TaskID != "" && target.TaskID != "" && actor.TaskID != target.TaskID {
+		if actor.TaskID != "" && target.TaskID != "" && actor.TaskID != target.TaskID && !req.LocalWorkerReport() {
 			return CodeScopeViolation, "worker cannot act outside its delegated task"
 		}
 		if actor.RootID != "" && targetRoot != "" && actor.RootID != targetRoot &&

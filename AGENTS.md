@@ -40,7 +40,7 @@ Go 工具链在 `$HOME/.local/share/go`（1.26.5），裸跑 `go` / `make test`�
 4. 多账户是配置档不是安全边界；共享数据必须同一份实例。项目根下的 `.mindfs` 归程序所有。
 5. 控制面只在主节点：`controlPath` 不带 `nodeId`，数据面用 `appPath/appURL + nodeId`。
 6. 旁路状态逐节点拉，合并只能增量——整体替换会在节点失败时误清他人状态。
-7. 普通建卡按结构化选择首发，默认单 Worker。Project Router 自动管理项目任务，显式项目建卡由它规划。
+7. 普通建卡按结构化选择首发，默认单 Worker。Project Router 自动管理项目任务，显式项目建卡由它规划。同项目汇报只需目标任务和正文，按进度事件处理。
 8. worktree repoint 四步顺序不可换：Close → 搬文件 → 换绑定+推进游标 → 清归属。
 9. 配置读取改 `./cli/cmd`，不是 `server/cmd/mindfs-server`。
 

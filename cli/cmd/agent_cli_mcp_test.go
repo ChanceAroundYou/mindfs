@@ -184,12 +184,12 @@ func TestMCPToolDescriptionsFollowLifecycleSemantics(t *testing.T) {
 		byName[tool.Name] = tool.Description
 	}
 	cancel := byName["task_cancel"]
-	for _, want := range []string{"终态 cancelled", "用户在 UI/CLI 执行", "Router 不能自行取消"} {
+	for _, want := range []string{"终态 cancelled", "用户在 UI/CLI", "terminated/superseded", "原卡批准"} {
 		if !strings.Contains(cancel, want) {
 			t.Fatalf("task_cancel 描述缺少 %q: %s", want, cancel)
 		}
 	}
-	for _, gone := range []string{"pause", "resume", "terminate"} {
+	for _, gone := range []string{"pause", "resume"} {
 		if strings.Contains(cancel, gone) {
 			t.Fatalf("task_cancel 描述仍引用已删除的 %q: %s", gone, cancel)
 		}

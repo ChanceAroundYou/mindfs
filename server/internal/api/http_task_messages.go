@@ -71,9 +71,21 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
 		return
 	}
+	workerReport, _ := r.Context().Value(localWorkerMessageKey{}).(bool)
+	if workerReport {
+		req.Origin, req.Source = "worker", "worker"
+		req.WorkflowChoice, req.WorkflowVersionID = "", nil
+		req.Agent, req.Model, req.Effort = "", "", ""
+		req.FastService, req.AgentMode = "", ""
+		req.Timeline, req.ReplyID, req.ReplyToID = "", "", ""
+		req.Attachments = nil
+	} else if strings.TrimSpace(req.Origin) == "worker" {
+		respondError(w, http.StatusForbidden, errInvalidRequest("worker origin requires authenticated worker"))
+		return
+	}
 	// 项目主对话复用同一入口但不创建空 Task：显式 scope=project / project_id，
 	// 或路径 id 使用 project:<projectID> 时进入项目对话存储。
-	if projectID, contextKey, ok := projectDialogRequestScope(taskID, req.Scope, req.ProjectID, req.ContextKey); ok {
+	if projectID, contextKey, ok := projectDialogRequestScope(taskID, req.Scope, req.ProjectID, req.ContextKey); ok && !workerReport {
 		nodeID := strings.TrimSpace(req.NodeID)
 		if nodeID == "" {
 			nodeID = strings.TrimSpace(r.URL.Query().Get("node_id"))
@@ -154,7 +166,9 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 		respondTaskMessageError(w, err)
 		return
 	}
-	msg.ProjectRouting = taskMessageProjectRouting(r, svc, rootID, taskID)
+	if !workerReport {
+		msg.ProjectRouting = taskMessageProjectRouting(r, svc, rootID, taskID)
+	}
 	respondJSON(w, http.StatusOK, map[string]any{"message": msg, "queued": queued})
 }
 
@@ -206,7 +220,7 @@ func (h *HTTPHandler) handleTaskMessagesList(w http.ResponseWriter, r *http.Requ
 	if len(messages) > 0 {
 		routing := taskMessageProjectRouting(r, svc, rootID, taskID)
 		for i := range messages {
-			if messages[i].TargetKind == kanban.MessageTargetRouter {
+			if messages[i].TargetKind == kanban.MessageTargetRouter && messages[i].Origin != "worker" {
 				messages[i].ProjectRouting = routing
 			}
 		}

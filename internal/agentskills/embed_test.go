@@ -9,16 +9,16 @@ import (
 )
 
 // 内嵌 Skill 套件的钉住项：
-// - 收敛后只剩 1 个聚焦 Skill（mindfs-core），必须存在、非空、≤120 行；
+// - 四个角色入口，必须存在、非空、≤120 行；
 // - frontmatter 必须带 name 与 description；
 // - 文档里不得硬编码回环地址，也不得写裸 /api/ 调用示例（CLI 是唯一支持面）。
 func TestEmbeddedSkillsAllPresentAndBounded(t *testing.T) {
 	skills := List()
-	if len(skills) != 1 {
-		t.Fatalf("List() = %d skills, want 1", len(skills))
+	if len(skills) != 4 {
+		t.Fatalf("List() = %d skills, want 4", len(skills))
 	}
 	want := map[string]bool{
-		"mindfs-core": false,
+		"mindfs-core": false, "mindfs-controller": false, "mindfs-worker": false, "mindfs-project-router": false,
 	}
 	for _, meta := range skills {
 		if _, ok := want[meta.Name]; !ok {
@@ -68,7 +68,7 @@ func TestGetUnknownSkill(t *testing.T) {
 }
 
 // Skill 必须与最终生命周期语义一致：任务只有 pending/running/success/cancelled，
-// cancel 是唯一收成终态的取消，Router 只能建议；提问与审批统一为 PendingAsk。
+// 取消与完成分开处理；提问与审批统一为 PendingAsk。
 // 丢掉这段说明会让 agent 把 cancel 当成「暂停」用，或试图代答审批。
 func TestEmbeddedSkillDescribesLifecycleSemantics(t *testing.T) {
 	body, err := Get("mindfs-core")
@@ -77,8 +77,8 @@ func TestEmbeddedSkillDescribesLifecycleSemantics(t *testing.T) {
 	}
 	for _, want := range []string{
 		"pending / running / success / cancelled",
-		"`cancel` 是唯一收成终态",
-		"Router 不能自行取消、只能建议",
+		"`cancel`",
+		"高风险", "project_disposition", "mindfs-controller", "mindfs-worker",
 		"PendingAsk",
 		"`--wait`、`--timeout` 只属于 `mindfs session send`",
 		"**任务归档**",
@@ -87,13 +87,13 @@ func TestEmbeddedSkillDescribesLifecycleSemantics(t *testing.T) {
 		"`task_archive` / `task_unarchive`",
 		"`archived=only`",
 		"工作台 overview 始终隐藏已归档",
-		"`router_archive_task` / `router_unarchive_task`",
+		"project_archive_task",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("mindfs-core 缺少生命周期说明 %q", want)
 		}
 	}
-	for _, gone := range []string{"`pause` 打断在飞回合", "mindfs task gate", "cli:<user>", "需要结果时加 `--wait`"} {
+	for _, gone := range []string{"worker 彻底免审批", "任何变更（含调度", "router_unarchive_task", "交任务 Router", "`pause` 打断在飞回合", "mindfs task gate", "cli:<user>", "需要结果时加 `--wait`"} {
 		if strings.Contains(body, gone) {
 			t.Fatalf("mindfs-core 仍引用已删除的语义 %q", gone)
 		}

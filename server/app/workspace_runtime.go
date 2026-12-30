@@ -26,12 +26,13 @@ func (m *workspaceManager) applyRuntimeContext(ctx *api.AppContext, userID, node
 		skillsDir = filepath.Join(installDir, "skills")
 	}
 	cfg := usecase.RuntimeContextConfig{
-		NodeName:     strings.TrimSpace(nodeName),
-		NodeRole:     string(m.role),
-		LoopbackAddr: strings.TrimSpace(listenAddr),
-		CLIPath:      strings.TrimSpace(cliPath),
-		SkillsDir:    strings.TrimSpace(skillsDir),
-		Registry:     m.shared.callerRegistry,
+		NodeName:      strings.TrimSpace(nodeName),
+		NodeRole:      string(m.role),
+		LoopbackAddr:  strings.TrimSpace(listenAddr),
+		CLIPath:       strings.TrimSpace(cliPath),
+		SkillsDir:     strings.TrimSpace(skillsDir),
+		Registry:      m.shared.callerRegistry,
+		RuntimeOwners: ctx,
 	}
 	if cfg.Registry != nil {
 		cfg.Channels = cfg.Registry.Channels

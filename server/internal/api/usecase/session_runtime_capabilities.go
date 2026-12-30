@@ -10,26 +10,20 @@ import (
 	"mindfs/server/internal/agentgw"
 )
 
-// RuntimeOwner is the logical owner resolved from authoritative ownership data
-// (project owner index / task-to-project mapping). It is never derived from a
-// session key or a naming convention.
+// RuntimeOwner identifies the contact for a project, independent of its tasks.
 type RuntimeOwner struct {
 	OwnerID   string
 	OwnerRole string
-	TaskID    string
 	RootID    string
 }
 
-// RuntimeOwnerResolver is the minimal seam to the authoritative owner index.
-// 2a wiring supplies an implementation that reads the task's project and its
-// owner; until then a missing resolver yields owner_unknown, never a guess.
 type RuntimeOwnerResolver interface {
 	ResolveRuntimeOwner(ctx context.Context, id agentgw.CallerIdentity) (RuntimeOwner, error)
 }
 
 // ResolveRuntimeContact turns the caller's managed identity into the owner
 // contact and the capabilities that are real right now. Only managed Workers
-// (role worker, rooted in a task) get an owner contact; every other role keeps
+// (role worker, in the project) get an owner contact; every other role keeps
 // the existing role-only preamble.
 func ResolveRuntimeContact(ctx context.Context, id agentgw.CallerIdentity, resolver RuntimeOwnerResolver) runtimecap.ContactReport {
 	role := id.Role
@@ -42,9 +36,9 @@ func ResolveRuntimeContact(ctx context.Context, id agentgw.CallerIdentity, resol
 	taskID := strings.TrimSpace(id.TaskID)
 	rootID := strings.TrimSpace(id.RootID)
 	sessionKey := strings.TrimSpace(id.SessionKey)
-	if taskID == "" || rootID == "" || sessionKey == "" {
+	if rootID == "" || sessionKey == "" {
 		return contactUnavailable(runtimecap.CodeNoValidMandate,
-			"worker identity is missing root_id, session_key or task_id; no valid delegation")
+			"project or managed session is unavailable")
 	}
 	if resolver == nil {
 		return contactUnavailable(runtimecap.CodeOwnerUnknown,
@@ -54,7 +48,7 @@ func ResolveRuntimeContact(ctx context.Context, id agentgw.CallerIdentity, resol
 	if err != nil {
 		switch {
 		case errors.Is(err, runtimecap.ErrNoValidMandate):
-			return contactUnavailable(runtimecap.CodeNoValidMandate, "the current worker identity has no valid delegation")
+			return contactUnavailable(runtimecap.CodeNoValidMandate, "the session is unavailable")
 		case errors.Is(err, runtimecap.ErrOwnerUnknown):
 			return contactUnavailable(runtimecap.CodeOwnerUnknown, "the owner for the current identity is unknown")
 		default:
@@ -65,13 +59,9 @@ func ResolveRuntimeContact(ctx context.Context, id agentgw.CallerIdentity, resol
 	if ownerID == "" {
 		return contactUnavailable(runtimecap.CodeOwnerUnknown, "the owner resolver returned no owner id")
 	}
-	if task := strings.TrimSpace(owner.TaskID); task != "" && task != taskID {
-		return contactUnavailable(runtimecap.CodeNoValidMandate,
-			"the resolved owner belongs to a different task; no valid mandate")
-	}
 	if root := strings.TrimSpace(owner.RootID); root != "" && root != rootID {
 		return contactUnavailable(runtimecap.CodeNoValidMandate,
-			"the resolved owner belongs to a different root; no valid mandate")
+			"the resolved owner belongs to a different project")
 	}
 	ownerRole := strings.TrimSpace(owner.OwnerRole)
 	if ownerRole == "" {
@@ -97,14 +87,22 @@ func contactUnavailable(code, detail string) runtimecap.ContactReport {
 	case canonical != "" && !strings.Contains(message, canonical):
 		message += "; " + canonical
 	}
+	// Owner discovery does not determine whether the project can accept reports.
+	reason := code
+	if code == runtimecap.CodeOwnerUnknown {
+		reason = ""
+	}
 	return runtimecap.ContactReport{
 		Reason:       code,
 		Message:      message,
-		Capabilities: runtimecap.WorkerCapabilities(code),
+		Capabilities: runtimecap.WorkerCapabilities(reason),
 	}
 }
 
 func workerContactEntries(taskID string) []runtimecap.Entry {
+	if taskID == "" {
+		return []runtimecap.Entry{{Kind: runtimecap.KindTaskMessage, CLI: "mindfs task message <task_id> <message...>", MCP: "task_message", Timing: runtimecap.TimingSendAndContinue}}
+	}
 	return []runtimecap.Entry{
 		{
 			Kind:   runtimecap.KindTaskMessage,
@@ -134,9 +132,11 @@ func runtimeCapabilityLines(report runtimecap.ContactReport) []string {
 	var lines []string
 	if report.Contact != nil {
 		contact := report.Contact
-		lines = append(lines, fmt.Sprintf(
-			"Owner: owner_id=%s role=%s task_id=%s (logical identity resolved from current identity; not a session key).",
-			contact.OwnerID, contact.OwnerRole, contact.TaskID))
+		owner := fmt.Sprintf("Owner: owner_id=%s role=%s", contact.OwnerID, contact.OwnerRole)
+		if contact.TaskID != "" {
+			owner += " task_id=" + contact.TaskID
+		}
+		lines = append(lines, owner+" (project contact; reports can target any card in this project).")
 		entries := make([]string, 0, len(contact.Entries))
 		for _, entry := range contact.Entries {
 			switch entry.Kind {
@@ -151,6 +151,9 @@ func runtimeCapabilityLines(report runtimecap.ContactReport) []string {
 		lines = append(lines, "Contact owner: "+strings.Join(entries, "; ")+".")
 	} else {
 		lines = append(lines, fmt.Sprintf("Owner unavailable (code=%s): %s.", report.Reason, report.Message))
+		if send, ok := runtimecap.CapabilityByName(report, runtimecap.CapabilityMessage); ok && send.Available {
+			lines = append(lines, "Report progress with `mindfs task message <task_id> <message...>` (MCP `task_message`). Acceptance does not confirm delivery.")
+		}
 	}
 	var unavailable []string
 	for _, capability := range report.Capabilities {

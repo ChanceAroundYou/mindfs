@@ -75,42 +75,12 @@ func (sup *projectDialogSupervisor) discover(ctx context.Context) (map[projectDi
 			failedRoots[rootID] = true
 			continue
 		}
-		rows, err := store.db.QueryContext(ctx, `
-SELECT c.project_id, c.context_key, c.owner_id, c.node_id, c.root_id,
-       c.root_instance, c.revision, c.task_id, c.session_key
-FROM project_contexts c
-JOIN project_owners o ON o.project_id = c.project_id
-WHERE c.root_id = ? AND c.context_key = ? AND c.task_id = ''
-  AND o.owner_id = c.owner_id AND o.node_id = c.node_id
-  AND o.root_id = c.root_id AND o.root_instance = c.root_instance
-  AND o.revision = c.revision
-ORDER BY c.project_id`, rootID, ProjectMainContextKey)
+		contexts, err := projectMainContexts(ctx, store, rootID)
 		if err != nil {
 			log.Printf("[project-dialog] supervisor.query root=%s err=%v", rootID, err)
 			failedRoots[rootID] = true
 			continue
 		}
-		var contexts []ProjectContext
-		for rows.Next() {
-			var c ProjectContext
-			if err := rows.Scan(&c.ProjectID, &c.ContextKey, &c.OwnerID, &c.NodeID, &c.RootID,
-				&c.RootInstance, &c.Revision, &c.TaskID, &c.SessionKey); err != nil {
-				failedRoots[rootID] = true
-				break
-			}
-			c.Ref = projectref.ProjectRef{
-				ProjectID: c.ProjectID, NodeID: c.NodeID, RootID: c.RootID,
-				RootInstance: c.RootInstance, Revision: c.Revision,
-			}
-			if authoritativeMainContext(c, rootID) {
-				contexts = append(contexts, c)
-			}
-		}
-		if err := rows.Err(); err != nil {
-			log.Printf("[project-dialog] supervisor.rows root=%s err=%v", rootID, err)
-			failedRoots[rootID] = true
-		}
-		rows.Close()
 		// 授权来源可能再查本地归属库；必须先释放当前根库查询游标，避免单连接池自锁。
 		for _, c := range contexts {
 			key := projectDialogSupervisorKey{rootID: rootID, projectID: c.ProjectID, contextKey: c.ContextKey}
@@ -183,4 +153,51 @@ func (sup *projectDialogSupervisor) authorize(c ProjectContext) error {
 		return err
 	}
 	return nil
+}
+
+// ProjectContact resolves the same project main as the supervisor, even if
+// the sender has no originating task. Never select an arbitrary historical owner.
+func (s *Service) ProjectContact(ctx context.Context, rootID string) (ProjectContext, bool) {
+	store, err := s.taskStore(rootID)
+	if err != nil {
+		return ProjectContext{}, false
+	}
+	mains, err := projectMainContexts(ctx, store, rootID)
+	if err != nil || len(mains) != 1 {
+		return ProjectContext{}, false
+	}
+	return mains[0], true
+}
+
+func projectMainContexts(ctx context.Context, store *TaskStore, rootID string) ([]ProjectContext, error) {
+	rows, err := store.db.QueryContext(ctx, `
+SELECT c.project_id, c.context_key, c.owner_id, c.node_id, c.root_id,
+       c.root_instance, c.revision, c.task_id, c.session_key
+FROM project_contexts c
+JOIN project_owners o ON o.project_id = c.project_id
+WHERE c.root_id = ? AND c.context_key = ? AND c.task_id = ''
+  AND o.owner_id = c.owner_id AND o.node_id = c.node_id
+  AND o.root_id = c.root_id AND o.root_instance = c.root_instance
+  AND o.revision = c.revision
+ORDER BY c.project_id`, rootID, ProjectMainContextKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var contexts []ProjectContext
+	for rows.Next() {
+		var c ProjectContext
+		if err := rows.Scan(&c.ProjectID, &c.ContextKey, &c.OwnerID, &c.NodeID, &c.RootID,
+			&c.RootInstance, &c.Revision, &c.TaskID, &c.SessionKey); err != nil {
+			return nil, err
+		}
+		c.Ref = projectref.ProjectRef{
+			ProjectID: c.ProjectID, NodeID: c.NodeID, RootID: c.RootID,
+			RootInstance: c.RootInstance, Revision: c.Revision,
+		}
+		if authoritativeMainContext(c, rootID) {
+			contexts = append(contexts, c)
+		}
+	}
+	return contexts, rows.Err()
 }

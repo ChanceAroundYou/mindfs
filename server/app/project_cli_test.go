@@ -61,15 +61,17 @@ func TestProjectCLIHandOff(t *testing.T) {
 		}
 		return nil
 	}
-	if v := send("GET", "", "", 200); v["enabled"] != true || v["active"] != true || v["token"] != nil {
-		t.Fatal(v)
+	// Status observes only. The first project write initializes this root.
+	send("GET", "", "", 409)
+	if f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
+		t.Fatal("status initialized a project")
 	}
 	send("POST", "/select", `{"agent":"claude","model":"missing"}`, 409)
 	if !f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
 		t.Fatal("invalid model reset project")
 	}
 	send("POST", "/select", `{"agent":"claude","model":"pilot-demo"}`, 200)
-	if v := send("GET", "", "", 200); v["model"] != "claude pilot-demo" || v["occupied"] != nil {
+	if v := send("GET", "", "", 200); v["enabled"] != true || v["active"] != true || v["token"] != nil || v["model"] != "claude pilot-demo" || v["occupied"] != nil {
 		t.Fatalf("model selection: %v", v)
 	}
 	if ws.Kanban.RouterConfig().Model == "pilot-demo" {
@@ -83,6 +85,22 @@ func TestProjectCLIHandOff(t *testing.T) {
 		t.Fatalf("not handed off: %v", out)
 	}
 	id := fmt.Sprint(task["id"])
+	// The managed runtime uses a display name, while project references use
+	// the stable node ID. No originating card or workflow is needed.
+	reporter := reg.Issue(agentgw.CallerIdentity{UserID: ws.RuntimeUserID(), NodeName: "主控", RootID: root.ID, SessionKey: "progress", Role: agentgw.RoleWorker})
+	rec := test.do("POST", "/local/api/agent/tasks/"+id+"/messages", reporter, `{"body":"progress"}`)
+	if rec.Code != 200 {
+		t.Fatalf("report to project task: %d %s", rec.Code, rec.Body)
+	}
+	message := decodeLifecycleBody(t, rec)["message"].(map[string]any)
+	store, err := ws.Kanban.TaskStoreForRoot(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := store.ProjectInbox().GetReceipt(ctx, "task-instruction:"+fmt.Sprint(message["id"]))
+	if err != nil || receipt.RootID != root.ID || receipt.State != kanban.ProjectInboxReceived {
+		t.Fatalf("missing project event: %+v %v", receipt, err)
+	}
 	own, err := ws.Kanban.ProjectTaskRoute(ctx, root.ID, id)
 	if err != nil || !own.Eligible || own.Owner != kanban.ProjectCutoverSideProject {
 		t.Fatalf("owner: %+v %v", own, err)
@@ -143,10 +161,6 @@ func TestProjectCLIHandOff(t *testing.T) {
 		if response.Code != 403 {
 			t.Fatalf("invalid actor or root: %d %s", response.Code, response.Body)
 		}
-	}
-	store, err := ws.Kanban.TaskStoreForRoot(root.ID)
-	if err != nil {
-		t.Fatal(err)
 	}
 	version, err := kanban.NewProjectOwnership(store, workspace.Main.Ref.NodeID, nil).ProjectDecisionVersion(ctx, workspace.ProjectID)
 	if err != nil {

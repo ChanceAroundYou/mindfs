@@ -29,7 +29,7 @@ func (c *SessionChannels) Address() string {
 	return c.address
 }
 
-// Bind accepts ordinary chats only. Worker bindings require a live run check.
+// Bind accepts ordinary chats only. Worker control requires a live run check.
 func (c *SessionChannels) Bind(id CallerIdentity, process func() int) func() {
 	if c.Address() == "" || id.Role != RoleChat || id.UserID == "" || id.SessionKey == "" || id.RootID == "" || id.TaskID != "" || id.RunflowID != "" || id.RunflowNodeID != "" || process == nil {
 		return func() {}
@@ -38,8 +38,12 @@ func (c *SessionChannels) Bind(id CallerIdentity, process func() int) func() {
 }
 
 func (c *SessionChannels) BindWorker(id CallerIdentity, process func() int, active func() bool) func() {
-	if c.Address() == "" || id.Role != RoleWorker || id.UserID == "" || id.RootID == "" || id.SessionKey == "" || id.TaskID == "" || id.RunflowID == "" || id.RunflowNodeID == "" || active == nil || process == nil {
+	if c.Address() == "" || id.Role != RoleWorker || id.UserID == "" || id.RootID == "" || id.SessionKey == "" || process == nil {
 		return func() {}
+	}
+	if id.TaskID == "" || id.RunflowID == "" || id.RunflowNodeID == "" || active == nil {
+		// A valid project session can report progress independently of a Run.
+		active = func() bool { return false }
 	}
 	return c.bind(&execution{id: id, process: process, active: active})
 }
@@ -58,7 +62,13 @@ func (c *SessionChannels) bind(e *execution) func() {
 	}
 }
 
-func (c *SessionChannels) Resolve(pid int) (CallerIdentity, bool) {
+func (c *SessionChannels) Resolve(pid int) (CallerIdentity, bool) { return c.resolve(pid, false) }
+
+// ResolveReport is only for posting a task progress event. Keep the live
+// process and session checks, without reading the workflow execution store.
+func (c *SessionChannels) ResolveReport(pid int) (CallerIdentity, bool) { return c.resolve(pid, true) }
+
+func (c *SessionChannels) resolve(pid int, report bool) (CallerIdentity, bool) {
 	if c == nil || pid <= 0 {
 		return CallerIdentity{}, false
 	}
@@ -74,7 +84,7 @@ func (c *SessionChannels) Resolve(pid int) (CallerIdentity, bool) {
 		}
 	}
 	c.mu.RUnlock()
-	if match == nil || match.active != nil && !match.active() {
+	if match == nil || match.active != nil && !(report && match.id.Role == RoleWorker) && !match.active() {
 		return CallerIdentity{}, false
 	}
 	// The store check ran outside the registry lock. Recheck ownership.

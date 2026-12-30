@@ -36,17 +36,9 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		m.archiveTool("task_unarchive", "取消任务归档，不恢复执行或解除会话归档。", false),
 		{
 			Name:        "task_create",
-			Description: "在看板上创建一个任务；默认在当前节点的默认项目里执行。input 是用户留言正文。worker 上可直接用本地草稿 workflow 启动：workflow=\"specified\" + workflow_version_id=\"<id>:draft-rN\"（草稿存于 worker 的 workflows.local.json，无需先发布）；发布仍走 CLI，MCP 不提供 publish。",
-			InputSchema: mcpSchema([]string{"input"}, map[string]any{
-				"input":               mcpString("用户留言 / 任务描述"),
-				"name":                mcpString("任务显示名，可选"),
-				"workflow":            mcpString("workflow 选择：empty|specified|disabled，或版本引用 <id>:draft-rN / <id>:vN（自动补 specified）；不填由 Router 决定"),
-				"workflow_version_id": mcpString("workflow 版本引用 <id>:draft-rN / <id>:vN；workflow=specified 时指定"),
-				"worktree":            map[string]any{"type": "boolean", "description": "是否用独立 worktree 执行"},
-				"root_id":             mcpString("项目根路径，可选，默认取 CLI 配置"),
-				"node":                mcpString("目标节点，可选"),
-			}),
-			Call: m.taskCreate,
+			Description: "创建普通任务（默认单 Worker）；显式项目任务由 mindfs project create-task 规划。defer=true 只创建不启动。响应可含 wake_subscription，表示唤醒订阅状态，不是 Worker 回执；用 task_get/task_list 跨节点核对执行事实。",
+			InputSchema: mcpSchema([]string{"input"}, taskCreateMCPProperties()),
+			Call:        m.taskCreate,
 		},
 		{
 			Name:        "task_list",
@@ -56,7 +48,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 				"archived":    mcpString("归档过滤：all（默认，含已归档）/ only（仅已归档）/ exclude（排除已归档）"),
 				"limit":       mcpString("返回条数上限"),
 				"task_number": mcpString("按任务编号精确过滤"),
-				"root_id":     mcpString("项目根路径，可选"),
+				"root_id":     mcpString("已登记的项目根 ID，可选"),
 				"node":        mcpString("目标节点，可选"),
 			}),
 			Call: m.taskList,
@@ -66,34 +58,24 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 			Description: "查看单个任务的详情（状态、最近活动与事件）。",
 			InputSchema: mcpSchema([]string{"task_id"}, map[string]any{
 				"task_id": mcpString("任务 ID"),
-				"root_id": mcpString("项目根路径，可选"),
+				"root_id": mcpString("已登记的项目根 ID，可选"),
 				"node":    mcpString("目标节点，可选"),
 			}),
 			Call: m.taskGet,
 		},
 		{
 			Name:        "task_message",
-			Description: "向任务追加一条用户留言，触发下一轮 Router 决策。异步：受理后立即返回，可继续当前工作；不代表送达回执。wait/timeout 暂不可用（缺少 4a 等待能力，带 wait=true 返回 wait_unavailable）。",
-			InputSchema: mcpSchema([]string{"task_id", "body"}, map[string]any{
-				"task_id":             mcpString("任务 ID"),
-				"body":                mcpString("留言正文"),
-				"agent":               mcpString("指定 agent，可选"),
-				"workflow":            mcpString("workflow 选择：empty|specified|disabled，或版本引用 <id>:draft-rN / <id>:vN（自动补 specified）"),
-				"workflow_version_id": mcpString("workflow 版本引用 <id>:draft-rN / <id>:vN；workflow=specified 时指定"),
-				"wait":                map[string]any{"type": "boolean", "description": "不可用：任务留言没有等待能力，true 会返回 wait_unavailable"},
-				"timeout":             mcpString("仅与 wait 配对；等待能力未实现，请求即返回 wait_unavailable"),
-				"root_id":             mcpString("项目根路径，可选"),
-				"node":                mcpString("目标节点，可选"),
-			}),
-			Call: m.taskMessage,
+			Description: "向任务追加消息，来源由调用身份决定：用户消息触发 Router 决策，受管 Worker 的进度留言按项目事件/报告归因，可发到同项目其他任务，不要求原卡或 Run 编号。异步受理不代表送达或执行回执；wait=true 返回 wait_unavailable。",
+			InputSchema: mcpSchema([]string{"task_id", "body"}, taskMessageMCPProperties()),
+			Call:        m.taskMessage,
 		},
 		{
 			Name:        "task_cancel",
-			Description: "取消一个任务：任务收成终态 cancelled（卡片落「已结束」），不再可继续；终态恢复由用户在 UI/CLI 执行。Router 不能自行取消任务、只能建议。worker 直接放行（审计留痕），不需要审批；chat 取消运行中的任务属高风险 L3，可能返回 pending_approval 审批卡。reason 是可选的取消原因/审计上下文，不必填。",
+			Description: "取消任务会收成终态 cancelled，不能继续执行；恢复由用户在 UI/CLI 处理。取消运行中任务属高风险，可能返回 pending_approval。项目负责人可申请 terminated/superseded，但须原卡批准且任务空闲。reason 是可选审计上下文。",
 			InputSchema: mcpSchema([]string{"task_id"}, map[string]any{
 				"task_id": mcpString("任务 ID"),
 				"reason":  mcpString("取消原因，可选"),
-				"root_id": mcpString("项目根路径，可选"),
+				"root_id": mcpString("已登记的项目根 ID，可选"),
 				"node":    mcpString("目标节点，可选"),
 			}),
 			Call: m.taskCancel,
@@ -108,10 +90,10 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "workflow_get",
-			Description: "查看单个 workflow 的图与版本信息。worker 本地草稿从 workflows.local.json 读取；发布只在 CLI：worker 直接放行，chat 的 global/覆盖发布走审批卡；普通 CLI 的 global/覆盖发布须验证主账户身份，与是否使用终端无关。",
+			Description: "查看 workflow 图与版本信息。Worker 本地草稿从 workflows.local.json 读取；发布走 CLI，并按调用身份与发布范围执行治理审批。",
 			InputSchema: mcpSchema([]string{"workflow_id"}, map[string]any{
 				"workflow_id": mcpString("workflow ID"),
-				"root_id":     mcpString("项目根路径，可选"),
+				"root_id":     mcpString("已登记的项目根 ID，可选"),
 				"node":        mcpString("目标节点，可选"),
 			}),
 			Call: m.workflowGet,
@@ -121,7 +103,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 			Description: "按用户输入查询可触发的 workflow 建议（只读）。",
 			InputSchema: mcpSchema([]string{"input"}, map[string]any{
 				"input":   mcpString("用户输入 / 意图描述"),
-				"root_id": mcpString("项目根路径，可选"),
+				"root_id": mcpString("已登记的项目根 ID，可选"),
 				"node":    mcpString("目标节点，可选"),
 			}),
 			Call: m.workflowAvailable,
@@ -133,7 +115,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 				"harness": mcpString("执行 agent：claude / codex"),
 				"model":   mcpString("显式模型 ID，必须在该 harness 的清单里"),
 				"prompt":  mcpString("一次性提示词正文"),
-				"root_id": mcpString("项目根路径，可选，默认取 CLI 配置"),
+				"root_id": mcpString("已登记的项目根 ID，可选，默认取 CLI 配置"),
 				"timeout": mcpString("超时，Go duration 格式（如 2m），默认 10m"),
 				"node":    mcpString("目标节点，可选；不填或 local 表示本节点"),
 			}),
@@ -192,22 +174,18 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 }
 
 func (m *mcpToolset) taskCreate(ctx context.Context, args map[string]any) (any, error) {
+	options, err := validateMCPTaskCreateArgs(args)
+	if err != nil {
+		return nil, err
+	}
 	input, err := mcpRequired(args, "input")
 	if err != nil {
 		return nil, err
 	}
-	choice, versionID, err := normalizeWorkflowSelection(argString(args, "workflow"), argString(args, "workflow_version_id"))
+	root, node := m.scope(args)
+	body, err := buildTaskCreateBody(input, root, options)
 	if err != nil {
 		return nil, err
-	}
-	root, node := m.scope(args)
-	body := map[string]any{"input": input}
-	setQueryBody(body, "root_id", root)
-	setQueryBody(body, "name", argString(args, "name"))
-	setQueryBody(body, "workflow_choice", choice)
-	setQueryBody(body, "workflow_version_id", versionID)
-	if argBool(args, "worktree") {
-		body["create_worktree"] = true
 	}
 	return m.call(ctx, http.MethodPost, withQuery(sessionGatewayPath("tasks", "", node), rootQuery(root)), body)
 }

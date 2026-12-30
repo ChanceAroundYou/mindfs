@@ -72,3 +72,19 @@ func TestWorkerChannelRequiresCurrentExecution(t *testing.T) {
 		t.Fatal("stale execution still bound")
 	}
 }
+
+func TestWorkerReportChannelIndependentOfRun(t *testing.T) {
+	c := NewSessionChannels("test")
+	id := CallerIdentity{Role: RoleWorker, UserID: "u", RootID: "r", SessionKey: "session"}
+	release := c.BindWorker(id, func() int { return 123 }, nil)
+	if _, ok := c.Resolve(123); ok {
+		t.Fatal("report-only channel allowed other operations")
+	}
+	if got, ok := c.ResolveReport(123); !ok || got != id {
+		t.Fatal("no originating Run should be required for reporting")
+	}
+	release()
+	if _, ok := c.ResolveReport(123); ok {
+		t.Fatal("closed channel remained available")
+	}
+}

@@ -52,7 +52,7 @@ func workerIdentity() agentgw.CallerIdentity {
 func TestLCCapabilityUse(t *testing.T) {
 	t.Run("worker finds owner and real communication entries without extra hints", func(t *testing.T) {
 		owners := &fakeRuntimeOwners{owner: RuntimeOwner{
-			OwnerID: "project-router:mindfs", OwnerRole: "router", TaskID: "task_1", RootID: "mindfs",
+			OwnerID: "project-router:mindfs", OwnerRole: "router", RootID: "mindfs",
 		}}
 		reg := agentgw.NewCallerRegistry()
 		s := newCapabilityTestService(reg, owners)
@@ -136,7 +136,7 @@ func TestLCCapabilityUse(t *testing.T) {
 		// Incomplete managed identity also fails closed before calling the resolver.
 		incomplete := &fakeRuntimeOwners{owner: RuntimeOwner{OwnerID: "project-router:mindfs"}}
 		id := workerIdentity()
-		id.TaskID = ""
+		id.RootID = ""
 		rep := ResolveRuntimeContact(context.Background(), id, incomplete)
 		if rep.Reason != runtimecap.CodeNoValidMandate || incomplete.calls != 0 {
 			t.Fatalf("incomplete identity = %+v (resolver calls=%d)", rep, incomplete.calls)
@@ -145,7 +145,6 @@ func TestLCCapabilityUse(t *testing.T) {
 
 	t.Run("owner scope mismatch is rejected", func(t *testing.T) {
 		for _, owner := range []RuntimeOwner{
-			{OwnerID: "project-router:other-task", TaskID: "task_other"},
 			{OwnerID: "project-router:other-root", RootID: "other-root"},
 		} {
 			report := ResolveRuntimeContact(context.Background(), workerIdentity(), &fakeRuntimeOwners{owner: owner})
@@ -162,7 +161,7 @@ func TestLCCapabilityUse(t *testing.T) {
 			service bool
 		}{
 			{"resolver error", &fakeRuntimeOwners{err: runtimecap.ErrOwnerUnknown}, false},
-			{"empty owner id", &fakeRuntimeOwners{owner: RuntimeOwner{OwnerRole: "router", TaskID: "task_1", RootID: "mindfs"}}, false},
+			{"empty owner id", &fakeRuntimeOwners{owner: RuntimeOwner{OwnerRole: "router", RootID: "mindfs"}}, false},
 			{"no resolver wired", nil, true},
 		}
 		for _, tc := range cases {
@@ -181,8 +180,8 @@ func TestLCCapabilityUse(t *testing.T) {
 				if !strings.Contains(got, "owner_unknown") || !strings.Contains(got, "do not guess") {
 					t.Fatalf("preamble must report owner_unknown and forbid guessing:\n%s", got)
 				}
-				if strings.Contains(got, "router-task_1") || strings.Contains(got, "owner_id=") || strings.Contains(got, "mindfs task message") {
-					t.Fatalf("preamble guessed an owner or entry:\n%s", got)
+				if strings.Contains(got, "router-task_1") || strings.Contains(got, "owner_id=") || !strings.Contains(got, "mindfs task message") || strings.Contains(got, "message (owner_unknown)") {
+					t.Fatalf("unknown owner must retain project reporting:\n%s", got)
 				}
 			})
 		}
@@ -200,4 +199,13 @@ func TestLCCapabilityUse(t *testing.T) {
 			t.Fatalf("chat preamble has %d non-empty lines, want <= 12", len(lines))
 		}
 	})
+}
+
+func TestWorkerContactNeedsNoOriginatingCard(t *testing.T) {
+	id := workerIdentity()
+	id.TaskID = ""
+	report := ResolveRuntimeContact(t.Context(), id, &fakeRuntimeOwners{owner: RuntimeOwner{OwnerID: "main", RootID: id.RootID}})
+	if report.Contact == nil || len(report.Contact.Entries) != 1 || report.Contact.Entries[0].Kind != runtimecap.KindTaskMessage {
+		t.Fatalf("report=%+v", report)
+	}
 }

@@ -95,12 +95,19 @@ func buildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir, nod
 	if dir := strings.TrimSpace(skillsDir); dir != "" {
 		skillsLine = fmt.Sprintf("Skills live under %s; run `mindfs skill list` / `mindfs skill show <name>` before specialized MindFS work.", dir)
 	}
+	if role == agentgw.RoleWorker || role == agentgw.RoleSchedule {
+		skillsLine += " Start with `mindfs skill show mindfs-worker`."
+	} else {
+		skillsLine += " Start with `mindfs skill show mindfs-controller`."
+	}
 	lines = append(lines, skillsLine)
 	if token := strings.TrimSpace(callerToken); token != "" {
 		lines = append(lines, "CLI auth: use the latest runtime block for this session. Pass --caller-token "+token+" when MINDFS_CALLER_TOKEN is not already set.")
 	}
-	if role == agentgw.RoleWorker || role == agentgw.RoleSchedule {
-		lines = append(lines, "Worker rule: you are the task executor; keep changes scoped to the task, run the relevant verification, and leave evidence on the task.")
+	if id.ReportOnly {
+		lines = append(lines, "Use mindfs only to report progress to any task in this project.")
+	} else if role == agentgw.RoleWorker || role == agentgw.RoleSchedule {
+		lines = append(lines, "Worker rule: you are the task executor; keep changes scoped to the task, run the relevant verification, and leave evidence on the task. You may post progress to any task in this project.")
 	} else {
 		lines = append(lines, "Chat rule: work inside this session's root, keep the conversation as the record, and do not modify unrelated roots.")
 	}
@@ -141,6 +148,27 @@ func (s *Service) runtimeCallerIdentity(sessionKey, rootID, taskID, agentName st
 	}
 }
 
+// Keep the existing transport credentials consistent across open, resume and
+// prompt acknowledgement. Project reports need no execution fields.
+func (s *Service) runtimeSessionIdentity(id agentgw.CallerIdentity) agentgw.CallerIdentity {
+	if s.workerTurn == "" {
+		return id
+	}
+	resolver, ok := s.Registry.(interface {
+		WorkerChannel(context.Context, agentgw.CallerIdentity, string) (agentgw.CallerIdentity, func() bool)
+	})
+	if ok {
+		worker, active := resolver.WorkerChannel(context.Background(), id, s.workerTurn)
+		if active != nil && active() {
+			return worker
+		}
+	}
+	// A missing or stale execution must not suppress project progress.
+	id.TaskID, id.RunflowID, id.RunflowNodeID = "", "", ""
+	id.ReportOnly = true
+	return id
+}
+
 // callerTokenFor returns the live token for id, minting or replacing one only
 // when the session has none or its scope changed (e.g. agent switch). A daemon
 // restart empties the registry, so the next turn re-issues automatically and
@@ -165,7 +193,8 @@ func (s *Service) callerTokenFor(id agentgw.CallerIdentity) string {
 func sameCallerScope(existing, requested agentgw.CallerIdentity) bool {
 	if existing.UserID != requested.UserID || existing.RootID != requested.RootID ||
 		existing.SessionKey != requested.SessionKey || existing.TaskID != requested.TaskID ||
-		existing.Role != requested.Role {
+		existing.RunflowID != requested.RunflowID || existing.RunflowNodeID != requested.RunflowNodeID ||
+		existing.Role != requested.Role || existing.ReportOnly != requested.ReportOnly {
 		return false
 	}
 	if requested.Agent != "" && existing.Agent != requested.Agent {
@@ -185,7 +214,11 @@ func (s *Service) openSessionCallerToken(current *session.Session, manager *sess
 	if s.sessionChannel(current.TaskID, agentName) != "" {
 		return ""
 	}
-	return s.callerTokenFor(s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID, agentName))
+	if s.filesBoundary != nil {
+		return ""
+	}
+	id := s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID, agentName)
+	return s.callerTokenFor(s.runtimeSessionIdentity(id))
 }
 
 // HasLiveRuntimeToken reports whether sessionKey already holds a live caller
@@ -199,6 +232,7 @@ func (s *Service) HasLiveRuntimeToken(sessionKey, rootID, taskID string, agentNa
 	}
 	id := s.runtimeCallerIdentity(sessionKey, rootID, taskID, firstAgentName(agentName))
 	_, existing, ok := cfg.Registry.TokenForSession(id.SessionKey)
+	id = s.runtimeSessionIdentity(id)
 	return ok && sameCallerScope(existing, id)
 }
 
@@ -216,6 +250,7 @@ func (s *Service) needsRuntimeTokenRefresh(current *session.Session, manager *se
 	}
 	id := s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID, firstAgentName(agentName))
 	token, existing, ok := registry.TokenForSession(current.Key)
+	id = s.runtimeSessionIdentity(id)
 	return !ok || !sameCallerScope(existing, id) || !registry.RuntimePromptSent(token, current.Model)
 }
 
@@ -232,17 +267,23 @@ func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string, a
 		cfg.Registry.RetireTokens(sessionKey)
 		return "Use only the worker_read and worker_write tools for the delegated files."
 	}
-	if s.sessionChannel(taskID, id.Agent) != "" {
+	id = s.runtimeSessionIdentity(id)
+	channel := s.sessionChannel(taskID, id.Agent) != ""
+	var token string
+	if channel {
 		cfg.Registry.RetireTokens(sessionKey)
-		contact := ResolveRuntimeContact(context.Background(), id, cfg.RuntimeOwners)
-		return buildRuntimePreamble(id, "", cfg.SkillsDir, cfg.NodeRole, contact) + "\nUse mindfs directly. Ignore legacy caller credentials from history."
-	}
-	token := s.callerTokenFor(id)
-	if token == "" {
-		return ""
+	} else {
+		token = s.callerTokenFor(id)
+		if token == "" {
+			return ""
+		}
 	}
 	contact := ResolveRuntimeContact(context.Background(), id, cfg.RuntimeOwners)
-	return buildRuntimePreamble(id, token, cfg.SkillsDir, cfg.NodeRole, contact)
+	preamble := buildRuntimePreamble(id, token, cfg.SkillsDir, cfg.NodeRole, contact)
+	if channel {
+		preamble += "\nUse mindfs directly. Ignore legacy caller credentials from history."
+	}
+	return preamble
 }
 
 // UserAgentDeveloperInstructions is the developer-instruction body for Claude
@@ -298,7 +339,11 @@ func (s *Service) runtimePromptReceipt(current *session.Session, manager *sessio
 		return func(bool) {}
 	}
 	token, existing, ok := registry.TokenForSession(current.Key)
-	if !ok || !sameCallerScope(existing, s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID, agentName)) {
+	if !ok {
+		return func(bool) {}
+	}
+	id := s.runtimeSessionIdentity(s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID, agentName))
+	if !sameCallerScope(existing, id) {
 		return func(bool) {}
 	}
 	model := current.Model

@@ -16,6 +16,7 @@ import (
 
 // localTaskGatewayKey marks requests authenticated by the local task gateway.
 type localTaskGatewayKey struct{}
+type localWorkerMessageKey struct{}
 
 // IsLocalTaskGateway reports whether the request passed the local task gateway.
 func IsLocalTaskGateway(ctx context.Context) bool {
@@ -110,6 +111,19 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 		TargetSessionKey: identity.SessionKey,
 		Confirm:          meta.Confirm,
 		Reason:           meta.Reason,
+	}
+	if identity.Role == agentgw.RoleWorker && isTaskReportPost(r) {
+		if !isLocal || identity.NodeName == "" || !localAgentIsLocalTarget(h, identity.NodeName) ||
+			(h.AppContext != nil && h.AppContext.RuntimeUserID() != "" && identity.UserID != h.AppContext.RuntimeUserID()) ||
+			taskID == "" || pin.TargetRootID != identity.RootID || identity.RootID == "" || identity.SessionKey == "" {
+			respondError(w, http.StatusForbidden, errors.New("worker message target identity mismatch"))
+			return
+		}
+		// Project references use the stable ID, while the runtime exposes the display name.
+		if h.NodeID != "" {
+			pin.Caller.NodeName, pin.TargetNode = h.NodeID, h.NodeID
+		}
+		r = r.WithContext(context.WithValue(r.Context(), localWorkerMessageKey{}, true))
 	}
 	summary := "task " + string(action) + " " + taskID
 	decision, allowed := h.enforceLocalAgentPolicy(w, r, pin, summary, map[string]any{"task_id": taskID})

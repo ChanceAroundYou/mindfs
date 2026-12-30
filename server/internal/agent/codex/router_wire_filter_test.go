@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -143,7 +144,16 @@ func TestCopyRouterEventsFrames(t *testing.T) {
 }
 
 func TestProjectRouterWireTools(t *testing.T) {
-	for _, name := range []string{"project_find_files", "project_tasks", "project_create_task", "project_manage", "project_record_acceptance", "project_request_repair", "project_complete_task", "project_archive_task", "project_control_node", "project_review", "project_schedule_check", "project_control_run", "project_unknown"} {
+	raw, err := os.ReadFile("../../kanban/testdata/project_router_surface.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools map[string]string
+	if err = json.Unmarshal(raw, &tools); err != nil {
+		t.Fatal(err)
+	}
+	tools["project_unknown"] = "invalid"
+	for name := range tools {
 		specs := routerWireTestSpecs()
 		specs[0].Name = name
 		body, err := routerModelRequest(t.Context(), []byte(`{"model":"test","stream":true,"input":[]}`), "test", specs)
@@ -153,7 +163,7 @@ func TestProjectRouterWireTools(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !strings.Contains(string(body), name) {
+		if err != nil || !strings.Contains(string(body), name) || !strings.Contains(string(body), `"strict":false`) {
 			t.Fatalf("%s missing: %v", name, err)
 		}
 	}

@@ -198,6 +198,10 @@ func (h *HTTPHandler) localAgentCaller(w http.ResponseWriter, r *http.Request) (
 		respondError(w, http.StatusUnauthorized, errors.New("caller_token_expired"))
 		return agentgw.CallerIdentity{}, false
 	}
+	if identity.ReportOnly && (identity.Role != agentgw.RoleWorker || !isTaskReportPost(r)) {
+		respondError(w, http.StatusForbidden, errors.New("project progress reports only"))
+		return agentgw.CallerIdentity{}, false
+	}
 	return identity, true
 }
 

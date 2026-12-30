@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Only user instructions without a durable decision belong to this scanner.
+// Recover pending Worker reports independently of user instructions.
 // Decision recovery owns the handoff after InsertDecision commits.
 func (rs *RouterService) watchInstructions() {
 	ticker := time.NewTicker(15 * time.Second)
@@ -93,18 +93,44 @@ func (s *ActivityService) scheduleInstructions(ctx context.Context, task Task, w
 		return nil, ErrRouterUnavailable
 	}
 	mode := rs.service.RouterConfig().ModeForRoot(task.RootID)
-	if !rs.legacyModelForTest && (rs.agent() == nil || (mode != RouterModeRoute && mode != RouterModeCoordinate)) && !rs.projectInstructionEligible(ctx, task) {
-		return nil, ErrRouterUnavailable
-	}
-	if rs.legacyModelForTest && mode != RouterModeRoute && mode != RouterModeCoordinate {
-		return nil, ErrRouterUnavailable
-	}
 	lane := rs.lane(task.ID)
 	lane.submit.Lock()
 	defer lane.submit.Unlock()
 	messages, err := NewMessageQueueStore(s.activities.db).ListPendingForTarget(ctx, MessageTarget{TaskID: task.ID, Kind: MessageTargetRouter})
 	if err != nil {
 		return nil, err
+	}
+	// Reports are independent of user instruction admission and lane occupancy.
+	remaining := messages[:0]
+	for _, msg := range messages {
+		if msg.RootID != task.RootID {
+			return nil, ErrCommentConflict
+		}
+		if isTaskMessageKey(msg.IdempotencyKey) {
+			payload, err := decodeTaskMessagePayload(msg.PayloadJSON)
+			if err != nil {
+				return nil, err
+			}
+			if payload.Origin != "" && payload.Origin != ProjectDialogOriginUser {
+				if payload.Origin == "worker" {
+					if err := rs.forwardOneProjectInstruction(ctx, s.tasks, msg); err != nil {
+						logProjectInstructionHold(task.ID, err)
+					}
+				}
+				continue
+			}
+		}
+		remaining = append(remaining, msg)
+	}
+	messages = remaining
+	if len(messages) == 0 && want == "" {
+		return nil, nil
+	}
+	if !rs.legacyModelForTest && (rs.agent() == nil || (mode != RouterModeRoute && mode != RouterModeCoordinate)) && !rs.projectInstructionEligible(ctx, task) {
+		return nil, ErrRouterUnavailable
+	}
+	if rs.legacyModelForTest && mode != RouterModeRoute && mode != RouterModeCoordinate {
+		return nil, ErrRouterUnavailable
 	}
 	// 停机积压的消息合并判读。已进入 lane 的回合由原路径消费，避免扫描时
 	// 把正在处理的留言再次附到下一轮。暂缓执行的消息继续等 RunNow。

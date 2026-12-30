@@ -1,17 +1,21 @@
 package kanban
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"testing"
+
+	"mindfs/internal/agentskills"
 )
 
 func TestProjectRouterPromptContract(t *testing.T) {
-	prompt := projectRouterPrompt
+	prompt := projectRouterInstructions()
 	if prompt == "" {
 		t.Fatal("project router prompt is empty")
 	}
 	for _, want := range []string{
-		"project_tasks(progress=true)",
+		"project_tasks(progress=true)", "router_validate_runflow", "project_session_review_status", "router_readonly_shell", "mixed_evidence", "proposal_receipt", "control.mode",
 		"可立即推进的原卡", "project_schedule_check", "不得把查询、承诺或后台活动当成进展",
 		`project_tasks(task="#319")`,
 		"验收、返修和下一步",
@@ -35,7 +39,7 @@ func TestProjectRouterPromptContract(t *testing.T) {
 		}
 	}
 	for _, obsolete := range []string{
-		"代码交付默认走独立复核",
+		"事件只核实涉及任务", "project_control_run(answer", "代码交付默认走独立复核",
 		"常规文档须核实原始要求",
 		"再比较模型请求数、工具调用数和 token",
 	} {
@@ -45,5 +49,27 @@ func TestProjectRouterPromptContract(t *testing.T) {
 	}
 	if got := len(prompt); got > 9000 {
 		t.Errorf("project router prompt is %d bytes; want at most 9000", got)
+	}
+}
+
+func TestProjectRouterSkillIdentity(t *testing.T) {
+	raw, err := agentskills.Get("mindfs-project-router")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, ok := strings.Cut(raw, "\n---\n")
+	got := projectRouterInstructions()
+	if !ok || strings.TrimSpace(body) == "" || strings.Count(got, strings.TrimSpace(body)) != 1 || strings.Contains(got, "name: mindfs-") || strings.Contains(got, "{appName}") {
+		t.Fatal("the runtime must include just the skill body once, with a rendered role")
+	}
+	hash := sha256.Sum256([]byte(got))
+	cursor := &RouterSessionRecord{Status: RouterSessionActive, TurnID: "dialog:old", PromptHash: hex.EncodeToString(hash[:6])}
+	if _, ok := projectDialogTurnMessageID(cursor); !ok {
+		t.Fatal("matching instructions did not resume")
+	}
+	old := sha256.Sum256([]byte(strings.TrimSpace(projectRouterPrompt)))
+	cursor.PromptHash = hex.EncodeToString(old[:6])
+	if _, ok := projectDialogTurnMessageID(cursor); ok {
+		t.Fatal("cursor without project skill reused")
 	}
 }

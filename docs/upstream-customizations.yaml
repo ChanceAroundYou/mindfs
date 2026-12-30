@@ -24154,10 +24154,10 @@ groups:
       - 'cli/cmd/agent_cli_mcp.go:func (m *mcpToolset) sessionSend(ctx context.Context, args map[string]any) (any, error) {'
       - 'cli/cmd/agent_cli_task.go:任务只有 4 个状态：pending / running / success / cancelled，没有 paused。'
   - id: G-YS
-    title: "内嵌 Skill 收敛到 mindfs-core，删除 4 个域 skill"
+    title: "删除重复的分域 Skill，公共能力由 mindfs-core 索引"
     kind: trim
-    symptom: "内嵌 5 个 skill（core + sessions/tasks/workflows/ops）内容与 MCP 工具面重复、容易漂移；用户决定只留 mindfs-core，域知识改由 MCP 工具与 CLI --help 自描述，不再维护四份 per-domain skill。"
-    why: "MindFS 定制：能力面统一到 MCP 后，删除 mindfs-sessions/tasks/workflows/ops 四个 skill，把「能力面在哪」（MCP 工具清单 + mindfs <cmd> --help）并入唯一保留的 mindfs-core；embed 测试与 skill 子命令测试从 5 份收敛到 1 份。合上游若按上游恢复这 4 个文件、或把 skill 数断言改回 5，会重新引入重复且会漂移的域文档，与「留 core、删域 skill」的明确决策相悖。"
+    symptom: "按命令域重复描述同一工具容易与 CLI 和 MCP 漂移。"
+    why: "保留公共入口 mindfs-core 和 CLI 自描述，避免恢复 sessions、tasks、workflows、ops 四份旧手册。主控、Worker、项目负责人使用各自随版本分发的操作说明。"
     files:
       - internal/agentskills/skills/mindfs-core.md
       - internal/agentskills/embed_test.go
@@ -24168,7 +24168,7 @@ groups:
     anchors:
       - 'internal/agentskills/embed_test.go:want := map[string]bool{'
       - 'internal/agentskills/skills/mindfs-core.md:## 能力面在哪'
-      - 'cli/cmd/agent_cli_test.go:for _, name := range []string{"mindfs-core"} {'
+      - 'cli/cmd/agent_cli_test.go:func TestSkillSubcommandsLocal('
   - id: G-YT
     title: "能力面快照门禁：MCP 工具/CLI 动词/内嵌 skill 与 golden 联动"
     kind: feature
@@ -30350,3 +30350,94 @@ groups:
     anchors:
       - 'web/src/components/editor/useEditorBridge.ts:editor.update(() => $collapseCommittedComposition(event.data))'
       - 'web/tests/composer-ime.test.ts:选词后输入下一段不会覆盖刚上屏的继续'
+
+  - id: G-WVH
+    title: "项目负责人运行时指引、结构化派发与项目内进度汇报"
+    kind: feature
+    symptom: "旧手册引导模型重复解析首条留言，MCP 会漏传模型和延迟参数。Worker 汇报可能变成用户指令或因无原卡、无委托被挡在收件前。"
+    why: "普通建卡由共享请求构造决定首发。项目负责人从二进制注入独立角色指引，按实际工具和回执推进。进度汇报以项目为范围并保留来源，旧执行认领只用于已有历史动作。合上游需一并保留恢复扫描、身份隔离、撤销与停止核验，防止跨卡汇报变成任务控制。"
+    files:
+      - AGENTS.md
+      - cli/cmd/agent_cli_mcp.go
+      - cli/cmd/agent_cli_mcp_archive.go
+      - cli/cmd/agent_cli_mcp_test.go
+      - cli/cmd/agent_cli_runtime_capabilities.go
+      - cli/cmd/agent_cli_schedule.go
+      - cli/cmd/agent_cli_task.go
+      - cli/cmd/agent_cli_task_contract_test.go
+      - cli/cmd/agent_cli_task_request.go
+      - cli/cmd/agent_cli_test.go
+      - cli/cmd/agent_cli_workflow.go
+      - cli/cmd/testdata/surface_inventory.json
+      - docs/project-router.md
+      - internal/agentskills/embed_test.go
+      - internal/agentskills/skills/mindfs-controller.md
+      - internal/agentskills/skills/mindfs-core.md
+      - internal/agentskills/skills/mindfs-project-router.md
+      - internal/agentskills/skills/mindfs-worker.md
+      - server/app/lifecycle_authority.go
+      - server/app/project_cli_test.go
+      - server/app/worker_report_wiring_test.go
+      - server/app/workspace_runtime.go
+      - server/internal/actionclass/authority.go
+      - server/internal/actionclass/authority_types.go
+      - server/internal/agent/claude/project_isolation_test.go
+      - server/internal/agent/codex/router_wire_filter_test.go
+      - server/internal/agentgw/session_channels.go
+      - server/internal/agentgw/session_channels_test.go
+      - server/internal/agentgw/types.go
+      - server/internal/api/appcontext_runtime_owner.go
+      - server/internal/api/appcontext_runtime_owner_test.go
+      - server/internal/api/appcontext_worker_channel.go
+      - server/internal/api/http_local_agent.go
+      - server/internal/api/http_local_agent_authority.go
+      - server/internal/api/http_local_agent_task_message_worker_test.go
+      - server/internal/api/http_local_agent_tasks.go
+      - server/internal/api/http_session_channel.go
+      - server/internal/api/http_task_messages.go
+      - server/internal/api/project_context_capability_binding_test.go
+      - server/internal/api/project_surface_test.go
+      - server/internal/api/usecase/session_channel.go
+      - server/internal/api/usecase/session_runtime_capabilities.go
+      - server/internal/api/usecase/session_runtime_capability_use_test.go
+      - server/internal/api/usecase/session_runtime_ctx.go
+      - server/internal/api/usecase/session_runtime_worker_identity_test.go
+      - server/internal/kanban/project_dialog_supervisor_discover.go
+      - server/internal/kanban/project_router_prompt.md
+      - server/internal/kanban/project_router_prompt_contract_test.go
+      - server/internal/kanban/project_turn_lifecycle.go
+      - server/internal/kanban/router_instruction_recovery.go
+      - server/internal/kanban/router_project_instruction.go
+      - server/internal/kanban/task_message.go
+      - server/internal/kanban/task_message_worker_report_test.go
+      - server/internal/kanban/testdata/project_router_surface.json
+    tests:
+      - cli/cmd/agent_cli_mcp_test.go
+      - cli/cmd/agent_cli_task_contract_test.go
+      - cli/cmd/agent_cli_test.go
+      - internal/agentskills/embed_test.go
+      - server/app/project_cli_test.go
+      - server/app/worker_report_wiring_test.go
+      - server/internal/agent/claude/project_isolation_test.go
+      - server/internal/agent/codex/router_wire_filter_test.go
+      - server/internal/agentgw/session_channels_test.go
+      - server/internal/api/appcontext_runtime_owner_test.go
+      - server/internal/api/http_local_agent_task_message_worker_test.go
+      - server/internal/api/project_context_capability_binding_test.go
+      - server/internal/api/project_surface_test.go
+      - server/internal/api/usecase/session_runtime_capability_use_test.go
+      - server/internal/api/usecase/session_runtime_worker_identity_test.go
+      - server/internal/kanban/project_router_prompt_contract_test.go
+      - server/internal/kanban/task_message_worker_report_test.go
+    anchors:
+      - 'server/internal/kanban/project_turn_lifecycle.go:agentskills.Get("mindfs-project-router")'
+      - 'server/internal/kanban/project_router_prompt_contract_test.go:func TestProjectRouterSkillIdentity('
+      - 'server/internal/api/project_surface_test.go:func checkOwnerSurface('
+      - 'cli/cmd/agent_cli_task_request.go:func buildTaskCreateBody('
+      - 'server/app/worker_report_wiring_test.go:func TestWorkerReportProjectRecheck('
+      - 'server/internal/kanban/task_message_worker_report_test.go:func TestWorkerReportNeedsOnlyProjectInbox('
+      - 'server/internal/kanban/router_project_instruction.go:func (rs *RouterService) postWorkerReport('
+      - 'server/internal/actionclass/authority_types.go:func (r Request) LocalWorkerReport() bool {'
+      - 'internal/agentskills/skills/mindfs-controller.md:name: mindfs-controller'
+      - 'internal/agentskills/skills/mindfs-worker.md:name: mindfs-worker'
+      - 'internal/agentskills/skills/mindfs-project-router.md:name: mindfs-project-router'

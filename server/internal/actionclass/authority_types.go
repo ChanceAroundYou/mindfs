@@ -248,6 +248,9 @@ type Decision struct {
 
 // Request 是一次授权请求。Actor 必须是服务端解析出的身份。
 type Request struct {
+	// Set by the local task gateway for a report POST only. DELETE shares
+	// ActionTaskMessage, and must never receive this exemption.
+	WorkerReport    bool `json:"-"`
 	Actor           ManagedActor
 	Claimed         *ClaimedSource // 不可信；只用于伪造检测
 	Action          Action
@@ -263,3 +266,13 @@ type Request struct {
 }
 
 func (r Request) cloneClaimed() *ClaimedSource { return r.Claimed.matcher() }
+
+// LocalWorkerReport authorizes communication, not control of the target task.
+func (r Request) LocalWorkerReport() bool {
+	a, t := r.Actor, r.Target
+	return r.WorkerReport && r.Action == ActionTaskMessage && a.Role == RoleWorker && a.Resolved &&
+		(a.Source == SourceSessionChannel || a.Source == SourceManagedToken) &&
+		a.UserID != "" && a.SessionKey != "" && a.RootID != "" && a.RootID == t.RootID &&
+		a.NodeID == t.NodeID && t.TaskID != "" &&
+		(t.ProjectRef.ProjectID == "" || (t.ProjectRef.RootID == t.RootID && t.ProjectRef.NodeID == t.NodeID))
+}

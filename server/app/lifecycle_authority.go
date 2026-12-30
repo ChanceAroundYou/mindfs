@@ -229,7 +229,7 @@ func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req
 		// invalidate its own registered workspace. An explicitly configured
 		// disconnected link still fails closed.
 		_, implicitUnavailable := r.link.(unavailableProjectPrimary)
-		if !implicitUnavailable || !localTaskCommand(ctx, req) {
+		if !implicitUnavailable || !(localTaskCommand(ctx, req) || req.LocalWorkerReport()) {
 			return actionclass.ErrOwnershipUnavailable
 		}
 	}
@@ -278,7 +278,7 @@ func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req
 	}
 	// The local workspace grants these operations directly. Only an explicit
 	// revocation of an old ticket still applies, regardless of expiry or scope.
-	if localTaskCommand(ctx, req) || localReview {
+	if localTaskCommand(ctx, req) || localReview || req.LocalWorkerReport() {
 		if found && record.Revoked {
 			return actionclass.ErrMandateStale
 		}

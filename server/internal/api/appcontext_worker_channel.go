@@ -20,7 +20,7 @@ func (s *AppContext) WorkerChannel(ctx context.Context, id agentgw.CallerIdentit
 		return id, nil
 	}
 	node, err := store.RunflowNodeByID(ctx, owner)
-	if err != nil || node.SessionKey != id.SessionKey || node.Status != kanban.RunflowNodeRunning {
+	if err != nil || node.SessionKey != id.SessionKey || (id.Agent != "" && node.Agent != "" && id.Agent != node.Agent) || node.Status != kanban.RunflowNodeRunning {
 		return id, nil
 	}
 	run, err := store.RunflowByID(ctx, node.RunID)

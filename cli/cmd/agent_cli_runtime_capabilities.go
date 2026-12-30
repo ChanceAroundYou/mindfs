@@ -114,6 +114,9 @@ func (m *mcpToolset) capabilityCall(ctx context.Context, method, path string, bo
 }
 
 func (m *mcpToolset) taskMessage(ctx context.Context, args map[string]any) (any, error) {
+	if err := validateTaskArgs("task_message", args, taskMessageMCPProperties()); err != nil {
+		return nil, err
+	}
 	if argBool(args, "wait") {
 		return nil, capabilityRejectionError(runtimecap.CodeWaitUnavailable, "")
 	}
@@ -150,7 +153,7 @@ func (m *mcpToolset) sessionSendTool() mcpserver.Tool {
 		InputSchema: mcpSchema([]string{"session_id", "message"}, map[string]any{
 			"session_id": mcpString("会话 key"),
 			"message":    mcpString("留言内容"),
-			"root_id":    mcpString("项目根路径，可选"),
+			"root_id":    mcpString("已登记的项目根 ID，可选"),
 			"wait":       map[string]any{"type": "boolean", "description": "是否等待回合结束（仅普通 chat 会话；任务/负责人通道返回 wait_unavailable）"},
 			"timeout":    mcpString("wait 的总预算，Go duration（默认 5m，上限 30m）"),
 			"node":       mcpString("目标节点，可选；不填或 local 表示本节点"),

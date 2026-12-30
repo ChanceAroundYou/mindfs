@@ -226,20 +226,17 @@ func TestSkillSubcommandsLocal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("skill list err=%v stderr=%q", err, stderr.String())
 	}
-	for _, name := range []string{"mindfs-core"} {
-		if !strings.Contains(stdout.String(), name) {
-			t.Fatalf("skill list missing %s: %q", name, stdout.String())
+	listing := stdout.String()
+	for _, name := range []string{"mindfs-core", "mindfs-controller", "mindfs-worker", "mindfs-project-router"} {
+		if !strings.Contains(listing, name) {
+			t.Fatalf("skill list missing %s: %q", name, listing)
 		}
-	}
-
-	stdout.Reset()
-	stderr.Reset()
-	_, err = runAgentCLICommandWithStreams([]string{"skill", "show", "mindfs-core"}, &stdout, &stderr, "", "", "", false)
-	if err != nil {
-		t.Fatalf("skill show err=%v stderr=%q", err, stderr.String())
-	}
-	if !strings.Contains(stdout.String(), "name: mindfs-core") {
-		t.Fatalf("skill show stdout missing frontmatter: %q", stdout.String()[:120])
+		stdout.Reset()
+		stderr.Reset()
+		_, err = runAgentCLICommandWithStreams([]string{"skill", "show", name}, &stdout, &stderr, "", "", "", false)
+		if err != nil || !strings.Contains(stdout.String(), "name: "+name+"\n") {
+			t.Fatalf("skill show %s: %v stderr=%q", name, err, stderr.String())
+		}
 	}
 
 	stdout.Reset()

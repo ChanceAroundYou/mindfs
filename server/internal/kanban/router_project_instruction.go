@@ -87,17 +87,32 @@ func (rs *RouterService) forwardOneProjectInstruction(ctx context.Context, store
 	if origin != "" && origin != ProjectDialogOriginUser && origin != "worker" {
 		return errors.New("non-user task message awaits event routing")
 	}
-	state, err := store.ProjectCutover().ResolveTask(ctx, msg.RootID, msg.TaskID)
-	if err != nil {
-		return err
-	}
 	effect := "task-instruction:" + msg.ID
-	tx, err := store.db.BeginTx(ctx, nil)
+	if err := ensureProjectCutoverSchema(ctx, store.db); err != nil {
+		return err
+	}
+	claim, found, err := loadCutoverClaimTx(ctx, store.db, msg.RootID, msg.TaskID, effect)
 	if err != nil {
 		return err
 	}
-	claim, found, err := loadCutoverClaimTx(ctx, tx, msg.RootID, msg.TaskID, effect)
-	_ = tx.Rollback()
+	// A progress report is an event addressed to the project. Only legacy
+	// reports with an existing claim still need the old settlement handshake.
+	if origin == "worker" && !found {
+		main, ok := rs.service.ProjectContact(ctx, msg.RootID)
+		if !ok {
+			return errors.New("worker report awaits project inbox")
+		}
+		if err := rs.postWorkerReport(ctx, main, msg, effect); err != nil {
+			return err
+		}
+		receipt, err := store.ProjectInbox().GetReceipt(ctx, effect)
+		if err != nil || receipt.State != ProjectInboxProcessed {
+			return err
+		}
+		_, err = store.MessageQueue().ConfirmConsumed(ctx, msg.ID, MessageTarget{TaskID: msg.TaskID, Kind: MessageTargetRouter})
+		return err
+	}
+	state, err := store.ProjectCutover().ResolveTask(ctx, msg.RootID, msg.TaskID)
 	if err != nil {
 		return err
 	}
@@ -137,12 +152,7 @@ func (rs *RouterService) forwardOneProjectInstruction(ctx context.Context, store
 	}
 	var requestID string
 	if origin == "worker" {
-		summary, _ := redactRouterReadContent(strings.TrimSpace(msg.Body))
-		runes := []rune(summary)
-		if len(runes) > 500 {
-			summary = string(runes[:500]) + "…"
-		}
-		_, _, err = rs.service.PostProjectTaskEvent(ctx, main, TaskWakeBatch{RootID: msg.RootID, RequestID: effect, Events: []TaskWakeEvent{{RootID: msg.RootID, TaskID: msg.TaskID, Reason: "worker_message", EventID: msg.ID, Summary: summary}}})
+		err = rs.postWorkerReport(ctx, main, msg, effect)
 		requestID = effect
 	} else {
 		var dialog ProjectDialogMessage
@@ -201,4 +211,14 @@ func (rs *RouterService) routeProjectInstruction(taskID string, trigger RouterTr
 
 func logProjectInstructionHold(taskID string, err error) {
 	log.Printf("[router] task instruction pending project delivery task=%s", taskID)
+}
+
+func (rs *RouterService) postWorkerReport(ctx context.Context, main ProjectContext, msg QueuedMessage, effect string) error {
+	summary, _ := redactRouterReadContent(strings.TrimSpace(msg.Body))
+	runes := []rune(summary)
+	if len(runes) > 500 {
+		summary = string(runes[:500]) + "…"
+	}
+	_, _, err := rs.service.PostProjectTaskEvent(ctx, main, TaskWakeBatch{RootID: msg.RootID, RequestID: effect, Events: []TaskWakeEvent{{RootID: msg.RootID, TaskID: msg.TaskID, Reason: "worker_message", EventID: msg.ID, Summary: summary}}})
+	return err
 }

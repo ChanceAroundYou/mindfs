@@ -40,7 +40,7 @@ func (s *Service) bindSessionChannel(ctx context.Context, pool *agent.Pool, mana
 			WorkerChannel(context.Context, agentgw.CallerIdentity, string) (agentgw.CallerIdentity, func() bool)
 		})
 		if !ok {
-			return func() {}
+			return ch.BindWorker(id, pid, nil)
 		}
 		worker, check := resolver.WorkerChannel(ctx, id, s.workerTurn)
 		return ch.BindWorker(worker, pid, check)

@@ -178,6 +178,14 @@ func (s *ActivityService) PostTaskMessage(ctx context.Context, in TaskMessageInp
 	}
 	message := taskMessageOf(stored)
 	s.broadcastTaskMessageQueued(message)
+	if in.Origin != "" && in.Origin != ProjectDialogOriginUser {
+		if s.router != nil {
+			if err := s.router.forwardOneProjectInstruction(ctx, s.tasks, stored); err != nil {
+				logProjectInstructionHold(task.ID, err)
+			}
+		}
+		return message, true, nil
+	}
 	if in.Defer {
 		// 「先不执行」：留言留在队列等 RunNow 清标派发，不进 Router lane。
 		return message, true, nil

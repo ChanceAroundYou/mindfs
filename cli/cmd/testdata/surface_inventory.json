@@ -36,6 +36,9 @@
     "workflow"
   ],
   "skills": [
-    "mindfs-core"
+    "mindfs-controller",
+    "mindfs-core",
+    "mindfs-project-router",
+    "mindfs-worker"
   ]
 }

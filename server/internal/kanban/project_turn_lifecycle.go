@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"mindfs/internal/agentskills"
 	"mindfs/internal/brand"
 	"mindfs/server/internal/agent/types"
 )
@@ -16,8 +17,19 @@ import (
 //go:embed project_router_prompt.md
 var projectRouterPrompt string
 
+// Read only the compiled skill. The materialized copies belong to CLI clients.
+// Hash the same assembled text that both foreground and event turns receive.
+var projectRouterSkill = func() string {
+	raw, err := agentskills.Get("mindfs-project-router")
+	_, body, ok := strings.Cut(raw, "\n---\n")
+	if err != nil || !ok || strings.TrimSpace(body) == "" {
+		panic("missing built-in mindfs-project-router skill body")
+	}
+	return strings.TrimSpace(body)
+}()
+
 func projectRouterInstructions() string {
-	return strings.TrimSpace(strings.ReplaceAll(projectRouterPrompt, "{appName}", brand.Name()))
+	return strings.TrimSpace(strings.ReplaceAll(projectRouterPrompt, "{appName}", brand.Name())) + "\n\n" + projectRouterSkill
 }
 
 func projectRouterPromptHash() string {

@@ -39,6 +39,7 @@ type CallerIdentity struct {
 	RunflowNodeID string     `json:"node_id"`
 	Agent         string     `json:"agent,omitempty"`
 	Role          CallerRole `json:"role"`
+	ReportOnly    bool       `json:"-"` // Compatibility transport for a project progress report.
 }
 
 // Node is the subset of a node row the router needs: the optional direct URL

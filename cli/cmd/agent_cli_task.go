@@ -28,16 +28,20 @@ const agentCLITaskUsage = `usage:
   mindfs task router-transcript <id>
   mindfs task escalate <id> --action <A> --reason <W> [--target <JSON>] [--params <JSON>]
 
+普通建卡使用结构化选择，默认派给单个 Worker；显式项目任务由 mindfs project create-task 规划。
 任务只有 4 个状态：pending / running / success / cancelled，没有 paused。
 cancel 把任务收成终态 cancelled（已结束，不再可继续）；终态恢复由用户在 UI/CLI 执行。
-Router 不能自行取消任务，只能建议；取消是用户经 UI/CLI 的动作。
+取消任务由用户经 UI/CLI 执行；项目负责人可申请 terminated/superseded，须原卡批准且任务空闲。
 提问与审批统一表现为 PendingAsk，在 UI 里回答，CLI 没有 gate 命令。
+task message 按调用身份归因：用户消息触发 Router 决策；受管 Worker 的进度留言按项目事件/报告处理，可发到同项目其他任务，不要求原卡或 Run 编号。
+创建响应可能含 wake_subscription（唤醒订阅状态）；创建/留言的受理结果不等同于送达或执行回执。检查任务和 Run 获取执行事实。root_id 指项目根，读操作支持跨节点。
+取消运行中任务是高风险操作，可能进入审批；归档与取消归档仅标记终态任务，不改变执行状态。
 任务归档：只有终态（success / cancelled）可归档，否则网关回 409；默认列表含已归档任务，
 --archived only 只列已归档，exclude 排除已归档（工作台 overview 始终隐藏已归档）。
 取消归档不恢复执行、不改终态、不解除相关会话归档。
 
 终态任务归档和取消归档无需审批。受管 Agent 可带 caller token 跨节点操作；普通 CLI 跨节点需 --operator-stdin <主账户名>，从标准输入读取单行密码，不与 --caller-token 或 --addr 混用。
-通用标志：--root / --node / --user / --json / --reason（worker 已免审批，无需 --confirm）
+通用标志：--root / --node / --user / --json / --reason（审批按调用身份与操作风险判定）
 --workflow-choice 取 empty|specified|disabled|<workflow-id>|<id>:draft-rN|<id>:vN（--workflow 为别名）；
 --workflow <id> 由后端解析：最新发布版本，无发布版本时回落到本地草稿；
 显式钉版本写 --workflow <id>:draft-rN 或 <id>:vN（自动补成 specified）。`
@@ -199,23 +203,13 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 		if len(positional) == 0 {
 			return usageErr(stderr, agentCLITaskUsage)
 		}
-		body := map[string]any{"input": strings.Join(positional, " ")}
-		choice, versionID, err := normalizeWorkflowSelection(f.workflow, f.workflowVersionID)
+		body, err := buildTaskCreateBody(strings.Join(positional, " "), root, taskCreateOptions{
+			name: f.name, agent: f.agent, model: f.model, effort: f.effort,
+			workflow: f.workflow, workflowVersion: f.workflowVersionID,
+			deferStart: f.deferStart, worktree: f.worktree,
+		})
 		if err != nil {
 			return agentCLIExitWithError(stderr, &agentUsageError{err: err})
-		}
-		setQueryBody(body, "root_id", root)
-		setQueryBody(body, "name", f.name)
-		setQueryBody(body, "agent", f.agent)
-		setQueryBody(body, "model", f.model)
-		setQueryBody(body, "effort", f.effort)
-		if f.deferStart {
-			body["start_immediately"] = false
-		}
-		setQueryBody(body, "workflow_choice", choice)
-		setQueryBody(body, "workflow_version_id", versionID)
-		if f.worktree {
-			body["create_worktree"] = true
 		}
 		return kanbanRequest(client, http.MethodPost, withQuery(sessionGatewayPath("tasks", "", node), rootQuery(root)), body, false, stdout, stderr)
 	case "message":
