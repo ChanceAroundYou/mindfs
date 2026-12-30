@@ -225,6 +225,7 @@ type PointerInput struct {
 	// statistics and a byte-range read-back hint. Zero values keep the legacy
 	// historical card byte-for-byte unchanged.
 	FirstForward  bool
+	PathOnly      bool
 	Category      string
 	Lines         int
 	OriginalBytes int
@@ -324,6 +325,10 @@ func renderFirstForwardPointer(in PointerInput, tokens int, excerpt string) stri
 		name = name[index+1:]
 	}
 	builder.WriteString("原文已完整归档；按需回读：Read 上面的 archive 路径（可设 offset/limit）或 shell `sed -n '起,止p'`，")
+	if in.PathOnly {
+		builder.WriteString("不要重复原命令，也不要凭猜测作答。")
+		return builder.String()
+	}
 	builder.WriteString("或 GET /context/read?archive=")
 	builder.WriteString(name)
 	builder.WriteString("&offset=0&limit=")

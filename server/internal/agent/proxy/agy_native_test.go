@@ -1,7 +1,14 @@
 package proxy
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -32,4 +39,162 @@ func TestAGYNativeRegistrationIsolation(t *testing.T) {
 		t.Fatal("replaced token remains native")
 	}
 	s.UnregisterSession("native")
+}
+
+func TestAGYNativePostToolUse(t *testing.T) {
+	s, err := NewServerWithLiveCompact(LiveCompactConfig{Mode: LiveCompactOn, ArchiveEnabled: true, ArchiveDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	s.RegisterAGYNative("native")
+	s.RegisterConversation("native", id, "session", true)
+	output := strings.Repeat("ok  \texample.com/pkg0\t0.031s\r\n", 500)
+	result := "Command exited with code 0.\n\nCommand output:\n" + output
+	event := map[string]any{"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id, "lastUserInput": "summarize", "toolCall": map[string]any{"name": "run_command", "id": "call_1", "args": map[string]any{"CommandLine": "go test ./..."}}, "error": "", "result": result}
+	post := func(token string) map[string]string {
+		t.Helper()
+		b, _ := json.Marshal(event)
+		req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/agy/post-tool-use", s.Port()), bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var got map[string]string
+		if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := post("native")["overwriteResult"]
+	if got == "" || strings.Contains(got, "GET /context/read") {
+		t.Fatalf("missing or invalid pointer: %q", got)
+	}
+	state := s.sessionFirstForward(antigravityConversationStateKey("native", id))
+	names := state.ProtectedNames()
+	if len(names) != 1 {
+		t.Fatalf("protected archives: %v", names)
+	}
+	path := filepath.Join(s.harnessRuntimeFor(harnessAntigravity).archive.Dir(), names[0])
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != result {
+		t.Fatalf("archive mismatch: %v", err)
+	}
+	event["toolCall"] = map[string]any{"name": "run_command", "id": "call_2", "args": map[string]any{"CommandLine": "cat " + path}}
+	if got := post("native")["overwriteResult"]; got != "" {
+		t.Fatal("readback folded")
+	}
+	event["toolCall"] = map[string]any{"name": "run_command", "id": "call_2b", "args": map[string]any{"CommandLine": "cat " + filepath.Base(path)}}
+	if got := post("native")["overwriteResult"]; got != "" {
+		t.Fatal("relative readback folded")
+	}
+	event["toolCall"] = map[string]any{"name": "run_command", "id": "call_3", "args": map[string]any{"CommandLine": "go test ./..."}}
+	event["result"] = strings.Replace(result, "code 0", "code 1", 1)
+	if got := post("native")["overwriteResult"]; got != "" {
+		t.Fatal("failure folded")
+	}
+	event["result"] = result
+	event["rootConversationId"] = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+	if got := post("native")["overwriteResult"]; got != "" {
+		t.Fatal("conflicting conversation folded")
+	}
+	event["rootConversationId"] = id
+	event["lastUserInput"] = "give full output verbatim"
+	if got := post("native")["overwriteResult"]; got != "" {
+		t.Fatal("verbatim request folded")
+	}
+	event["lastUserInput"] = "summarize"
+	if got := post("wrong")["overwriteResult"]; got != "" {
+		t.Fatal("unknown token folded")
+	}
+	delete(event, "lastUserInput")
+	if got := post("native")["overwriteResult"]; got != "" {
+		t.Fatal("incomplete event folded")
+	}
+}
+
+type agyBlockedBody struct {
+	started chan struct{}
+	resume  chan struct{}
+	body    *bytes.Reader
+}
+
+func (b *agyBlockedBody) Read(p []byte) (int, error) {
+	select {
+	case <-b.started:
+	default:
+		close(b.started)
+		<-b.resume
+	}
+	return b.body.Read(p)
+}
+func (b *agyBlockedBody) Close() error { return nil }
+
+func TestAGYNativeRebindDuringBody(t *testing.T) {
+	for _, change := range []string{"conversation", "token"} {
+		t.Run(change, func(t *testing.T) {
+			s, err := NewServerWithLiveCompact(LiveCompactConfig{Mode: LiveCompactOn, ArchiveEnabled: true, ArchiveDir: t.TempDir()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+			s.RegisterAGYNative("native")
+			s.RegisterConversation("native", id, "old", true)
+			event := map[string]any{"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id, "lastUserInput": "summarize", "toolCall": map[string]any{"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."}}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500)}
+			data, _ := json.Marshal(event)
+			body := &agyBlockedBody{started: make(chan struct{}), resume: make(chan struct{}), body: bytes.NewReader(data)}
+			req := httptest.NewRequest(http.MethodPost, "/agy/post-tool-use", nil)
+			req.Body = body
+			req.Header.Set("Authorization", "Bearer native")
+			rec := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() { s.handleAGYPostToolUse(rec, req); close(done) }()
+			<-body.started
+			if change == "token" {
+				s.RegisterAGYNative("native")
+			}
+			s.RegisterConversation("native", id, "new", true)
+			close(body.resume)
+			<-done
+			if strings.TrimSpace(rec.Body.String()) != "{}" {
+				t.Fatalf("late event applied: %s", rec.Body.String())
+			}
+			if state := s.sessionFirstForward(antigravityConversationStateKey("native", id)); len(state.ProtectedNames()) != 0 {
+				t.Fatal("late event archived")
+			}
+		})
+	}
+}
+
+func TestAGYNativeRejectsOversizeInvalidAndDisabled(t *testing.T) {
+	s, err := NewServerWithLiveCompact(LiveCompactConfig{Mode: LiveCompactOn, ArchiveEnabled: true, ArchiveDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	s.RegisterAGYNative("native")
+	s.RegisterConversation("native", id, "limited", false)
+	event := map[string]any{"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id, "lastUserInput": "summarize", "toolCall": map[string]any{"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."}}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500)}
+	data, _ := json.Marshal(event)
+	for _, tc := range []struct {
+		name, token string
+		body        []byte
+	}{
+		{"restricted", "native", data}, {"unknown", "unknown", data}, {"oversize", "native", bytes.Repeat([]byte("x"), agyEventMaxBytes+1)}, {"invalid utf8", "native", []byte{0xff}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/agy/post-tool-use", bytes.NewReader(tc.body))
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			rec := httptest.NewRecorder()
+			s.handleAGYPostToolUse(rec, req)
+			if strings.TrimSpace(rec.Body.String()) != "{}" {
+				t.Fatalf("unexpected response: %s", rec.Body.String())
+			}
+		})
+	}
 }

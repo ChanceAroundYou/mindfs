@@ -28,6 +28,11 @@ func (s *Server) handleProxiedContextRead(w http.ResponseWriter, r *http.Request
 	s.mu.Lock()
 	st, ok := s.sessions[token]
 	harness := ""
+	if ok && (st.agyNative || st.transport != nil && st.transport.agyNative) {
+		s.mu.Unlock()
+		writeReadError(w, http.StatusForbidden, "unknown_session")
+		return
+	}
 	if ok {
 		harness = st.harness
 	}
