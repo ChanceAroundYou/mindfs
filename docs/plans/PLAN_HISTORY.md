@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-30 项目负责人、普通主控与 Worker 的调用约定（Scope: G-WVH）
+
+- [实现与隔离验收](../archive/plans/2026-12-30-project-agent-contract.md) — 统一结构化派发，按角色加载指引，同项目进度汇报与任务控制分开。
+
 ## 2026-12-29 AGY 普通对话追加与会话执行状态（Scope: G-WUH）
 
 - [实现与隔离验收](../archive/plans/2026-12-28-agy-scheduled-dialogue.md) — AGY 1.6.5 支持同轮追问，修正工具和定时器显示优先级，保留子代理派发信号与未决投递记录。

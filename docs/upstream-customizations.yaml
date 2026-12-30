@@ -30357,6 +30357,8 @@ groups:
     symptom: "旧手册引导模型重复解析首条留言，MCP 会漏传模型和延迟参数。Worker 汇报可能变成用户指令或因无原卡、无委托被挡在收件前。"
     why: "普通建卡由共享请求构造决定首发。项目负责人从二进制注入独立角色指引，按实际工具和回执推进。进度汇报以项目为范围并保留来源，旧执行认领只用于已有历史动作。合上游需一并保留恢复扫描、身份隔离、撤销与停止核验，防止跨卡汇报变成任务控制。"
     files:
+      - docs/archive/plans/2026-12-30-project-agent-contract.md
+      - docs/plans/PLAN_HISTORY.md
       - AGENTS.md
       - cli/cmd/agent_cli_mcp.go
       - cli/cmd/agent_cli_mcp_archive.go
