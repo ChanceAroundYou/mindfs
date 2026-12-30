@@ -37,6 +37,20 @@ export type PendingAskNodeBucket = {
 
 export type PendingAskBuckets = Record<string, PendingAskNodeBucket>;
 
+export function hasNewLocalActionApproval(
+  previous: PendingAskBuckets,
+  next: PendingAskBuckets,
+  nodeId: string,
+): boolean {
+  const localNodeId = String(nodeId || "").trim();
+  if (!localNodeId) return false;
+  const before = previous[localNodeId];
+  const after = next[localNodeId];
+  if (!before || !after) return false;
+  const seen = new Set(before.asks.map(ask => ask.id));
+  return after.asks.some((ask) => ask.source === "action_gate" && ask.kind === "approval" && !seen.has(ask.id));
+}
+
 /** 节点全集去重；冷启动 getNodes() 为空时回退到当前激活节点（空 id = appURL 走激活节点）。 */
 export function collectPendingAskTargets(
   nodes: Array<{ id?: string; name?: string }> | null | undefined,

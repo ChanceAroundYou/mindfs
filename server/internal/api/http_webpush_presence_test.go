@@ -190,3 +190,40 @@ func TestWebPushPresenceReportDoesNotCreateSubscription(t *testing.T) {
 		t.Fatalf("subscriptions = %d, want 0（presence 上报不能创建订阅）", len(items))
 	}
 }
+
+func TestWebPushPresenceHandlerTracksVisibleAndHiddenClients(t *testing.T) {
+	h, svc, _ := newWebPushPresenceHandler(t)
+	endpoint := "https://push.example/visibility"
+	body := `{"endpoint":"` + endpoint + `","client_id":"one","visible":true}`
+	response := postWebPushJSON(t, "/api/web-push/presence", body, h.handleWebPushPresence)
+	if response.Code != http.StatusOK || !svc.PresenceActive(endpoint) {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+}
+
+func TestWebPushRelayHandlerAcceptsApprovalFallback(t *testing.T) {
+	h, _, _ := newWebPushPresenceHandler(t)
+	response := postWebPushJSON(t, "/api/web-push/relay",
+		`{"event_id":"approval-1","payload":{"type":"approval.waiting","title":"需要审批","data":{"approval_id":"approval-1"}}}`,
+		h.handleWebPushRelay)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+}
+
+func TestRelayedForegroundFallbackIsLimitedToPrompts(t *testing.T) {
+	for _, kind := range []string{"session.ask_user", "approval.waiting"} {
+		payload := webpush.Payload{Type: kind}
+		applyRelayedForegroundFallback(&payload)
+		if fallback, _ := payload.Data["foregroundOnlyFallback"].(bool); !fallback {
+			t.Fatalf("%s missing foreground fallback", kind)
+		}
+	}
+	for _, kind := range []string{"scheduled.failed", "unknown.future"} {
+		payload := webpush.Payload{Type: kind}
+		applyRelayedForegroundFallback(&payload)
+		if payload.Data != nil {
+			t.Fatalf("%s unexpectedly changed: %#v", kind, payload.Data)
+		}
+	}
+}

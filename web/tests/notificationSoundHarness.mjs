@@ -83,7 +83,7 @@ export function makeAudioStub() {
   return { oscs, FakeCtx };
 }
 
-export function loadSound(localStorage, audio) {
+export function loadSound(localStorage, audio, document) {
   const { sourcePath, code } = transpile("src/app/useNotificationSound.ts");
   const window = {
     AudioContext: audio.FakeCtx,
@@ -101,6 +101,7 @@ export function loadSound(localStorage, audio) {
     require: (id) => (id === "react" ? react : {}),
     localStorage,
     window,
+    document,
   };
   vm.runInNewContext(code, sandbox, { filename: sourcePath });
   return sandbox.exports;

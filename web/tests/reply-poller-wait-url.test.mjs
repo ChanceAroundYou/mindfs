@@ -61,7 +61,7 @@ test("configure 的 TS 类型声明了 waitUrl（否则 typecheck 与原生载�
   assert.match(poller, /apiBaseUrl\?: string;[\s\S]{0,60}waitUrl\?: string;/, "顶层类型缺 waitUrl");
   assert.match(
     poller,
-    /nodes\?: Array<\{ id: string; url: string; waitUrl: string \}>;/,
+    /nodes\?: Array<\{ id: string; url: string; waitUrl: string; self: boolean \}>;/,
     "节点类型缺 waitUrl",
   );
 });
@@ -110,6 +110,6 @@ test("顶层 waitUrl 经两条原生桥进入服务，单节点兜底不再自�
 
   // 4) 单节点兜底必须用收到的整条 waitUrl；不许回到 url + "/wait" 的字符串拼接。
   const targets = methodBody(service, "private List<NodeTarget> nodeTargets()");
-  assert.match(targets, /new NodeTarget\("", url, resolveWaitUrl\(url, waitUrl\)\)/, "兜底没用下发的 waitUrl");
+  assert.match(targets, /new NodeTarget\("", url, resolveWaitUrl\(url, waitUrl\), true\)/, "兜底没用下发的 waitUrl");
   assert.doesNotMatch(targets, /new NodeTarget\("", url, url \+ "\/wait"\)/, "兜底又回到自己拼 /wait");
 });

@@ -16292,8 +16292,8 @@ groups:
     anchors:
       - 'server/internal/webpush/presence.go:// 页面在场表：Web Push 是唯一与页面生命周期无关的通道'
       - 'server/internal/webpush/presence.go:func (p *PresenceTracker) Leave(endpoint, clientID string) {'
-      - 'server/internal/webpush/presence.go:if now.Sub(seen) <= p.ttl {'
-      - 'server/internal/webpush/send.go:if requirePresence && item.PresenceCapable && !s.presenceTracker().Live(item.Endpoint) {'
+      - 'server/internal/webpush/presence.go:if now.Sub(client.seen) > p.ttl {'
+      - 'server/internal/webpush/send.go:if requirePresence && item.PresenceCapable && !live {'
       - 'server/internal/webpush/store.go:PresenceCapable bool'
       - 'server/internal/webpush/store.go:items[i].PresenceCapable = items[i].PresenceCapable || in.PresenceCapable'
       - 'server/internal/webpush/service.go:func (s *Service) ReportPresence(endpoint, clientID string, leave bool) error {'
@@ -18844,11 +18844,11 @@ groups:
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
 
   - id: G-TQ
-    title: "通知一致性：子代理续轮静默、任务/会话分文案、常驻最多 5 条"
+    title: "通知一致性：成功静默、提问与审批按前后台分流、常驻最多 5 条"
     kind: feature
-    symptom: "Android 通知栏把子代理会话的续轮完成弹成普通「… · 完成」，进行中的「N 个会话回复中」也算子代理；看板任务终态与会话收尾共用同一文案；Web/PWA 桌面通知与 Android 提醒可以无限堆积。"
-    why: "子代理首轮由 SetPendingReply 标 subSession，续轮却走 SetPendingUserAt 丢失标记，客户端过滤逻辑再正确也无字段可依；必须在回合开始时按会话元数据补标。置 pending 的真实入口在 ws_session_message.go（ws 直连发送与 HTTP 跨会话消息都直接调 StreamHub），不经过 AppContext 包装，所以两处都必须显式调 SetSessionTurnOrigin，否则子代理续轮仍会弹「… · 会话完成」。看板任务终态是独立事件，不能混同某条执行会话的最后一句；Web/PWA 用 getNotifications 裁剪、Android 用常驻集合裁剪，避免通知栏刷屏。合上游若恢复「只在首轮标子会话」或移除裁剪，现场症状会立刻回来。用户选择精简提醒后，会话、任务和定时任务的成功完成不再发声音或系统推送，任务取消静默。提问、审批和失败保留已有渠道。"
-    boundary: "只对有 parent_session_key 的会话补标 SubSession；任务终态保留完成账本，成功与取消静默，失败与需要处理的提问仍提醒。Web/PWA 与 Android 的常驻提醒上限均为 5，前台「N 个会话回复中」不计入这 5 条；G-RA/G-SE 的关页在场判定不变。"
+    symptom: "Android 通知栏把子代理会话的续轮完成弹成普通「… · 完成」，进行中的「N 个会话回复中」也算子代理；看板任务终态与会话收尾共用同一文案；Web/PWA 桌面通知与 Android 提醒可以无限堆积。页面可见时提问与审批可能既响提示音又弹系统通知，答完后任务更新还会再响。"
+    why: "子代理首轮由 SetPendingReply 标 subSession，续轮却走 SetPendingUserAt 丢失标记，客户端过滤逻辑再正确也无字段可依；必须在回合开始时按会话元数据补标。置 pending 的真实入口在 ws_session_message.go（ws 直连发送与 HTTP 跨会话消息都直接调 StreamHub），不经过 AppContext 包装，所以两处都必须显式调 SetSessionTurnOrigin，否则子代理续轮仍会弹「… · 会话完成」。看板任务终态是独立事件，不能混同某条执行会话的最后一句；Web/PWA 用 getNotifications 裁剪、Android 用常驻集合裁剪，避免通知栏刷屏。合上游若恢复「只在首轮标子会话」或移除裁剪，现场症状会立刻回来。用户选择精简提醒后，会话、任务和定时任务的成功完成不再发声音或系统推送，任务取消静默。前台有本节点实时连接时，提问和动作审批由页面提醒。用新增待办 ID 识别审批，避免首次加载、重播和移除时误响。后台页面静音。浏览器按订阅汇总多标签页的心跳和可见状态，Android 按节点记录已通知的等待项，切到后台后重新核对仍未处理的提问，不能误撤其他节点的提醒。"
+    boundary: "只对有 parent_session_key 的会话补标 SubSession；任务终态保留完成账本，成功与取消静默，失败与需要处理的提问仍提醒。Web/PWA 与 Android 的常驻提醒上限均为 5，前台「N 个会话回复中」不计入这 5 条；G-RA/G-SE 的关页在场判定不变。中继、无法确认前台接收能力的客户端及缺少页面提示的失败事件保留系统通知。手动测试推送不受前台过滤影响。"
     files:
       - 'server/internal/kanban/card_notifier.go'
       - 'server/internal/kanban/card_notifier_test.go'
@@ -18879,6 +18879,34 @@ groups:
       - web/android/app/src/main/java/com/mindfs/app/ResidentAlertNotifications.java
       - docs/plans/README.md
       - docs/archive/plans/2026-11-30-notification-consistency.md
+      - server/internal/api/http_webpush.go
+      - server/internal/api/http_webpush_presence_test.go
+      - server/internal/webpush/presence.go
+      - server/internal/webpush/presence_test.go
+      - server/internal/webpush/relay.go
+      - server/internal/webpush/relay_test.go
+      - server/internal/webpush/send.go
+      - server/internal/webpush/send_presence_test.go
+      - server/internal/webpush/service.go
+      - web/android/app/src/main/java/com/mindfs/app/MainActivity.java
+      - web/android/app/src/main/java/com/mindfs/app/ReplyAlertPlanner.java
+      - web/android/app/src/test/java/com/mindfs/app/ReplyForegroundPlannerTest.java
+      - web/src/app/PendingAsksContext.tsx
+      - web/src/app/realtimeWsTaskHandlers.ts
+      - web/src/hooks/usePendingAsksStore.ts
+      - web/src/services/net/replyPoller.ts
+      - web/src/services/session/sessionConnectionManager.ts
+      - web/src/services/session/sessionService.ts
+      - web/src/services/webPushPresence.ts
+      - web/src/shared/notificationPresence.ts
+      - web/src/shared/pendingAskTypes.ts
+      - web/tests/notificationSoundHarness.mjs
+      - web/tests/pending-ask-unified.test.mjs
+      - web/tests/reply-poller-wait-url.test.mjs
+      - web/tests/task-card-pending-approval.test.mjs
+      - web/tests/web-push-presence.test.mjs
+      - web/tests/notification-presence.test.ts
+      - web/tests/pending-ask-foreground-notify.test.ts
     tests:
       - 'server/internal/kanban/card_notifier_test.go'
       - 'web/tests/notification-sound-wireup.test.mjs'
@@ -18893,6 +18921,16 @@ groups:
       - web/android/app/src/test/java/com/mindfs/app/AlertLabelsTest.java
       - web/android/app/src/test/java/com/mindfs/app/ResidentAlertNotificationsTest.java
       - web/android/app/src/test/java/com/mindfs/app/ReplyCompletionFeedTest.java
+      - server/internal/api/http_webpush_presence_test.go
+      - server/internal/webpush/presence_test.go
+      - server/internal/webpush/relay_test.go
+      - server/internal/webpush/send_presence_test.go
+      - web/android/app/src/test/java/com/mindfs/app/ReplyForegroundPlannerTest.java
+      - web/tests/pending-ask-unified.test.mjs
+      - web/tests/reply-poller-wait-url.test.mjs
+      - web/tests/task-card-pending-approval.test.mjs
+      - web/tests/notification-presence.test.ts
+      - web/tests/pending-ask-foreground-notify.test.ts
     anchors:
       - 'server/internal/api/appcontext_notify.go:func shouldNotifyExternally('
       - 'server/internal/kanban/card_notifier.go:func shouldDeliverCardNotice('
@@ -18910,6 +18948,16 @@ groups:
       - 'web/android/app/src/main/java/com/mindfs/app/ResidentAlertNotifications.java:static final int MAX_RESIDENT = 5'
       - 'web/android/app/src/main/java/com/mindfs/app/AlertLabels.java:static String statusLabel('
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java:entry.taskSession = completion.taskSession'
+      - 'server/internal/webpush/presence.go:func (p *PresenceTracker) DeliveryState('
+      - 'server/internal/webpush/send.go:func visiblePageSuppresses('
+      - 'server/internal/api/http_webpush.go:svc.ReportPageVisibility(endpoint, req.ClientID, req.Leave, req.Visible)'
+      - 'server/internal/webpush/send_presence_test.go:func TestVisiblePageSuppressesPushAndHiddenPageReceivesIt('
+      - 'web/src/services/webPushPresence.ts:foregroundSelfPageIsConnected()'
+      - 'web/src/shared/pendingAskTypes.ts:export function hasNewLocalActionApproval('
+      - 'web/src/shared/notificationPresence.ts:export function isForegroundSelfNode('
+      - 'web/android/app/src/main/java/com/mindfs/app/MainActivity.java:ReplyPollerService.setAppVisible(false)'
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java:ReplyAlertPlanner.canUseForegroundPage(appVisible, target.self)'
+      - 'web/android/app/src/test/java/com/mindfs/app/ReplyForegroundPlannerTest.java:class ReplyForegroundPlannerTest'
 
   # ── Codex 共享 feature 键 ────────────────────────────────────────────
   - id: G-TR
@@ -22676,7 +22724,7 @@ groups:
       - 'server/internal/api/appcontext_approvals.go:func (s *AppContext) NotifyPendingApprovalCreated(ctx context.Context, ask kanban.PendingAsk) error'
       - 'server/app/approval_wiring.go:func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler)'
       - 'web/src/services/pendingAsks.ts:export async function answerGlobalPendingAsk('
-      - 'web/src/hooks/usePendingAsksStore.ts:export function usePendingAsksStore()'
+      - 'web/src/hooks/usePendingAsksStore.ts:export function usePendingAsksStore('
       - 'web/src/components/ask/AskCard.tsx:export function AskCard('
   - id: G-WV
     title: "relay 数据通道的 wsConn 读 deadline 只在本层生效，不再毒化 gorilla 连接"

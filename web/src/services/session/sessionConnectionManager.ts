@@ -77,6 +77,9 @@ export class SessionConnectionManager {
       });
     }
   }
+  get isConnected(): boolean {
+    return !!this.ws && this.ws.readyState === WebSocket.OPEN;
+  }
   private buildWSUrl(nodeId?: string): string {
     const params = new URLSearchParams({ client_id: this.clientId });
     if (nodeId) params.set("node_id", nodeId);

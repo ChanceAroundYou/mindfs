@@ -109,12 +109,14 @@ export function useNotificationSound() {
   }, [ensureAudioContext]);
 
   const play = useCallback((event: NotifyEvent) => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     const settings = loadSettings();
     if (!settings.enabled || !settings.events[event]) return;
     const ctx = ensureAudioContext();
     if (!ctx) return;
 
     const schedule = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       const notes = SCORES[event];
       unlockedRef.current = true;
       try {

@@ -143,3 +143,31 @@ test("task.updated：待审批从无到有响 intervene，同一 activity_id 重
   assert.equal(sounds.length, 2, "审批消失不该响");
 });
 
+test("task.updated：pending_asks 仅新增 ask 时提示，移除后不误响", () => {
+  const mod = loadTaskHandlers();
+  const sounds = [];
+  const run = (previousAsks, nextAsks) => {
+    const ctx = {
+      refs: {
+        currentRootIdRef: { current: "root" },
+        currentRootNodeIdRef: { current: "" },
+        taskDetailsByIdRef: { current: { task_1: { task: { id: "task_1", pending_asks: previousAsks }, events: [] } } },
+        workspaceOpenRef: { current: false },
+      },
+      actions: {
+        applyTaskDetails: () => {}, pruneTaskDetails: () => {}, refreshTaskWorktree: () => {},
+        refreshWorkspaceBoard: () => {}, playNotificationSound: (kind) => sounds.push(kind),
+      },
+      values: { t: (key) => key },
+    };
+    mod.createRealtimeWsTaskHandlers(ctx)["task.updated"]({}, {
+      root_id: "root", task: { id: "task_1", pending_asks: nextAsks },
+    });
+  };
+  run([{ id: "ask-1" }], [{ id: "ask-1" }]);
+  run([{ id: "ask-1" }], []);
+  assert.deepEqual(sounds, [], "replay and removal do not notify");
+  run([{ id: "ask-1" }], [{ id: "ask-1" }, { id: "ask-2" }]);
+  assert.deepEqual(sounds, ["intervene"], "an actually new ask notifies");
+});
+

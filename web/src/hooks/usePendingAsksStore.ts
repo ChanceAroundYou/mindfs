@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getActiveNodeId, getNodes } from "../services/net/nodeRegistry";
+import { getActiveNodeId, getNodes, isSelfNodeConnection } from "../services/net/nodeRegistry";
 import { sessionService } from "../services/session";
 import { answerGlobalPendingAsk, fetchPendingAsksByNode } from "../services/pendingAsks";
 import type { PendingAskAnswerInput } from "../services/task/pendingAsk";
 import {
   collectPendingAskTargets,
   flattenPendingAsks,
+  hasNewLocalActionApproval,
   isPendingAskRefreshEvent,
   mergePendingAskBuckets,
   type PendingAskBuckets,
@@ -27,18 +28,29 @@ export type PendingAsksStoreState = {
   answerAsk: (ask: PendingAskNodeItem, input: PendingAskAnswerInput) => Promise<void>;
 };
 
-export function usePendingAsksStore(): PendingAsksStoreState {
+export function usePendingAsksStore(notifyApproval?: () => void): PendingAsksStoreState {
   const [buckets, setBuckets] = useState<PendingAskBuckets>({});
   const [answeringId, setAnsweringId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seqRef = useRef(0);
+  const bucketsRef = useRef<PendingAskBuckets>({});
+  const notifyRef = useRef(notifyApproval);
+  notifyRef.current = notifyApproval;
 
   const refresh = useCallback(async () => {
     const seq = ++seqRef.current;
-    const targets = collectPendingAskTargets(getNodes(), getActiveNodeId() || "");
+    const nodes = getNodes();
+    const targets = collectPendingAskTargets(nodes, getActiveNodeId() || "");
     const results = await fetchPendingAsksByNode(targets);
     if (seq !== seqRef.current) return;
-    setBuckets((prev) => mergePendingAskBuckets(prev, results));
+    const previous = bucketsRef.current;
+    const next = mergePendingAskBuckets(previous, results);
+    // Only notify when the node table identifies a self connection. `local` is a
+    // compatibility fallback id, not proof that a particular result belongs here.
+    const self = nodes.find(isSelfNodeConnection)?.id;
+    if (self && hasNewLocalActionApproval(previous, next, self)) notifyRef.current?.();
+    bucketsRef.current = next;
+    setBuckets(next);
     const failed = results.find((result) => !result.ok);
     setError(failed ? failed.error || "pending asks refresh failed" : null);
   }, []);

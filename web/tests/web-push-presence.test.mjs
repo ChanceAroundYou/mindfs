@@ -71,8 +71,8 @@ test("心跳模块：30s 一次，关页 beacon，回前台补心跳", async () 
   );
   assert.match(
     presence,
-    /visibilityState === "visible"[\s\S]{0,120}touch\(\)/,
-    "回到前台必须补一次心跳，否则后台超过 TTL 的标签页收不到通知",
+    /const onVisibilityChange = \(\) => \{[\s\S]{0,160}touch\(\)/,
+    "前后台切换必须立即上报页面状态",
   );
   assert.match(
     presence,

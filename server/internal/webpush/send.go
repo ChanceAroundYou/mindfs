@@ -64,8 +64,8 @@ func (s *Service) send(ctx context.Context, payload Payload) error {
 	return s.sendToItems(ctx, payload, items, true)
 }
 
-// requirePresence 为真时，声明了 presence 能力、但当前没有任何页面心跳的订阅会被跳过：
-// 页面关掉以后不再弹桌面通知。用户当场发起的「发送测试」走 requirePresence=false。
+// requirePresence 为真时，仅向有页面心跳且没有可见页面的订阅发送。
+// 用户当场发起的「发送测试」走 requirePresence=false。
 func (s *Service) sendToItems(ctx context.Context, payload Payload, items []Subscription, requirePresence bool) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -83,12 +83,22 @@ func (s *Service) sendToItems(ctx context.Context, payload Payload, items []Subs
 	presenceSkipped := 0
 	successCount := 0
 	var failures []string
+	fallback, _ := payload.Data["foregroundOnlyFallback"].(bool)
+	suppressForVisiblePage := visiblePageSuppresses(payload.Type) && !fallback
 	for _, item := range items {
 		if !item.Enabled {
 			continue
 		}
-		if requirePresence && item.PresenceCapable && !s.presenceTracker().Live(item.Endpoint) {
+		live, visible := true, false
+		if requirePresence && item.PresenceCapable {
+			live, visible = s.presenceTracker().DeliveryState(item.Endpoint)
+		}
+		if requirePresence && item.PresenceCapable && !live {
 			// 页面已经不在了：不是失败，也不删订阅 —— 用户下一次打开页面会重新心跳。
+			presenceSkipped++
+			continue
+		}
+		if requirePresence && item.PresenceCapable && suppressForVisiblePage && visible {
 			presenceSkipped++
 			continue
 		}
@@ -146,6 +156,15 @@ func (s *Service) sendToItems(ctx context.Context, payload Payload, items []Subs
 		return fmt.Errorf("web push delivery failed: %s", strings.Join(failures, "; "))
 	}
 	return nil
+}
+
+func visiblePageSuppresses(notificationType string) bool {
+	switch notificationType {
+	case "session.ask_user", "approval.waiting":
+		return true
+	default:
+		return false
+	}
 }
 
 func responseFailureMessage(status, body string) string {

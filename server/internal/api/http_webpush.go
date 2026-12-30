@@ -66,7 +66,7 @@ func (h *HTTPHandler) handleWebPushSubscriptionSave(w http.ResponseWriter, r *ht
 	})
 }
 
-// handleWebPushPresence 接收页面心跳与关页上报。body: {endpoint, client_id, leave}。
+// handleWebPushPresence 接收页面心跳、可见状态与关页上报。
 // 返回 active 让调用方（service worker 自愈）能直接看出服务端是否仍认为页面在场。
 func (h *HTTPHandler) handleWebPushPresence(w http.ResponseWriter, r *http.Request) {
 	svc, err := h.webPushService()
@@ -84,6 +84,7 @@ func (h *HTTPHandler) handleWebPushPresence(w http.ResponseWriter, r *http.Reque
 		Endpoint string `json:"endpoint"`
 		ClientID string `json:"client_id"`
 		Leave    bool   `json:"leave"`
+		Visible  *bool  `json:"visible"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid web push presence payload"))
@@ -94,7 +95,7 @@ func (h *HTTPHandler) handleWebPushPresence(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusBadRequest, errInvalidRequest("web push subscription endpoint is required"))
 		return
 	}
-	if err := svc.ReportPresence(endpoint, req.ClientID, req.Leave); err != nil {
+	if err := svc.ReportPageVisibility(endpoint, req.ClientID, req.Leave, req.Visible); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest(err.Error()))
 		return
 	}
@@ -104,7 +105,7 @@ func (h *HTTPHandler) handleWebPushPresence(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// maxWebPushPresenceBodyBytes 限制心跳请求体：只有三个短字段。
+// maxWebPushPresenceBodyBytes 限制心跳请求体。
 const maxWebPushPresenceBodyBytes = 4 << 10
 
 func (h *HTTPHandler) handleWebPushSubscriptionDelete(w http.ResponseWriter, r *http.Request) {
@@ -166,8 +167,22 @@ func (h *HTTPHandler) handleWebPushRelay(w http.ResponseWriter, r *http.Request)
 		respondError(w, http.StatusBadRequest, errInvalidRequest(err.Error()))
 		return
 	}
+	// A remote node's visible-page state is local to that node. Preserve the
+	// system-alert fallback for prompts whose foreground surface may be attached
+	// to another node; local notifications still use the presence-aware route.
+	applyRelayedForegroundFallback(&req.Payload)
 	// context.Background()：发送在异步分支里进行，不能用请求的 ctx —— handler 返回后
 	// 它就被取消了，推送会半路中断。
 	svc.NotifyPayload(context.Background(), req.EventID, req.Payload)
 	respondJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func applyRelayedForegroundFallback(payload *webpush.Payload) {
+	if payload == nil || (payload.Type != "session.ask_user" && payload.Type != "approval.waiting") {
+		return
+	}
+	if payload.Data == nil {
+		payload.Data = make(map[string]any)
+	}
+	payload.Data["foregroundOnlyFallback"] = true
 }

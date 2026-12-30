@@ -84,6 +84,20 @@ test("设置项真的能关掉声音：总开关与逐事件开关都生效", ()
   assert.equal(sound.loadNotificationSettings().events.complete, false, "缺字段回落静音完成事件的默认值");
 });
 
+test("后台标签页交给系统通知，前台仍播放需要处理的提示音", () => {
+  const storage = makeStorage();
+  const audio = makeAudioStub();
+  const document = { visibilityState: "hidden" };
+  const sound = loadSound(storage, audio, document);
+  const { play } = sound.useNotificationSound();
+  document.visibilityState = "hidden";
+  play("intervene");
+  assert.equal(audio.oscs.length, 0);
+  document.visibilityState = "visible";
+  play("intervene");
+  assert.ok(audio.oscs.length > 0);
+});
+
 test("session.done：非当前会话 → 完成音 + 未读点", () => {
   const localStorage = makeStorage();
   const sound = [];
@@ -272,4 +286,26 @@ test("ask_user_waiting 只在 false→true 那一下响介入音", () => {
     true,
     "列表项 aux 就地更新（aux 不改 updated_at，增量拉带不回来）",
   );
+});
+
+test("音频恢复期间切到后台不会追加页面声音", async () => {
+  const storage = makeStorage();
+  const audio = makeAudioStub();
+  let resume;
+  const BaseCtx = audio.FakeCtx;
+  audio.FakeCtx = class extends BaseCtx {
+    constructor() { super(); this.state = "suspended"; }
+    resume() {
+      return new Promise(resolve => { resume = () => { this.state = "running"; resolve(); }; });
+    }
+  };
+  const doc = { visibilityState: "visible" };
+  const sound = loadSound(storage, audio, doc);
+  const { play } = sound.useNotificationSound();
+  play("intervene");
+  assert.equal(typeof resume, "function");
+  doc.visibilityState = "hidden";
+  resume();
+  await Promise.resolve();
+  assert.equal(audio.oscs.length, 0);
 });

@@ -92,6 +92,10 @@ func (s *Service) DeleteSubscription(endpoint string) error {
 // ReportPresence 上报「这个页面还开着」（leave=false）或「这个页面关了」（leave=true）。
 // clientID 为空且 leave=true 表示整条订阅下已经没有页面（pagehide beacon / SW 自愈）。
 func (s *Service) ReportPresence(endpoint, clientID string, leave bool) error {
+	return s.ReportPageVisibility(endpoint, clientID, leave, nil)
+}
+
+func (s *Service) ReportPageVisibility(endpoint, clientID string, leave bool, visible *bool) error {
 	if !s.Enabled() {
 		return errors.New("web push is not configured")
 	}
@@ -103,7 +107,7 @@ func (s *Service) ReportPresence(endpoint, clientID string, leave bool) error {
 	if leave {
 		s.presenceTracker().Leave(endpoint, clientID)
 	} else {
-		s.presenceTracker().Touch(endpoint, clientID)
+		s.presenceTracker().TouchVisibility(endpoint, clientID, visible)
 	}
 	// 上报本身证明页面已是新版本：旧的 fail-open 订阅必须在这里立刻补上能力声明，
 	// 不能等浏览器下一次重新保存订阅。写盘失败不影响在场信号本身。

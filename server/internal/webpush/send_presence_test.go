@@ -207,3 +207,116 @@ func TestSendResumesSilenceAfterPresenceTTL(t *testing.T) {
 		t.Fatalf("push requests = %d, want 0（心跳过期后必须静默）", got)
 	}
 }
+
+func TestVisiblePageSuppressesPushAndHiddenPageReceivesIt(t *testing.T) {
+	endpoint, hits := newPushEndpoint(t)
+	svc := newPresenceTestService(t, newTestSubscription(t, endpoint.URL, true))
+	svc.httpClient = endpoint.Client()
+	visible := true
+	if err := svc.ReportPageVisibility(endpoint.URL, "tab-1", false, &visible); err != nil {
+		t.Fatal(err)
+	}
+	hidden := false
+	if err := svc.ReportPageVisibility(endpoint.URL, "tab-2", false, &hidden); err != nil {
+		t.Fatal(err)
+	}
+	// A legacy heartbeat for the same tab cannot erase its known visibility.
+	if err := svc.ReportPresence(endpoint.URL, "tab-1", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.send(context.Background(), Payload{Type: "session.ask_user", Title: "需要输入"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := atomic.LoadInt32(hits); got != 0 {
+		t.Fatalf("visible page received %d pushes", got)
+	}
+	visible = false
+	if err := svc.ReportPageVisibility(endpoint.URL, "tab-1", false, &visible); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.send(context.Background(), Payload{Type: "session.ask_user", Title: "需要输入"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := atomic.LoadInt32(hits); got != 1 {
+		t.Fatalf("hidden page received %d pushes, want 1", got)
+	}
+}
+
+func TestVisiblePageStillReceivesNotificationsWithoutForegroundSurface(t *testing.T) {
+	endpoint, hits := newPushEndpoint(t)
+	svc := newPresenceTestService(t, newTestSubscription(t, endpoint.URL, true))
+	svc.httpClient = endpoint.Client()
+	visible := true
+	if err := svc.ReportPageVisibility(endpoint.URL, "tab", false, &visible); err != nil {
+		t.Fatal(err)
+	}
+	for _, payload := range []Payload{
+		{Type: "scheduled.failed", Title: "定时任务失败"},
+		{Type: "unknown.future", Title: "兼容提醒"},
+	} {
+		if err := svc.send(context.Background(), payload); err != nil {
+			t.Fatalf("send %q: %v", payload.Type, err)
+		}
+	}
+	if got := atomic.LoadInt32(hits); got != 2 {
+		t.Fatalf("non-foreground notifications = %d pushes, want 2", got)
+	}
+}
+
+func TestVisiblePageStillReceivesApprovalWithSessionFallback(t *testing.T) {
+	endpoint, hits := newPushEndpoint(t)
+	svc := newPresenceTestService(t, newTestSubscription(t, endpoint.URL, true))
+	svc.httpClient = endpoint.Client()
+	visible := true
+	if err := svc.ReportPageVisibility(endpoint.URL, "tab", false, &visible); err != nil {
+		t.Fatal(err)
+	}
+	payload := Payload{Type: "approval.waiting", Data: map[string]any{"foregroundOnlyFallback": true}}
+	if err := svc.send(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
+	if got := atomic.LoadInt32(hits); got != 1 {
+		t.Fatalf("approval fallback requests = %d, want 1", got)
+	}
+}
+
+func TestRelayAndLocalDeliverySplitHonorsForegroundFallback(t *testing.T) {
+	rec, relay := newRelayRecorder(t)
+	endpoint, hits := newPushEndpoint(t)
+	svc := newPresenceTestService(t, newTestSubscription(t, endpoint.URL, true))
+	svc.httpClient = endpoint.Client()
+	if err := svc.SetRelayURL(relay.URL); err != nil {
+		t.Fatal(err)
+	}
+	visible := true
+	if err := svc.ReportPageVisibility(endpoint.URL, "tab", false, &visible); err != nil {
+		t.Fatal(err)
+	}
+
+	// A normal ask-user reminder reaches the other node but is suppressed locally
+	// while this node has a visible page for the foreground surface.
+	svc.NotifyPayload(context.Background(), "event-ask", Payload{Type: "session.ask_user", Title: "需要输入"})
+	if req := rec.next(t); req.Payload.Type != "session.ask_user" {
+		t.Fatalf("relayed type = %q", req.Payload.Type)
+	}
+	if got := atomic.LoadInt32(hits); got != 0 {
+		t.Fatalf("local visible-page pushes = %d, want 0", got)
+	}
+
+	// Cross-node approval/ask fallback must remain deliverable even when the
+	// local tracker sees a visible tab.
+	svc.NotifyPayload(context.Background(), "event-approval", Payload{
+		Type: "approval.waiting", Title: "需要审批",
+		Data: map[string]any{"foregroundOnlyFallback": true},
+	})
+	if req := rec.next(t); req.Payload.Type != "approval.waiting" {
+		t.Fatalf("relayed approval type = %q", req.Payload.Type)
+	}
+	deadline := time.Now().Add(time.Second)
+	for atomic.LoadInt32(hits) == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond * 10)
+	}
+	if got := atomic.LoadInt32(hits); got != 1 {
+		t.Fatalf("fallback local pushes = %d, want 1", got)
+	}
+}

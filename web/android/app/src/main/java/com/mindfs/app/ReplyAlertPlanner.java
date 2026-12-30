@@ -10,6 +10,9 @@ import java.util.Set;
  * 不依赖 Android，可 JVM 单测。
  */
 final class ReplyAlertPlanner {
+    static boolean canUseForegroundPage(boolean appVisible, boolean self) {
+        return appVisible && self;
+    }
     static final class Snapshot {
         public String rootId = "";
         public String sessionKey = "";
@@ -42,6 +45,14 @@ final class ReplyAlertPlanner {
     }
 
     Plan apply(List<Snapshot> observed, Set<String> awaitingNotifiedIn) {
+        return apply(observed, awaitingNotifiedIn, false, null);
+    }
+
+    Plan apply(List<Snapshot> observed, Set<String> awaitingNotifiedIn, boolean foreground) {
+        return apply(observed, awaitingNotifiedIn, foreground, null);
+    }
+
+    Plan apply(List<Snapshot> observed, Set<String> awaitingNotifiedIn, boolean foreground, String nodeId) {
         Set<String> notified = new HashSet<>(awaitingNotifiedIn == null ? new HashSet<>() : awaitingNotifiedIn);
         Plan plan = new Plan();
         Set<String> seen = new HashSet<>();
@@ -53,7 +64,7 @@ final class ReplyAlertPlanner {
             plan.live.add(s);
 
             if (s.awaiting) {
-                if (!notified.contains(k)) {
+                if (!foreground && !notified.contains(k)) {
                     Alert a = new Alert();
                     a.kind = "awaiting";
                     a.rootId = s.rootId; a.sessionKey = s.sessionKey;
@@ -72,11 +83,12 @@ final class ReplyAlertPlanner {
         }
 
         // 消失的会话：上一轮 replying 的 → DONE；只 awaiting 的 → 撤销
+        String nodePrefix = nodeId == null ? null : (nodeId + "\u001f");
         for (String k : new HashSet<>(notified)) {
             // notified 里只含 awaiting；消失且 awaiting→撤销
             // 但 disappearing replying 的 DONE 由 Service 层根据 states 判断，这里无法知道上一轮 replying
             // 因此 disappearing 的 awaiting-only 撤销在下面统一处理：所有 notified 中不在 seen 的都撤销
-            if (!seen.contains(k)) {
+            if (!seen.contains(k) && (nodePrefix == null || k.startsWith(nodePrefix))) {
                 plan.cancel.add(k);
                 notified.remove(k);
             }

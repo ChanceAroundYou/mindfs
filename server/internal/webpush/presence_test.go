@@ -101,3 +101,24 @@ func TestPresenceExpiresEndpointsAfterTTL(t *testing.T) {
 		t.Fatalf("expired endpoints = %d, want 0", remaining)
 	}
 }
+
+func TestVisibilityDoesNotSurviveClientLeaveOrExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	tracker := newTestPresence(func() time.Time { return now }, time.Minute)
+	visible, hidden := true, false
+	tracker.TouchVisibility("endpoint", "front", &visible)
+	tracker.TouchVisibility("endpoint", "back", &hidden)
+	if !tracker.HasVisiblePage("endpoint") {
+		t.Fatal("visible tab was missed")
+	}
+	tracker.Leave("endpoint", "front")
+	if tracker.HasVisiblePage("endpoint") || !tracker.Live("endpoint") {
+		t.Fatal("remaining background tab lost")
+	}
+	tracker.TouchVisibility("endpoint", "front", &visible)
+	now = now.Add(time.Minute + time.Second)
+	tracker.TouchVisibility("endpoint", "back", &hidden)
+	if tracker.HasVisiblePage("endpoint") || !tracker.Live("endpoint") {
+		t.Fatal("expired visible tab suppressed background delivery")
+	}
+}

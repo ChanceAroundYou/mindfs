@@ -1,16 +1,18 @@
 import { registerPlugin } from "@capacitor/core";
 import { appPath, appURL } from "./base";
-import { getNodes } from "./nodeRegistry";
+import { getNodes, isSelfNodeConnection } from "./nodeRegistry";
 import { getNativeBridge } from "../platform/nativeBridge";
 import { isNativeShellRuntime, supportsCustomNativePlugins } from "../platform/runtime";
 import { BRAND } from "../../shared/brand";
+import { isForegroundSelfNode } from "../../shared/notificationPresence";
+import { sessionService } from "../session";
 
 type ReplyPollerPlugin = {
   configure(options: {
     apiBaseUrl?: string;
     waitUrl?: string;
     token?: string;
-    nodes?: Array<{ id: string; url: string; waitUrl: string }>;
+    nodes?: Array<{ id: string; url: string; waitUrl: string; self: boolean }>;
     viewing?: string;
   }): Promise<void>;
   dismiss(options: { nodeId: string; rootId: string; sessionKey: string }): Promise<void>;
@@ -112,13 +114,17 @@ export async function syncNativeReplyPoller(): Promise<void> {
   // 原生只负责 GET，不许自己拼 —— 它只拿得到 origin，拼出来就是 404。
   // 同一节点给两条：url 是普通轮询（降级路径），waitUrl 是长轮询（近实时提醒）。
   const nodes = getNodes()
-    .map((node) => String((node as { id?: string })?.id || "").trim())
-    .filter(Boolean)
-    .map((id) => ({
-      id,
-      url: absoluteNodeURL("/api/replying-sessions", id),
-      waitUrl: absoluteNodeURL("/api/replying-sessions/wait", id),
-    }))
+    .map((node) => {
+      const id = String(node.id || "").trim();
+      const self = isSelfNodeConnection(node);
+      return {
+        id,
+        url: absoluteNodeURL("/api/replying-sessions", id),
+        waitUrl: absoluteNodeURL("/api/replying-sessions/wait", id),
+        self: self && isForegroundSelfNode(id, sessionService.nodeId, true, sessionService.isConnected),
+      };
+    })
+    .filter((node) => !!node.id)
     .filter((node) => /^https?:\/\//i.test(node.url));
   if (!nodes.length && !/^https?:\/\//i.test(apiBaseUrl)) {
     return;
@@ -151,6 +157,11 @@ function bindNativeReplyPollerListeners(): void {
   document.addEventListener("visibilitychange", () => {
     viewingKey = isPageHidden() ? "" : lastViewingKey;
     scheduleNativeReplyPollerSync();
+  });
+  sessionService.dispatcher.subscribeEvents((event) => {
+    if (["ws.connecting", "ws.connected", "ws.reconnecting", "ws.reconnected", "ws.closed"].includes(String(event?.type || ""))) {
+      scheduleNativeReplyPollerSync();
+    }
   });
   window.addEventListener("mindfs:nodes-changed", () => scheduleNativeReplyPollerSync());
 }

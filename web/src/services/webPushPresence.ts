@@ -13,6 +13,9 @@
 // 第一次推送时发现「零个窗口」并自愈上报（见 vite.config.ts 的 push 处理器）。
 import { controlPath } from "./net/controlPlane";
 import { protectedJSON } from "./net/api";
+import { getNodes, isSelfNodeConnection } from "./net/nodeRegistry";
+import { sessionService } from "./session";
+import { isForegroundSelfNode } from "../shared/notificationPresence";
 
 /** 心跳间隔。必须显著小于服务端 TTL（10 分钟），容得下被节流与偶发失败。 */
 export const PRESENCE_HEARTBEAT_MS = 30_000;
@@ -62,16 +65,37 @@ export function webPushPresenceURL(): string {
   return controlPath("/api/web-push/presence");
 }
 
+let lastPresenceReport = Promise.resolve();
+
 async function reportTouch(endpoint: string): Promise<void> {
-  await protectedJSON(webPushPresenceURL(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      endpoint,
-      client_id: presenceClientID(),
-      leave: false,
-    }),
-  });
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 5_000);
+  try {
+    await protectedJSON(webPushPresenceURL(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        endpoint,
+        client_id: presenceClientID(),
+        leave: false,
+        visible: foregroundSelfPageIsConnected(),
+      }),
+    });
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function foregroundSelfPageIsConnected(): boolean {
+  const connectedNodeId = sessionService.nodeId;
+  const selfNodeId = getNodes().find(isSelfNodeConnection)?.id;
+  return isForegroundSelfNode(
+    connectedNodeId,
+    selfNodeId,
+    document.visibilityState === "visible",
+    sessionService.isConnected,
+  );
 }
 
 function reportLeaveBeacon(endpoint: string): void {
@@ -122,30 +146,38 @@ export function startWebPushPresence(endpoint: string): void {
   }
   let stopped = false;
   const touch = () => {
-    if (stopped) {
-      return;
-    }
-    void reportTouch(endpoint).catch(() => undefined);
+    // Serialize visibility reports so an older in-flight request cannot
+    // overwrite a newer foreground/background transition.
+    lastPresenceReport = lastPresenceReport.catch(() => undefined).then(async () => {
+      if (!stopped) await reportTouch(endpoint);
+    }).catch(() => undefined);
   };
 
   const timer = window.setInterval(touch, PRESENCE_HEARTBEAT_MS);
   const onVisibilityChange = () => {
-    // 后台超过 TTL 的标签页回到前台时，先补一次心跳再让服务端恢复投递。
-    if (document.visibilityState === "visible") {
-      touch();
-    }
+    // 前后台切换立即上报，避免等待下一次心跳。
+    touch();
   };
   const onPageShow = (event: PageTransitionEvent) => {
     // 从 bfcache 恢复：离开时发过 leave，回来要立刻重新登记。
     if (event.persisted) {
+      stopped = false;
       touch();
     }
   };
   const onPageHide = () => {
+    stopped = true;
     reportLeaveBeacon(endpoint);
   };
 
   document.addEventListener("visibilitychange", onVisibilityChange);
+  const unsubscribeSession = sessionService.dispatcher.subscribeEvents((event) => {
+    if (["ws.connecting", "ws.connected", "ws.reconnecting", "ws.reconnected", "ws.closed"].includes(String(event?.type || ""))) {
+      touch();
+    }
+  });
+  const onNodesChanged = () => touch();
+  window.addEventListener("mindfs:nodes-changed", onNodesChanged);
   window.addEventListener("pageshow", onPageShow);
   window.addEventListener("pagehide", onPageHide);
   touch();
@@ -154,6 +186,8 @@ export function startWebPushPresence(endpoint: string): void {
     stopped = true;
     window.clearInterval(timer);
     document.removeEventListener("visibilitychange", onVisibilityChange);
+    unsubscribeSession();
+    window.removeEventListener("mindfs:nodes-changed", onNodesChanged);
     window.removeEventListener("pageshow", onPageShow);
     window.removeEventListener("pagehide", onPageHide);
   };

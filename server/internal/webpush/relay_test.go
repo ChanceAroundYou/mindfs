@@ -130,3 +130,10 @@ func TestValidateRelayedPayloadRejectsForeignURLs(t *testing.T) {
 		t.Fatal("unknown notification type must be rejected")
 	}
 }
+
+func TestValidateRelayedPayloadAllowsApprovalFallback(t *testing.T) {
+	payload := Payload{Type: "approval.waiting", Data: map[string]any{"foregroundOnlyFallback": true}}
+	if err := ValidateRelayedPayload(payload); err != nil {
+		t.Fatalf("approval fallback rejected: %v", err)
+	}
+}

@@ -181,9 +181,17 @@ public class ReplyPollerService extends Service {
     // 节点表：[{id,url}]，url 是前端算好的整条 /api/replying-sessions 地址
     // （含节点路由、user= 账户参数、挂载前缀）——原生自己拼必然漏前缀。
     private String nodesJSON = "";
-    // 用户当前正在看的会话（nodeId␟rootId␟sessionKey）；为空表示在后台/没在看。
-    // 只抑制这一条，其余会话在前台也照常提醒。
+    // 用户当前正在看的会话（nodeId␟rootId␟sessionKey）；为空表示页面未上报 viewing。
+    // 仅抑制该会话的系统通知，由可见页面提醒；切后台时 MainActivity 会清空。
     private String viewingKey = "";
+    private static volatile boolean appVisible = false;
+    private static volatile int visibilityGeneration = 0;
+
+    static void setAppVisible(boolean visible) {
+        if (appVisible == visible) return;
+        appVisible = visible;
+        visibilityGeneration++;
+    }
     private static SSLSocketFactory localTrustAllSocketFactory;
 
     @Override
@@ -592,7 +600,8 @@ public class ReplyPollerService extends Service {
         for (NodeTarget target : targets) {
             builder.append(target.id).append('\u001f')
                 .append(target.url).append('\u001f')
-                .append(target.waitUrl).append('\n');
+                .append(target.waitUrl).append('\u001f')
+                .append(target.self).append('\n');
         }
         return builder.toString();
     }
@@ -603,10 +612,15 @@ public class ReplyPollerService extends Service {
         // retryWaitAt：> now 表示这一轮走普通轮询，到点再试长轮询。MAGIC 上限 = 该节点没有长轮询端点。
         long retryWaitAt = target.waitUrl.isEmpty() ? Long.MAX_VALUE : 0L;
         int signalSeen = resumeSignal;
+        int visibilitySeen = visibilityGeneration;
         if (target.waitUrl.isEmpty()) {
             setNodeMode(target, "poll", "长轮询不可用");
         }
         while (running && nodeGeneration == generation) {
+            if (visibilitySeen != visibilityGeneration) {
+                visibilitySeen = visibilityGeneration;
+                etag = "";
+            }
             // 「回到前台」只把退避窗口清掉，正在等的那条长轮询不动 —— 打断它只会多一次 499。
             if (resumeSignal != signalSeen) {
                 signalSeen = resumeSignal;
@@ -648,6 +662,11 @@ public class ReplyPollerService extends Service {
                         setNodeMode(target, "push", "等待返回 200");
                     } else {
                         // 304：快照没变，但要刷新节点新鲜度，否则空闲节点 90s 后会被判成掉线。
+                        if (visibilitySeen != visibilityGeneration) {
+                            // A background transition during the wait must fetch
+                            // the current waiting state before deferring again.
+                            continue;
+                        }
                         refreshNodeFreshness(target, generation);
                         setNodeMode(target, "push", "等待返回 304");
                     }
@@ -744,10 +763,12 @@ public class ReplyPollerService extends Service {
         final String id;
         final String url;
         final String waitUrl;
-        NodeTarget(String id, String url, String waitUrl) {
+        final boolean self;
+        NodeTarget(String id, String url, String waitUrl, boolean self) {
             this.id = id == null ? "" : id;
             this.url = url == null ? "" : url;
             this.waitUrl = waitUrl == null ? "" : waitUrl;
+            this.self = self;
         }
     }
 
@@ -906,7 +927,8 @@ public class ReplyPollerService extends Service {
                 out.add(new NodeTarget(
                     safe(node.optString("id", "")),
                     url,
-                    resolveWaitUrl(url, node.optString("waitUrl", ""))));
+                    resolveWaitUrl(url, node.optString("waitUrl", "")),
+                    node.optBoolean("self", false)));
             }
         } catch (Exception ignored) {
             // nodesJSON 为空或格式不对：走下面的单节点兜底。
@@ -915,7 +937,7 @@ public class ReplyPollerService extends Service {
             String url = apiBaseUrl + "/api/replying-sessions";
             // 优先用前端下发的整条 waitUrl（带挂载前缀与 user= 账户参数）；
             // resolveWaitUrl 里的 +"/wait" 只是老配置/从未 configure 过时的最后兜底。
-            out.add(new NodeTarget("", url, resolveWaitUrl(url, waitUrl)));
+            out.add(new NodeTarget("", url, resolveWaitUrl(url, waitUrl), true));
         }
         return out;
     }
@@ -1273,7 +1295,7 @@ public class ReplyPollerService extends Service {
             List<ReplyAlertPlanner.Snapshot> snaps = new ArrayList<>();
             for (String key : result.currentKeys) {
                 ReplyStateMerger.Entry entry = all.get(key);
-                if (entry == null) {
+                if (entry == null || !target.id.equals(entry.nodeId)) {
                     continue;
                 }
                 ReplyAlertPlanner.Snapshot sn = new ReplyAlertPlanner.Snapshot();
@@ -1288,7 +1310,10 @@ public class ReplyPollerService extends Service {
                 snaps.add(sn);
             }
             ReplyAlertPlanner planner = new ReplyAlertPlanner();
-            ReplyAlertPlanner.Plan plan = planner.apply(snaps, awaitingNotified);
+            // Remote nodes do not always have a live WebSocket in the page.
+            // Keep their native alert until foreground delivery is confirmed.
+            ReplyAlertPlanner.Plan plan = planner.apply(
+                snaps, awaitingNotified, ReplyAlertPlanner.canUseForegroundPage(appVisible, target.self), target.id);
             for (ReplyAlertPlanner.Alert alert : plan.post) {
                 ReplyStateMerger.Entry entry = all.get(safe(alert.rootId) + "\u001f" + alert.sessionKey);
                 if (entry != null) {

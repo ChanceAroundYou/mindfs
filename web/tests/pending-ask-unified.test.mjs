@@ -206,7 +206,7 @@ test("unified AskCard renders approve/reject with i18n and note field", async ()
 
 test("global and session approval surfaces refresh per node and legacy approval UI is gone", () => {
   const hook = read("src/hooks/usePendingAsksStore.ts");
-  assert.match(hook, /collectPendingAskTargets\(getNodes\(\)/);
+  assert.match(hook, /const nodes = getNodes\(\);[\s\S]*collectPendingAskTargets\(nodes,/);
   assert.match(hook, /fetchPendingAsksByNode/);
   assert.match(hook, /void refresh\(\)/, "initial load must refresh");
   assert.match(hook, /"pending_asks\.changed"/);

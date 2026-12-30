@@ -93,8 +93,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         requestPostNotificationsIfNeeded();
-        // 前台也继续轮询：完成/提问提醒不区分前后台，只按「是不是正在看的会话」抑制。
-        // 这里只把服务拉到前台并刷新一次可见会话（JS 会紧随其后上报 viewing key）。
+        // 前台由页面呈现提醒，服务继续轮询并保留待处理状态。
         ensureReplyPollerRunning();
         applySystemBarStyle();
         installEdgeToEdgeInsetsOverride();
@@ -108,7 +107,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onStart() {
+        super.onStart();
+        ReplyPollerService.setAppVisible(true);
+    }
+
+    @Override
     public void onStop() {
+        ReplyPollerService.setAppVisible(false);
         // 不可见就不算「正在看」：清掉 viewing，这样切后台期间那条会话完成也会提醒。
         clearReplyViewing();
         resumeReplyPollerFromCurrentPage();

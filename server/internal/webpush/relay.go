@@ -104,7 +104,7 @@ func (s *Service) Relay(payload Payload, eventID string) error {
 // openWindow(url)，放行绝对 URL 等于让能访问控制节点的人推送任意钓鱼链接。
 func ValidateRelayedPayload(payload Payload) error {
 	switch strings.TrimSpace(payload.Type) {
-	case "session.done", "session.ask_user", "scheduled.done", "scheduled.failed", "test":
+	case "session.done", "session.ask_user", "scheduled.done", "scheduled.failed", "approval.waiting", "test":
 	default:
 		return fmt.Errorf("unsupported notification type %q", payload.Type)
 	}

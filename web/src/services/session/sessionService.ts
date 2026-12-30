@@ -180,6 +180,10 @@ class SessionService {
     return this.connection.nodeId;
   }
 
+  get isConnected(): boolean {
+    return this.connection.isConnected;
+  }
+
   // ── 消息收发方法：实现已搬进 SessionConnectionManager ──────
   // 保留类方法是为了不改调用方 —— hooks 里全是 `sessionService.sendMessage(...)`。
 
