@@ -2,6 +2,7 @@ import type { KanbanTask } from "../src/shared/taskTypes";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "../src/i18n";
+import { MobileNavigation } from "../src/components/shell/MobileNavigation";
 import { ToastContainer } from "../src/components/shell/ToastContainer";
 import { ActionBar } from "../src/components/action/ActionBar";
 import { ProjectWorkspace } from "../src/components/task/ProjectWorkspace";
@@ -63,10 +64,25 @@ const workspace = (
     <div>测试看板</div>
   </ProjectWorkspace>
 );
+// Deliberately leave workspace's initial color unchanged to exercise live node recoloring.
+function ThemeWorkspace() {
+  const [color, changeColor] = useState(project.color);
+  const [value, onChange] = useState<"board" | "workspace" | "files" | "chat">("board");
+  Object.assign(window, { changeColor });
+  return <ProjectNavigation.Provider value={{
+    projects: [{ ...project, node: "other", color: "#3b82f6" }, { ...project, color }],
+    node: project.node, choose() {}, chat() {},
+  }}>
+    <div style={{ display: "flex", flexDirection: "column", width: "100%" }}>
+      {workspace}
+      <MobileNavigation root={project.root} value={value} onChange={onChange} />
+    </div>
+  </ProjectNavigation.Provider>;
+}
 createRoot(document.getElementById("root")!).render(
   <I18nProvider>
     <ToastContainer />
-    {location.search === "?ordinary" ? (
+    {location.search === "?theme" ? <ThemeWorkspace /> : location.search === "?ordinary" ? (
       <OrdinaryChat />
     ) : location.search === "?headers" ? (
       <ProjectNavigation.Provider value={{ projects: [project], node: project.node, choose: () => {}, chat: () => {} }}>

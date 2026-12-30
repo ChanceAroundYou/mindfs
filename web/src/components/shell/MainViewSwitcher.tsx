@@ -47,6 +47,9 @@ const LABEL_KEYS = {
 export function MainViewSwitcher({ value, onChange, accentColor, compact = false }: MainViewSwitcherProps) {
   const { t } = useI18n();
   const accent = accentColor || "var(--accent-color)";
+  const selectedBackground = compact && accentColor
+    ? `color-mix(in srgb, ${accent} 14%, transparent)`
+    : "var(--node-row-selected-bg)";
   return (
     <div
       role="tablist"
@@ -82,7 +85,7 @@ export function MainViewSwitcher({ value, onChange, accentColor, compact = false
               border: "none",
               borderRadius: 8,
               cursor: "pointer",
-              background: active ? "var(--node-row-selected-bg)" : "transparent",
+              background: active ? selectedBackground : "transparent",
               color: active ? accent : "var(--text-secondary)",
               fontSize: 10,
               fontWeight: 700,

@@ -1,5 +1,11 @@
 import type React from "react";
 
+// Without an override the surrounding theme must remain inheritable.
+export function projectAccentStyle(color?: string | null): React.CSSProperties {
+  const accent = color?.trim();
+  return accent && accent !== "var(--accent-color)" ? { "--accent-color": accent } as React.CSSProperties : {};
+}
+
 /** 透明图标按钮（28×28，8px 圆角），withGap 控制水平 padding 与文字间距。 */
 export function iconButtonStyle(withGap: boolean): React.CSSProperties {
   return {

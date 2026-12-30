@@ -60,16 +60,16 @@
 .pr-tabs[data-mobile] button { padding-inline: 5px; }
 .pr-tabs button[aria-pressed="true"] {
   font-weight: 600;
-  color: var(--pr-accent);
+  color: var(--accent-color);
   background: var(--panel-bg);
   box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
 }
 .pr-tabs button:focus-visible {
-  outline: 2px solid var(--pr-accent);
+  outline: 2px solid var(--accent-color);
 }
 @media (hover: hover) {
   .pr-tabs button[aria-pressed="false"]:hover {
-    color: var(--pr-accent);
+    color: var(--accent-color);
   }
 }
 .pr-panel:not([hidden]) {
@@ -93,7 +93,7 @@
 }
 .pr-divider:hover:before,
 .pr-divider:focus-visible:before {
-  background: var(--pr-accent);
+  background: var(--accent-color);
 }
 .pr-head {
   margin: 2px 16px;
@@ -113,7 +113,7 @@
   overscroll-behavior: contain;
   --plan-row-height: 28px;
   scroll-padding-block-start: var(--plan-row-height);
-  --plan-accent: var(--pr-accent, var(--accent-color));
+  --plan-accent: var(--accent-color);
   --pr-plan-bg: color-mix(in srgb, var(--plan-accent) 4%, var(--panel-bg));
   --plan-line: color-mix(in srgb, var(--plan-accent) 14%, var(--border-color));
   --plan-pad: clamp(12px, 3cqi, 18px);
@@ -376,7 +376,7 @@
   border-radius: 7px;
   background: transparent;
   border: 0;
-  color: var(--pr-accent, var(--accent-color));
+  color: var(--accent-color);
   font: inherit;
   cursor: pointer;
 }
@@ -399,7 +399,7 @@
 .pr-lane[data-column="1"] {
   --lane-dot: var(--status-warn);
 }
-.pr-lane[data-column="2"] { --lane-dot: var(--pr-accent, var(--accent-color)); }
+.pr-lane[data-column="2"] { --lane-dot: var(--accent-color); }
 .pr-lane[data-column="3"] { --lane-dot: #149c86; }
 .pr-lane-title {
   display: flex;

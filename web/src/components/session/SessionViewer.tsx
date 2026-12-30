@@ -1,3 +1,4 @@
+import { projectAccentStyle } from "../../shared/styles";
 import { useConfirmedSteer, useSteerOverlay } from "./useConfirmedSteer";
 import { useBackgroundActivity, useSessionActivity } from "../../shared/sessionActivity";
 import { scopeSessionKey } from "../../shared/scope";
@@ -392,6 +393,7 @@ function SessionViewerInner({
   return (
     <div
       style={{
+        ...projectAccentStyle(rootColor),
         flex: 1,
         minHeight: 0,
         minWidth: 0,
@@ -487,6 +489,7 @@ export const SessionViewer = memo(
     prev.session === next.session &&
     prev.loading === next.loading &&
     prev.rootId === next.rootId &&
+    prev.rootColor === next.rootColor &&
     prev.rootPath === next.rootPath &&
     prev.interactionMode === next.interactionMode &&
     prev.targetSeq === next.targetSeq &&

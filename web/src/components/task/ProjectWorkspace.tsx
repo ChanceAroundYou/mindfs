@@ -1,3 +1,5 @@
+import { useProjectAccent } from "../../layout/ProjectNavigation";
+import { projectAccentStyle } from "../../shared/styles";
 import { useRouterMode } from "../../hooks/useRouterMode";
 import { projectInputLabel, projectRows } from "./projectChatRows";
 import type { KanbanTask } from "../../shared/taskTypes";
@@ -32,8 +34,9 @@ export function ProjectWorkspace(props: WorkspaceProps) {
   return <NodeWorkspace key={JSON.stringify([props.node, props.root])} {...props} />;
 }
 
-function NodeWorkspace({ root, rootColor, node, name, mobile, counts, children, tasks, taskFirstInputById, onOpenTask, onTaskChanged }: WorkspaceProps) {
+function NodeWorkspace({ root, rootColor: fallbackColor, node, name, mobile, counts, children, tasks, taskFirstInputById, onOpenTask, onTaskChanged }: WorkspaceProps) {
   const { t } = useI18n();
+  const rootColor = useProjectAccent(root, node, fallbackColor);
   // Mount the editor on first open, then keep its selection and draft across view switches.
   const { selected, setSelected } = useRouterMode(root, node);
   const mode = selected ?? "board";
@@ -94,7 +97,7 @@ function NodeWorkspace({ root, rootColor, node, name, mobile, counts, children, 
     reportError("task.action_failed", t(message), w.error === "load" ? { retryAction: async () => { await w.refresh(); } } : { recoverable: false });
   }, [w.error, w.failedAction, w.denied, w.refresh, t, reportError]);
   const controls = (
-    <div className="pr-tabs" data-mobile={mobile || undefined}>
+    <div className="pr-tabs" style={projectAccentStyle(rootColor)} data-mobile={mobile || undefined}>
       <div role="group" aria-label={t("pr.display")}>
         <button type="button" className="project-header-action" aria-pressed={mode === "board"} onClick={() => setSelected("board")}>
           {t("pr.board")}
@@ -111,7 +114,7 @@ function NodeWorkspace({ root, rootColor, node, name, mobile, counts, children, 
     </div>
   );
   return (
-    <div className="pr-workspace">
+    <div className="pr-workspace" style={projectAccentStyle(rootColor)}>
       {header ? createPortal(controls, header) : header === undefined && controls}
       <div className="pr-panes">
         {selected && <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>

@@ -5,9 +5,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
+from project_accent_browser import check_project_accent
 
 
-def open_workspace(browser, root, width, height, *, headers=False, ordinary=False):
+def open_workspace(browser, root, width, height, *, headers=False, ordinary=False, theme=False):
     page = browser.new_page(locale="zh-CN", viewport={"width": width, "height": height},
                             has_touch=width < 600, is_mobile=width < 600)
     page.set_default_timeout(6500)
@@ -22,7 +23,7 @@ def open_workspace(browser, root, width, height, *, headers=False, ordinary=Fals
             route.fulfill(content_type="text/html", body=f"""
             <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <link rel="stylesheet" href="assets/{css.name}">
-            <div id="root" style="display:flex;height:100dvh;--pr-accent:#f59e0b"></div>
+            <div id="root" style="display:flex;height:100dvh"></div>
             <script type="module" src="./workspace.js"></script>""")
             return
         path = url.removeprefix(origin)
@@ -33,7 +34,7 @@ def open_workspace(browser, root, width, height, *, headers=False, ordinary=Fals
             route.abort()
 
     page.route("**/*", static_only)
-    page.goto(origin + ("?headers" if headers else "?ordinary" if ordinary else ""))
+    page.goto(origin + ("?theme" if theme else "?headers" if headers else "?ordinary" if ordinary else ""))
     return page, errors
 
 
@@ -503,6 +504,7 @@ if __name__ == "__main__":
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             verify_failed_reset(browser, root)
+            check_project_accent(browser, root, open_workspace)
             verify_rapid_selection(browser, root)
             for width in (320, 390, 1280):
                 verify_headers(browser, root, width)

@@ -361,7 +361,7 @@ footer={<>
         setInteractionMode={setInteractionMode}
         status={status}
         />
-        {isMobile && <MobileNavigation value={mainView} onChange={handleMainViewSwitcherChange} />}
+        {isMobile && <MobileNavigation root={currentRootId} value={mainView} onChange={handleMainViewSwitcherChange} />}
         </>}
 drawer={<
         SessionSheet

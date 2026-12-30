@@ -1100,11 +1100,33 @@ groups:
     title: 视觉与主题体系（节点色透传）
     kind: feature
     symptom: "切换节点后界面配色不变（仍是上一个节点的色）；徽标在 span/button 之间跳一下；深色模式下某些面板底色不对。"
-    why: "PALETTE（nodeRegistry.ts）是主题色单源 → 后端 _nodeColor → 前端 rootColor/accentHex 贯通到徽标/回复点/边框/发送按钮/看板 tab 等；FileTree 必须用 rootColor prop 响应式覆盖 getNodes() 回退，否则切节点不跟色；面包屑徽标统一为 button + rootBadgeButtonStyle 消除盒模型差异。"
+    why: "PALETTE（nodeRegistry.ts）是主题色单源 → 后端 _nodeColor → 前端 rootColor/accentHex 贯通到徽标/回复点/边框/发送按钮/看板 tab 等；FileTree 必须用 rootColor prop 响应式覆盖 getNodes() 回退，否则切节点不跟色；面包屑徽标统一为 button + rootBadgeButtonStyle 消除盒模型差异。普通会话和 Router 共用消息与输入容器的局部主题色，按节点与项目匹配，弹出菜单、内存胶囊和移动端主导航切换时同步更新。"
     anchors:
+      - 'web/src/components/session/SessionViewer.tsx:prev.rootColor === next.rootColor'
+      - 'web/src/components/task/ProjectWorkspace.tsx:useProjectAccent(root, node, fallbackColor)'
+      - 'web/src/components/shell/MobileNavigation.tsx:accentColor={accentColor}'
+      - 'web/src/components/action/ActionBar.tsx:projectAccentStyle(rootColor)'
       - 'web/src/components/stream/toolCallIcons.tsx:const themed = String(color || "").trim() !== ""'
       - 'web/src/components/file/Breadcrumbs.tsx:rootBadgeButtonStyle'
     files:
+      - web/src/app/AppRootView.tsx
+      - web/src/components/action/ActionBar.tsx
+      - web/src/components/agent/AgentSelector.tsx
+      - web/src/components/agent/AgentStatusDialog.tsx
+      - web/src/components/file/DefaultListView.tsx
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/shell/MobileNavigation.tsx
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/task/projectWorkspace.css
+      - web/src/components/task/taskStyles.ts
+      - web/src/layout/ComposerAccent.ts
+      - web/src/layout/ProjectNavigation.tsx
+      - web/src/shared/styles.ts
+      - web/tests/project-router-browser.tsx
+      - web/tests/project-workspace-layout.test.mjs
+      - web/tests/project_router_browser.py
+      - web/tests/project_accent_browser.py
+      - web/tests/project-accent.test.mjs
       - web/src/index.css
       - web/src/components/ModeIcon.tsx
       - web/src/components/ModeSelector.tsx
@@ -1115,6 +1137,9 @@ groups:
       - web/src/components/shell/MainViewSwitcher.tsx
       - web/src/layout/AppShell.tsx
     tests:
+      - web/tests/project-accent.test.mjs
+      - web/tests/project-workspace-layout.test.mjs
+      - web/tests/project_accent_browser.py
       - web/tests/node-colors-and-workspace-preferences.test.mjs
       - web/tests/css-variable-aliases.test.mjs
 

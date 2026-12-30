@@ -78,10 +78,11 @@ test('project chat uses the full ordinary chat width only while visible', () => 
 test('project view switch fits the header and follows the breadcrumb node color', () => {
   const header = read('../src/components/file/DefaultListView.tsx');
   const css = read('../src/components/task/projectWorkspace.css');
-  expect(header).toMatch(/"--pr-accent":\s*rootColor\?\.trim\(\)/);
+  expect(header).toContain('...projectAccentStyle(rootColor)');
+  expect(read('../src/components/task/ProjectWorkspace.tsx')).toContain('className="pr-tabs" style={projectAccentStyle(rootColor)}');
   expect(css).toMatch(/\.pr-tabs \[role="group"\]\s*\{[^}]*min-height: var\(--project-control-height\);[^}]*padding: 1px;/);
   expect(read('../src/shared/rootBadgeStyle.ts')).toContain('minHeight: "var(--project-control-height)"');
-  expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*color: var\(--pr-accent\);/);
+  expect(css).toMatch(/\.pr-tabs button\[aria-pressed="true"\]\s*\{[^}]*color: var\(--accent-color\);/);
   expect(read('../src/styles/buttons.css')).toMatch(/header \.project-header-action::after\s*\{[^}]*height: var\(--control-height-md\);/);
 });
 

@@ -1,8 +1,11 @@
+import { projectAccentStyle } from "../../shared/styles";
+import { useProjectAccent } from "../../layout/ProjectNavigation";
 import { useEffect, useState } from "react";
 import { MainViewSwitcher } from "./MainViewSwitcher";
 import type { MainViewMode } from "../../shared/navigationURL";
 
-export function MobileNavigation(props: { value: MainViewMode; onChange: (mode: MainViewMode) => void }) {
+export function MobileNavigation({ root, ...props }: { root?: string | null; value: MainViewMode; onChange: (mode: MainViewMode) => void }) {
+  const accentColor = useProjectAccent(root);
   const [typing, setTyping] = useState(false);
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -28,7 +31,7 @@ export function MobileNavigation(props: { value: MainViewMode; onChange: (mode: 
       document.removeEventListener("focusout", update);
     };
   }, []);
-  return typing ? null : <nav style={{ width: "100%", paddingBottom: "var(--mindfs-safe-area-bottom, env(safe-area-inset-bottom, 0px))" }}>
-    <MainViewSwitcher {...props} compact />
+  return typing ? null : <nav style={{ ...projectAccentStyle(accentColor), width: "100%", paddingBottom: "var(--mindfs-safe-area-bottom, env(safe-area-inset-bottom, 0px))" }}>
+    <MainViewSwitcher {...props} accentColor={accentColor} compact />
   </nav>;
 }

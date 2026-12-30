@@ -1,3 +1,5 @@
+import { projectAccentStyle } from "../../shared/styles";
+import { ComposerAccent } from "../../layout/ComposerAccent";
 import React from "react";
 import { AgentSelectorTrigger } from "./AgentSelectorTrigger";
 import { AgentSelectorErrorBanner } from "./AgentSelectorErrorBanner";
@@ -14,6 +16,7 @@ import { useAgentSelector } from "./useAgentSelector";
 import type { AgentSelectorProps } from "./useAgentSelector";
 
 export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boolean; queuedSelection?: { label: string; cancel: () => void } }) {
+  const accent = React.useContext(ComposerAccent);
   const {
     showModelLabel,
     queuedSelection,
@@ -124,6 +127,7 @@ export function AgentSelector(props: AgentSelectorProps & { showModelLabel?: boo
             ref={menuRef}
             onMouseDown={(e) => e.preventDefault()}
             style={{
+              ...projectAccentStyle(accent),
               position: viewportMenu ? "fixed" : "absolute",
               ...(viewportMenu
                 ? {

@@ -12,6 +12,14 @@ export const ProjectNavigation = createContext<{
   chat: (root: string, node: string) => void;
 } | null>(null);
 
+// Match both parts of the project identity. The same root may exist on multiple nodes.
+export function useProjectAccent(root?: string | null, node?: string | null, fallback?: string | null) {
+  const navigation = useContext(ProjectNavigation);
+  const id = node || navigation?.node;
+  const project = root && id ? navigation?.projects.find(p => p.node === id && p.root === root) : undefined;
+  return project?.color?.trim() || fallback?.trim() || undefined;
+}
+
 export function ProjectPicker({ root, children }: { root: string; children: ReactNode }) {
   const context = useContext(ProjectNavigation);
   const { t } = useI18n();

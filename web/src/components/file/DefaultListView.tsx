@@ -1,5 +1,7 @@
 import { FileNameEditor } from "./FileNameEditor";
 import React from "react";
+import { projectAccentStyle } from "../../shared/styles";
+import { useProjectAccent } from "../../layout/ProjectNavigation";
 import { ProjectWorkspaceHeader } from "../../layout/ProjectWorkspaceHeader";
 import { MobileSidebarToggleContext, ViewHeader } from "../../layout/ViewHeader";
 import { FileOperationItems, MoreMenuButton, moreMenuPopoverStyle, menuOverlayStyle, MoveFilePopover } from "./FileOperations";
@@ -106,8 +108,9 @@ export function DefaultListView({
   workspaceMode = false,
   workspaceProjectCount = 0,
   menuOverlay = null,
-  rootColor = null,
+  rootColor: fallbackColor = null,
 }: DefaultListViewProps) {
+  const rootColor = useProjectAccent(root, undefined, fallbackColor);
   const { t } = useI18n();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const rootNameInputRef = React.useRef<HTMLInputElement>(null);
@@ -214,7 +217,7 @@ export function DefaultListView({
     <div
       data-project-workspace-root
       style={{
-        "--pr-accent": rootColor?.trim() || "var(--accent-color)",
+        ...projectAccentStyle(rootColor),
         flex: 1,
         minWidth: 0,
         minHeight: 0,

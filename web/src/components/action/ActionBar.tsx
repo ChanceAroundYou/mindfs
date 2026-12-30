@@ -1,3 +1,5 @@
+import { ComposerAccent } from "../../layout/ComposerAccent";
+import { projectAccentStyle } from "../../shared/styles";
 import React from "react";
 import { ModeSelector, type SessionMode } from "../agent/ModeSelector";
 import { AgentSelector } from "../agent/AgentSelector";
@@ -171,7 +173,8 @@ export function ActionBar(props: ActionBarProps) {
   }
 
   return (
-    <div style={{ width: "100%", minWidth: 0, padding: isMobile ? "0 8px var(--mindfs-actionbar-bottom-padding, calc(env(safe-area-inset-bottom, 0px) + 2px))" : "0 16px 12px", display: "flex", justifyContent: "center", boxSizing: "border-box", background: "var(--content-bg)" }}>
+    <ComposerAccent.Provider value={rootColor}>
+    <div style={{ ...projectAccentStyle(rootColor), width: "100%", minWidth: 0, padding: isMobile ? "0 8px var(--mindfs-actionbar-bottom-padding, calc(env(safe-area-inset-bottom, 0px) + 2px))" : "0 16px 12px", display: "flex", justifyContent: "center", boxSizing: "border-box", background: "var(--content-bg)" }}>
       <div style={{ position: "relative", width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: 0 }}>
         {queuedMessages.length > 0 ? (
           <QueuedMessagesList
@@ -233,7 +236,7 @@ export function ActionBar(props: ActionBarProps) {
                 background: "var(--panel-bg)",
                 border: isFocused
                   ? `1px solid ${accentColorRaw}`
-                  : "1px solid var(--panel-border)",
+                  : "1px solid color-mix(in srgb, var(--accent-color) 26%, var(--panel-border))",
                 borderRadius: isMobile ? "10px" : "12px",
                 boxShadow: isMobile
                   ? "none"
@@ -398,5 +401,6 @@ export function ActionBar(props: ActionBarProps) {
         }
       `}</style>
     </div>
+    </ComposerAccent.Provider>
   );
 }

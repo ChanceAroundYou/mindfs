@@ -19,7 +19,7 @@ export function workspaceCardSurfaceStyle(tone: string, selected = false): React
     border: `1px solid color-mix(in srgb, ${tone} 36%, var(--menu-bg))`,
     borderRadius: "8px",
     background: "var(--menu-solid-bg, var(--menu-bg))",
-    boxShadow: selected ? "0 0 0 2px var(--pr-accent, var(--accent-color))" : "0 1px 2px rgba(15, 23, 42, 0.06)",
+    boxShadow: selected ? "0 0 0 2px var(--accent-color)" : "0 1px 2px rgba(15, 23, 42, 0.06)",
     cursor: "pointer",
   };
 }
