@@ -4701,12 +4701,21 @@ groups:
   - id: G-FD
     title: Claude session tool-result lifecycle and projection split
     kind: arch
-    symptom: "Pending tool-call state transitions, task tool result matching and stdout/stderr/content normalization are spread through the large Claude session event file, making the lock and state contracts hard to audit."
-    why: "Pending tool-call lifecycle and tool-result projection belong together so state transitions and result-shape changes can be reviewed independently from the streaming event consumer."
-    boundary: "The pending tool-call lifecycle and the tool-result matching/normalization/projection helpers move unchanged to session_tool_results.go (283) + session_tool_pending.go (88) + session_tool_result_summaries.go (133) + session_tool_task_summaries.go (283); lock scope, pending consumption timing, task-list status mapping and returned output shapes are unchanged. Parent is 1,746 lines, still above the hardline."
+    symptom: "Pending tool-call state transitions, task tool result matching and stdout/stderr/content normalization are spread through the large Claude session event file, making the lock and state contracts hard to audit. 并行或嵌套工具返回后，后续读文件和执行命令的黄灯会一直亮到回合结束。"
+    why: "Pending tool-call lifecycle and tool-result projection belong together so state transitions and result-shape changes can be reviewed independently from the streaming event consumer. SDK 的 UserContentBlock 只保留 type/text。普通和项目会话都要从同一条原始消息保留每个工具结果的编号与失败标记，按编号独立结算。已完成和无归属的心跳不能新建或重开工具卡。"
+    boundary: "复用 SDK 进程、控制消息、权限和关闭流程，唯一读取循环解析工具结果。子调用不能按父调用 ID 结算。保留旧格式和任务清单的状态映射。"
     tests:
+      - 'server/internal/agent/claude/session_tool_wire_test.go'
       - server/internal/agent/claude/session_test.go
     files:
+      - 'server/internal/agent/claude/project_image.go'
+      - 'server/internal/agent/claude/project_isolation.go'
+      - 'server/internal/agent/claude/session_message_loop.go'
+      - 'server/internal/agent/claude/session_message_loop_helpers.go'
+      - 'server/internal/agent/claude/session_messages.go'
+      - 'server/internal/agent/claude/session_open.go'
+      - 'server/internal/agent/claude/session_tool_wire.go'
+      - 'server/internal/agent/claude/session_tool_wire_test.go'
       - server/internal/agent/claude/session.go
       - server/internal/agent/claude/session_tool_results.go
       - server/internal/agent/claude/session_tool_pending.go
@@ -4717,6 +4726,11 @@ groups:
       - docs/plans/README.md
       - docs/archive/plans/rule-completion-rollout.md
     anchors:
+      - 'server/internal/agent/claude/session_tool_wire.go:func withWireResults('
+      - 'server/internal/agent/claude/session_tool_wire.go:s.popPendingToolCall(block.ID)'
+      - 'server/internal/agent/claude/session_message_loop_helpers.go:!s.hasPendingToolCall(callID)'
+      - 'server/internal/agent/claude/session_open.go:withClaudeToolWire(optionList)'
+      - 'server/internal/agent/claude/session_tool_wire_test.go:func TestClaudeToolWireOpenSession('
       - server/internal/agent/claude/session_tool_pending.go:func (s *session) trackPendingToolCall
       - server/internal/agent/claude/session_tool_results.go:func (s *session) toolResultUpdate
       - server/internal/agent/claude/session_tool_results.go:func taskListToolResultUpdate

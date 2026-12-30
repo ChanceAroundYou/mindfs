@@ -41,8 +41,8 @@ func (s *session) emitMessageChunkWithMeta(content string, meta subagentMeta) {
 }
 
 func (s *session) emitToolUpdate(callID, name string, meta subagentMeta) {
-	// 提问只有等待、已回答或取消。迟到的工具心跳不能把已答卡改回 running。
-	if mapToolKind(name) == types.ToolKindAskUser {
+	// 进度只更新仍在途的原调用。合成心跳和迟到的进度都不能新建工具卡或重新点亮旧卡。
+	if mapToolKind(name) == types.ToolKindAskUser || !s.hasPendingToolCall(callID) {
 		return
 	}
 	toolCall := types.ToolCall{

@@ -147,12 +147,14 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		optionList = append(optionList, claudeagent.WithPermissionMode(claudeagent.PermissionModePlan))
 	}
 
+	var err error
 	if gate != nil {
-		var err error
 		optionList, err = gate.options(optionList, opts.Command, opts.DeveloperInstructions)
-		if err != nil {
-			return nil, err
-		}
+	} else {
+		optionList, err = withClaudeToolWire(optionList)
+	}
+	if err != nil {
+		return nil, err
 	}
 	client, err := claudeagent.NewClient(optionList...)
 	if err != nil {

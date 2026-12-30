@@ -30,7 +30,7 @@ func projectImageContent(uri string, used *atomic.Int64) (sdk.ToolResult, error)
 	return sdk.ToolResult{Content: []sdk.ToolContent{{Type: projectJPEG, Resource: data}}}, nil
 }
 
-type projectTransport struct{ *sdk.SubprocessTransport }
+type projectTransport struct{ *toolWireTransport }
 
 func (t projectTransport) Write(ctx context.Context, msg sdk.Message) error {
 	if response, ok := msg.(sdk.SDKControlResponse); ok {

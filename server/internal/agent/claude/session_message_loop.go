@@ -94,9 +94,12 @@ func (s *session) dispatchMessage(msg claudeagent.Message) {
 		// blocks do not interleave with previously buffered streaming output.
 		s.flushAllDeltas()
 		s.handleAssistantMessage(m)
+	case toolResultBatch:
+		s.flushAllDeltas()
+		s.logRawToolResult(m.UserMessage)
+		s.handleToolResultBatch(m)
 	case claudeagent.UserMessage:
-		// Claude SDK surfaces tool execution results as a synthetic "user"
-		// message. ToolUseResult maps to the earliest pending tool_use.
+		// Legacy frames without structured result blocks.
 		s.flushAllDeltas()
 		s.logRawToolResult(m)
 		s.handleUserMessage(m)

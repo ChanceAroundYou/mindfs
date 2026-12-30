@@ -131,3 +131,13 @@ func summarizeGenericToolResultValue(value any) string {
 	}
 	return ""
 }
+
+func setToolResultOutput(update *types.ToolCall, result string) {
+	if result == "" {
+		return
+	}
+	update.Meta = mergeToolCallMeta(update.Meta, map[string]any{"output": result})
+	if update.Kind != types.ToolKindEdit || len(update.Content) == 0 {
+		update.Content = []types.ToolCallContentItem{{Type: "text", Text: result}}
+	}
+}

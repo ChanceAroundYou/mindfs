@@ -34,7 +34,11 @@ func (s *session) toolResultUpdate(msg claudeagent.UserMessage) (types.ToolCall,
 	if !ok {
 		return types.ToolCall{}, false
 	}
-	if isTaskListToolCall(base) {
+	return projectToolResult(base, msg, wireToolResult{})
+}
+
+func projectToolResult(base types.ToolCall, msg claudeagent.UserMessage, block wireToolResult) (types.ToolCall, bool) {
+	if !block.Failed && isTaskListToolCall(base) {
 		return taskListToolResultUpdate(base, msg.ToolUseResult)
 	}
 
@@ -42,20 +46,20 @@ func (s *session) toolResultUpdate(msg claudeagent.UserMessage) (types.ToolCall,
 	if result == "" {
 		result = summarizeUserToolResultMessage(msg)
 	}
+	if result == "" {
+		result = summarizeGenericToolResultValue(block.Content)
+	}
 	update := base
 	update.Status = "complete"
-	if base.Kind == types.ToolKindAskUser {
+	if block.Failed {
+		update.Status = "failed"
+	} else if base.Kind == types.ToolKindAskUser {
 		// 只有工具结果、没有本地权限回调时，沿用转录导入对结构化答案的解析。
 		if answers := importedClaudeAskUserAnswers(base, msg.ToolUseResult); len(answers) > 0 {
 			update.Meta = mergeToolCallMeta(update.Meta, map[string]any{"answers": answers})
 		}
 	}
-	if result != "" {
-		update.Meta = mergeToolCallMeta(update.Meta, map[string]any{"output": result})
-		if base.Kind != types.ToolKindEdit || len(base.Content) == 0 {
-			update.Content = []types.ToolCallContentItem{{Type: "text", Text: result}}
-		}
-	}
+	setToolResultOutput(&update, result)
 	return update, true
 }
 

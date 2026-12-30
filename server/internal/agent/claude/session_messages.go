@@ -14,12 +14,14 @@ import (
 )
 
 func (s *session) handleUserMessage(msg claudeagent.UserMessage) {
-	// Claude tool results do not come back on AssistantMessage. They arrive
-	// here, and we map the result onto the earliest pending tool call.
 	update, ok := s.toolResultUpdate(msg)
 	if !ok {
 		return
 	}
+	s.publishToolResult(msg, update)
+}
+
+func (s *session) publishToolResult(msg claudeagent.UserMessage, update types.ToolCall) {
 	if update.Kind == types.ToolKindTask {
 		if result, ok := msg.ToolUseResult.(map[string]any); ok {
 			if model, ok := result["resolvedModel"].(string); ok {
