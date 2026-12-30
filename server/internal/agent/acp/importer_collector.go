@@ -16,9 +16,13 @@ func (c *importCollector) handle(update SessionUpdate) {
 	// SessionUpdate 的各个字段是**互斥**的（SDK 的 marshaler 只会序列化其中一个），
 	// 所以 thought 必须是独立的一支，不能挂在 message_chunk 上顺带取。
 	switch {
-	case update.Raw.UserMessageChunk != nil && update.Raw.UserMessageChunk.Content.Text != nil:
-		c.append("user", update.Raw.UserMessageChunk.Content.Text.Text,
-			messageIDOf(update.Raw.UserMessageChunk.MessageId), "")
+	case update.Raw.UserMessageChunk != nil:
+		chunk := update.Raw.UserMessageChunk
+		if chunk.Content.Text == nil {
+			c.exchanges = append(c.exchanges, agenttypes.ImportedExchange{Role: "user", NativeID: messageIDOf(chunk.MessageId)})
+		} else {
+			c.append("user", chunk.Content.Text.Text, messageIDOf(chunk.MessageId), "")
+		}
 	case update.Raw.AgentMessageChunk != nil && update.Raw.AgentMessageChunk.Content.Text != nil:
 		c.append("agent", update.Raw.AgentMessageChunk.Content.Text.Text,
 			messageIDOf(update.Raw.AgentMessageChunk.MessageId), "")
@@ -74,14 +78,18 @@ func isUUIDShape(raw string) bool {
 // 空内容也要开行：只调工具、只有 reasoning 的轮次没有文本块，没有这一行整轮
 // 就在库里消失了（这正是线上那个「空回复」bug 的形态）。
 func (c *importCollector) append(role, content, nativeID, thought string) {
-	content = strings.TrimSpace(content)
+	if role != "user" {
+		content = strings.TrimSpace(content)
+	}
 	thought = strings.TrimSpace(thought)
-	if content == "" && thought == "" {
+	if content == "" && thought == "" && role != "user" {
 		return
 	}
 	if last := c.tailFor(role, nativeID); last != nil {
 		if content != "" {
-			if nativeID == "" {
+			if role == "user" {
+				last.Content += content
+			} else if nativeID == "" {
 				last.Content = strings.TrimSpace(last.Content + content)
 			} else {
 				last.Content = strings.TrimSpace(last.Content + "\n\n" + content)
@@ -114,7 +122,7 @@ func (c *importCollector) tailFor(role, nativeID string) *agenttypes.ImportedExc
 		return nil
 	}
 	last := &c.exchanges[len(c.exchanges)-1]
-	if last.Role != role {
+	if last.Role != role || (role == "user" && last.Content == "") {
 		return nil
 	}
 	// 有身份时只认同一身份 —— 身份变了就是另一条消息。

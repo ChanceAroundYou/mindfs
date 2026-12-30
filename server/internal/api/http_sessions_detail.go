@@ -58,7 +58,12 @@ func (h *HTTPHandler) handleSessionGet(w http.ResponseWriter, r *http.Request) {
 	}
 	payload, err := h.sessionDetailPayload(r.Context(), uc, rootID, key, afterSeq, beforeSeq, latest, limit)
 	if err != nil {
-		respondError(w, http.StatusNotFound, err)
+		status := http.StatusNotFound
+		var blocksErr *sessionBlocksWindowReadError
+		if errors.As(err, &blocksErr) {
+			status = http.StatusInternalServerError
+		}
+		respondError(w, status, err)
 		return
 	}
 	// 条件请求：这是全站**最重**的端点 —— 窗口化尾部拉取（`?latest=20`）
@@ -132,7 +137,12 @@ func (h *HTTPHandler) handleSessionSync(w http.ResponseWriter, r *http.Request) 
 	}
 	payload, err := h.sessionDetailPayload(r.Context(), uc, rootID, key, afterSeq, beforeSeq, latest, limit)
 	if err != nil {
-		respondError(w, http.StatusNotFound, err)
+		status := http.StatusNotFound
+		var blocksErr *sessionBlocksWindowReadError
+		if errors.As(err, &blocksErr) {
+			status = http.StatusInternalServerError
+		}
+		respondError(w, status, err)
 		return
 	}
 	// 注：sync 先做全量外部增量拉取（Full:true），再按窗口切片，保证窗口数据最新。

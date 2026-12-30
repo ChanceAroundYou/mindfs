@@ -2,10 +2,18 @@ package api
 
 import (
 	"context"
+	"fmt"
 
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/session"
 )
+
+type sessionBlocksWindowReadError struct{ err error }
+
+func (e *sessionBlocksWindowReadError) Error() string {
+	return fmt.Sprintf("read session blocks window: %v", e.err)
+}
+func (e *sessionBlocksWindowReadError) Unwrap() error { return e.err }
 
 // applyWindowBlockBudget 把「按轮切」的窗口再按**块数**收一次口。
 //
@@ -146,7 +154,7 @@ func (h *HTTPHandler) sessionDetailPayload(
 	// 正文块：seq 集合与上面 aux 的窗口口径一致 —— 用**回包里的** exchange seq，
 	// 而不是请求参数推算的窗口边界，这样窗口/增量/全量三条路共用同一段逻辑，
 	// 也不会出现「块挂到了不在回包里的 seq 上」。
-	blocks, _ := uc.GetSessionBlocksWindow(ctx, usecase.GetSessionBlocksWindowInput{
+	blocks, err := uc.GetSessionBlocksWindow(ctx, usecase.GetSessionBlocksWindowInput{
 		RootID: rootID,
 		Key:    key,
 		Seqs:   windowSeqsForExchanges(out.Exchanges),
@@ -154,6 +162,9 @@ func (h *HTTPHandler) sessionDetailPayload(
 		Exchanges: out.Exchanges,
 		Aux:       exchangeAux,
 	})
+	if err != nil {
+		return nil, &sessionBlocksWindowReadError{err: err}
+	}
 	// 窗口按**块数**收口（CUSTOM(G-JS)）：同样是「8 轮」，大会话里可以是 1,282 块
 	// （首屏）或 4,526 块（上翻）。必须在 blocks 读完之后裁 —— 见 applyWindowBlockBudget。
 	out, windowMeta = applyWindowBlockBudget(out, windowMeta, blocks, h.windowBlockBudget())

@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"strings"
@@ -166,8 +167,33 @@ func (s *Service) SyncExternalSessionDelta(ctx context.Context, in SyncExternalS
 		// `len(children)==0` 条件捆在一起，导致有子会话的会话连增量读也一并失效。
 		importInput.ForceRead = len(children) > 0
 	}
+	repairBinding := *binding
+	var repairExchanges []byte
+	if in.Full && session.SessionIsLiveOwned(current.Exchanges) && !importer.HasTranscriptTimestamps() {
+		repairExchanges, err = json.Marshal(current.Exchanges)
+		if err != nil {
+			return out, err
+		}
+	}
 	imported, err := importer.ImportExternalSession(ctx, importInput)
 	if err != nil {
+		return out, err
+	}
+
+	if id := strings.TrimSpace(imported.AgentSessionID); session.SessionIsLiveOwned(current.Exchanges) && !importer.HasTranscriptTimestamps() && id != "" && id != strings.TrimSpace(binding.AgentSessionID) {
+		return out, nil
+	}
+
+	// Synthetic timestamps cannot establish a root replay boundary. Keep child imports,
+	// but never advance the root binding or cursor from this untrusted replay.
+	if session.SessionIsLiveOwned(current.Exchanges) && !importer.HasTranscriptTimestamps() {
+		if in.Full {
+			if _, err := repairPollutedReplayTail(ctx, manager, in.RootID, current.Key, agentName, repairBinding, repairExchanges, imported); err != nil {
+				return out, err
+			}
+		}
+		count, err := syncImportedSubagentSessions(ctx, manager, current, agentName, imported.Subagents)
+		out.ImportedCount = count
 		return out, err
 	}
 

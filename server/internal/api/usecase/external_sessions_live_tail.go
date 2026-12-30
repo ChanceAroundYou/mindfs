@@ -22,9 +22,7 @@ import (
 // codex 会话 1794875218-883d38d3f760 在长任务回合中被重启，库里只剩用户行和一条空
 // 助手行，转录里那条回复还在。
 //
-// 与「每会话启动兜底补齐」的区别（那是被事故证伪并撤掉的方案）：这里**只补最后一轮**，
-// 且必须先证明这一轮没收尾 —— 尾部没有任何块/旧格式正文。已收尾的历史回合一个字都不碰，
-// 所以导入器「相邻同角色条目合并」导致的内容差异不再有机会制造重复。
+// 只补最后一轮，且必须证明尾部没有块或旧格式正文。
 //
 // 补写形态对齐「正常收尾」：
 //   - 尾部已有空助手行（收尾路径写下的占位行）→ 正文/工具卡直接挂到它上面，仍是
@@ -32,8 +30,6 @@ import (
 //   - 尾部只有用户行（进程没活到收尾）→ 按用户行身份新建助手行（同一 mindfs_id/
 //     turn_seq），与实时路径收尾时写出来的行同形。
 //
-// 时间地板取**用户行**的时间戳（回合开始），不是最后一行的时间戳：被中断的助手行是
-// 回合收尾时才写的，它的时间比转录里的回复还晚，拿它当起点会把要补的那条永远挡在外面。
 
 var interruptedLiveTailAttempts sync.Map
 
@@ -47,14 +43,8 @@ var orphanAdoptAttempts sync.Map
 // adoptOrphanedLiveTailBinding 为「首轮中途被重启、绑定里没有转录 id」的 live-owned 会话
 // 找回它的转录，并补写绑定。
 //
-// 成因：claude 的 CLI session id 要等第一条流消息才可见，若进程在第一轮中途被重启，绑定里
-// 一直是空的（persistLearnedAgentSessionID 没来得及写）。重启后既 resume 不了，同步也因
-// 「没有 id」直接返回 —— 那一轮内容永久留在转录里、界面看不到，正是用户报的「丢记录、
-// 同步不回来」。
-//
 // 判据必须保守：只认领**唯一**匹配的转录 —— 首条用户正文（无损空白后是转录首条用户消息的
 // 子串）且 cwd 与根目录一致；0 个或多个匹配一律放弃（绝不猜），避免把别处会话的内容串进来。
-// 只在「尾部未收尾」时尝试：已收尾的回合本就没有要补的东西，没必要扫盘。
 func (s *Service) adoptOrphanedLiveTailBinding(
 	ctx context.Context,
 	root fs.RootInfo,
@@ -82,6 +72,9 @@ func (s *Service) adoptOrphanedLiveTailBinding(
 	importer, err := s.resolveExternalSessionImporter(agentName)
 	if err != nil {
 		return nil, err
+	}
+	if !importer.HasTranscriptTimestamps() {
+		return nil, nil
 	}
 	listed, err := importer.ListExternalSessions(ctx, agenttypes.ListExternalSessionsInput{
 		RootPath: root.RootPath,
@@ -143,9 +136,6 @@ func firstUserExchangeText(ctx context.Context, manager *session.Manager, curren
 }
 
 // firstUserTextMatches 判定「会话里存的用户正文」是不是「转录首条用户消息」的可信前缀/子串。
-// 转录首条 = 用户正文 + MindFS 注入的上下文/提示（后缀），所以正文通常是它的前缀；插件模式下
-// 正文被包在 [USER_PROMPT] 里，用子串兜住。要求正文足够长（≥16 字）以免「继续」「好」这类
-// 短应答误配。
 func firstUserTextMatches(sessionText, transcriptText string) bool {
 	needle := normalizeExchangeContent(sessionText)
 	haystack := normalizeExchangeContent(transcriptText)
@@ -161,8 +151,7 @@ func trimPath(path string) string {
 
 // recoverInterruptedLiveTurn 在 best-effort 同步的「开始处」被调用（增量与手点「同步」都走它）。
 // 每个 (会话, 最后一轮用户行) 每进程只尝试一次：转录里确实没有回复的回合（比如
-// provider 直接 403）不该让每次轮询都重读一遍转录。force=true（用户手点「同步」，Full）
-// 跳过这条去重 —— 首拍转录可能还没 flush，用户有权重试一次。
+// provider 直接 403）不该每次轮询都重读；Full 允许重试。
 func (s *Service) recoverInterruptedLiveTurn(
 	ctx context.Context,
 	root fs.RootInfo,
@@ -182,7 +171,6 @@ func (s *Service) recoverInterruptedLiveTurn(
 		// 尝试「按首条用户消息认领孤立转录」。
 		return nil
 	}
-	// 本进程里这一轮正在跑：屏幕上的流式内容属于**进行中**的回合，不能被当成被中断的尾巴。
 	if SessionTurnActive(rootID, current.Key) {
 		return nil
 	}
@@ -207,6 +195,8 @@ func (s *Service) recoverInterruptedLiveTurn(
 		interruptedLiveTailAttempts.Delete(attemptKey)
 		return err
 	}
+	savedBinding := *binding
+	savedUser := *lastUser
 	imported, err := importer.ImportExternalSession(ctx, agenttypes.ImportExternalSessionInput{
 		RootPath:       root.RootPath,
 		Agent:          agentName,
@@ -219,8 +209,40 @@ func (s *Service) recoverInterruptedLiveTurn(
 		interruptedLiveTailAttempts.Delete(attemptKey)
 		return err
 	}
+	if id := strings.TrimSpace(imported.AgentSessionID); !importer.HasTranscriptTimestamps() && id != "" && id != strings.TrimSpace(savedBinding.AgentSessionID) {
+		interruptedLiveTailAttempts.Delete(attemptKey)
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		interruptedLiveTailAttempts.Delete(attemptKey)
+		return err
+	}
+	latest, err := manager.Get(ctx, current.Key, 0)
+	if err != nil {
+		interruptedLiveTailAttempts.Delete(attemptKey)
+		return err
+	}
+	newBinding, err := manager.FindAgentBinding(ctx, current.Key, agentName)
+	if err != nil {
+		interruptedLiveTailAttempts.Delete(attemptKey)
+		return err
+	}
+	newUser, finished, err := liveTailIndex(ctx, manager, latest)
+	if err != nil {
+		interruptedLiveTailAttempts.Delete(attemptKey)
+		return err
+	}
+	if SessionTurnActive(rootID, current.Key) || newBinding == nil || *newBinding != savedBinding || newUser == nil || !sameReplayUser(*newUser, savedUser) || finished {
+		interruptedLiveTailAttempts.Delete(attemptKey)
+		return nil
+	}
+	current, lastUser = latest, newUser
 	if !importer.HasTranscriptTimestamps() {
-		imported.Exchanges = matchedReplayTail(imported.Exchanges, lastUser)
+		imported.Exchanges, err = matchReplayTailWithHistory(ctx, manager, current, imported.Exchanges)
+		if err != nil {
+			interruptedLiveTailAttempts.Delete(attemptKey)
+			return err
+		}
 	}
 	items := recoveryAgentExchanges(imported.Exchanges)
 	if len(items) == 0 {
@@ -228,26 +250,11 @@ func (s *Service) recoverInterruptedLiveTurn(
 	}
 	log.Printf("[session/recovery] live_tail.recover root=%s session=%s agent=%s agent_session_id=%s user_seq=%d items=%d",
 		strings.TrimSpace(rootID), current.Key, agentName, binding.AgentSessionID, lastUser.Seq, len(items))
-	return applyRecoveredLiveTail(ctx, manager, current, agentName, binding.AgentSessionID, lastUser, items)
-}
-
-// ACP 重放整段历史，合成时间无法划分轮次。只认最后一个用户消息回显的身份，
-// 且必须已有正文，否则仅写入思考块会让 liveTailIndex 把未完成的回复判为已收尾。
-func matchedReplayTail(rows []agenttypes.ImportedExchange, user *session.Exchange) []agenttypes.ImportedExchange {
-	hasText := false
-	for i := len(rows) - 1; i >= 0; i-- {
-		switch strings.TrimSpace(rows[i].Role) {
-		case "agent":
-			hasText = hasText || strings.TrimSpace(rows[i].Content) != ""
-		case "user":
-			id := strings.TrimSpace(rows[i].NativeID)
-			if hasText && id != "" && (id == user.MindFSID || id == exchangeAgentKey(*user)) {
-				return rows[i+1:]
-			}
-			return nil
-		}
+	err = applyRecoveredLiveTail(ctx, manager, current, agentName, savedBinding.AgentSessionID, lastUser, items, !importer.HasTranscriptTimestamps())
+	if err != nil {
+		interruptedLiveTailAttempts.Delete(attemptKey)
 	}
-	return nil
+	return err
 }
 
 // liveTailIndex 找到最后一轮的 user 行，并判断这一轮是否已经收尾（尾部有块或旧格式正文）。
@@ -425,7 +432,14 @@ func applyRecoveredLiveTail(
 	agentSessionID string,
 	lastUser *session.Exchange,
 	items []agenttypes.ImportedExchange,
+	groupReplay bool,
 ) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if groupReplay {
+		ctx = context.WithoutCancel(ctx)
+	}
 	targetSeq := 0
 	turnID := strings.TrimSpace(lastUser.MindFSID)
 	for i := len(current.Exchanges) - 1; i >= 0; i-- {
@@ -464,6 +478,9 @@ func applyRecoveredLiveTail(
 	}
 	if turnID == "" {
 		turnID = session.TurnIDForSeq(current.Exchanges, targetSeq)
+	}
+	if groupReplay {
+		return persistImportedExchangeGroup(ctx, manager, current.Key, targetSeq, turnID, items)
 	}
 	if err := persistImportedExchangeContent(ctx, manager, current.Key, targetSeq, turnID, items[0]); err != nil {
 		return err

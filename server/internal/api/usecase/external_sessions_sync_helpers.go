@@ -29,6 +29,9 @@ func appendImportedExchange(
 	agentName string,
 	exchange agenttypes.ImportedExchange,
 ) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	role := strings.TrimSpace(exchange.Role)
 	if role != "user" && role != "agent" {
 		return false, nil
@@ -63,6 +66,9 @@ func appendImportedExchange(
 		TurnSeq:  session.MaxExchangeSeq(target.Exchanges) + 1,
 		AgentID:  agentID,
 	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if err := manager.AddExchangeForAgentAt(
 		session.WithExchangeIdentity(session.WithExchangeSource(ctx, session.ExchangeSourceImport), identity),
 		target,
@@ -82,7 +88,7 @@ func appendImportedExchange(
 	seq := session.MaxExchangeSeq(target.Exchanges)
 	// S2d-2：正文走块流。aux 先攒起来一次性编译 —— persistTurnBlocks 要按 (line, 到达序)
 	// 把 aux 插进正文段之间，逐条追加做不到（那会是每条 aux 一块独立的块，顺序全丢）。
-	if err := persistImportedExchangeContent(ctx, manager, target.Key, seq,
+	if err := persistImportedExchangeContent(context.WithoutCancel(ctx), manager, target.Key, seq,
 		session.TurnIDForSeq(target.Exchanges, seq), exchange); err != nil {
 		return false, err
 	}
@@ -106,12 +112,63 @@ func persistImportedExchangeContent(
 	collected := importedExchangeAux(seq, exchange)
 	if err := persistTurnBlocks(ctx, manager, key, seq, turnID, exchange.Content, collected); err != nil {
 		log.Printf("[session] persist.import.blocks.error session=%s seq=%d err=%v", key, seq, err)
+		return err
 	}
 	// aux 仍要逐条落盘：它还是 `GET /api/sessions/{key}` 回包里 `exchange_aux` 的来源
 	// （前端按 seq 渲染工具卡 / reasoning，正文块则单独放在 blocks 字段）。
 	// 删掉它会让所有存量读路径立刻看不到工具卡 —— 那不是 S2d-2 的范围。
 	for _, aux := range collected {
 		if err := manager.AddExchangeAux(ctx, key, aux); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// persistImportedExchangeGroup stores one imported turn's exchange bodies in a
+// single block append. Each exchange is compiled independently so its aux line
+// anchors apply to that exchange's body; positions are then made contiguous
+// across the whole turn to preserve the importer order.
+func persistImportedExchangeGroup(
+	ctx context.Context,
+	manager *session.Manager,
+	key string,
+	seq int,
+	turnID string,
+	exchanges []agenttypes.ImportedExchange,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if manager == nil || seq <= 0 || len(exchanges) == 0 {
+		return nil
+	}
+	blocks := make([]session.Block, 0)
+	auxItems := make([]session.ExchangeAux, 0)
+	lineOffset := 0
+	for _, exchange := range exchanges {
+		collected := importedExchangeAux(seq, exchange)
+		globalAux := append([]session.ExchangeAux(nil), collected...)
+		for i := range globalAux {
+			globalAux[i].Line += lineOffset
+		}
+		auxItems = append(auxItems, globalAux...)
+		blocks = append(blocks, session.BuildTurnBlocks(seq, turnBlockStep, turnID, exchange.Content, collected)...)
+		if exchange.Content != "" {
+			lineOffset += strings.Count(exchange.Content, "\n") + 1
+		}
+	}
+	for pos := range blocks {
+		blocks[pos].Pos = pos
+	}
+	writeCtx := context.WithoutCancel(ctx)
+	if len(blocks) > 0 {
+		if err := manager.AppendBlocks(writeCtx, key, blocks); err != nil {
+			return err
+		}
+	}
+	for _, aux := range auxItems {
+		if err := manager.AddExchangeAux(writeCtx, key, aux); err != nil {
 			return err
 		}
 	}
