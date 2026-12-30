@@ -162,6 +162,7 @@ func NewServerWithLiveCompact(liveCompact LiveCompactConfig) (*Server, error) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/compact-signal", s.handleCompactSignal)
+	mux.HandleFunc("/agy/post-tool-use", s.handleAGYPostToolUse)
 	mux.HandleFunc("/p/", s.handleProxied)
 	mux.HandleFunc("/c/", s.handleProvider)
 	s.srv = &http.Server{Handler: s.lifecycle.wrap(mux)}
@@ -269,6 +270,11 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	realBaseURL := ""
 	harness := harnessClaude
 	firstRequest := false
+	if ok && (st.agyNative || st.transport != nil && st.transport.agyNative) {
+		s.mu.Unlock()
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	if ok {
 		realBaseURL = st.realBaseURL
 		harness = st.harness

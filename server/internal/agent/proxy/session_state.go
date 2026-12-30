@@ -23,6 +23,8 @@ func newSessionState(harness, realBaseURL, sessionKey string, foldAllowed bool) 
 }
 
 type sessionState struct {
+	agyNative                   bool
+	agyConversationRevision     uint64        // guarded by Server.mu
 	transport                   *sessionState // parent of a shared-process conversation
 	routeBucket, windowRevision uint64
 	projection                  projectionBase

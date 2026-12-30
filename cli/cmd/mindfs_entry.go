@@ -14,6 +14,9 @@ import (
 // handleCLICommands 处理纯命令行入口（agent config 同步、安装向导、服务任务、profile）。
 // 返回 true 表示命令已被处理，main 直接返回。
 func handleCLICommands(args []string) bool {
+	if runAGYCompactCommand(args, os.Stdin, os.Stdout, os.Getenv) {
+		return true
+	}
 	if handled, err := runAgentConfigSyncCommand(args); handled {
 		if err != nil {
 			os.Exit(1)

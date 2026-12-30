@@ -86,6 +86,9 @@ func (s *Server) RegisterConversation(token, conversationID, sessionKey string, 
 		next.window.Generation = max(old.window.Generation, fold.CurrentWindowGeneration())
 	}
 	s.sessions[key] = next
+	if owner.agyNative {
+		owner.agyConversationRevision++
+	}
 	delete(s.unknownConversations, key)
 	return true
 }
@@ -109,6 +112,9 @@ func (s *Server) UnregisterConversation(token, conversationID string) {
 	}
 	s.mu.Lock()
 	if s.sessions[key] == st {
+		if st != nil && st.transport != nil && st.transport.agyNative {
+			st.transport.agyConversationRevision++
+		}
 		delete(s.sessions, key)
 	}
 	delete(s.unknownConversations, key)

@@ -21744,7 +21744,7 @@ groups:
     title: Antigravity live compact（OpenAI Chat Completions 网关模式）
     kind: feature
     symptom: "Antigravity 会话的长工具结果不会被折叠，输入区的「上下文节省」没有记录；Claude 与 Codex 都有 live compact，Antigravity 只能等 `agy` 自己压缩整段历史。"
-    why: "必须保留：`agy` 只提供网关模式这一个可拦截的模型入口（AGY_LLM_GATEWAY_URL + AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai），请求体是 Chat Completions。没有 chat 适配器时 proxy 的 harness 映射会把 antigravity 会话当成 claude，既读错账本也可能用 Messages 解析 chat 请求；没有 pool 绑定则网关仍直连，绕过折叠。上游若覆盖 harness/pool_open/proxy 入口，这两段会一起丢失。`agy acp` 每 agent 共用一个进程且启动后不再读 env，因此 pool 按进程固定 token；每个请求再按系统提示里的 Conversation ID（等于 ACP session/new 返回的 sessionId）路由到各自会话的 fold state、calibration 与 ledger，未登记的会话 fail-closed 原样转发。"
+    why: "必须保留：`agy` 只提供网关模式这一个可拦截的模型入口（AGY_LLM_GATEWAY_URL + AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai），请求体是 Chat Completions。没有 chat 适配器时 proxy 的 harness 映射会把 antigravity 会话当成 claude，既读错账本也可能用 Messages 解析 chat 请求；没有 pool 绑定则网关仍直连，绕过折叠。上游若覆盖 harness/pool_open/proxy 入口，这两段会一起丢失。`agy acp` 启动后不再读 env，因此 pool 按进程固定 token，专属进程单独绑定；每个请求再按系统提示里的 Conversation ID（等于 ACP session/new 返回的 sessionId）路由到各自会话的 fold state、calibration 与 ledger，未登记的会话 fail-closed 原样转发。"
     files:
       - server/internal/agent/fold/chat/adapter.go
       - server/internal/agent/fold/chat/scan.go
@@ -21758,6 +21758,7 @@ groups:
       - server/internal/agent/proxy/usage.go
       - server/internal/agent/pool.go
       - server/internal/agent/pool_open.go
+      - server/internal/agent/pool_agy_gateway.go
       - server/internal/agent/pool_sessions.go
       - docs/archive/plans/2026-12-05-antigravity-live-compact.md
     tests:
@@ -21772,9 +21773,10 @@ groups:
       - 'server/internal/agent/proxy/proxy.go:harness == harnessAntigravity && isChatCompletionsPath(remainder)'
       - 'server/internal/agent/proxy/live_compact.go:func isChatCompletionsPath(path string) bool'
       - 'server/internal/agent/proxy/usage.go:PromptTokens        *int `json:"prompt_tokens"`'
-      - 'server/internal/agent/pool_open.go:func (p *Pool) antigravityCompactProxyEnv('
-      - 'server/internal/agent/pool_open.go:out["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"'
-      - 'server/internal/agent/pool_open.go:p.pendingProxyTokens[sessionKey] = binding'
+      - 'server/internal/agent/pool_open.go:env = p.antigravityCompactProxyEnvForProcess('
+      - 'server/internal/agent/pool_agy_gateway.go:func (p *Pool) antigravityCompactProxyEnvForProcess('
+      - 'server/internal/agent/pool_agy_gateway.go:out["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"'
+      - 'server/internal/agent/pool_agy_gateway.go:p.pendingProxyTokens[sessionKey] = binding'
       - 'server/internal/agent/proxy/live_compact_chat_conversation.go:func (s *Server) RegisterConversation('
       - 'server/internal/agent/proxy/proxy.go:stateKey, conversationID, conversation := s.registeredConversationState(token, body, st)'
       - 'server/internal/agent/pool.go:p.syncCompactLocked(entry, nil)'
@@ -28665,8 +28667,16 @@ groups:
     kind: feature
     symptom: "共用协议可能混淆宿主身份，交错的短请求可能使窗口投影虚高，未缓存输入增量也可能被误记为折叠代价。"
     why: "保留跨宿主接入约束、用量配对和成本归因验收方法，避免按模型猜测窗口或把请求缩减率当作账单收益。"
-    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。终帧完整写入后按事件采集用量，换体切断归因。空白差异只进独立容量对照，暂停格式诊断时保留严格校验。优化遍历须保留双摘要和前缀边界，SSE 复杂键及数值回退完整检查。原生历史仅作离线聚合，不能回填代理样本。Messages 部分和不得替代校准值或与旧总量拼成重建估算。仅普通 Codex 聊天提示按需读取，规则文档中的零散测试词不得触发首次精简。"
+    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。终帧完整写入后按事件采集用量，换体切断归因。空白差异只进独立容量对照，暂停格式诊断时保留严格校验。优化遍历须保留双摘要和前缀边界，SSE 复杂键及数值回退完整检查。原生历史仅作离线聚合，不能回填代理样本。Messages 部分和不得替代校准值或与旧总量拼成重建估算。仅普通 Codex 聊天提示按需读取，规则文档中的零散测试词不得触发首次精简。AGY 原生工具钩子与网关互斥，按进程和会话绑定，只精简成功且可回读的输出，不伪造模型用量。"
     files:
+      - cli/cmd/agy_compact.go
+      - cli/cmd/mindfs_entry.go
+      - server/internal/agent/fold/pointer.go
+      - server/internal/agent/pool_agy_gateway.go
+      - server/internal/agent/pool_agy_native.go
+      - server/internal/agent/pool_idle.go
+      - server/internal/agent/proxy/agy_native.go
+      - server/internal/agent/proxy/project_compact.go
       - docs/plans/2026-12-27-live-compact-meta-harness.md
       - server/internal/api/usecase/session_runtime_ctx.go
       - server/internal/agent/fold/first_forward.go
@@ -28715,6 +28725,12 @@ groups:
       - scripts/live-compact-native/native_counts.py
       - server/internal/agent/proxy/responses_stream_unique.go
     tests:
+      - cli/cmd/agy_compact_test.go
+      - server/internal/agent/pool_agy_native_test.go
+      - server/internal/agent/pool_compact_proxy_test.go
+      - server/internal/agent/proxy/agy_native_test.go
+      - server/internal/agent/pool_agy_native_live_test.go
+      - server/internal/agent/testdata/agy-compact.sh
       - server/internal/agent/proxy/lc87_cache_sample_test.go
       - server/internal/api/usecase/session_runtime_compact_advice_test.go
       - server/internal/agent/fold/first_forward_document_test.go
@@ -28744,6 +28760,11 @@ groups:
       - server/cmd/live-compact-report/main_test.go
       - server/internal/agent/proxy/live_compact_accounting_test.go
     anchors:
+      - 'server/internal/agent/pool_agy_native_live_test.go:func TestAGYNativeCompactLoopback('
+      - 'cli/cmd/agy_compact_test.go:func TestAGYCompactCommandDoesNotFollowRedirectOrUseProxy('
+      - 'server/internal/agent/pool_agy_native_test.go:func TestAGYNativeDedicatedProbeAndFailure('
+      - 'server/internal/agent/proxy/agy_native_test.go:func TestAGYNativeRebindDuringBody('
+      - 'server/internal/agent/proxy/agy_native_test.go:func TestAGYNativeIndependentGates('
       - 'server/internal/agent/fold/history_format_86_test.go:func TestHistoryItemsOnePassHashes('
       - 'server/internal/agent/proxy/lc87_cache_sample_test.go:func TestLC87MessagesPartialDoesNotCalibrate('
       - 'server/internal/agent/proxy/lc87_cache_sample_test.go:func TestLC87InclusiveProtocolsKeepTotalWithoutCacheDetails('

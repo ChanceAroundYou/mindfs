@@ -49,6 +49,7 @@ type Pool struct {
 	// rather than registering one the process can never deliver. Folding is
 	// attributed per conversation, not per token. Guarded by mu.
 	antigravityProxyBindings map[string]string
+	agyHookDir               string
 	quotaMu                  sync.Mutex
 	antigravityQuota         map[string]antigravityQuotaCacheEntry
 }
@@ -268,7 +269,16 @@ retryExisting:
 		return nil, err
 	}
 	// openSession starts subprocesses and can be slow, so keep it outside the pool lock.
-	entry := &sessionEntry{sessionKey: in.SessionKey, compactRestricted: !compactMayRead(in) || lease != nil}
+	isAGY := protocol == ProtocolACP && strings.EqualFold(strings.TrimSpace(in.AgentName), "antigravity")
+	entry := &sessionEntry{sessionKey: in.SessionKey, compactRestricted: !compactMayRead(in) || lease != nil || (in.Probe && isAGY)}
+	bound := false
+	if isAGY {
+		defer func() {
+			if !bound {
+				p.cleanupFailedAGY(in.AgentName, in.SessionKey, in.SessionChannel != "")
+			}
+		}()
+	}
 	sess, err := p.openBoundSession(ctx, protocol, def, in, lease, entry)
 	if err != nil {
 		releaseWorkerLease(lease)
@@ -355,6 +365,7 @@ retryExisting:
 	}
 	p.sessions[in.SessionKey] = entry
 	delete(p.pendingProxyTokens, in.SessionKey)
+	bound = true
 	// Register under the pool lock: a close that took the entry just before
 	// this point has already called UnregisterConversation, and registering
 	// afterwards would leave a mapping nobody owns. With the entry still in

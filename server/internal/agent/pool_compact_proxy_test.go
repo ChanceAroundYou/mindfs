@@ -185,6 +185,7 @@ func TestMergeCompactProxyEnvHandlesNilBase(t *testing.T) {
 }
 
 func TestAntigravityCompactProxyEnvPointsGatewayAtProxy(t *testing.T) {
+	clearAGYInheritedEnv(t)
 	ps, err := proxy.NewServer()
 	if err != nil {
 		t.Fatal(err)
@@ -232,6 +233,7 @@ func TestAntigravityCompactProxyEnvPointsGatewayAtProxy(t *testing.T) {
 }
 
 func TestAntigravityCompactProxyEnvLeavesUnconfiguredGatewayAlone(t *testing.T) {
+	clearAGYInheritedEnv(t)
 	ps, err := proxy.NewServer()
 	if err != nil {
 		t.Fatal(err)
