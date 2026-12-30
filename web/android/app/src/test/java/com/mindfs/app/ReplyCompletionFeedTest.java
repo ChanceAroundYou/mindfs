@@ -29,6 +29,14 @@ public class ReplyCompletionFeedTest {
         return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", sessionKey, sessionKey, "summary", false, true, false, "");
     }
 
+    private static ReplyCompletionFeed.Completion failedTask(long seq, String taskId) {
+        return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", "task:" + taskId, taskId, "summary", false, false, false, "task:fail");
+    }
+
+    private static ReplyCompletionFeed.Completion task(long seq, String taskId, String status) {
+        return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", "task:" + taskId, taskId, "summary", false, false, false, "task:" + status);
+    }
+
     private static ReplyCompletionFeed.Completion read(long seq, String sessionKey) {
         return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", sessionKey, sessionKey, "summary", false, false, false, "", true);
     }
@@ -61,18 +69,27 @@ public class ReplyCompletionFeedTest {
         ReplyCompletionFeed.Decision decision = ReplyCompletionFeed.decide(
             cursor("ep-1", 2L), "ep-1", 4L, list(done(1, "s-a"), done(2, "s-b"), done(3, "s-c"), done(4, "s-d")));
         assertFalse(decision.seeded);
-        assertEquals(2, decision.alerts.size());
-        assertEquals("s-c", decision.alerts.get(0).sessionKey);
-        assertEquals("s-d", decision.alerts.get(1).sessionKey);
+        assertEquals(0, decision.alerts.size());
         assertEquals(4L, decision.next.seq);
+    }
+
+    @Test
+    public void suppressesRoutineCompletionsAndCancelledTasksButKeepsFailures() {
+        ReplyCompletionFeed.Decision decision = ReplyCompletionFeed.decide(
+            cursor("ep-1", 1L), "ep-1", 5L,
+            list(done(2, "s-main"), task(3, "ok", "success"),
+                task(4, "cancelled", "cancelled"), task(5, "failed", "fail")));
+        assertEquals(1, decision.alerts.size());
+        assertEquals("task:failed", decision.alerts.get(0).sessionKey);
+        assertEquals("task:fail", decision.alerts.get(0).kind);
+        assertEquals(5L, decision.next.seq);
     }
 
     @Test
     public void subSessionsAdvanceCursorWithoutAlerting() {
         ReplyCompletionFeed.Decision decision = ReplyCompletionFeed.decide(
             cursor("ep-1", 2L), "ep-1", 4L, list(done(3, "s-main"), sub(4, "s-child")));
-        assertEquals(1, decision.alerts.size());
-        assertEquals("s-main", decision.alerts.get(0).sessionKey);
+        assertEquals(0, decision.alerts.size());
         assertEquals(4L, decision.next.seq);
     }
 
@@ -80,8 +97,7 @@ public class ReplyCompletionFeedTest {
     public void silentCompletionsAdvanceCursorWithoutAlerting() {
         ReplyCompletionFeed.Decision decision = ReplyCompletionFeed.decide(
             cursor("ep-1", 2L), "ep-1", 4L, list(silent(3, "s-node"), done(4, "s-main")));
-        assertEquals(1, decision.alerts.size());
-        assertEquals("s-main", decision.alerts.get(0).sessionKey);
+        assertEquals(0, decision.alerts.size());
         assertEquals(4L, decision.next.seq);
     }
 
@@ -108,8 +124,7 @@ public class ReplyCompletionFeedTest {
     public void readCompletionsAdvanceCursorWithoutAlerting() {
         ReplyCompletionFeed.Decision decision = ReplyCompletionFeed.decide(
             cursor("ep-1", 2L), "ep-1", 4L, list(read(3, "s-read"), done(4, "s-main")));
-        assertEquals(1, decision.alerts.size());
-        assertEquals("s-main", decision.alerts.get(0).sessionKey);
+        assertEquals(0, decision.alerts.size());
         assertEquals(4L, decision.next.seq);
     }
 
@@ -159,7 +174,7 @@ public class ReplyCompletionFeedTest {
     public void capsAlertsToTheNewestOnes() {
         List<ReplyCompletionFeed.Completion> backlog = new ArrayList<>();
         for (int i = 1; i <= 20; i++) {
-            backlog.add(done(i, "s-" + i));
+            backlog.add(failedTask(i, String.valueOf(i)));
         }
         ReplyCompletionFeed.Decision decision = ReplyCompletionFeed.decide(
             cursor("ep-1", 0L), "ep-1", 20L, backlog);

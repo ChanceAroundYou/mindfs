@@ -17,7 +17,6 @@ import { appPath } from "../services/net/base";
 import { getActiveNodeId, getNodes } from "../services/net/nodeRegistry";
 import { parseSessionScopeKey, sessionKeyNodeId, scopeSessionKey } from "../shared/scope";
 import {
-  alertableCompletedKeys,
   carrySubSessionKeys,
   completedPendingKeys,
   newlyCompletedPendingKeys,
@@ -48,8 +47,6 @@ export interface UseReplyingSessionPollParams {
   multiProjectPendingRef: MutableRefObject<Record<string, boolean>>;
   multiProjectAwaitingRef: MutableRefObject<Record<string, boolean>>;
   multiProjectSessionsEnabled: any;
-  /** 远端会话刚跑完时放完成音（由调用方注入，保持本 hook 不依赖声音实现）。 */
-  playCompletionSound?: () => void;
   /** 「正在看的会话」—— 与 WS 侧同一判据，正在看的完成后不标未读。 */
   selectedSessionRef?: MutableRefObject<{ key?: string; session_key?: string; root_id?: string; _nodeId?: string } | null>;
   /**
@@ -76,23 +73,12 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     multiProjectAwaitingRef,
     multiProjectSessionsEnabled,
     onSelectedSessionCompleted,
-    playCompletionSound,
     scheduleMultiProjectSessionReload,
     selectedSessionRef,
     setMultiProjectPendingByKey,
     setMultiProjectAwaitingByKey,
     setMultiProjectSessionGroups,
   } = params;
-
-  /**
-   * 声音回调走 ref：调用方多半写成内联箭头（`() => playNotificationSound("complete")`），
-   * 每次渲染都是新引用。直接进 useCallback 依赖会让 refresh 每渲染换一次身份，
-   * 下面那两个 effect 跟着重建 —— 每帧都触发一次轮询，等于把 5s 轮询变成死循环。
-   */
-  const playCompletionRef = useRef(playCompletionSound);
-  useEffect(() => {
-    playCompletionRef.current = playCompletionSound;
-  }, [playCompletionSound]);
 
   /**
    * 列表重拉同样走 ref：调用方是 `useAppMultiProjectReload` 里的 useCallback，
@@ -286,7 +272,6 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     ).filter(key => !gap && !ledger.has(key));
     const alerts = [...ledger].filter(([, row]) => !row.read && !row.silent && !row.subSession).map(([key]) => key);
     const completed = [...edges, ...alerts];
-    const alertable = [...alertableCompletedKeys(edges, subSessions), ...alerts];
     const completedAnyNode = [...new Set([
       ...completedPendingKeys(previousPending, nextPending, okNodeIds), ...ledger.keys(),
     ])];
@@ -303,7 +288,7 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     setMultiProjectPendingByKey(nextPending);
     setMultiProjectAwaitingByKey(nextAwaiting);
     setMultiProjectSessionGroups((groups) => applyPendingToMultiProjectGroups(groups, nextPending, nextAwaiting));
-    // 正在看的会话刚跑完：必须用持久化窗口重锚，不能只放完音/标未读。
+    // 正在看的会话刚跑完：必须用持久化窗口重锚，不能只标未读。
     // 远端节点的 done 不会推过来；即使本节点，WS 断线期间也可能错过 done。
     // 放在状态表更新之后，重锚读到的是「已结束」的真相，merge 时才会丢掉 seq=0 残留。
     const selectedCompleted = selectCompletedSelectedSession(
@@ -315,11 +300,6 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     }
     if (gap || completedAnyNode.length > 0) {
       reloadListRef.current?.(nid);
-    }
-    if (alertable.length > 0) {
-      // 每轮最多响一次：切回标签页那一轮可能一次补出好几条「刚完成」，
-      // 逐条响会连成一片噪音。未读徽标仍逐条标 —— 那是静态信息，不吵人。
-      playCompletionRef.current?.();
     }
     if (completed.length > 0) {
       const selectedKey = String(

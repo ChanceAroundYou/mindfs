@@ -19,6 +19,10 @@ test("三类事件各有独立音型：完成上行、介入双击、出错下�
   const localStorage = makeStorage();
   const audio = makeAudioStub();
   const sound = loadSound(localStorage, audio);
+  sound.saveNotificationSettings({
+    ...sound.notificationSoundDefaults,
+    events: { complete: true, intervene: true, error: true },
+  });
   const { play } = sound.useNotificationSound();
 
   const capture = (event) => {
@@ -56,7 +60,9 @@ test("设置项真的能关掉声音：总开关与逐事件开关都生效", ()
   const { play } = sound.useNotificationSound();
 
   play("complete");
-  assert.ok(audio.oscs.length > 0, "默认应放音");
+  assert.equal(audio.oscs.length, 0, "默认完成事件静音");
+  play("intervene");
+  assert.ok(audio.oscs.length > 0, "提问与审批仍保留提示音");
 
   audio.oscs.length = 0;
   sound.saveNotificationSettings({
@@ -75,7 +81,7 @@ test("设置项真的能关掉声音：总开关与逐事件开关都生效", ()
 
   // 存的是 localStorage：刷新页面后设置仍在
   assert.equal(JSON.parse(localStorage.getItem("mindfs.notify.sound")).enabled, false);
-  assert.equal(sound.loadNotificationSettings().events.complete, true, "缺字段回落默认值");
+  assert.equal(sound.loadNotificationSettings().events.complete, false, "缺字段回落静音完成事件的默认值");
 });
 
 test("session.done：非当前会话 → 完成音 + 未读点", () => {
@@ -130,7 +136,7 @@ sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
   handlers["session.done"]({}, done);
   assert.equal(groups[0].sessions[0].updated_at, done.updated_at);
   handlers["session.done"]({}, {...done, revision:11});
-  assert.deepEqual(sound, ["complete"], "任务完成必须响完成音");
+  assert.deepEqual(sound, [], "会话完成静音");
   assert.deepEqual(
     Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))),
     ["pc::proj::s1"],
@@ -148,11 +154,11 @@ sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
   handlers['session.done']({}, late);
   assert.equal(finishes, 2, 'ledger-first must still settle the WS cache exactly once');
   assert.equal(groups[0].sessions[0].updated_at, late.updated_at);
-  assert.deepEqual(sound, ['complete']);
+  assert.deepEqual(sound, [], "重复完成事件静音");
   sound.length = 0;
   ctx.refs.selectedSessionRef.current = { key: "s2" };
   handlers["session.done"]({}, { root_id: "proj", session_key: "s2" });
-  assert.deepEqual(sound, ["complete"]);
+  assert.deepEqual(sound, [], "正在查看的会话完成静音");
   assert.deepEqual(
     Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))),
     ["pc::proj::s1"],

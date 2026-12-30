@@ -11,7 +11,6 @@ import {
 import { fileTreeMenuButtonStyle, ChevronRight, NotificationIcon, WebPushMenuItem } from "./icons";
 
 const EVENT_KEYS: Array<{ event: NotifyEvent; key: "fileTree.soundComplete" | "fileTree.soundIntervene" | "fileTree.soundError" }> = [
-  { event: "complete", key: "fileTree.soundComplete" },
   { event: "intervene", key: "fileTree.soundIntervene" },
   { event: "error", key: "fileTree.soundError" },
 ];
@@ -20,8 +19,7 @@ const EVENT_KEYS: Array<{ event: NotifyEvent; key: "fileTree.soundComplete" | "f
  * 侧栏 ⋯ 菜单里的「通知」面板：提示音设置 + PWA 推送订阅。
  *
  * 两者合并在同一项下是有意的 —— 用户说的「通知」是同一件事的两个通道：
- * 我在看屏幕时用提示音，不在时用系统推送。分成两项就得让用户自己记住
- * 「声音在哪、推送在哪」，而它们本来就该一起调。
+ * 人在页面时用声音提醒需要处理的事项，后台时由系统推送送达。
  *
  * 版式沿用 FileTreeFontSizeMenu：外层 `padding: 2px 6px 6px`、每行 `minHeight 30px`、
  * 12px 字号、次要信息用 `var(--text-secondary)`。别在这里另起一套缩进与行高 ——

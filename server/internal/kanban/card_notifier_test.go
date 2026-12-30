@@ -140,23 +140,15 @@ func TestTerminalTaskNotifiesNoticeButWaitingUserDoesNot(t *testing.T) {
 	if _, err := svc.setTaskStatus(ctx, root.ID, run.TaskID, StatusSuccess, "completed", "全部节点通过", true); err != nil {
 		t.Fatalf("setTaskStatus(success): %v", err)
 	}
-	got := notifier.byKind(CardKindNotice)
-	if len(got) != 1 {
-		t.Fatalf("terminal notices = %+v", got)
-	}
-	if got[0].TaskID != run.TaskID || !strings.Contains(got[0].ID, run.TaskID) {
-		t.Fatalf("notice = %+v", got[0])
-	}
-	if got[0].Status != StatusSuccess || got[0].Summary != "全部节点通过" {
-		t.Fatalf("notice = %+v", got[0])
-	}
 
-	// A task already terminal that is written terminal again is not news.
+	if got := notifier.byKind(CardKindNotice); len(got) != 0 {
+		t.Fatalf("success should be quiet: %+v", got)
+	}
 	if _, err := svc.setTaskStatus(ctx, root.ID, run.TaskID, StatusSuccess, "completed", "全部节点通过", true); err != nil {
 		t.Fatalf("second setTaskStatus: %v", err)
 	}
-	if got := notifier.byKind(CardKindNotice); len(got) != 1 {
-		t.Fatalf("terminal notified twice: %+v", got)
+	if got := notifier.byKind(CardKindNotice); len(got) != 0 {
+		t.Fatalf("repeated completion should be quiet: %+v", got)
 	}
 }
 
@@ -192,12 +184,9 @@ func TestGateRejectNotifiesCancelledNotice(t *testing.T) {
 	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "reject", "", ""); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
-	got := notifier.byKind(CardKindNotice)
-	if len(got) != 1 {
-		t.Fatalf("reject notices = %+v", got)
-	}
-	if got[0].TaskID != run.TaskID || got[0].Status != StatusCancelled || !strings.Contains(got[0].ID, run.TaskID) {
-		t.Fatalf("notice = %+v", got[0])
+
+	if got := notifier.byKind(CardKindNotice); len(got) != 0 {
+		t.Fatalf("gate rejection cancellation should be quiet: %+v", got)
 	}
 }
 
@@ -211,18 +200,35 @@ func TestCancelRunflowNotifiesCancelledNotice(t *testing.T) {
 	if err := svc.CancelRunflow(ctx, root.ID, run.TaskID, "用户取消"); err != nil {
 		t.Fatalf("CancelRunflow: %v", err)
 	}
-	got := notifier.byKind(CardKindNotice)
-	if len(got) != 1 {
-		t.Fatalf("cancel notices = %+v", got)
+
+	if got := notifier.byKind(CardKindNotice); len(got) != 0 {
+		t.Fatalf("cancellation should be quiet: %+v", got)
 	}
-	if got[0].TaskID != run.TaskID || got[0].Status != StatusCancelled || !strings.Contains(got[0].ID, run.TaskID) {
-		t.Fatalf("notice = %+v", got[0])
-	}
-	// 已终态再取消一次不是新闻，也就不该再发一张卡。
 	if err := svc.CancelRunflow(ctx, root.ID, run.TaskID, "用户取消"); err != nil {
 		t.Fatalf("second CancelRunflow: %v", err)
 	}
-	if got := notifier.byKind(CardKindNotice); len(got) != 1 {
-		t.Fatalf("cancel notified twice: %+v", got)
+	if got := notifier.byKind(CardKindNotice); len(got) != 0 {
+		t.Fatalf("repeated cancellation should be quiet: %+v", got)
+	}
+}
+
+func TestCardNoticePolicyKeepsOnlyActionableTerminalNotices(t *testing.T) {
+	cases := []struct {
+		name   string
+		notice CardNotice
+		want   bool
+	}{
+		{"success notice", CardNotice{Kind: CardKindNotice, Status: StatusSuccess}, false},
+		{"cancel notice", CardNotice{Kind: CardKindNotice, Status: StatusCancelled}, false},
+		{"failure notice", CardNotice{Kind: CardKindNotice, Status: "fail"}, true},
+		{"approval gate", CardNotice{Kind: CardKindGate, Status: StatusSuccess}, true},
+		{"question", CardNotice{Kind: CardKindAsk, Status: StatusSuccess}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldDeliverCardNotice(tc.notice); got != tc.want {
+				t.Fatalf("shouldDeliverCardNotice(%+v) = %v, want %v", tc.notice, got, tc.want)
+			}
+		})
 	}
 }

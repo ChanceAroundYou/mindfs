@@ -170,7 +170,7 @@ test('missed idle-to-idle turn, WS races, silent/read rows and next execution', 
   await step(6,[{seq:6}]);
   expect(net.url).toContain('completed_since=5');
   expect(anchor).toHaveBeenCalledTimes(1);
-  expect(sound).toHaveBeenCalledTimes(1);
+  expect(sound).not.toHaveBeenCalled();
   const done = seq => applyTurnCompletion({},'ledger','r','s',{epoch:'e',revision:2*seq,completion_seq:seq});
   expect(done(6)).toBe('settle');
   expect(done(6)).toBe(false);
@@ -183,7 +183,7 @@ test('missed idle-to-idle turn, WS races, silent/read rows and next execution', 
   expect(net.url).toContain('completed_since=8');
   await step(10,[{seq:10,silent:true}]);
   await step(11,[{seq:11,subSession:true}]);
-  expect(sound).toHaveBeenCalledTimes(1);
+  expect(sound).not.toHaveBeenCalled();
   expect(reload).toHaveBeenCalled();
 });
 

@@ -13,7 +13,7 @@ const STORAGE_KEY = "mindfs.notify.sound";
 const DEFAULTS: SoundSettings = {
   enabled: true,
   volume: 0.22,
-  events: { complete: true, intervene: true, error: true },
+  events: { complete: false, intervene: true, error: true },
 };
 
 function loadSettings(): SoundSettings {

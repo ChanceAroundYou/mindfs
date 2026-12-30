@@ -174,7 +174,6 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
     multiProjectAwaitingRef,
     multiProjectSessionsEnabled,
     onSelectedSessionCompleted: handleSelectedSessionCompleted,
-    playCompletionSound: () => playNotificationSound("complete"),
     selectedSessionRef,
     setMultiProjectPendingByKey,
     setMultiProjectAwaitingByKey,

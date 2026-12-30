@@ -13,7 +13,6 @@ export function useAppMultiProjectReload({
   multiProjectAwaitingRef,
   multiProjectSessionsEnabled,
   onSelectedSessionCompleted,
-  playCompletionSound,
   selectedSessionRef,
   setMultiProjectPendingByKey,
   setMultiProjectAwaitingByKey,
@@ -28,7 +27,6 @@ export function useAppMultiProjectReload({
   multiProjectAwaitingRef: React.RefObject<Record<string, boolean>>;
   multiProjectSessionsEnabled: true;
   onSelectedSessionCompleted?: (completed: { nodeId: string; rootId: string; sessionKey: string }) => void;
-  playCompletionSound?: () => void;
   selectedSessionRef: UseAppSessionLayerParams["selectedSessionRef"];
   setMultiProjectPendingByKey: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
   setMultiProjectAwaitingByKey: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
@@ -90,7 +88,6 @@ export function useAppMultiProjectReload({
     multiProjectAwaitingRef,
     multiProjectSessionsEnabled,
     onSelectedSessionCompleted,
-    playCompletionSound,
     scheduleMultiProjectSessionReload,
     selectedSessionRef,
     setMultiProjectPendingByKey,

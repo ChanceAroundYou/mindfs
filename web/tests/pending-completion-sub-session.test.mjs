@@ -77,9 +77,5 @@ const wsSource = fs.readFileSync(
   path.resolve(import.meta.dirname, "..", "src/app/realtimeWsHandlers.ts"),
   "utf8",
 );
-assert.match(
-  wsSource,
-  /const isSilentTurn = \(payload as any\)\?\.silent === true;[\s\S]{0,120}playNotificationSound\("complete"\)/,
-  "session.done 路径必须跳过 silent 回合的提示音",
-);
+assert.doesNotMatch(wsSource, /playNotificationSound\("complete"\)/, "完成事件统一静音");
 });

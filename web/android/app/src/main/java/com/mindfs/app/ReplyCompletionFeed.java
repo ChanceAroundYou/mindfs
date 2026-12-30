@@ -153,6 +153,10 @@ final class ReplyCompletionFeed {
      * @param headSeq   highest seq the server knows about
      * @param backlog   rows the server returned for this request, ascending by seq (may be null)
      */
+    static boolean isActionableFailure(String kind) {
+        return "task:fail".equals(safe(kind)) || "task:failed".equals(safe(kind));
+    }
+
     static Decision decide(Cursor current, String headEpoch, long headSeq, List<Completion> backlog) {
         Decision decision = new Decision();
         Cursor base = current == null ? new Cursor() : current;
@@ -177,9 +181,8 @@ final class ReplyCompletionFeed {
                 if (completion == null || completion.seq <= base.seq || completion.seq > head) {
                     continue;
                 }
-                if (completion.subSession || completion.silent || completion.read) {
-                    // 子任务 / 任务内部步骤 / 已在别处读过的完成都不提醒：
-                    // 前两者不该打扰，后者用户在另一台设备上看过了。
+                if (completion.subSession || completion.silent || completion.read || !isActionableFailure(completion.kind)) {
+                    // 成功与取消只推进游标，失败保留通知；已读、子会话和内部步骤静默。
                     continue;
                 }
                 fresh.add(completion);

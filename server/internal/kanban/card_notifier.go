@@ -53,8 +53,20 @@ func (s *Service) SetCardNotifier(n CardNotifier) {
 
 // notifyCard is the single call site rule for task cards: a channel failure
 // is logged and never changes task state or blocks the caller.
+func shouldDeliverCardNotice(n CardNotice) bool {
+	if n.Kind != CardKindNotice {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(n.Status)) {
+	case StatusSuccess, StatusCancelled:
+		return false
+	default:
+		return true
+	}
+}
+
 func (s *Service) notifyCard(ctx context.Context, n CardNotice) {
-	if s.cardNotifier == nil {
+	if s.cardNotifier == nil || !shouldDeliverCardNotice(n) {
 		return
 	}
 	if err := s.cardNotifier.NotifyCard(ctx, n); err != nil {

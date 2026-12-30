@@ -195,7 +195,9 @@ func (s *AppContext) notifyScheduled(rootID, taskID, taskName, sessionKey, summa
 		EventID:    eventID,
 	})
 	s.notifyPayload(context.Background(), eventID, payload)
-	s.notifyFeishuScheduled(rootID, taskID, taskName, summary, message, success)
+	if !success {
+		s.notifyFeishuScheduled(rootID, taskID, taskName, summary, message, false)
+	}
 }
 
 // notifyFeishuScheduled 把定时任务的一次结果推成一张飞书 notice 卡片。
@@ -226,8 +228,17 @@ func (s *AppContext) notifyFeishuScheduled(rootID, taskID, taskName, summary, me
 	}
 }
 
+func shouldNotifyExternally(payload notify.Payload) bool {
+	switch strings.TrimSpace(payload.Type) {
+	case "session.done", "task.done", "task.cancelled", "scheduled.done":
+		return false
+	default:
+		return true
+	}
+}
+
 func (s *AppContext) notifyPayload(ctx context.Context, eventID string, payload notify.Payload) {
-	if s == nil {
+	if s == nil || !shouldNotifyExternally(payload) {
 		return
 	}
 	// worker 上没有 VAPID 密钥（Enabled=false），但有中继地址：NotifyPayload 自己判断

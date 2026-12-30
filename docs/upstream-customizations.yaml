@@ -10495,10 +10495,10 @@ groups:
       - 'server/internal/api/http_sessions_replying_wait.go:hub.HasCompletionsSince(since)'
       - 'web/src/shared/pendingCompletion.ts:export function alertableCompletedKeys('
       - 'web/src/shared/pendingCompletion.ts:export function carrySubSessionKeys('
-      - 'web/src/app/useReplyingSessionPoll.ts:const alertable = [...alertableCompletedKeys(edges, subSessions), ...alerts];'
+      - 'web/src/app/useReplyingSessionPoll.ts:const completed = [...edges, ...alerts];'
       - 'web/src/app/useReplyingSessionPoll.ts:if (item?.subSession === true || item?.silent === true) {'
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:static Decision decide(Cursor current, String headEpoch, long headSeq, List<Completion> backlog) {'
-      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent || completion.read) {'
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent || completion.read || !isActionableFailure(completion.kind)) {'
       - 'web/android/app/src/test/java/com/mindfs/app/ReplyCompletionFeedTest.java:class ReplyCompletionFeedTest'
       - 'web/android/app/src/test/java/com/mindfs/app/ReplyStateMergerTest.java:public void subSessionFlagSurvivesIntoCompletedEntry()'
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyStateMerger.java:boolean subSession = false;'
@@ -12472,7 +12472,7 @@ groups:
       - 'web/src/app/realtimeWsHandlers.ts:const isSilentTurn = (payload as any)?.silent === true;'
       - 'web/src/app/useReplyingSessionPoll.ts:if (item?.subSession === true || item?.silent === true) {'
       - 'web/vite.config.ts:const title = payload.title || "提醒";'
-      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent || completion.read) {'
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent || completion.read || !isActionableFailure(completion.kind)) {'
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java:if (entry.subSession || entry.silent) {'
 
   - id: G-PB
@@ -18827,9 +18827,20 @@ groups:
     title: "通知一致性：子代理续轮静默、任务/会话分文案、常驻最多 5 条"
     kind: feature
     symptom: "Android 通知栏把子代理会话的续轮完成弹成普通「… · 完成」，进行中的「N 个会话回复中」也算子代理；看板任务终态与会话收尾共用同一文案；Web/PWA 桌面通知与 Android 提醒可以无限堆积。"
-    why: "子代理首轮由 SetPendingReply 标 subSession，续轮却走 SetPendingUserAt 丢失标记，客户端过滤逻辑再正确也无字段可依；必须在回合开始时按会话元数据补标。置 pending 的真实入口在 ws_session_message.go（ws 直连发送与 HTTP 跨会话消息都直接调 StreamHub），不经过 AppContext 包装，所以两处都必须显式调 SetSessionTurnOrigin，否则子代理续轮仍会弹「… · 会话完成」。看板任务终态是独立事件，不能混同某条执行会话的最后一句；Web/PWA 用 getNotifications 裁剪、Android 用常驻集合裁剪，避免通知栏刷屏。合上游若恢复「只在首轮标子会话」或移除裁剪，现场症状会立刻回来。"
-    boundary: "只对有 parent_session_key 的会话补标 SubSession；任务终态只在 TaskUpdated 收到 success/fail/cancelled 时各发一次。Web/PWA 与 Android 的常驻提醒上限均为 5，前台「N 个会话回复中」不计入这 5 条；G-RA/G-SE 的关页在场判定不变。"
+    why: "子代理首轮由 SetPendingReply 标 subSession，续轮却走 SetPendingUserAt 丢失标记，客户端过滤逻辑再正确也无字段可依；必须在回合开始时按会话元数据补标。置 pending 的真实入口在 ws_session_message.go（ws 直连发送与 HTTP 跨会话消息都直接调 StreamHub），不经过 AppContext 包装，所以两处都必须显式调 SetSessionTurnOrigin，否则子代理续轮仍会弹「… · 会话完成」。看板任务终态是独立事件，不能混同某条执行会话的最后一句；Web/PWA 用 getNotifications 裁剪、Android 用常驻集合裁剪，避免通知栏刷屏。合上游若恢复「只在首轮标子会话」或移除裁剪，现场症状会立刻回来。用户选择精简提醒后，会话、任务和定时任务的成功完成不再发声音或系统推送，任务取消静默。提问、审批和失败保留已有渠道。"
+    boundary: "只对有 parent_session_key 的会话补标 SubSession；任务终态保留完成账本，成功与取消静默，失败与需要处理的提问仍提醒。Web/PWA 与 Android 的常驻提醒上限均为 5，前台「N 个会话回复中」不计入这 5 条；G-RA/G-SE 的关页在场判定不变。"
     files:
+      - 'server/internal/kanban/card_notifier.go'
+      - 'server/internal/kanban/card_notifier_test.go'
+      - 'web/src/app/realtimeWsHandlers.ts'
+      - 'web/src/app/useAppMultiProjectReload.ts'
+      - 'web/src/app/useAppSessionLayer.ts'
+      - 'web/src/app/useNotificationSound.ts'
+      - 'web/src/app/useReplyingSessionPoll.ts'
+      - 'web/src/components/file/NotificationMenuItem.tsx'
+      - 'web/tests/notification-sound-wireup.test.mjs'
+      - 'web/tests/pending-completion-sub-session.test.mjs'
+      - 'web/tests/session-revision.test.mjs'
       - server/internal/api/appcontext.go
       - server/internal/api/appcontext_broadcast.go
       - server/internal/api/appcontext_notify.go
@@ -18849,6 +18860,10 @@ groups:
       - docs/plans/README.md
       - docs/archive/plans/2026-11-30-notification-consistency.md
     tests:
+      - 'server/internal/kanban/card_notifier_test.go'
+      - 'web/tests/notification-sound-wireup.test.mjs'
+      - 'web/tests/pending-completion-sub-session.test.mjs'
+      - 'web/tests/session-revision.test.mjs'
       - server/internal/api/notification_reminders_test.go
       - server/internal/api/stream_hub_completions_test.go
       - server/internal/notify/task_payload_test.go
@@ -18859,6 +18874,10 @@ groups:
       - web/android/app/src/test/java/com/mindfs/app/ResidentAlertNotificationsTest.java
       - web/android/app/src/test/java/com/mindfs/app/ReplyCompletionFeedTest.java
     anchors:
+      - 'server/internal/api/appcontext_notify.go:func shouldNotifyExternally('
+      - 'server/internal/kanban/card_notifier.go:func shouldDeliverCardNotice('
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:static boolean isActionableFailure('
+      - 'server/internal/api/notification_reminders_test.go:func TestNotificationRoutingPreservesActionablePushAndSuppressesCompletion('
       - 'server/internal/api/appcontext_broadcast.go:func (s *AppContext) sessionTurnOrigin('
       - 'server/internal/api/appcontext_broadcast.go:func (s *AppContext) SetSessionTurnOrigin('
       - 'server/internal/api/ws_session_message.go:h.AppContext.SetSessionTurnOrigin(rootID, key, turnID)'

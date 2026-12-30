@@ -16,6 +16,7 @@ import (
 	"mindfs/server/internal/notify"
 	"mindfs/server/internal/notifyscript"
 	"mindfs/server/internal/session"
+	"mindfs/server/internal/webpush"
 )
 
 // captureNotifyScript 用真实 notifyscript.Service 把每条通知落到文件：
@@ -78,23 +79,13 @@ func TestEndSessionTurnSilentCompletionStaysQuiet(t *testing.T) {
 	app, rootID, sessionKey := newTaskQuestionTestApp(t, "task-silent")
 	out, service := captureNotifyScript(t)
 	app.Notify = service
-
 	turnID := startTopLevelTurn(app, rootID, sessionKey, "任务节点", "跑一个节点", "user-silent")
 	appendPendingSummary(app, sessionKey, "内部步骤跑完了")
 	app.MarkPendingCompletionSilent(rootID, sessionKey, turnID)
 	app.EndSessionTurn(rootID, sessionKey, "req-silent", turnID)
-
-	// 正常回合作为对照：同一个 AppContext / 同一个脚本，必须能收到一条。
-	normalTurn := startTopLevelTurn(app, rootID, sessionKey, "普通会话", "普通留言", "user-normal")
-	appendPendingSummary(app, sessionKey, "普通回合跑完了")
-	app.EndSessionTurn(rootID, sessionKey, "req-normal", normalTurn)
-
-	payloads := waitNotificationLines(t, out, 1)
-	if len(payloads) != 1 {
-		t.Fatalf("silent 回合不应产生通知，实际收到 %d 条：%+v", len(payloads), payloads)
-	}
-	if got := payloads[0].Title; got != "普通会话 · 会话完成" {
-		t.Fatalf("通知标题 = %q；提醒不应带项目 / mindfs 前缀", got)
+	time.Sleep(300 * time.Millisecond)
+	if got := readNotificationLines(t, out); len(got) != 0 {
+		t.Fatalf("内部步骤不应发外部完成提醒: %+v", got)
 	}
 }
 
@@ -102,19 +93,12 @@ func TestEndSessionTurnSubSessionStaysQuiet(t *testing.T) {
 	app, rootID, sessionKey := newTaskQuestionTestApp(t, "task-sub")
 	out, service := captureNotifyScript(t)
 	app.Notify = service
-
 	appendPendingSummary(app, sessionKey, "子任务跑完了")
-	// SetPendingReply 就是子会话 attach 的入口：这条 pending 自带 SubSession。
-	subTurn := app.SetSessionPendingReply(rootID, sessionKey, "子任务", "mindfs-sub")
-	app.EndSessionTurn(rootID, sessionKey, "req-sub", subTurn)
-
-	normalTurn := startTopLevelTurn(app, rootID, sessionKey, "主会话", "普通留言", "user-main")
-	appendPendingSummary(app, sessionKey, "主会话跑完了")
-	app.EndSessionTurn(rootID, sessionKey, "req-main", normalTurn)
-
-	payloads := waitNotificationLines(t, out, 1)
-	if len(payloads) != 1 || payloads[0].Title != "主会话 · 会话完成" {
-		t.Fatalf("子会话完成不应通知，实际 %+v", payloads)
+	turnID := app.SetSessionPendingReply(rootID, sessionKey, "子任务", "mindfs-sub")
+	app.EndSessionTurn(rootID, sessionKey, "req-sub", turnID)
+	time.Sleep(300 * time.Millisecond)
+	if got := readNotificationLines(t, out); len(got) != 0 {
+		t.Fatalf("子会话不应发外部完成提醒: %+v", got)
 	}
 }
 
@@ -151,29 +135,13 @@ func TestEndSessionTurnRepeatedDoneStaysQuiet(t *testing.T) {
 	app, rootID, sessionKey := newTaskQuestionTestApp(t, "task-repeat")
 	out, service := captureNotifyScript(t)
 	app.Notify = service
-
-	appendPendingSummary(app, sessionKey, "子任务跑完了")
-	subTurn := app.SetSessionPendingReply(rootID, sessionKey, "子任务", "mindfs-sub-repeat")
-	app.EndSessionTurn(rootID, sessionKey, "", subTurn)
-	app.EndSessionTurn(rootID, sessionKey, "", subTurn) // 重放：pending 已清
-
-	// 对照：普通回合的真实收尾要发一条，重放不得再发第二条。
-	normalTurn := startTopLevelTurn(app, rootID, sessionKey, "主会话", "普通留言", "user-main-repeat")
+	turnID := startTopLevelTurn(app, rootID, sessionKey, "主会话", "普通留言", "user-main-repeat")
 	appendPendingSummary(app, sessionKey, "主会话跑完了")
-	app.EndSessionTurn(rootID, sessionKey, "", normalTurn)
-	app.EndSessionTurn(rootID, sessionKey, "", normalTurn)
-
-	if payloads := waitNotificationLines(t, out, 1); len(payloads) < 1 {
-		t.Fatal("普通回合的完成提醒没有发出来，对照失效")
-	}
-	// 通知脚本是异步打的：等到一条之后再看一眼，重放产生的那条会在这段时间落地。
+	app.EndSessionTurn(rootID, sessionKey, "req-normal", turnID)
+	app.EndSessionTurn(rootID, sessionKey, "req-normal", turnID)
 	time.Sleep(300 * time.Millisecond)
-	payloads := readNotificationLines(t, out)
-	if len(payloads) != 1 {
-		t.Fatalf("同一轮的重放收尾不应再发通知，实际 %d 条：%+v", len(payloads), payloads)
-	}
-	if got := payloads[0].Title; got != "主会话 · 会话完成" {
-		t.Fatalf("通知标题 = %q，want 主会话 · 会话完成", got)
+	if got := readNotificationLines(t, out); len(got) != 0 {
+		t.Fatalf("回合完成与重放均不应发送完成提醒: %+v", got)
 	}
 }
 
@@ -194,53 +162,28 @@ func TestEndSessionTurnWithoutPendingStaysQuiet(t *testing.T) {
 }
 
 func TestEndSessionTurnNotificationBodyIsPlainText(t *testing.T) {
-	app, rootID, sessionKey := newTaskQuestionTestApp(t, "task-body")
-	out, service := captureNotifyScript(t)
-	app.Notify = service
-
-	turnID := startTopLevelTurn(app, rootID, sessionKey, "可读性", "跑一下", "user-body")
-	appendPendingSummary(app, sessionKey, "结果：\n```go\nfmt.Println(\"x\")\n```\n**结论** 已写入 `main.go`\n- 第一项")
-	app.EndSessionTurn(rootID, sessionKey, "req-body", turnID)
-
-	payloads := waitNotificationLines(t, out, 1)
-	if len(payloads) != 1 {
-		t.Fatalf("通知条数 = %d，want 1", len(payloads))
-	}
-	body := payloads[0].Body
+	payload := notify.BuildSessionPayload(notify.SessionNotification{
+		Type: "session.ask_user", Summary: "结果：\n```go\nfmt.Println(\"x\")\n```\n**结论** 已写入 `main.go`\n- 第一项",
+	})
 	for _, marker := range []string{"```", "**", "`", "- "} {
-		if strings.Contains(body, marker) {
-			t.Fatalf("正文仍含 Markdown 标记 %q：%q", marker, body)
+		if strings.Contains(payload.Body, marker) {
+			t.Fatalf("正文仍含 Markdown 标记 %q: %q", marker, payload.Body)
 		}
 	}
-	if !strings.Contains(body, "fmt.Println") {
-		t.Fatalf("代码内容应保留（只去标记），实际 %q", body)
-	}
-	if !strings.Contains(body, "第一项") {
-		t.Fatalf("列表内容应保留，实际 %q", body)
+	if !strings.Contains(payload.Body, "fmt.Println") || !strings.Contains(payload.Body, "第一项") {
+		t.Fatalf("正文丢失内容: %q", payload.Body)
 	}
 }
 
 func TestEndSessionTurnNotificationKeepsTailWhenTooLong(t *testing.T) {
-	app, rootID, sessionKey := newTaskQuestionTestApp(t, "task-tail")
-	out, service := captureNotifyScript(t)
-	app.Notify = service
-
-	// 先塞进超过上限的内容再收尾：客户端看到的必须是「... + 结尾」，不是从头截断。
-	turnID := startTopLevelTurn(app, rootID, sessionKey, "截断", "跑一下", "user-tail")
-	summary := strings.Repeat("前", notify.BodyMaxRunes+50) + "最后一句"
-	appendPendingSummary(app, sessionKey, summary)
-	app.EndSessionTurn(rootID, sessionKey, "req-tail", turnID)
-
-	payloads := waitNotificationLines(t, out, 1)
-	if len(payloads) != 1 {
-		t.Fatalf("通知条数 = %d，want 1", len(payloads))
+	payload := notify.BuildSessionPayload(notify.SessionNotification{
+		Type: "session.ask_user", Summary: strings.Repeat("前", notify.BodyMaxRunes+50) + "最后一句",
+	})
+	if !strings.HasPrefix(payload.Body, "...") || !strings.HasSuffix(payload.Body, "最后一句") {
+		t.Fatalf("正文应按尾部截断: %q", payload.Body)
 	}
-	body := payloads[0].Body
-	if !strings.HasPrefix(body, "...") || !strings.HasSuffix(body, "最后一句") {
-		t.Fatalf("正文应按尾部截断（... + 结尾），实际 %q", body)
-	}
-	if n := len([]rune(body)); n > notify.BodyMaxRunes+3 {
-		t.Fatalf("正文长度 = %d，超过上限 %d", n, notify.BodyMaxRunes+3)
+	if n := len([]rune(payload.Body)); n > notify.BodyMaxRunes+3 {
+		t.Fatalf("正文长度 = %d，超过上限", n)
 	}
 }
 
@@ -328,12 +271,73 @@ func TestNotificationConsistencyReproPath(t *testing.T) {
 		t.Fatalf("任务终态没有独立账本行：%s", recorder.Body.String())
 	}
 
-	if payloads := waitNotificationLines(t, out, 1); len(payloads) < 1 {
-		t.Fatal("任务终态提醒没有发出来")
-	}
 	time.Sleep(300 * time.Millisecond)
-	payloads := readNotificationLines(t, out)
-	if len(payloads) != 1 || payloads[0].Title != "复现任务 · 任务完成" {
-		t.Fatalf("只应有任务终态通知，实际 %+v", payloads)
+	if payloads := readNotificationLines(t, out); len(payloads) != 0 {
+		t.Fatalf("会话与任务成功均不应发外部完成提醒: %+v", payloads)
+	}
+}
+func TestExternalNotificationKeepsOnlyActionableReminders(t *testing.T) {
+	cases := []struct {
+		kind string
+		want bool
+	}{
+		{kind: "session.done", want: false},
+		{kind: "task.done", want: false},
+		{kind: "task.cancelled", want: false},
+		{kind: "scheduled.done", want: false},
+		{kind: "task.failed", want: true},
+		{kind: "scheduled.failed", want: true},
+		{kind: "session.ask_user", want: true},
+		{kind: "approval.waiting", want: true},
+		{kind: "unknown", want: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			if got := shouldNotifyExternally(notify.Payload{Type: tc.kind}); got != tc.want {
+				t.Fatalf("shouldNotifyExternally(%q) = %v, want %v", tc.kind, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNotificationRoutingPreservesActionablePushAndSuppressesCompletion(t *testing.T) {
+	received := make(chan string, 8)
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var message webpush.RelayRequest
+		if err := json.NewDecoder(r.Body).Decode(&message); err != nil {
+			t.Errorf("decode relay: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		received <- message.Payload.Type
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer relay.Close()
+	service := webpush.NewService(webpush.Config{}, webpush.NewStoreAt(t.TempDir()))
+	if err := service.SetRelayURL(relay.URL); err != nil {
+		t.Fatal(err)
+	}
+	app := &AppContext{WebPush: service}
+	for _, kind := range []string{"session.done", "task.done", "task.cancelled", "scheduled.done", "session.ask_user", "approval.waiting", "scheduled.failed"} {
+		app.notifyPayload(context.Background(), "event-"+kind, notify.Payload{Type: kind})
+	}
+	got := map[string]bool{}
+	for len(got) < 3 {
+		select {
+		case kind := <-received:
+			got[kind] = true
+		case <-time.After(3 * time.Second):
+			t.Fatalf("expected actionable notifications; got %v", got)
+		}
+	}
+	for _, kind := range []string{"session.ask_user", "approval.waiting", "scheduled.failed"} {
+		if !got[kind] {
+			t.Fatalf("missing %q in %v", kind, got)
+		}
+	}
+	select {
+	case kind := <-received:
+		t.Fatalf("unexpected notification %q", kind)
+	case <-time.After(300 * time.Millisecond):
 	}
 }

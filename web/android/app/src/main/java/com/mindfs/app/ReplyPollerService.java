@@ -1253,7 +1253,7 @@ public class ReplyPollerService extends Service {
             //    主因。老服务端没有账本，只能退回边沿检测（在线时不漏、离线仍会丢）。
             if (snapshot == null || !snapshot.hasFeed) {
                 for (ReplyStateMerger.Entry entry : result.newlyCompleted) {
-                    if (entry.subSession || entry.silent) {
+                    if (entry.subSession || entry.silent || !ReplyCompletionFeed.isActionableFailure(entry.kind)) {
                         continue;
                     }
                     postAlert("done", entry);
