@@ -55,7 +55,7 @@ func (s *Service) ValidateProjectSessionReviewSource(ctx context.Context, turn *
 func (e *routerToolEnv) projectSessionReview(turn *ProjectContextTurn, msg ProjectDialogMessage) RouterToolSpec {
 	return RouterToolSpec{Name: "project_session_review", Action: "project_session_review",
 		Class: RouterToolWrite, Object: RouterToolNode, Mutability: RouterToolMutable,
-		Description: "向本节点一个经授权的普通会话发送审阅请求并返回可查回执。session 必须是精确会话 ID，不是显示名称；本轮不支持跨节点投递。重试沿用原请求号，不会重复投递。",
+		Description: "向本节点普通会话发送审阅请求并返回回执。同账户同项目直接发送，跨项目需精确目标权限。session 必须是精确会话 ID，不是显示名称；本轮不支持跨节点投递。重试沿用原请求号，不会重复投递。",
 		InputSchema: objectSchema(map[string]any{
 			"node":    map[string]any{"type": "string", "minLength": 1},
 			"root":    map[string]any{"type": "string", "minLength": 1},

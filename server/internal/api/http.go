@@ -124,7 +124,7 @@ type HTTPHandler struct {
 	ProjectPeerStatusRecheck func(context.Context, controlsync.ProjectRef) error
 	ProjectRouterPeerRecheck func(context.Context, actionclass.Request) error
 	// ProjectSessionReviewRecheck 复核项目主对话向本节点普通会话发起审阅请求
-	// 的委托（账号/节点/项目根/会话精确 ID/有效委托）。nil = fail-closed。
+	// 的身份、归属和停止记录，跨项目另验精确目标范围。nil = fail-closed。
 	// ProjectSessionReviewDeliver 注入投递实现；nil 时用 AppContext 的真实投递。
 	// ProjectSessionReviewReceiptState 注入只读回执探针（已提交请求的送达确认
 	// 晋升用，绝不产生新的投递副作用）；nil 时用 AppContext 的真实探针。

@@ -311,7 +311,9 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 	}
 	if s.projectSessionReviewWriterFn() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
 		tools = append(tools, env.projectSessionReviewStatus(turn))
-		if turn.CanCreateProjectTask() && workspaceTaskRequest(msg) {
+		// Local owners can collaborate even when task intake is offline.
+		// Preserve the narrower existing path for delegated projects.
+		if workspaceTaskRequest(msg) && (owner || turn.CanCreateProjectTask()) {
 			tools = append(tools, env.projectSessionReview(turn, msg))
 		}
 	}

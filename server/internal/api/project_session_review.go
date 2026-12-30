@@ -37,7 +37,7 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	deliver := h.ProjectSessionReviewDeliver
 	receiptProbe := h.ProjectSessionReviewReceiptFunc
 	if recheck == nil {
-		return nil, errors.New("project session review delegation unavailable")
+		return nil, errors.New("project session review authority unavailable")
 	}
 	if deliver == nil {
 		deliver = h.AppContext.DeliverProjectSessionReview
@@ -92,10 +92,11 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	if strings.TrimSpace(write.Input) == "" || len(write.Input) > kanban.ProjectSessionReviewMaxBody {
 		return nil, errors.New("project session review: review request text missing or too large")
 	}
+	requestID := projectSessionReviewRequestID(ref.NodeID, ref.ProjectID, messageID)
 	req := actionclass.Request{
 		Actor:  actionclass.ManagedActor{UserID: account, Role: actionclass.RoleRouter, NodeID: from, RootID: turn.RootID, SessionKey: turn.SessionKey, Source: actionclass.SourceManagedToken, Resolved: true},
 		Action: actionclass.ActionSessionSend,
-		Target: actionclass.Target{ProjectRef: ref, NodeID: peer.ID, RootID: root, SessionKey: sessionKey, State: actionclass.TargetActive},
+		Target: actionclass.Target{ActionID: requestID, ProjectRef: ref, NodeID: peer.ID, RootID: root, SessionKey: sessionKey, State: actionclass.TargetActive},
 	}
 	authorize := func(check context.Context) error {
 		if err := svc.ValidateProjectSessionReviewSource(check, turn, "project_session_review"); err != nil {
@@ -113,7 +114,6 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	if err := authorize(ctx); err != nil {
 		return nil, err
 	}
-	requestID := projectSessionReviewRequestID(ref.NodeID, ref.ProjectID, messageID)
 	row, created, err := svc.RegisterProjectSessionReview(ctx, kanban.ProjectSessionReviewRequest{
 		RequestID: requestID, AccountID: account, NodeID: ref.NodeID, RootID: ref.RootID,
 		ProjectID: ref.ProjectID, SessionKey: sessionKey, Input: strings.TrimSpace(write.Input),

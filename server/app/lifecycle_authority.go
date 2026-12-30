@@ -164,12 +164,8 @@ func (r *lifecycleAuthorityResolver) recheckRouterPeer(ctx context.Context, req 
 	return r.recheckTarget(ctx, req, true)
 }
 
-// recheckProjectSessionReview guards the project main dialog's review request
-// to one ordinary session on the controller's own node. Unlike the router peer
-// path (remote relay only), the target must resolve to the controller itself;
-// the account, node, project root and exact session ID are re-verified here,
-// and the Router still needs a live WorkMandate — a missing or stale delegation
-// is a rejection, never a pass.
+// WriteProjectSessionReviewForTurn verifies the live main turn and exact ordinary
+// target. Recheck current ownership and stops at the delivery boundary.
 func (r *lifecycleAuthorityResolver) recheckProjectSessionReview(ctx context.Context, req actionclass.Request) error {
 	if r == nil || strings.TrimSpace(req.Target.ProjectRef.ProjectID) == "" ||
 		strings.TrimSpace(req.Actor.SessionKey) == "" || strings.TrimSpace(req.Actor.SessionKey) != req.Actor.SessionKey ||
@@ -178,6 +174,7 @@ func (r *lifecycleAuthorityResolver) recheckProjectSessionReview(ctx context.Con
 		req.Actor.Source != actionclass.SourceManagedToken || !req.Actor.Resolved || req.Actor.UserID == "" ||
 		r.controllerID == "" || req.Actor.NodeID != r.controllerID || req.Target.NodeID != r.controllerID ||
 		req.Target.NodeID != req.Target.ProjectRef.NodeID || req.Target.RootID != req.Target.ProjectRef.RootID ||
+		req.Actor.RootID == "" || req.Target.State != actionclass.TargetActive ||
 		req.Target.SessionKey == "" || req.Actor.TaskID != "" || req.Target.TaskID != "" {
 		return actionclass.ErrMandateMissing
 	}
@@ -259,27 +256,33 @@ func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req
 	if owner.DecisionVersion != currentVersion {
 		return actionclass.ErrMandateStale
 	}
-	// 本机项目工作台由登录账户、同根普通会话与工作台实例共同核准。
-	// 登记项目只创建主上下文；原 Task 的 WorkMandate 不代表工作台选型或建卡权限。
-	// 不用于其他入口，任务执行仍需独立审批。
-	if localTaskCommand(ctx, req) {
-		// An explicit legacy revocation remains a stop; absent, expired, or
-		// otherwise obsolete mandates do not gate ordinary local task work.
-		record, found, err := r.owners.WorkMandate(ref.ProjectID, req.Actor.UserID, string(req.Actor.Role), req.Actor.TaskID, req.Actor.SessionKey)
-		if err != nil {
-			return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
-		}
-		if found && record.Revoked {
-			return actionclass.ErrMandateStale
-		}
-		return recheckProjectStops(ctx, own, req)
-	}
 	if localWorkspaceCommand(req) || verifiedRouterTurn {
 		return recheckProjectStops(ctx, own, req)
 	}
 	record, found, err := r.owners.WorkMandate(ref.ProjectID, req.Actor.UserID, string(req.Actor.Role), req.Actor.TaskID, req.Actor.SessionKey)
 	if err != nil {
 		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
+	}
+	// Only the dedicated review bridge supplies the exact target scope.
+	localReview := req.Action == actionclass.ActionSessionSend && req.Actor.Role == actionclass.RoleRouter &&
+		exactScope == "session.send:"+req.Target.SessionKey && req.Actor.RootID == ref.RootID
+	if localReview {
+		main, ok, err := r.kanban.ResolveProjectContext(ctx, ref.RootID, ref.ProjectID, kanban.ProjectMainContextKey)
+		if err != nil {
+			return actionclass.ErrOwnershipUnavailable
+		}
+		if !ok || main.Ref != ref || main.OwnerID != owner.OwnerID || main.SessionKey != req.Actor.SessionKey ||
+			req.Target.SessionKey == main.SessionKey || r.kanban.ApprovalUser() != req.Actor.UserID {
+			return actionclass.ErrMandateMissing
+		}
+	}
+	// The local workspace grants these operations directly. Only an explicit
+	// revocation of an old ticket still applies, regardless of expiry or scope.
+	if localTaskCommand(ctx, req) || localReview {
+		if found && record.Revoked {
+			return actionclass.ErrMandateStale
+		}
+		return recheckProjectStops(ctx, own, req)
 	}
 	if !found {
 		return actionclass.ErrMandateMissing

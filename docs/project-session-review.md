@@ -4,7 +4,7 @@ Project main dialog Router turns may request a review from one ordinary session 
 
 ## Authorization and delivery
 
-The API verifies the active account, current project turn, source project binding, local target project reference, and exact target session metadata. The authority recheck requires a live router WorkMandate for the source Router session with the exact `session.send:<target session key>` scope and rechecks current project ownership, decision version, and confirmed stop records. A missing or stale delegation fails closed.
+The API verifies the active account, current project turn, source project binding, local target project reference, and exact target session metadata. Within the same account, node and project, the current project main session can request a review directly, even when task creation is unavailable. Missing or expired session grants and obsolete scope lists do not block it. The server checks the current owner, project revision, explicit revocations and confirmed stops against the request ID before delivery. A different project still requires a live grant for the exact `session.send:<target session key>` scope.
 
 Delivery uses the ordinary-session wake path: only an open, idle chat session with an inferable agent is eligible. Active queues and pending user/approval questions are not bypassed. The sender role is `project_review`, and the payload is framed as a review request that grants no authority. Requests are keyed by a stable `psr:` ID derived from the target node, project, and originating project-dialog message. A started/completed delivery receipt prevents replay under a new identity. Known pre-delivery errors and busy/closed outcomes remain registered and retryable under the same ID; an uncertain delivery is recorded as `delivery_unknown` and must not be automatically replayed.
 
@@ -40,4 +40,4 @@ The verb needs no `--root` and rejects `--node`: account, node, root, and sessio
 
 ## Scope
 
-This is a local controller implementation and its tests. It does not contact a live session, deploy, or claim that a remote controller received or executed a review. Real integration requires verified account/node/project/session identities, an active router WorkMandate, and an explicitly authorized deployment and live-session test.
+This is a local controller implementation and its tests. It does not contact a live session, deploy, or claim that a remote controller received or executed a review. Real integration requires verified account/node/project/session identities and an explicitly authorized deployment and live-session test.
