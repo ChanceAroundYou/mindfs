@@ -99,12 +99,16 @@ func TestProjectOwnerDecisionReproduction(t *testing.T) {
 
 func ownerFields(t *testing.T, f *lcCloseoutFixture, outcome string) map[string]any {
 	t.Helper()
+	return ownerFieldsForSnapshot(ownerInspect(t, f)["snapshot"].(string), outcome)
+}
+
+func ownerFieldsForSnapshot(snapshot, outcome string) map[string]any {
 	notes := map[string]string{"requirements": "核对 Label 原始要求", "diff": "检查 main.go 和报告", "verification": "报告中的 TestLabel 与当前提交对应", "risk": "仅修改标签文本", "independent_review": "原要求未指定独立模型", "approvals": "只登记当前产物"}
 	checks := map[string]ownerCheck{}
 	for k, v := range notes {
 		checks[k] = ownerCheck{"verified", v}
 	}
-	d := &ownerDecision{Outcome: outcome, Snapshot: ownerInspect(t, f)["snapshot"].(string), Basis: "逐行比对 main.go 与原要求", Disagreement: "复核工具中断，已核读测试报告", Checks: checks}
+	d := &ownerDecision{Outcome: outcome, Snapshot: snapshot, Basis: "逐行比对 main.go 与原要求", Disagreement: "复核工具中断，已核读测试报告", Checks: checks}
 	items := []AcceptanceItemInput{}
 	switch outcome {
 	case "complete":
@@ -350,7 +354,7 @@ func TestProjectOwnerDecisionAfterRegistration(t *testing.T) {
 func TestProjectOwnerDecisionMergedNode(t *testing.T) {
 	for _, supplement := range []bool{false, true} {
 		t.Run(fmt.Sprintf("supplement=%t", supplement), func(t *testing.T) {
-			f := ownerMergedFixture(t, supplement)
+			f := ownerMergedFixture(t, "failed", supplement)
 			if supplement {
 				f.request(t, "complete_task", map[string]any{"summary": "late verdict alone"}, false)
 				if rec := f.svc.TaskAcceptanceRecovery(t.Context(), f.rootID, f.tasks["task-a"]); rec == nil || rec.State != "owner_supplement" {
@@ -395,7 +399,7 @@ func TestProjectOwnerDecisionMergedNodeGuards(t *testing.T) {
 		{"changed_after_approval", "UPDATE task_worktrees SET state='active'"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := ownerMergedFixture(t, true)
+			f := ownerMergedFixture(t, "failed", true)
 			ctx, id := t.Context(), f.tasks["task-a"]
 			var approved PendingAsk
 			if tc.name == "changed_after_approval" {
@@ -427,7 +431,7 @@ func TestProjectOwnerDecisionMergedNodeGuards(t *testing.T) {
 				if tc.name != "incomplete_reads" && !strings.Contains(fmt.Sprint(view["policy_questions"]), "separate_node_workspace") {
 					t.Fatalf("lost workspace guard: %v", view["policy_questions"])
 				}
-				f.request(t, "record_acceptance", ownerFields(t, f, "complete"), false)
+				f.request(t, "record_acceptance", ownerFieldsForSnapshot(view["snapshot"].(string), "complete"), false)
 			}
 			prior, err := lastOwnerReceipt(ctx, f.store, id, f.runID)
 			if err != nil || prior.decision == nil || prior.decision.Outcome != "supplement" {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -256,29 +255,29 @@ func TestLCProjectCloseoutOtherCardBlocksCompletion(t *testing.T) {
 
 // Use an actual two-parent merge and the same short SHA + subject as gitview.MergeBranch.
 // The historical directory is absent, as it is after successful teardown.
-func ownerMergedFixture(t *testing.T, supplement bool) *lcCloseoutFixture {
+func ownerMergedFixture(t *testing.T, priorStatus string, supplement bool) *lcCloseoutFixture {
 	t.Helper()
 	f := ownerFixture(t, "context deadline exceeded")
 	ctx, id, dir := t.Context(), f.tasks["task-a"], f.store.root.RootPath
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("checkout", "-b", "node-label")
+	gitForTest(t, dir, "checkout", "-b", "node-label")
 	tieredGitCommit(t, dir, "main.go", "package labels\n\nfunc Label() string { return \"blue\" }\n")
-	git("checkout", "task-delivery")
-	git("merge", "--no-ff", "node-label", "-m", "Merge branch 'node-label'")
-	merge := git("log", "--oneline", "-1")
+	gitForTest(t, dir, "checkout", "task-delivery")
+	gitForTest(t, dir, "merge", "--no-ff", "node-label", "-m", "Merge branch 'node-label'")
+	merge := strings.TrimSpace(gitForTest(t, dir, "log", "--oneline", "-1"))
 	e, err := f.store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: id, WorktreeID: "node-label", Branch: "node-label", Path: filepath.Join(dir, ".worktree", "node-label"), RunflowNodeID: "node-closeout", State: WorktreeStateClosed, MergedCommit: merge})
 	must(t, err, "closed registry")
 	_, err = f.store.db.Exec("UPDATE runflows SET integration_branch='task-delivery' WHERE id=?", f.runID)
 	must(t, err, "integration target")
 	output := map[string]any{"outcome": "done", "worktree": workflowWorktreeOutput(WorkflowNodeWorktreeResult{Merged: true, Commit: merge})}
 	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{ID: e.RunflowNodeID, RunID: f.runID, NodeID: "build", Status: RunflowNodeSuccess, WorktreePath: e.Path, WorktreeID: e.WorktreeID, WorktreeBranch: e.Branch, Output: output}), "node receipt")
+	switch priorStatus {
+	case "failed": // ownerFixture 已写入超时记录。
+	case "unknown":
+		_, err = f.store.db.Exec("UPDATE project_delivery_reviews SET status='unknown',error=? WHERE action_id='review-a'", lostReviewReason)
+		must(t, err, "historical unknown")
+	default:
+		t.Fatalf("unexpected prior review status %q", priorStatus)
+	}
 	if supplement {
 		f.approve(t, f.request(t, "record_acceptance", ownerFields(t, f, "supplement"), true))
 	}
@@ -300,9 +299,13 @@ func ownerMergedFixture(t *testing.T, supplement bool) *lcCloseoutFixture {
 		r, err := f.svc.ProjectDeliveryReviewStatus(ctx, f.rootID, id, f.runID)
 		must(t, err, "strict review")
 		if r.Status == "passed" && r.ActionID == ask.ActionPayload["action_id"] {
-			break
+			if _, active := runningProjectDeliveryReviews.Load(f.rootID + "\x00" + r.ActionID); !active {
+				break
+			}
+		} else if r.Status != "running" {
+			t.Fatalf("review: %+v", r)
 		}
-		if r.Status != "running" || time.Now().After(deadline) {
+		if time.Now().After(deadline) {
 			t.Fatalf("review: %+v", r)
 		}
 	}

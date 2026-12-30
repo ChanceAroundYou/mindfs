@@ -7,7 +7,6 @@
   "TestAutoFinishRetriesAfterFailure": 0.74,
   "TestAutoFinishWorktreeIgnoresConversationTask": 0.52,
   "TestAutoFinishWorktreeIgnoresLegacyImportRun": 0.45,
-  "TestAutoFinishWorktreeQueuesOnlyOnce": 5.28,
   "TestAutoFinishWorktreeStartsTurnForCleanUnmergedTree": 0.48,
   "TestAutoFinishWorktreeWaitsForTerminalWorkflowNode": 0.59,
   "TestAutoFinishWorktreeWaitsForUnclaimedDownstreamNode": 0.45,

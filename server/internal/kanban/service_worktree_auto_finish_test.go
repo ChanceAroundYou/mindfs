@@ -46,62 +46,24 @@ func TestAutoFinishWorktreeQueuesOnlyOnce(t *testing.T) {
 		svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
 	}
 	releaseOnce()
-	waitForCondition(t, func() bool {
-		if !strings.Contains(runner.promptOf(0), "worktree 收尾") {
-			return false
-		}
-		store, err := svc.taskStore(root.ID)
-		if err != nil {
-			return false
-		}
-		events, err := store.ListEvents(ctx, taskID)
-		if err != nil {
-			return false
-		}
-		for _, event := range events {
-			if event.Type == "finish_auto_queued" {
-				return true
-			}
-		}
-		return false
-	})
-	store, _ := svc.taskStore(root.ID)
-	events, _ := store.ListEvents(ctx, taskID)
-	count := 0
-	for _, event := range events {
-		if event.Type == "finish_auto_queued" {
-			count++
-		}
-	}
-	if count != 1 {
-		t.Fatalf("finish_auto_queued events = %d, want 1", count)
-	}
-	// 收尾跑完后重新钉一棵可用树：Finishing 守卫此时已经放开，只剩事件去重
-	// 能拦住第二轮。只靠「树已被拆掉」让测试通过会把去重回归漏掉。
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		_, err := os.Stat(worktreePath)
-		if os.IsNotExist(err) && !svc.Finishing(root.ID, taskID) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	_, statErr := os.Stat(worktreePath)
-	t.Logf("post finish statErr=%v finishing=%v", statErr, svc.Finishing(root.ID, taskID))
-	if err := os.MkdirAll(worktreePath, 0o755); err != nil {
+	// 这里没接拆树回调，完成标志是 finish_finished，原工作树仍可用。
+	waitAutoFinishRecorded(t, svc, root.ID, taskID)
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	pinWorktree(t, store, mustGetTask(t, svc, root.ID, taskID), root.ID, worktreePath)
-	svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
-	svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
-	events, _ = store.ListEvents(ctx, taskID)
-	count = 0
-	for _, event := range events {
-		if event.Type == "finish_auto_queued" {
-			count++
-		}
+	if count := countFinishAutoEvents(t, store, taskID, "finish_auto_queued"); count != 1 {
+		t.Fatalf("finish_auto_queued events = %d, want 1", count)
 	}
-	if count != 1 {
-		t.Fatalf("finish_auto_queued events after re-pin = %d, want 1", count)
+	// 确认释放 Finishing 后还有可用的树，第二轮只能被事件去重挡住。
+	task := mustGetTask(t, svc, root.ID, taskID)
+	if !task.CreateWorktree || task.WorktreePath != worktreePath || !worktreeDirUsable(task.WorktreePath) {
+		t.Fatal("missing usable worktree for deduplication check")
+	}
+	svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
+	svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
+	if count := countFinishAutoEvents(t, store, taskID, "finish_auto_queued"); count != 1 {
+		t.Fatalf("finish_auto_queued events after completion = %d, want 1", count)
 	}
 	if !strings.Contains(runner.promptOf(0), "worktree 收尾") {
 		t.Fatalf("auto finish did not run the finish turn, prompt=%q", runner.promptOf(0))
@@ -120,33 +82,15 @@ func TestAutoFinishWorktreeTearsDownCleanMergedTreeWithoutFinishTurn(t *testing.
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if _, err := os.Stat(worktreePath); os.IsNotExist(err) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if _, err := os.Stat(worktreePath); !os.IsNotExist(err) {
-		t.Fatalf("clean merged worktree was not torn down automatically, statErr=%v", err)
-	}
-	if calls := runner.calls(); calls != 0 {
-		t.Fatalf("mechanical teardown must not start a finish turn, calls=%d", calls)
-	}
 	store, err := svc.taskStore(root.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := store.ListEvents(ctx, taskID)
-	if err != nil {
-		t.Fatal(err)
+	finishWorktreeGone(t, store, taskID, worktreePath)
+	if calls := runner.calls(); calls != 0 {
+		t.Fatalf("mechanical teardown must not start a finish turn, calls=%d", calls)
 	}
-	count := 0
-	for _, event := range events {
-		if event.Type == "finish_auto_queued" {
-			count++
-		}
-	}
-	if count != 1 {
+	if count := countFinishAutoEvents(t, store, taskID, "finish_auto_queued"); count != 1 {
 		t.Fatalf("finish_auto_queued events = %d, want 1", count)
 	}
 }
@@ -231,17 +175,7 @@ failedObserved:
 	svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
 	waitFinishTurnStarted(t, retry)
 	waitAutoFinishRecorded(t, svc, root.ID, taskID)
-	events, err := store.ListEvents(ctx, taskID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	queued := 0
-	for _, event := range events {
-		if event.Type == "finish_auto_queued" {
-			queued++
-		}
-	}
-	if queued != 2 {
+	if queued := countFinishAutoEvents(t, store, taskID, "finish_auto_queued"); queued != 2 {
 		t.Fatalf("finish_auto_queued events = %d, want 2 after retry", queued)
 	}
 }
@@ -255,12 +189,12 @@ func TestAutoFinishDisabledByDefault(t *testing.T) {
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatal(err)
 	}
-	store, _ := svc.taskStore(root.ID)
-	events, _ := store.ListEvents(ctx, taskID)
-	for _, event := range events {
-		if event.Type == "finish_auto_queued" {
-			t.Fatal("auto finish must stay off until explicitly enabled")
-		}
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countFinishAutoEvents(t, store, taskID, "finish_auto_queued") != 0 {
+		t.Fatal("auto finish must stay off until explicitly enabled")
 	}
 }
 

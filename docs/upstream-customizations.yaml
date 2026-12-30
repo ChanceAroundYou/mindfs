@@ -23903,11 +23903,15 @@ groups:
     title: 测试分层门禁：快反馈 / 影响面触发 / 全量发布门禁
     kind: perf
     symptom: "mindfs 项目工作流测试重复读模板、执行空库迁移并逐事务刷盘，后台 Router 在用例结束后继续轮询。前端按文件启动进程并重复加载依赖，时间线组件首次加载还会耗尽底栏测试的执行时间。"
-    why: "保留 test-fast、test-changed、test-mindfs 和全量门禁。快速测试只枚举一次包，枚举失败不能静默漏测。可选 test-mindfs-sharded 按历史耗时在独立进程运行完整清单并校验每项结果，默认两组，历史数据只影响分配。只有测试进程注册的空库镜像可在专属目录首次复制时复用迁移结果，并以 WAL NORMAL 打开。重开、旧库和迁移专测仍走真实迁移和默认同步级别。收尾依次停止 Router 和关闭连接。Vitest 为每个文件创建独立上下文，复用线程和外部依赖，依赖 Node 加载器或原型比较的文件保留独立进程。命名检查复用文件树、源码和解析结果，Utils.ts 的无 JSX 约束由全体 .ts 检查覆盖，根视图属性检查只解析其自身并对复杂类型拒绝。工具历史分页测试批量填充 512 条记录，保留真实并发冷启动和跨页写入。历史迁移夹具按库批量提交，九个使用独立目录的中断点可并行，仍逐一检查真实恢复。显式启用跨节点浏览器测试时缺少 Playwright 必须失败，尚未实现的旧消息跳转测试以 todo 明示。"
+    why: "保留 test-fast、test-changed、test-mindfs 和全量门禁。快速测试只枚举一次包，枚举失败不能静默漏测。收尾去重等完成事件并确认工作树仍可用，机械清场同时验目录和事件。审批测试共用真实合并与复核夹具，保留超时和结果未知的区别，等待后台复核退出，直接使用本次核读的证据快照。可选 test-mindfs-sharded 按历史耗时在独立进程运行完整清单并校验每项结果，默认两组，历史数据只影响分配。只有测试进程注册的空库镜像可在专属目录首次复制时复用迁移结果，并以 WAL NORMAL 打开。重开、旧库和迁移专测仍走真实迁移和默认同步级别。收尾依次停止 Router 和关闭连接。Vitest 为每个文件创建独立上下文，复用线程和外部依赖，依赖 Node 加载器或原型比较的文件保留独立进程。命名检查复用文件树、源码和解析结果，Utils.ts 的无 JSX 约束由全体 .ts 检查覆盖，根视图属性检查只解析其自身并对复杂类型拒绝。工具历史分页测试批量填充 512 条记录，保留真实并发冷启动和跨页写入。历史迁移夹具按库批量提交，九个使用独立目录的中断点可并行，仍逐一检查真实恢复。显式启用跨节点浏览器测试时缺少 Playwright 必须失败，尚未实现的旧消息跳转测试以 todo 明示。"
     files:
       - scripts/test_shards.py
       - scripts/test_shards_test.py
       - scripts/testdata/mindfs-test-durations.json
+      - server/internal/kanban/project_closeout_owner_audit_test.go
+      - server/internal/kanban/project_closeout_owner_decision_test.go
+      - server/internal/kanban/project_closeout_test.go
+      - server/internal/kanban/service_worktree_auto_finish_test.go
       - server/internal/kanban/legacy_migration_fixture_test.go
       - server/internal/kanban/legacy_migration_drill_resume_test.go
       - web/tests/multi-node-root-routing.test.mjs
@@ -23952,6 +23956,9 @@ groups:
       - docs/agent/rules/frontend/testing.md
     tests:
       - scripts/test_shards_test.py
+      - server/internal/kanban/service_worktree_auto_finish_test.go
+      - server/internal/kanban/project_closeout_owner_decision_test.go
+      - server/internal/kanban/project_closeout_owner_audit_test.go
       - server/internal/kanban/legacy_migration_drill_resume_test.go
       - web/tests/multi-node-root-routing.test.mjs
       - web/tests/e2e-message-behavior.test.mjs
@@ -23978,6 +23985,8 @@ groups:
       - 'scripts/test_shards.py:def check_results(expected, output):'
       - 'scripts/test.sh:  mindfs-sharded|kanban-sharded)'
       - 'Makefile:test-mindfs-sharded:'
+      - 'server/internal/kanban/project_closeout_test.go:func ownerMergedFixture(t *testing.T, priorStatus string, supplement bool)'
+      - 'server/internal/kanban/service_worktree_auto_finish_test.go:func TestAutoFinishWorktreeQueuesOnlyOnce('
       - 'server/internal/kanban/legacy_migration_fixture_test.go:taskTx, err := taskDB.Begin()'
       - 'web/tests/multi-node-root-routing.test.mjs:MIND_FS_E2E=1 requires the Playwright package'
       - 'web/tests/e2e-message-behavior.test.mjs:test.todo('
