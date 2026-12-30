@@ -9,28 +9,31 @@ import (
 
 // The owner can waive missing evidence, never live work. Check all attempts,
 // including a review started against an older run.
-func forceCloseIdle(ctx context.Context, svc *Service, s *TaskStore, t Task) error {
+func forceCloseIdle(ctx context.Context, svc *Service, s *TaskStore, t Task) ([]cancelledTargetControl, error) {
 	if t.Status != StatusPending || t.ArchivedAt != "" {
-		return ErrWorkflowTurnActive
+		return nil, ErrWorkflowTurnActive
 	}
 	keys, err := s.TaskRuntimeSessionKeys(ctx, t.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, key := range keys {
 		if svc.sessionRunning(key) {
-			return ErrTaskSessionRunning
+			return nil, ErrTaskSessionRunning
 		}
 	}
 	if err := forceCloseQuiet(ctx, s.db, t); err != nil {
-		return err
+		return nil, err
 	}
 	e, _ := ctx.Value(projectEffectKey{}).(projectEffect)
-	return forceCloseWriters(ctx, s.db, t, e.action)
+	if err := forceCloseWriters(ctx, s.db, t, e.action); err != nil {
+		return nil, err
+	}
+	return cancelledTargetControls(ctx, s.db, t, svc.ApprovalUser())
 }
 
 func forceCloseQuiet(ctx context.Context, q messageQueueExecer, t Task) error {
-	if err := dispositionQuiet(ctx, q, t.ID); err != nil {
+	if err := dispositionWorkQuiet(ctx, q, t.ID, false); err != nil {
 		return err
 	}
 	var busy bool
@@ -89,7 +92,7 @@ func (r *projectActionResume) forceClose(ctx context.Context, p projectCloseoutP
 		return err
 	}
 	defer release()
-	if err = forceCloseIdle(ctx, r.svc, r.store, t); err != nil {
+	if _, err = forceCloseIdle(ctx, r.svc, r.store, t); err != nil {
 		return err
 	}
 	if _, err = r.checkCloseoutTarget(ctx, p); err != nil {
@@ -101,6 +104,10 @@ func (r *projectActionResume) forceClose(ctx context.Context, p projectCloseoutP
 	}
 	defer tx.Rollback()
 	if err = checkForceCloseTarget(ctx, tx, p, t); err != nil {
+		return err
+	}
+	controls, err := cancelledTargetControls(ctx, tx, t, r.ask.UserID)
+	if err != nil {
 		return err
 	}
 	now := r.store.nowTime().UTC()
@@ -121,7 +128,7 @@ func (r *projectActionResume) forceClose(ctx context.Context, p projectCloseoutP
 	if n, _ := res.RowsAffected(); n != 1 {
 		return fmt.Errorf("%w: terminal seal not created", ErrProjectActionSubmitConflict)
 	}
-	if err = recordDispositionTx(ctx, tx, t.ID); err != nil {
+	if err = recordDispositionTx(ctx, tx, t.ID, controls...); err != nil {
 		return err
 	}
 	if err = cancelArchivedProjectWaits(ctx, tx, t.RootID, t.ID, formatProjectWaitTime(now)); err != nil {

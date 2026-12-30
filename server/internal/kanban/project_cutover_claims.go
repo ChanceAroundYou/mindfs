@@ -32,7 +32,7 @@ func validCutoverSide(side ProjectCutoverSide) bool {
 	return side == ProjectCutoverSideLegacy || side == ProjectCutoverSideProject
 }
 
-func loadCutoverClaimTx(ctx context.Context, tx *sql.Tx, rootID, taskID, effectID string) (ProjectCutoverClaim, bool, error) {
+func loadCutoverClaimTx(ctx context.Context, tx queryRower, rootID, taskID, effectID string) (ProjectCutoverClaim, bool, error) {
 	var claim ProjectCutoverClaim
 	var created, updated string
 	err := tx.QueryRowContext(ctx, `

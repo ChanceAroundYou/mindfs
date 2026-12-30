@@ -37,8 +37,12 @@ func (snap projectActionSnapshot) save(ctx context.Context, store *TaskStore, id
 }
 
 func loadProjectActionSnapshot(ctx context.Context, store *TaskStore, id string) (projectActionSnapshot, error) {
+	return loadProjectActionSnapshotFrom(ctx, store.db, id)
+}
+
+func loadProjectActionSnapshotFrom(ctx context.Context, q queryRower, id string) (projectActionSnapshot, error) {
 	var snap projectActionSnapshot
-	err := store.db.QueryRowContext(ctx, `SELECT decision_id,expected_version,payload_json FROM project_action_snapshots WHERE request_id=?`, id).Scan(&snap.DecisionID, &snap.ExpectedVersion, &snap.Payload)
+	err := q.QueryRowContext(ctx, `SELECT decision_id,expected_version,payload_json FROM project_action_snapshots WHERE request_id=?`, id).Scan(&snap.DecisionID, &snap.ExpectedVersion, &snap.Payload)
 	return snap, err
 }
 

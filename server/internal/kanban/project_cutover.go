@@ -234,7 +234,7 @@ func verifyCutoverTaskBindingTx(ctx context.Context, tx *sql.Tx, rootID, taskID 
 	return task.Status, nil
 }
 
-func loadCutoverRecordTx(ctx context.Context, tx *sql.Tx, rootID, taskID string) (*cutoverRecord, bool, error) {
+func loadCutoverRecordTx(ctx context.Context, tx queryRower, rootID, taskID string) (*cutoverRecord, bool, error) {
 	var rec cutoverRecord
 	var c ProjectContext
 	var revision int64

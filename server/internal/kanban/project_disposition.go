@@ -117,7 +117,7 @@ func checkProjectDisposition(ctx context.Context, svc *Service, s *TaskStore, ta
 		}
 	}
 	if d.forced() {
-		if err := forceCloseIdle(ctx, svc, s, task); err != nil {
+		if _, err := forceCloseIdle(ctx, svc, s, task); err != nil {
 			return "", err
 		}
 	}
@@ -165,15 +165,19 @@ func verifyDispositionReport(ctx context.Context, s *TaskStore, task, other Task
 }
 
 func dispositionQuiet(ctx context.Context, q queryRower, id string) error {
+	return dispositionWorkQuiet(ctx, q, id, true)
+}
+
+func dispositionWorkQuiet(ctx context.Context, q queryRower, id string, blockUnknown bool) error {
 	var reason string
 	ownID, _ := ctx.Value(dispositionAskKey{}).(string)
 	err := q.QueryRowContext(ctx, `SELECT CASE
  WHEN EXISTS(SELECT 1 FROM runflow_nodes n JOIN runflows r ON r.id=n.run_id WHERE r.task_id=? AND n.status='running') THEN 'running_node'
  WHEN EXISTS(SELECT 1 FROM stop_scope_external_jobs WHERE task_id=? AND resource_held<>0) THEN 'external_job'
  WHEN EXISTS(SELECT 1 FROM stop_scope_workers WHERE task_id=? AND state<>'revoked') THEN 'worker_bound'
- WHEN EXISTS(SELECT 1 FROM pending_asks WHERE task_id=? AND id<>? AND status='execution_unknown') THEN 'unsettled_action'
+ WHEN ? AND EXISTS(SELECT 1 FROM pending_asks WHERE task_id=? AND id<>? AND status='execution_unknown') THEN 'unsettled_action'
  WHEN EXISTS(SELECT 1 FROM pending_asks WHERE task_id=? AND id<>? AND status IN ('pending','answering','approved','executing')) THEN 'pending_question_or_action'
- ELSE '' END`, id, id, id, id, ownID, id, ownID).Scan(&reason)
+ ELSE '' END`, id, id, id, blockUnknown, id, ownID, id, ownID).Scan(&reason)
 	if err != nil {
 		return err
 	}
@@ -208,7 +212,7 @@ func (r *projectActionResume) applyDisposition(ctx context.Context, p projectClo
 	return tx.Commit()
 }
 
-func recordDispositionTx(ctx context.Context, tx *sql.Tx, id string) error {
+func recordDispositionTx(ctx context.Context, tx *sql.Tx, id string, controls ...cancelledTargetControl) error {
 	d, _ := ctx.Value(dispositionContextKey{}).(*projectDisposition)
 	if d == nil {
 		return nil
@@ -230,7 +234,11 @@ func recordDispositionTx(ctx context.Context, tx *sql.Tx, id string) error {
 			return err
 		}
 	}
-	return insertTaskEvent(ctx, tx, TaskEvent{ID: newID("event"), TaskID: id, Type: "project_disposition", Payload: eventPayload(map[string]any{"completed_at": stamp, "decision": d, "action_id": effect.action, "run_id": effect.run, "actor": effect.operator, "decided_by": effect.decidedBy}), CreatedAt: time.Now().UTC()})
+	payload := map[string]any{"completed_at": stamp, "decision": d, "action_id": effect.action, "run_id": effect.run, "actor": effect.operator, "decided_by": effect.decidedBy}
+	if len(controls) > 0 {
+		payload["cancelled_target_controls"] = controls
+	}
+	return insertTaskEvent(ctx, tx, TaskEvent{ID: newID("event"), TaskID: id, Type: "project_disposition", Payload: eventPayload(payload), CreatedAt: time.Now().UTC()})
 }
 
 func (s *TaskStore) commitDispositionCancel(ctx context.Context, id, stamp string) error {
@@ -265,13 +273,15 @@ func projectDispositionReadout(ctx context.Context, svc *Service, s *TaskStore, 
 	case !durableDispositionTarget(svc.taskPilot(card.RootID, card.ID)):
 		idle["state"] = "owner_required"
 	default:
-		if e := forceCloseIdle(ctx, svc, s, card); e != nil {
+		if controls, e := forceCloseIdle(ctx, svc, s, card); e != nil {
 			if errors.Is(e, ErrWorkflowTurnActive) || errors.Is(e, ErrTaskSessionRunning) {
 				idle["state"] = "busy"
 				idle["reason"] = e.Error()
 			} else {
 				idle["state"] = "unknown"
 			}
+		} else if len(controls) > 0 {
+			idle["cancelled_target_controls"] = controls
 		}
 	}
 	out["force_close"] = idle
