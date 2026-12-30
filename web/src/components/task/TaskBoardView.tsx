@@ -86,7 +86,7 @@ export function TaskBoardView({
   taskFirstInputById: Record<string, string>;
   taskSessionKeysById: Record<string, string[]>;
   sessionByKey: Record<string, SessionPresentationSummary>;
-  getDisplayNodeColor: (rootId: string) => string | null;
+  getDisplayNodeColor: (rootId: string, nodeId?: string) => string | null;
   handleSelectKanbanTask: (task: KanbanTask) => void;
   handleMoveKanbanTask: (task: KanbanTask, action: MoveKanbanAction) => Promise<void>;
   openTaskCreateDialog: (targetRootId?: string) => void;
@@ -141,6 +141,7 @@ export function TaskBoardView({
       }}
     >
       <ProjectWorkspace root={currentRootId} node={projectNodeId || ""} mobile={isMobile}
+        rootColor={getDisplayNodeColor(currentRootId, projectNodeId)}
         name={getRootDisplayName(currentRootId)} counts={counts} tasks={tasks} taskFirstInputById={taskFirstInputById}
         onOpenTask={(task) => { void openWorkspaceTaskDetail({ root_id: currentRootId, nodeId: projectNodeId || "", task: { ...task, _nodeId: projectNodeId || task._nodeId } }); }}
         onTaskChanged={() => void loadKanbanTasks(currentRootId, true)}>

@@ -55,9 +55,9 @@ function OrdinaryChat() {
 }
 
 const mobile = innerWidth < 600;
-const project = { root: "demo", name: "mindfs", node: "local", nodeName: "本地", color: "#357ad3" };
+const project = { root: "demo", name: "mindfs", node: "local", nodeName: "本地", color: "#f59e0b" };
 const workspace = (
-  <ProjectWorkspace root="demo" node="local" mobile={mobile} name="demo"
+  <ProjectWorkspace root="demo" node="local" mobile={mobile} name="demo" rootColor={project.color}
     tasks={tasks as KanbanTask[]} counts={{ done: 1, total: 3 }}
     onOpenTask={task => { document.body.dataset.opened = task.id; (window as any).openCount++; }}>
     <div>测试看板</div>

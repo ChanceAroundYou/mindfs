@@ -22,7 +22,7 @@ def open_workspace(browser, root, width, height, *, headers=False, ordinary=Fals
             route.fulfill(content_type="text/html", body=f"""
             <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <link rel="stylesheet" href="assets/{css.name}">
-            <div id="root" style="display:flex;height:100dvh;--pr-accent:#357ad3"></div>
+            <div id="root" style="display:flex;height:100dvh;--pr-accent:#f59e0b"></div>
             <script type="module" src="./workspace.js"></script>""")
             return
         path = url.removeprefix(origin)
@@ -406,6 +406,9 @@ def verify(browser, root, width, height):
     editor = page.locator("[data-composer-input] [contenteditable]").first
     editor.click()
     page.keyboard.insert_text("继续核验")
+    accent = page.locator('.pr-tabs button[aria-pressed="true"]').evaluate("el => getComputedStyle(el).color")
+    expect(page.locator("[data-composer-input]")).to_have_css("border-top-color", accent)
+    expect(send).to_have_css("background-color", accent)
     page.evaluate("window.rejectNext = true")
     send.click()
     page.wait_for_function("writes.length === 7")

@@ -26969,6 +26969,8 @@ groups:
       - 'web/src/components/action/ActionBarControls.tsx:onAgentChange={currentSession.projectAgent.select}'
       - 'web/src/components/task/ProjectWorkspace.tsx:<SessionViewer'
       - 'web/src/components/task/ProjectWorkspace.tsx:<ActionBar'
+      - 'web/src/components/task/TaskBoardView.tsx:rootColor={getDisplayNodeColor(currentRootId, projectNodeId)}'
+      - 'web/tests/project_router_browser.py:expect(send).to_have_css("background-color", accent)'
       - 'web/src/components/task/projectWorkspace.css:--task-view-inset: 0;'
       - 'web/tests/project-workspace-layout.test.mjs:project chat uses the full ordinary chat width'
       - 'web/tests/project-workspace-layout.test.mjs:project chat mounts the normal viewer and composer'

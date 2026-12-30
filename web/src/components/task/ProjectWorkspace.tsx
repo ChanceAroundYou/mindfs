@@ -15,6 +15,7 @@ import "./projectWorkspace.css";
 
 type WorkspaceProps = {
   root: string;
+  rootColor: string | null;
   node: string;
   name: string;
   mobile: boolean;
@@ -31,7 +32,7 @@ export function ProjectWorkspace(props: WorkspaceProps) {
   return <NodeWorkspace key={JSON.stringify([props.node, props.root])} {...props} />;
 }
 
-function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, taskFirstInputById, onOpenTask, onTaskChanged }: WorkspaceProps) {
+function NodeWorkspace({ root, rootColor, node, name, mobile, counts, children, tasks, taskFirstInputById, onOpenTask, onTaskChanged }: WorkspaceProps) {
   const { t } = useI18n();
   // Mount the editor on first open, then keep its selection and draft across view switches.
   const { selected, setSelected } = useRouterMode(root, node);
@@ -124,6 +125,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
           <SessionViewer
             interactionMode="drawer"
             rootId={root}
+            rootColor={rootColor}
             session={session}
             presence={awaiting ? "awaiting" : undefined}
             loading={!view && !w.error}
@@ -151,6 +153,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
           />
           <ActionBar
             currentRootId={root}
+            rootColor={rootColor}
             currentSession={{ key, session_key: view?.session_key, pending: !!w.stopId && w.replyPending && !w.sending && canSend, name, type: "chat",
               agent: nextAgent, model: nextModel, effort: w.queued ? w.queued.effort : view?.effort,
               projectAgent, root_id: root, projectNodeId: node, projectCompact: w.awaiting ? view?.session_status?.compact : undefined }}
