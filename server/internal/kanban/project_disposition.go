@@ -94,7 +94,14 @@ func dispositionVersionFor(ctx context.Context, q messageQueueExecer, task Task,
 	if err != nil {
 		return "", err
 	}
-	return projectIntakeDigest([]any{f.revision, task.ID, task.RootID, task.Status, task.UpdatedAt, task.WorktreePath, task.ArchivedAt, run, nodes, cursor}), nil
+	facts := []any{f.revision, task.ID, task.RootID, task.Status, task.UpdatedAt, task.WorktreePath, task.ArchivedAt, run, nodes, cursor}
+	seal, err := scanStopScope(q.QueryRowContext(ctx, stopScopeSelect+" WHERE scope_id=? AND state IN ('sealed','confirmed')", "terminal:"+task.ID))
+	if err == nil {
+		facts = append(facts, seal)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	return projectIntakeDigest(facts), nil
 }
 
 func checkProjectDisposition(ctx context.Context, svc *Service, s *TaskStore, task Task, run *Runflow, d *projectDisposition) (string, error) {

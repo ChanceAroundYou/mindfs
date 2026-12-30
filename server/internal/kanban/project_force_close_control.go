@@ -54,16 +54,18 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
 	}
 	var audit []cancelledTargetControl
 	for _, a := range asks {
-		blocked := fmt.Errorf("%w: unsettled_action (%s)", ErrWorkflowTurnActive, a.ID)
+		blocked := func(reason string) error {
+			return fmt.Errorf("%w: unsettled_action (%s): %s", ErrWorkflowTurnActive, a.ID, reason)
+		}
 		if run == nil || a.Kind != PendingAskKindApproval || a.ActionKind != "project.control_node" ||
 			a.RootID != t.RootID || user == "" || a.UserID != user || a.DecidedUserID != user ||
 			!ProjectDecisionActorValid(a) || a.ExecutionClaimToken == "" || a.ExecutionClaimedAt == nil ||
 			a.ExecutionUnknownAt == nil || (a.RunflowID != "" && a.RunflowID != run.ID) {
-			return nil, blocked
+			return nil, blocked("control_identity")
 		}
 		snap, err := loadProjectActionSnapshotFrom(ctx, q, a.DecisionID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, blocked
+			return nil, blocked("missing_snapshot")
 		}
 		if err != nil {
 			return nil, err
@@ -73,11 +75,11 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
 			p.Kind != "control_node" || p.Decision != snap.DecisionID || p.Version != snap.ExpectedVersion || p.Generation != route.generation ||
 			p.Ref != route.binding.Ref || p.Owner != route.binding.OwnerID || p.Args.TaskID != t.ID || p.Args.RunID != run.ID || p.Args.ActionSeq == nil ||
 			p.Args.NodeRunID == "" || p.Decision == "" {
-			return nil, blocked
+			return nil, blocked("snapshot_binding")
 		}
 		action := p.actionID()
 		if a.ActionPayload["action_id"] != action || a.DecisionID != ProjectActionIntentRequestID(action) {
-			return nil, blocked
+			return nil, blocked("action_identity")
 		}
 		claim, ok, err := loadCutoverClaimTx(ctx, q, t.RootID, t.ID, action)
 		if err != nil {
@@ -85,7 +87,7 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
 		}
 		if !ok || claim.State != ProjectCutoverClaimUnknown || !sameCutoverClaimIdentity(claim, route.owner, route.generation, projectCutoverBindingDigest(route.binding)) ||
 			claim.BindingRevision != p.Ref.Revision || (claim.RunID != "" && claim.RunID != run.ID) {
-			return nil, blocked
+			return nil, blocked("claim_binding")
 		}
 		var seq, gen int64
 		var created string
@@ -94,14 +96,14 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
  WHERE n.run_id=? AND n.id=? AND n.status='cancelled' AND n.finished_at=e.created_at
  AND e.type=? ORDER BY e.seq DESC LIMIT 1`, run.ID, p.Args.NodeRunID, WorkflowEventNodeCancelled).Scan(&seq, &gen, &created)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, blocked
+			return nil, blocked("missing_cancellation")
 		}
 		if err != nil {
 			return nil, err
 		}
 		cancelled, err := time.Parse(time.RFC3339Nano, created)
 		if err != nil || seq < 1 || claim.CreatedAt.IsZero() || !cancelled.After(*a.ExecutionClaimedAt) || !cancelled.After(claim.CreatedAt) {
-			return nil, blocked
+			return nil, blocked("cancellation_order")
 		}
 		switch p.Args.Operation {
 		case "interrupt", "send":
@@ -122,12 +124,12 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
 				return nil, err
 			}
 			if !ended {
-				return nil, blocked
+				return nil, blocked("delivery_not_settled")
 			}
 		case "resume", "reconcile":
 			// No separate dispatch ledger. The later cancellation closes the target.
 		default:
-			return nil, blocked
+			return nil, blocked("unsupported_control")
 		}
 		audit = append(audit, cancelledTargetControl{Approval: a.ID, Action: action, Operation: p.Args.Operation, Status: a.Status, Run: run.ID, Node: p.Args.NodeRunID, Generation: gen, CancelSeq: seq})
 	}

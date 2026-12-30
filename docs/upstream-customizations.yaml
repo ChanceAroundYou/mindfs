@@ -29447,7 +29447,7 @@ groups:
   - id: G-WVC
     title: 项目负责人补证、处置与独审回执核对
     kind: feature
-    symptom: 项目负责人派发返修后遇到网关错误，用户只看到空答复，随后完成的任务也无法接续。消息无法发送，缺证反复被当成缺陷，旧独审回执无来源时负责人可能误用通过结论或重复取证，负责人无法核对最后一条复核通知或区分内部唤醒与用户汇报。
+    symptom: 同一条工作台指令提到多卡时要求用户逐卡重发，旧完成记录中断后已取消节点的空闲卡仍显示忙碌。项目负责人派发返修后遇到网关错误，用户只看到空答复，随后完成的任务也无法接续。消息无法发送，缺证反复被当成缺陷，旧独审回执无来源时负责人可能误用通过结论或重复取证，负责人无法核对最后一条复核通知或区分内部唤醒与用户汇报。
     why: 网关短暂故障只重试本次模型请求。独立核对返修的有效决策、当前绑定、已结算执行和原子事件后恢复回执。前后台交错必须按卡核对最新已答输入，不能丢失任务事件或重放旧动作。混合复核不能作为纯补证依据，负责人原裁决与最新复核的接续条件应在单卡和详情一致展示。已取消节点的旧控制须保留未知回执，仅在核对当前绑定和后续取消事件后允许负责人带审计收口，禁止重放。强制收口须区分投递回执和在途写入，预检和提交使用相同执行绑定，避免空闲卡误报动作编号冲突。项目工具、模型绑定与实际授权须匹配。批量盘点与单卡验收共用执行和复核事实，省略参数的重试必须回到原执行，不能派到替换后的 Run。普通交付凭当前验证证据裁决，强制独审仍核实有效结论。取证故障不算结论，跨页反例与已生效的负责人返修依据均须复校、防重。补证按回执单独去重，旧证据不能覆盖新复核，终止和替代须原卡批准，历史结果不得冒充验收。长期负责人可在空闲原卡上记录理由和缺口，原子完成并归档，不能伪造验收或触发工作树清理。任务编辑、预约调整、计划、隔离验证与集成须绑定原版本，执行结果可回查。
     files:
       - server/internal/agent/codex/router_session.go
@@ -29680,6 +29680,11 @@ groups:
       - 'server/internal/kanban/project_management_read.go:func projectOperations('
       - 'server/internal/kanban/project_management_test.go:func TestProjectManageVerifyFailureIsAReceipt('
       - 'server/internal/kanban/project_force_close_control.go:func cancelledTargetControls('
+      - 'server/internal/kanban/project_force_close.go:func forceClosePriorSeal('
+      - 'server/internal/kanban/project_force_close_control_test.go:func TestForceCloseInterruptedTerminalControl('
+      - 'server/internal/kanban/project_run_restart.go:func projectRepairInstruction('
+      - 'server/internal/kanban/project_repair_source_test.go:func TestProjectWorkspaceBatchRepair('
+      - 'server/internal/kanban/project_repair_source_test.go:func TestProjectWorkspaceBatchRepairTool('
       - 'server/internal/kanban/project_force_close_control_test.go:func TestForceCloseCancelledControl('
       - 'server/internal/kanban/project_force_close_control_test.go:func TestForceCloseCancelledControlGuards('
       - 'server/internal/kanban/project_force_close_control_test.go:func TestForceCloseCancelledControlRollback('

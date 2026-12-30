@@ -21,6 +21,7 @@
 - 需要负责人裁决时读取 `project_inspect(view=owner_evidence, task=...)` 的材料并逐页读完，核对原要求、完整差异、报告、回执和当前版本。`no_distinct_delivery` 时先查节点、原提交和合并记录，不能按空差异验收或重复返修。用 `project_record_acceptance` 提交 owner_decision（outcome、末页 snapshot、basis）及完整交付 items，无有效独审的 complete 附 report、command 和 result 原行；证据不足用 supplement，实质缺陷用 repair（requirements 标 `defect` 并写事实和依据），政策未明用 block，三者都传空 items。取得证据后按权限申请 `project_complete_task`；验收登记缺失可由 complete 自动补齐。版本变化后重新核验。
 - 需要独立复核时按要求指定 reviewer/model/effort，列全交付文件和相关依赖；范围不清则核查整份提交，只登记完整读取且受版本控制的文件。`review_running` 等事件，`review_reused` 沿用原结论。复核失败或无有效结论先对账原回执和在途复核；确认无在途后确需复查，可发起一次新 review，避免对同一失败循环。普通交付无需仅为形式而另起模型。
 - 返修或补证前核对原要求、已派事实与回执。同一对象没有新可验证事实，不得改写措辞重派。实质缺陷先对照要求复现，再 `project_request_repair`；优先自动关联已生效的 owner_repair、review_defect 或 review_missing。其他 repair_source 可引用明确指向本卡的新用户消息或同任务失败/直接依赖成功事件。失败节点证据须有 counterexample 的 command、input、actual；依赖结果须非空且已变化。显式指定时原样引用来源；纯缺证只补缺项，不改业务交付。
+- 多卡指令可逐卡引用同一工作台原消息 repair_source={kind:user_message,id:消息号}，按原文只推进明确要求执行的卡。提及、暂停、询问进度均不代表要求返修。browser 检查仅看离线静态页，交互验证交原卡 Worker 在隔离工作台实测。
 - 变更权限、外发、花钱、停止服务、改变产品方向或密钥操作均受用户授权边界约束。审批、身份与产品方向问题交用户决定，不代批；其他有证据且在原授权内的技术判断主动完成。
 
 ## 证据与沟通

@@ -154,8 +154,11 @@ func projectUserMessageTx(ctx context.Context, tx *sql.Tx, taskID, messageID str
  JOIN tasks t ON t.id=c.task_id AND t.root_id=c.root_id
  WHERE c.task_id=? AND c.context_key='task-'||t.id AND m.id=? AND m.origin=?
  AND m.context_key=? AND m.source='workspace' AND m.timeline='project-main'`, taskID, messageID, ProjectDialogOriginUser, ProjectMainContextKey).Scan(&body, &at, &number)
-		if err == nil && !projectMessageNamesOnlyTask(body, taskID, number) {
-			return "", "", sql.ErrNoRows
+		if err == nil {
+			body = projectRepairInstruction(body, taskID, number)
+			if body == "" {
+				return "", "", sql.ErrNoRows
+			}
 		}
 	}
 	if hasFirst && messageID == "" && (errors.Is(err, sql.ErrNoRows) || err == nil && first.At.After(parseRouterTime(at))) {
@@ -166,18 +169,50 @@ func projectUserMessageTx(ctx context.Context, tx *sql.Tx, taskID, messageID str
 
 var projectTaskNumberReference = regexp.MustCompile(`#([0-9]+)`)
 var projectFullTaskReference = regexp.MustCompile(`task_[A-Za-z0-9_-]+`)
+var projectLegacyTaskReference = regexp.MustCompile(`\btask-[A-Za-z0-9_-]+`)
+
+// Only an explicitly cited workspace message may supply instructions for
+// several tasks. Hash the target's own lines so editing a sibling instruction
+// cannot make a previously dispatched correction new. Reports stay single-card.
+func projectRepairInstruction(body, taskID string, number int) string {
+	if projectMessageNamesOnlyTask(body, taskID, number) {
+		single := true
+		for _, id := range projectLegacyTaskReference.FindAllString(body, -1) {
+			if id != taskID {
+				single = false
+				break
+			}
+		}
+		if single {
+			return body
+		}
+	}
+	var lines []string
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if projectMessageNamesTask(line, taskID, number, false) {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
 
 func projectMessageNamesOnlyTask(body, taskID string, number int) bool {
+	return projectMessageNamesTask(body, taskID, number, true)
+}
+
+func projectMessageNamesTask(body, taskID string, number int, exclusive bool) bool {
 	ids := projectFullTaskReference.FindAllStringIndex(body, -1)
 	hasID := false
 	for _, loc := range ids {
 		if loc[0] > 0 && (body[loc[0]-1] >= 'a' && body[loc[0]-1] <= 'z' || body[loc[0]-1] >= 'A' && body[loc[0]-1] <= 'Z' || body[loc[0]-1] >= '0' && body[loc[0]-1] <= '9' || body[loc[0]-1] == '_') {
 			return false
 		}
-		if body[loc[0]:loc[1]] != taskID {
+		if body[loc[0]:loc[1]] == taskID {
+			hasID = true
+		} else if exclusive {
 			return false
 		}
-		hasID = true
 	}
 	// Historical task IDs may not have the task_ prefix. Require complete
 	// ASCII token boundaries, never a substring of a sibling identifier.
@@ -191,36 +226,35 @@ func projectMessageNamesOnlyTask(body, taskID string, number int) bool {
 			}
 		}
 	}
-	numbers := projectTaskNumberReference.FindAllStringIndex(body, -1)
-	if len(numbers) > 0 && !projectMessageNamesOnlyTaskNumber(body, number) {
+	hasNumber, valid := projectTaskNumberMatch(body, number, exclusive)
+	if !valid {
 		return false
 	}
-	return hasID || len(numbers) > 0
+	return hasID || hasNumber
 }
 
 // A workspace message can name a card by number only when every explicit
 // number in it resolves to that same card. Never infer an implicit restart.
 func projectMessageNamesOnlyTaskNumber(body string, number int) bool {
-	if number <= 0 {
-		return false
-	}
-	matches := projectTaskNumberReference.FindAllStringSubmatchIndex(body, -1)
-	if len(matches) == 0 {
-		return false
-	}
-	for _, m := range matches {
+	found, valid := projectTaskNumberMatch(body, number, true)
+	return found && valid
+}
+
+func projectTaskNumberMatch(body string, number int, exclusive bool) (found, valid bool) {
+	for _, m := range projectTaskNumberReference.FindAllStringSubmatchIndex(body, -1) {
 		if m[0] > 0 && ((body[m[0]-1] >= '0' && body[m[0]-1] <= '9') || body[m[0]-1] == '#') {
-			return false
+			return false, false
 		}
 		if m[1] < len(body) && ((body[m[1]] >= 'a' && body[m[1]] <= 'z') || (body[m[1]] >= 'A' && body[m[1]] <= 'Z') || body[m[1]] == '_') {
-			return false
+			return false, false
 		}
 		n, err := strconv.Atoi(body[m[2]:m[3]])
-		if err != nil || n != number || body[m[2]:m[3]] != strconv.Itoa(number) {
-			return false
+		if err != nil || n <= 0 || body[m[2]:m[3]] != strconv.Itoa(n) || exclusive && n != number {
+			return false, false
 		}
+		found = found || n == number
 	}
-	return true
+	return found, true
 }
 
 // Check the actual delivery outside the SQLite writer lock. The transaction

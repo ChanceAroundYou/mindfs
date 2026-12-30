@@ -12,6 +12,10 @@ import (
 // Simulate an interrupt whose result was lost, followed by an independent
 // cancellation. Neither inspection nor disposition may call the worker again.
 func orphanedNodeControl(t *testing.T) (*lcCloseoutFixture, PendingAsk, *lcRaceCanceller) {
+	return cancelledControlFixture(t, false)
+}
+
+func cancelledControlFixture(t *testing.T, interrupted bool) (*lcCloseoutFixture, PendingAsk, *lcRaceCanceller) {
 	t.Helper()
 	ctx := t.Context()
 	f := forceCloseFixture(t, "task-a")
@@ -38,11 +42,67 @@ func orphanedNodeControl(t *testing.T) (*lcCloseoutFixture, PendingAsk, *lcRaceC
 	must(t, err, "target")
 	run, err := f.store.RunflowForTask(ctx, a.TaskID)
 	must(t, err, "run")
+	if interrupted {
+		scope := StopScope{ScopeID: "terminal:" + a.TaskID, RootID: f.rootID, TaskID: a.TaskID,
+			Kind: stopScopeKindTerminal, State: StopScopeStateSealed, Terminal: true, TerminalStatus: StatusSuccess,
+			Actor: "operator", Reason: "old completion", ResultJSON: "{}"}
+		must(t, writeStopScope(ctx, f.store.db, scope), "interrupted completion")
+		_, err = f.svc.abortWorkflowAttemptForStopScope(ctx, f.store, row, scope.ScopeID)
+		if !errors.Is(err, ErrStopScopeSealed) {
+			t.Fatal(err)
+		}
+		must(t, reconcileInterruptedTerminalScope(ctx, f.store, a.TaskID), "startup")
+		return f, a, c
+	}
 	ok, err := f.store.CancelRunflowNodeProjected(ctx, run, row, "independent cancellation")
 	if err != nil || !ok {
 		t.Fatalf("cancel %v %v", ok, err)
 	}
 	return f, a, c
+}
+
+func TestForceCloseInterruptedTerminalControl(t *testing.T) {
+	for name, mutation := range map[string]string{
+		"parked":                "",
+		"cancelled decision":    "UPDATE stop_scopes SET terminal_status='cancelled' WHERE terminal=1",
+		"unconfirmed resources": `UPDATE stop_scopes SET result_json='{"unconfirmed_resources":["job"]}' WHERE terminal=1`,
+		"other cancellation":    `UPDATE runflow_events SET payload_json='{}' WHERE type='node_cancelled'`,
+		"unsettled writer":      `UPDATE project_task_cutover_claims SET state='claimed' WHERE state='unknown'`,
+		"rollback":              `CREATE TRIGGER fail_prior BEFORE INSERT ON task_events WHEN NEW.type='project_prior_terminal_seal' BEGIN SELECT RAISE(ABORT,'failed audit'); END`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			f, a, c := cancelledControlFixture(t, true)
+			if mutation != "" {
+				_, err := f.store.db.ExecContext(ctx, mutation)
+				must(t, err, "inject")
+			}
+			task, err := f.store.GetTask(ctx, a.TaskID)
+			must(t, err, "parked")
+			if task.Status != StatusPending || task.LastError == "" {
+				t.Fatalf("not parked: %+v", task)
+			}
+			reply, err := forceCloseInvoke(t, f, "task-a", nil)
+			after, e := f.store.GetTask(ctx, a.TaskID)
+			must(t, e, "read back")
+			old, e := f.life.GetTaskApproval(ctx, a.ID)
+			must(t, e, "control")
+			if old.Status != PendingAskStatusExecutionUnknown || c.count() != 1 {
+				t.Fatal("old action changed or replayed")
+			}
+			var audits int
+			must(t, f.store.db.QueryRowContext(ctx, `SELECT count(*) FROM task_events WHERE task_id=? AND type='project_prior_terminal_seal' AND json_extract(payload_json,'$.scope.reason')='old completion'`, a.TaskID).Scan(&audits), "audit")
+			if mutation != "" {
+				if err == nil && reply.Processed || after.Status != StatusPending || after.ArchivedAt != "" || audits != 0 {
+					t.Fatalf("unsafe close: %+v %v", reply, err)
+				}
+				return
+			}
+			if err != nil || !reply.Processed || after.Status != StatusSuccess || after.ArchivedAt == "" || after.LastError != "" || audits != 1 {
+				t.Fatalf("close failed: %+v %v audit=%d task=%+v", reply, err, audits, after)
+			}
+		})
+	}
 }
 
 func TestForceCloseCancelledControl(t *testing.T) {
