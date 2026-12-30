@@ -11,6 +11,7 @@ import {
 } from "lexical";
 import { $isTokenNode } from "./TokenNode";
 import {
+  $collapseCommittedComposition,
   $insertPlainTextAtSelection,
   $selectAfterTokenNode,
   $selectEditorEndWithTokenAnchor,
@@ -62,6 +63,19 @@ export function useEditorBridge({
       onReady({ editor, root: rootRef.current });
     });
   }, [editor, onReady]);
+
+  useEffect(() => {
+    if (!rootElement || readOnly || !/Android/i.test(navigator.userAgent)) return;
+    // 部分安卓输入法提交后仍选中刚上屏的词。等 Lexical 处理完合成事件，
+    // 只收起这一次遗留的选区，避免下次输入覆盖它，也不干预之后的手动选择。
+    const handleCompositionEnd = (event: CompositionEvent) => {
+      const doc = rootElement.ownerDocument;
+      if (!event.data || doc.activeElement !== rootElement || doc.getSelection()?.isCollapsed) return;
+      editor.update(() => $collapseCommittedComposition(event.data));
+    };
+    rootElement.addEventListener("compositionend", handleCompositionEnd);
+    return () => rootElement.removeEventListener("compositionend", handleCompositionEnd);
+  }, [editor, rootElement, readOnly]);
 
   useEffect(() => {
     if (!rootElement) {

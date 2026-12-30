@@ -30148,3 +30148,18 @@ groups:
       - 'web/gallery/main.tsx:<WorkspaceTaskRow'
       - 'web/src/shared/branchRequests.ts:createBranchRequests'
       - 'web/src/app/mergeRestoredSelection.ts:source !== prev._nodeId'
+
+  - id: G-WVG
+    title: 安卓输入法确认选词后光标回到词尾
+    kind: feature
+    symptom: 输入「继续」确认选词后仍有蓝色选区，接着输入「检查」会覆盖前两个字。
+    why: Lexical 会保留输入法提交时的选区。仅在安卓合成结束时收起与上屏文字完全一致的普通文本选区，保留手动选择和候选操作。
+    files:
+      - web/src/components/editor/useEditorBridge.ts
+      - web/src/components/editor/tokenEditorUtils.ts
+      - web/tests/composer-ime.test.ts
+    tests:
+      - web/tests/composer-ime.test.ts
+    anchors:
+      - 'web/src/components/editor/useEditorBridge.ts:editor.update(() => $collapseCommittedComposition(event.data))'
+      - 'web/tests/composer-ime.test.ts:选词后输入下一段不会覆盖刚上屏的继续'

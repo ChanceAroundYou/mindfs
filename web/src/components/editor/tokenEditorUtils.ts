@@ -254,3 +254,13 @@ export function $replaceWithSerializedText(text: string): void {
   $getRoot().selectEnd();
 }
 
+export function $collapseCommittedComposition(data: string): void {
+  const selection = $getSelection();
+  if (!data || !$isRangeSelection(selection) || selection.isCollapsed()) return;
+  const { anchor, focus } = selection;
+  if (anchor.key !== focus.key || selection.getTextContent() !== data) return;
+  const node = anchor.getNode();
+  if (!$isTextNode(node) || $isTokenNode(node)) return;
+  const end = Math.max(anchor.offset, focus.offset);
+  node.select(end, end);
+}
