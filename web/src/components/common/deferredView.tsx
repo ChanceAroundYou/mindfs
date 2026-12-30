@@ -4,7 +4,7 @@ import { ErrorBoundary } from "../shell/ErrorBoundary";
 import { AsyncStateMessage } from "./AsyncStateMessage";
 import { Button } from "./Button";
 
-type Feature = "CodeTextEditor" | "WorkflowCanvas";
+type Feature = "CodeTextEditor" | "WorkflowCanvas" | "TaskBoardView" | "WorkflowDraftEditor" | "FileTreePanel" | "SessionSheet";
 
 // Chromium remembers failed module URLs for the life of the document.
 // Retry only a hashed sibling of this bundle, never a URL supplied by a view.
@@ -33,7 +33,7 @@ export function deferredView<P extends object>(feature: Feature, load: () => Pro
       // Rollup can wrap a dynamic module in a namespace when it shares a chunk.
       const namespace = Object.values(bundle).find((value: any) => value?.[feature]) as any;
       const view = bundle[feature] ?? namespace?.[feature];
-      if (!view) throw new Error("Missing editor export " + feature);
+      if (!view) throw new Error("Missing deferred view export " + feature);
       return { default: view as ComponentType<P> };
     } catch (error) {
       failed = failedChunk(error, feature);

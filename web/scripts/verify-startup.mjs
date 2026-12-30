@@ -24,13 +24,16 @@ function dependencies(roots) {
 const entry = dependencies(chunks.filter(item => item.isEntry));
 const app = dependencies([containing("/src/App.tsx")]);
 const gzip = graph => [...graph].reduce((sum, item) => sum + gzipSync(item.code).length, 0);
-const workspace = gzip([...app].filter(c => !entry.has(c)));
+const taskBoard = dependencies([containing("/src/components/task/TaskBoardView.tsx")]);
+const mobileWorkspace = new Set([...app, ...taskBoard]);
+const workspace = gzip([...mobileWorkspace].filter(c => !entry.has(c)));
 const worker = output.find(asset => asset.fileName === "service-worker.js");
 assert(worker?.source, "Missing offline worker");
 const workerText = Buffer.from(worker.source).toString();
-for (const module of ["/editor/CodeTextEditor.tsx", "/task/WorkflowCanvas.tsx"]) {
+for (const module of ["/editor/CodeTextEditor.tsx", "/task/WorkflowCanvas.tsx", "/task/WorkflowDraftEditor.tsx", "/app/FileTreePanel.tsx", "/app/SessionSheet.tsx"]) {
   const feature = containing(module);
   assert(!entry.has(feature) && !app.has(feature), module + " is statically imported");
+  assert(!mobileWorkspace.has(feature), module + " is loaded by the initial mobile workspace");
   for (const file of dependencies([feature])) {
     for (const asset of [file.fileName, ...file.viteMetadata.importedCss]) {
       assert(workerText.includes("./" + asset), "Missing offline dependency " + asset);

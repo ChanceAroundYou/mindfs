@@ -45,14 +45,21 @@ import { CheckIconSmall, PlusSmallIcon } from "../components/task/taskIcons";
 import { RunSessionsContext } from "../components/task/NodeSettings";
 import { TaskDetailPanelGate } from "../components/app/TaskDetailPanelGate";
 import { TaskInlineEditPanel } from "../components/app/TaskInlineEditPanel";
-import { SessionSheet } from "../components/app/SessionSheet";
 import { AppActionBar } from "../components/app/AppActionBar";
 import { SessionPane } from "../components/app/SessionPane";
-import { FileTreePanel } from "../components/app/FileTreePanel";
 import { renderRootSlashCommandResult } from "../app/renderRootSlashCommandResultHelpers";
 import type { useAppStateLayer } from "./useAppStateLayer";
 import type { useAppSessionLayer } from "./useAppSessionLayer";
 import type { useAppDomainLayer } from "./useAppDomainLayer";
+
+import { deferredView } from "../components/common/deferredView";
+
+const SessionSheet = deferredView("SessionSheet", () =>
+  import("../components/app/SessionSheet").then((module) => module.SessionSheet),
+);
+const FileTreePanel = deferredView("FileTreePanel", () =>
+  import("../components/app/FileTreePanel").then((module) => module.FileTreePanel),
+);
 import type { useAppViewComposition } from "./useAppViewComposition";
 
 /**
@@ -363,7 +370,7 @@ footer={<>
         />
         {isMobile && <MobileNavigation root={currentRootId} value={mainView} onChange={handleMainViewSwitcherChange} />}
         </>}
-drawer={<
+drawer={isDrawerOpen && mainView === "files" ? <
         SessionSheet
         BottomSheet={BottomSheet}
         actionHandlers={actionHandlers}
@@ -392,7 +399,7 @@ drawer={<
         setInteractionMode={setInteractionMode}
         slashCommandResultForSession={slashCommandResultForSession}
         t={t}
-        />}
+        /> : null}
       />
 <TaskInlineEditPanel
       PanelShell={PanelShell}

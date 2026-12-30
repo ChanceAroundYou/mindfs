@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import { TaskBoardView } from "../components/task/TaskBoardView";
-import { WorkflowDraftEditor } from "../components/task/WorkflowDraftEditor";
 import { WorkflowRunEditorProvider, type WorkflowRunEditorLaunchTarget } from "../components/task/WorkflowRunEditorContext";
 import type { SessionItem } from "./appSession";
 import type { KanbanTask } from "../services/tasks";
@@ -10,6 +8,14 @@ import type { AgentStatus } from "../shared/agentTypes";
 import type { KanbanColumn, MoveKanbanAction } from "../components/task/taskBoardTypes";
 import type { MainViewMode } from "./appPath";
 import { boardKeepsWorkflowEditor } from "../components/task/workflowEditorLayout";
+import { deferredView } from "../components/common/deferredView";
+
+const TaskBoardView = deferredView("TaskBoardView", () =>
+  import("../components/task/TaskBoardView").then((module) => module.TaskBoardView),
+);
+const WorkflowDraftEditor = deferredView("WorkflowDraftEditor", () =>
+  import("../components/task/WorkflowDraftEditor").then((module) => module.WorkflowDraftEditor),
+);
 
 /**
  * 看板面板那一个 <TaskBoardView>。

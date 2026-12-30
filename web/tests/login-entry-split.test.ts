@@ -36,16 +36,20 @@ function worker(version: string, stores: Map<string, Map<string, unknown>>, fail
 }
 
 describe("login entry split", () => {
-  it("caches deferred editors with the workspace including canvas CSS but not optional languages", () => {
+  it("caches deferred views with the workspace including canvas CSS but not optional languages", () => {
     const assets = listWorkspaceBundleAssets({
       "App.js": { fileName: "App.js", type: "chunk", facadeModuleId: "/src/App.tsx" },
       "edit.js": { fileName: "edit.js", type: "chunk", moduleIds: ["/src/components/editor/CodeTextEditor.tsx"], imports: ["shared.js"] },
       "flow.js": { fileName: "flow.js", type: "chunk", moduleIds: ["/src/components/task/WorkflowCanvas.tsx"], viteMetadata: {importedCss: new Set(["flow.css"])} },
+      "board.js": { fileName: "board.js", type: "chunk", moduleIds: ["/src/components/task/TaskBoardView.tsx"], imports: ["shared.js"] },
+      "draft.js": { fileName: "draft.js", type: "chunk", moduleIds: ["/src/components/task/WorkflowDraftEditor.tsx"], imports: ["shared.js"] },
+      "sidebar.js": { fileName: "sidebar.js", type: "chunk", moduleIds: ["/src/components/app/FileTreePanel.tsx"], imports: ["shared.js"] },
+      "sheet.js": { fileName: "sheet.js", type: "chunk", moduleIds: ["/src/components/app/SessionSheet.tsx"], imports: ["shared.js"] },
       "flow.css": { fileName: "flow.css", type: "asset" },
       "shared.js": { fileName: "shared.js", type: "chunk" },
       "lang.js": { fileName: "lang.js", type: "chunk" },
     });
-    expect(assets).toEqual(["./App.js", "./edit.js", "./flow.css", "./flow.js", "./shared.js"]);
+    expect(assets).toEqual(["./App.js", "./board.js", "./draft.js", "./edit.js", "./flow.css", "./flow.js", "./shared.js", "./sheet.js", "./sidebar.js"]);
   });
   it("loads the workspace only when AuthGate renders its children", () => {
     const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
@@ -55,6 +59,11 @@ describe("login entry split", () => {
     expect(main).not.toMatch(/import\s+\{\s*App\s*\}\s+from/);
     expect(main).toMatch(/<AuthGate>[\s\S]*<App /);
     expect(gate).toMatch(/state === "open"[\s\S]*?\{children\}/);
+  });
+
+  it("waits to mount the file session drawer until it can be used", () => {
+    const source = readFileSync(new URL("../src/app/AppRootView.tsx", import.meta.url), "utf8");
+    expect(source).toMatch(/drawer=\{isDrawerOpen && mainView === "files" \? [\s\S]*?SessionSheet[\s\S]*?: null\}/);
   });
 
   it("pre-caches the static entry dependency graph but not dynamic workspace chunks", () => {
