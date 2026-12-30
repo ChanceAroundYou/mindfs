@@ -178,14 +178,14 @@ func TestAGYNativeRejectsOversizeInvalidAndDisabled(t *testing.T) {
 	defer s.Close()
 	const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	s.RegisterAGYNative("native")
-	s.RegisterConversation("native", id, "limited", false)
+	s.RegisterConversation("native", id, "allowed", true)
 	event := map[string]any{"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id, "lastUserInput": "summarize", "toolCall": map[string]any{"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."}}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500)}
 	data, _ := json.Marshal(event)
 	for _, tc := range []struct {
 		name, token string
 		body        []byte
 	}{
-		{"restricted", "native", data}, {"unknown", "unknown", data}, {"oversize", "native", bytes.Repeat([]byte("x"), agyEventMaxBytes+1)}, {"invalid utf8", "native", []byte{0xff}},
+		{"unknown", "unknown", data}, {"oversize", "native", bytes.Repeat([]byte("x"), agyEventMaxBytes+1)}, {"invalid utf8", "native", []byte{0xff}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/agy/post-tool-use", bytes.NewReader(tc.body))
@@ -193,6 +193,68 @@ func TestAGYNativeRejectsOversizeInvalidAndDisabled(t *testing.T) {
 			rec := httptest.NewRecorder()
 			s.handleAGYPostToolUse(rec, req)
 			if strings.TrimSpace(rec.Body.String()) != "{}" {
+				t.Fatalf("unexpected response: %s", rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestAGYNativeIndependentGates(t *testing.T) {
+	const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	no := false
+	cases := []struct {
+		name                                  string
+		mode                                  string
+		allowed                               bool
+		first                                 *bool
+		failure, brake, highSavings, wantFold bool
+	}{
+		{name: "enabled", mode: LiveCompactOn, allowed: true, wantFold: true},
+		{name: "restricted", mode: LiveCompactOn},
+		{name: "off", mode: LiveCompactOff, allowed: true},
+		{name: "shadow", mode: LiveCompactShadow, allowed: true},
+		{name: "first forward off", mode: LiveCompactOn, allowed: true, first: &no},
+		{name: "archive failure", mode: LiveCompactOn, allowed: true, failure: true},
+		{name: "emergency brake", mode: LiveCompactOn, allowed: true, brake: true},
+		{name: "insufficient savings", mode: LiveCompactOn, allowed: true, highSavings: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			cfg := LiveCompactConfig{Mode: tc.mode, ArchiveEnabled: true, ArchiveDir: filepath.Join(dir, "archive"), FirstForward: tc.first}
+			if tc.failure {
+				cfg.ArchiveDir = filepath.Join(dir, "file", "archive")
+				if err := os.WriteFile(filepath.Join(dir, "file"), []byte("x"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.brake {
+				cfg.DisableFile = filepath.Join(dir, "disable")
+				if err := os.WriteFile(cfg.DisableFile, []byte("x"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.highSavings {
+				cfg.FirstForwardMinSavings = 1 << 20
+			}
+			s, err := NewServerWithLiveCompact(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			s.RegisterAGYNative("native")
+			s.RegisterConversation("native", id, "session", tc.allowed)
+			event := map[string]any{"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id, "lastUserInput": "summarize", "toolCall": map[string]any{"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."}}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500)}
+			data, _ := json.Marshal(event)
+			req := httptest.NewRequest(http.MethodPost, "/agy/post-tool-use", bytes.NewReader(data))
+			req.Header.Set("Authorization", "Bearer native")
+			rec := httptest.NewRecorder()
+			s.handleAGYPostToolUse(rec, req)
+			var got map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if (got["overwriteResult"] != "") != tc.wantFold {
 				t.Fatalf("unexpected response: %s", rec.Body.String())
 			}
 		})
