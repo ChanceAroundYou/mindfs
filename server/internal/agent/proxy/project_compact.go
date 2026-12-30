@@ -19,7 +19,7 @@ func (s *Server) ProjectCompactEnabled(harness string) bool {
 // Project bindings never acquire the ordinary HTTP archive grant. Both the
 // commitment set and rendered cards must be fresh even on a resumed session.
 func (s *Server) RegisterProjectTurn(token, base, key, harness string, archive *fold.TurnArchive) {
-	s.registerSession(token, base, key, harness, false, archive)
+	s.registerSession(token, base, key, harness, false, archive, false)
 }
 
 // Report the actual wire-model guard, including aliases resolved by the CLI.

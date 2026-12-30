@@ -25,10 +25,10 @@ func (s *Server) RegisterSessionWithKey(token, realBaseURL, sessionKey string) {
 // format. Antigravity reaches the proxy through its gateway mode and needs the
 // Chat Completions adapter instead of the default Messages one.
 func (s *Server) RegisterSessionWithHarness(token, realBaseURL, sessionKey, harness string, foldAllowed bool) {
-	s.registerSession(token, realBaseURL, sessionKey, harness, foldAllowed, nil)
+	s.registerSession(token, realBaseURL, sessionKey, harness, foldAllowed, nil, false)
 }
 
-func (s *Server) registerSession(token, realBaseURL, sessionKey, harness string, foldAllowed bool, archive *fold.TurnArchive) {
+func (s *Server) registerSession(token, realBaseURL, sessionKey, harness string, foldAllowed bool, archive *fold.TurnArchive, native bool) {
 	// Concurrent openers must serialize against the actual displaced
 	// record, including a winner that arrived while we waited.
 	var old *sessionState
@@ -54,6 +54,7 @@ func (s *Server) registerSession(token, realBaseURL, sessionKey, harness string,
 		}
 	}
 	next := newSessionState(harness, realBaseURL, sessionKey, foldAllowed)
+	next.agyNative = native
 	if archive != nil {
 		next.turnArchive = archive
 		next.commits = fold.NewCommits()
@@ -100,4 +101,26 @@ func (s *Server) SessionFoldAllowed(token string) bool {
 	defer s.mu.Unlock()
 	st, ok := s.sessions[token]
 	return ok && st.foldAllowed
+}
+
+// AGYNativeEnabled reports whether native tool-result compaction is configured.
+func (s *Server) AGYNativeEnabled() bool {
+	rt := s.harnessRuntimeFor(harnessAntigravity)
+	return rt.cfg.Mode == LiveCompactOn && rt.cfg.FirstForwardOn() && rt.archive != nil && !s.liveCompactDisabled()
+}
+
+// RegisterAGYNative binds a shared process token without an upstream route.
+func (s *Server) RegisterAGYNative(token string) {
+	if strings.TrimSpace(token) == "" {
+		return
+	}
+	s.registerSession(token, "", "", harnessAntigravity, false, nil, true)
+}
+
+// IsAGYNative identifies a currently registered native process token.
+func (s *Server) IsAGYNative(token string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.sessions[token]
+	return st != nil && st.agyNative
 }

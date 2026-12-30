@@ -259,6 +259,11 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	token := parts[0]
 	remainder := "/" + parts[1]
 
+	if s.IsAGYNative(token) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
 	if s.isContextReadPath(remainder) {
 		s.handleProxiedContextRead(w, r, token)
 		return
