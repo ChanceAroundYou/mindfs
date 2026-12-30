@@ -102,7 +102,11 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [x] `server/internal/agent/claude/session_tool_summaries.go`（201 行，已达标）
 - [x] `server/internal/agent/codex/session_tools.go`（211 行，已达标）
 - [ ] `server/internal/agent/config.go`（334，B2 已拆一轮）— 剩装载/合并一条线，可按「装载」「合并」再拆。
-- [x] `server/internal/agent/pool.go`（286 行，已达标）
+- [ ] `server/internal/agent/pool.go`（392）— 下次把会话打开后的归属登记与竞争处理拆到同包文件。
+- [ ] `server/internal/agent/pool_open.go`（415）— 已拆出 AGY 网关和原生钩子。下次按协议拆分适配器参数组装。
+- [ ] `server/internal/agent/fold/pointer.go`（344）— 下次把首次精简卡片与回读提示一起拆出。
+- [ ] `server/internal/agent/proxy/proxy.go`（491）— 下次把普通代理请求处理从监听与注册流程拆出。
+- [ ] `server/internal/agent/proxy/live_compact_readback.go`（305）— 下次把回读统计与信号更新从 HTTP 处理拆出。
 - [ ] `server/internal/agent/probe_run.go`（333，B2 已拆一轮）— 探测执行：可按 configured / installed 两条线拆。
 - [ ] `server/internal/agent/proxy/live_compact_wire_test.go`（336）— Phase A 的解析/哈希测试；可按「解析与配对」「drift 哈希」两条线拆。
 - [ ] `server/internal/agent/proxy/live_compact_proxy_test.go`（454）— 代理层集成测试；可按「模式与透传」「队列/并发」两条线拆。
@@ -228,7 +232,6 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [ ] `server/internal/agent/claude/importer_transcript_test.go`（339）
 - [ ] `server/internal/kanban/workflow_validate.go`（337）
 - [ ] `server/internal/agent/proxy/live_compact_fold_request.go`（317）— 已拆出会话快照与估算校准。下次修改时将归档引用收集独立。
-- [ ] `server/internal/agent/pool_open.go`（334）
 - [ ] `server/internal/api/usecase/candidates_file_skill.go`（334）
 - [ ] `server/internal/api/usecase/session_lifecycle_test.go`（334）
 - [ ] `server/internal/scheduled/tasks_runner.go`（333）
