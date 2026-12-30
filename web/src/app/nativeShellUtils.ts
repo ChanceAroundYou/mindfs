@@ -1,4 +1,4 @@
-import { isAndroidRuntime, isNativeShellRuntime } from "../services/platform/runtime";
+import { getNativePlatform, isAndroidRuntime, isNativeShellRuntime } from "../services/platform/runtime";
 
 
 
@@ -97,10 +97,7 @@ export function isIOSWebKit(): boolean {
 
 
 export let largestNativeViewportHeight = 0;
-
-
-
-
+let nativeViewportWidth = 0;
 
 export function readRootPixelVar(name: string): number {
   if (typeof document === "undefined") {
@@ -137,14 +134,24 @@ export function syncViewportHeight(): void {
   }
 
   const visualViewport = window.visualViewport;
-  const isNativeShell = isNativeShellRuntime();
+  const platform = getNativePlatform();
+  const isNativeShell = platform !== "web";
   const rawViewportHeight = isNativeShell || !visualViewport
     ? window.innerHeight
     : visualViewport.height;
   let viewportHeight = rawViewportHeight;
+  let viewportOffsetTop = 0;
   if (isNativeShell) {
     const imeBottom = readRootPixelVar("--mindfs-ime-bottom");
-    if (imeBottom > 0) {
+    if (platform === "android") {
+      // adjustResize 可能先于原生键盘高度到达。编辑期间保留同一窗口的
+      // 未缩小高度，否则下一次同步会把已缩掉的部分再扣一次。
+      const editing = imeBottom > 0 || isTextEditableTarget(document.activeElement);
+      largestNativeViewportHeight = editing && nativeViewportWidth === window.innerWidth
+        ? Math.max(largestNativeViewportHeight, rawViewportHeight)
+        : rawViewportHeight;
+      nativeViewportWidth = window.innerWidth;
+    } else if (imeBottom > 0) {
       largestNativeViewportHeight ||= rawViewportHeight;
     } else {
       largestNativeViewportHeight = rawViewportHeight;
@@ -154,10 +161,17 @@ export function syncViewportHeight(): void {
       largestViewportHeight: largestNativeViewportHeight,
       imeBottom,
     });
+    if (platform === "android" && imeBottom > 0 && visualViewport) {
+      // WebView 接管手势后即使 scrollY 为零，可视区域仍能移动。只补底部露出的
+      // 空白，保留缩放时在页面内自由平移的空间，不超过键盘实际遮挡的范围。
+      const visibleBottom = visualViewport.offsetTop + visualViewport.height;
+      viewportOffsetTop = Math.max(0, Math.min(
+        visualViewport.offsetTop, rawViewportHeight - viewportHeight, visibleBottom - viewportHeight,
+      ));
+    }
+  } else if (visualViewport) {
+    viewportOffsetTop = Math.max(0, visualViewport.offsetTop || 0);
   }
-  const viewportOffsetTop = isNativeShell || !visualViewport
-    ? 0
-    : Math.max(0, visualViewport.offsetTop || 0);
   document.documentElement.style.setProperty("--mindfs-viewport-height", `${viewportHeight}px`);
   document.documentElement.style.setProperty("--mindfs-viewport-offset-top", `${viewportOffsetTop}px`);
 }
