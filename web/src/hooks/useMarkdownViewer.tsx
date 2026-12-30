@@ -1,5 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { rehypeFileLinks } from "../components/common/markdownFileLinks";
 import { MarkdownImage } from "../components/common/MarkdownImage";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -420,12 +421,12 @@ export function useMarkdownViewer({
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
       remarkRehypeOptions={{ allowDangerousHtml: true }}
-      rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeKatex, rehypeKatexErrorsReadable]}
+      rehypePlugins={[rehypeRaw, ...(hasFileClick ? [rehypeFileLinks] : []), [rehypeSanitize, markdownSanitizeSchema], rehypeKatex, rehypeKatexErrorsReadable]}
       components={markdownComponents}
     >
       {normalizedContent}
     </ReactMarkdown>
-  ), [markdownComponents, normalizedContent]);
+  ), [hasFileClick, markdownComponents, normalizedContent]);
 
   const viewer = (
     <div

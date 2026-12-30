@@ -21826,7 +21826,7 @@ groups:
       - 'web/src/components/common/markdownUtils.ts:function normalizeDisplayMathDelimiters'
       - 'web/src/components/common/markdownUtils.ts:return normalizeDisplayMathDelimiters(rewritten)'
       - 'web/src/components/common/markdownUtils.ts:export function rehypeKatexErrorsReadable'
-      - 'web/src/hooks/useMarkdownViewer.tsx:rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeKatex, rehypeKatexErrorsReadable]}'
+      - 'web/src/hooks/useMarkdownViewer.tsx:[rehypeSanitize, markdownSanitizeSchema], rehypeKatex, rehypeKatexErrorsReadable]}'
       - 'web/src/styles/markdown.css:.markdown-viewer .katex-error-badge'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -30651,3 +30651,23 @@ groups:
       - 'server/internal/kanban/project_reconcile_action_test.go:func TestProjectManageReconcileAction('
       - 'server/internal/kanban/project_transition_receipt_test.go:func TestProjectTransitionRecoverOriginalEffect('
       - 'server/internal/api/project_closeout_integration_test.go:func TestProjectReconcileHTTPResolvesInterruptedWrite('
+
+  - id: G-WVM
+    title: "agy 会话 Markdown 本地文件跳转"
+    kind: fix
+    symptom: "点击 file:/// 链接地址为空，或打开了 Git 差异页。"
+    why: "清洗前仅把本地文件链接转成内部路径，保留项目和行列定位，避免放行浏览器 file 协议。"
+    files:
+      - web/package.json
+      - web/package-lock.json
+      - web/src/components/common/markdownFileLinks.ts
+      - web/src/components/common/markdownUtils.ts
+      - web/src/components/session/SessionViewerAssistantMessage.tsx
+      - web/src/hooks/useMarkdownViewer.tsx
+    tests:
+      - web/tests/markdown-file-links.test.ts
+      - web/tests/markdown-math-delimiters.test.mjs
+    anchors:
+      - 'web/src/components/common/markdownFileLinks.ts:export function rehypeFileLinks()'
+      - 'web/src/hooks/useMarkdownViewer.tsx:hasFileClick ? [rehypeFileLinks] : []'
+      - 'web/src/components/session/SessionViewerAssistantMessage.tsx:repo_kind: "plain"'

@@ -21,7 +21,10 @@ export function dirnamePosix(input: string): string {
 }
 
 export function resolveMarkdownHref(currentPath: string, href: string): string {
-  const trimmed = href.trim();
+  const trimmed = href.trim()
+    .replace(/#L(\d+)(?:C(\d+))?-L?\d+(?:C\d+)?$/i, (_, line, column) =>
+      column ? "#L" + line + "C" + column : "#L" + line)
+    .replace(/:(\d+):(\d+)$/, "#L$1C$2");
   if (!trimmed) return "";
   if (trimmed.startsWith("file://")) {
     return decodeURIComponent(trimmed.slice("file://".length));

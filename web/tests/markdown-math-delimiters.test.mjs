@@ -107,6 +107,6 @@ test("markdown viewer wires readable katex errors after rehype-katex", () => {
   const hook = readFileSync(new URL("../src/hooks/useMarkdownViewer.tsx", import.meta.url), "utf8");
   assert.match(
     hook,
-    /rehypePlugins=\{\[rehypeRaw, \[rehypeSanitize, markdownSanitizeSchema\], rehypeKatex, rehypeKatexErrorsReadable\]\}/,
+    /rehypePlugins=\{\[rehypeRaw, \.\.\.\(hasFileClick \? \[rehypeFileLinks\] : \[\]\), \[rehypeSanitize, markdownSanitizeSchema\], rehypeKatex, rehypeKatexErrorsReadable\]\}/,
   );
 });

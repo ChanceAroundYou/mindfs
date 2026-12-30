@@ -17,7 +17,7 @@ export function SessionViewerAssistantMessage(props: any) {
       <MarkdownViewer
         content={item.content || ""}
         root={rootId || undefined}
-        onFileClick={(path) => onFileClickRef.current?.({ path })}
+        onFileClick={(path) => onFileClickRef.current?.({ path, repo_kind: "plain" })}
       />
     </div>
   );
