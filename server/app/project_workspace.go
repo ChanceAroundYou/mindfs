@@ -12,7 +12,7 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
-func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDialogReadGrantSource) func(context.Context, string) (api.ProjectWorkspace, error) {
+func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDialogReadGrantSource, observeOnly bool) func(context.Context, string) (api.ProjectWorkspace, error) {
 	var workspace func(context.Context, string, bool) (api.ProjectWorkspace, error)
 	workspace = func(ctx context.Context, id string, initialize bool) (api.ProjectWorkspace, error) {
 		v := api.ProjectWorkspace{RootID: id, State: "disabled"}
@@ -51,7 +51,7 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 				if err != nil {
 					return v, err
 				}
-				if v.Access.Active {
+				if v.Access.Active && !observeOnly {
 					// Existing cards with ambiguous history remain outside project authority.
 					if _, err = svc.BindUnambiguousLegacyTasks(ctx, main); err != nil {
 						return v, err
@@ -118,5 +118,7 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 		}
 		return workspace(ctx, id, false)
 	}
-	return func(ctx context.Context, id string) (api.ProjectWorkspace, error) { return workspace(ctx, id, true) }
+	return func(ctx context.Context, id string) (api.ProjectWorkspace, error) {
+		return workspace(ctx, id, !observeOnly)
+	}
 }

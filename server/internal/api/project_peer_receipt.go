@@ -88,6 +88,18 @@ func (h *HTTPHandler) handleProjectPeerReceipt(w http.ResponseWriter, r *http.Re
 		respondError(w, http.StatusForbidden, errInvalidRequest("account identity unavailable"))
 		return
 	}
+	if cmd.Read != nil {
+		if cmd.Write != nil || actionclass.Action(cmd.Action) != actionclass.ActionProjectRouterStatus || h.ChatProjectRead == nil {
+			respondError(w, 403, errInvalidRequest("invalid project read"))
+			return
+		}
+		if ref, ok := h.ChatProjectRead(r.Context(), entry.authority); !ok || ref != cmd.Ref {
+			respondError(w, 403, errInvalidRequest("project read revoked"))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if entry.turnCheck != nil {
 		if entry.authority.Actor.Role != actionclass.RoleRouter || entry.turnCheck(r.Context()) != nil {
 			respondError(w, http.StatusForbidden, errInvalidRequest("project turn no longer authorized"))

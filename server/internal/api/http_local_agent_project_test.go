@@ -254,6 +254,7 @@ func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 		t.Fatalf("receipt replay accepted: %d %s", replayResult.Code, replayResult.Body)
 	}
 
+	checkChatPeerRead(t, source, target, ref)
 	const create = "/local/api/agent/project/tasks?node=worker&root=root"
 	const body = `{"input":"exact request","name":"analysis","request_id":"first"}`
 	post := func(raw string) *httptest.ResponseRecorder {

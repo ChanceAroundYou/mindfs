@@ -115,6 +115,28 @@ func TestLocalSessionSendGrant(t *testing.T) {
 	if d := h.LocalAgentAuthority.Authorize(ctx, q); !d.Allowed {
 		t.Fatalf("cross-node send: %+v", d)
 	}
+	controller := &api.HTTPHandler{AppContext: appCtx, NodeRole: nodeinfo.RoleController, NodeID: "node-id", NodeName: "worker1"}
+	wireLifecycleAuthority(controller, shared, appCtx.Kanban)
+	read := q
+	read.Action = actionclass.ActionProjectRouterStatus
+	read.Target.SessionKey = a
+	if _, ok := controller.ChatProjectRead(ctx, read); !ok {
+		t.Fatal("controller chat cannot request target-local verification")
+	}
+	for _, change := range []func(*actionclass.Request){
+		func(r *actionclass.Request) { r.Actor.UserID = "other" },
+		func(r *actionclass.Request) { r.Actor.Source = actionclass.SourceManagedToken },
+		func(r *actionclass.Request) { r.Actor.TaskID = "worker" },
+		func(r *actionclass.Request) { r.Action = actionclass.ActionProjectRouterCreate },
+		func(r *actionclass.Request) { r.Actor.SessionKey = peer; r.Target.SessionKey = peer },
+		func(r *actionclass.Request) { r.Target.NodeID = "node-id" },
+	} {
+		altered := read
+		change(&altered)
+		if _, ok := controller.ChatProjectRead(ctx, altered); ok {
+			t.Errorf("invalid chat read %+v", altered)
+		}
+	}
 	binding, ok := h.OutgoingSessionLink(ctx, q)
 	receiver := sessionLinkPolicy{app: appCtx, nodeName: "peer", nodeID: "host", instanceID: "peer-id", projects: projects}
 	if !ok || !receiver.accept(ctx, "node-id", "source", a, "receiver", b, binding) ||

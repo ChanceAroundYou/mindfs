@@ -65,6 +65,12 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		}
 		return out
 	}
+	if _, err := ws.ProjectPilotControl.Observe(ctx, root.ID); err == nil && role.IsController() {
+		t.Fatal("unexpected project without a main binding")
+	}
+	if f.projects.HasProjectHistory(lcGrantNodeID, root.ID) {
+		t.Fatal("status initialized a project")
+	}
 	path := "/api/project-workspace?root_id=" + root.ID
 	origin = "https://dashboard.example"
 	request("GET", path, nil, 200)

@@ -442,6 +442,7 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 			nodeID: handler.NodeID, nodeName: handler.NodeName, projects: projects, instanceID: shared.relayInstanceID}
 		handler.AcceptSessionLink = resolver.sessionLinks.accept
 		handler.OutgoingSessionLink = resolver.sessionLinks.outgoing
+		handler.ChatProjectRead = resolver.chatProjectRead
 		authority.LocalSessionGrant = resolver.sessionLinks.allowed
 	}
 	if handler.LocalAgentAuthority == nil {

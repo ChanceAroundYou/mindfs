@@ -36,6 +36,10 @@ func (h *HTTPHandler) localProject(w http.ResponseWriter, r *http.Request, actio
 			return nil, "", false
 		}
 		if !localAgentIsLocalTarget(h, q.Get("node")) {
+			if _, managed := sessionCaller(r); managed && chat && h.ChatProjectRead != nil && action == agentgw.ActionProjectRouterStatus && h.NodeRole.IsController() {
+				h.forwardChatRead(w, r, id, &projectPeerRead{View: "status"})
+				return nil, "", false
+			}
 			h.forwardProjectCommand(w, r, id, action, q)
 			return nil, "", false
 		}
@@ -48,6 +52,14 @@ func (h *HTTPHandler) localProject(w http.ResponseWriter, r *http.Request, actio
 	if c == nil || c.Workspace == nil {
 		respondError(w, 409, errInvalidRequest("project workspace unavailable"))
 		return nil, "", false
+	}
+	if _, managed := sessionCaller(r); managed && chat && h.ChatProjectRead != nil && action == agentgw.ActionProjectRouterStatus {
+		if _, ok := h.ChatProjectRead(r.Context(), h.chatReadRequest(r, id, h.NodeID, root)); !ok {
+			respondError(w, 403, errInvalidRequest("inactive chat or project"))
+			return nil, "", false
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return c, root, true
 	}
 	// Project refs use the stable node ID. Canonicalize the authenticated
 	// local caller only after peer forwarding and root checks.
@@ -71,7 +83,11 @@ func (h *HTTPHandler) handleLocalProjectStatus(w http.ResponseWriter, r *http.Re
 }
 
 func (h *HTTPHandler) projectStatus(w http.ResponseWriter, r *http.Request, c *PilotControl, root string) {
-	v, err := c.Workspace(r.Context(), root)
+	observe := c.Observe
+	if observe == nil {
+		observe = c.Workspace
+	}
+	v, err := observe(r.Context(), root)
 	if err != nil || v.RootID != root {
 		respondError(w, 409, errInvalidRequest("project workspace unavailable"))
 		return

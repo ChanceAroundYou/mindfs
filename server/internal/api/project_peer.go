@@ -17,6 +17,7 @@ import (
 
 // projectPeerCommand carries one receipt-bound request bound to a verified project.
 type projectPeerCommand struct {
+	Read    *projectPeerRead         `json:"read,omitempty"`
 	Target  string                   `json:"target"`
 	Account string                   `json:"account"`
 	Root    string                   `json:"root"`
@@ -105,6 +106,10 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusForbidden, errInvalidRequest("project binding changed"))
 		return
 	}
+	h.postProjectCommand(w, r, cmd, authorityRequest, peer, from)
+}
+
+func (h *HTTPHandler) postProjectCommand(w http.ResponseWriter, r *http.Request, cmd projectPeerCommand, authorityRequest actionclass.Request, peer agentgw.Node, from string) {
 	receipt, err := projectPeerIssue(h, cmd, authorityRequest, nil)
 	if err != nil {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("project receipt unavailable"))
@@ -116,7 +121,7 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, 400, errInvalidRequest("invalid project command"))
 		return
 	}
-	resp, err := h.AgentRouter.PostControllerProjectPeer(r.Context(), peer, id.UserID, data, map[string]string{dispatchNodeTokenHeader: h.DispatchNodeToken, lifecycleOriginNodeHeaderName: from})
+	resp, err := h.AgentRouter.PostControllerProjectPeer(r.Context(), peer, cmd.Account, data, map[string]string{dispatchNodeTokenHeader: h.DispatchNodeToken, lifecycleOriginNodeHeaderName: from})
 	h.writeAgentResponse(w, resp, err)
 }
 
@@ -145,6 +150,10 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 	result, err := h.AgentRouter.CheckProjectReceipt(r.Context(), cmd.Account, body, map[string]string{dispatchNodeTokenHeader: h.DispatchNodeToken})
 	if err != nil || result.StatusCode != http.StatusNoContent {
 		respondError(w, http.StatusForbidden, errInvalidRequest("invalid project receipt"))
+		return
+	}
+	if cmd.Read != nil {
+		h.serveChatRead(w, r, cmd)
 		return
 	}
 	if cmd.Ref.NodeID != local || cmd.Ref.RootID != cmd.Root || cmd.Ref.ProjectID == "" || cmd.Ref.RootInstance == "" || cmd.Ref.Revision <= 0 || h.ProjectPeerStatusRecheck(r.Context(), cmd.Ref) != nil {

@@ -29814,6 +29814,9 @@ groups:
     symptom: 第一次建卡后再次派发被拒，普通指令等待负责人模型，重启可能丢失指令或重复启动。
     why: 同根会话和项目负责人按实际身份管理任务。保留用户执行选择、拒绝越界的检查、独立回执与新事实返修，避免把建卡或排队当成执行。项目主对话可即时管理新接管的任务，保留提案兜底并核对现有启动记录以免重复派发。
     files:
+      - server/app/project_chat_read.go
+      - server/internal/api/project_peer_read.go
+      - server/internal/api/project_peer_read_test.go
       - server/internal/kanban/project_dialog_delta.go
       - server/internal/kanban/project_pilot_dedup.go
       - server/internal/kanban/project_pilot_dedup_test.go
@@ -29895,6 +29898,7 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/services/task/crud.ts
     tests:
+      - server/internal/api/project_peer_read_test.go
       - server/internal/kanban/project_pilot_dedup_test.go
       - server/internal/kanban/project_proposal_receipt_test.go
       - server/internal/kanban/project_capability_scope_test.go
@@ -29926,6 +29930,8 @@ groups:
       - server/internal/kanban/project_repair_source_test.go
       - web/tests/task-ordinary-dispatch.test.ts
     anchors:
+      - 'server/internal/api/project_peer_read_test.go:func checkChatPeerRead('
+      - 'server/internal/kanban/project_proposal_receipt_test.go:func TestTaskDispatchStatusDistinguishesOldEventFromProposal('
       - 'server/internal/kanban/project_pilot_dedup_test.go:func TestProjectPilotProposalDedup('
       - 'server/internal/kanban/project_live_targets.go:func (t *ProjectContextTurn) projectTarget('
       - 'server/app/project_dialog_dispatch_test.go:same-turn start'

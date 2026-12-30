@@ -68,6 +68,12 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusForbidden, errors.New("local task caller identity mismatch"))
 		return
 	}
+	if _, managed := sessionCaller(r); managed && !isLocal && h.NodeRole.IsController() && identity.Role == agentgw.RoleChat && r.Method == http.MethodGet && h.ChatProjectRead != nil {
+		if view := taskPeerView(suffix); view != nil {
+			h.forwardChatRead(w, r, identity, view)
+			return
+		}
+	}
 	meta := parseLocalAgentGovernanceMeta(r, body)
 
 	if taskID != "" && strings.HasSuffix(suffix, "/escalate") {
@@ -173,6 +179,13 @@ func (h *HTTPHandler) serveLocalAgentTaskDetail(
 		return
 	}
 	if isLocal {
+		if detail.Task.RootID != rootID {
+			respondError(w, http.StatusNotFound, errInvalidRequest("task not found"))
+			return
+		}
+		if identity.Role == agentgw.RoleChat {
+			detail.Dispatch = h.AppContext.Kanban.TaskDispatchStatus(r.Context(), detail.Task)
+		}
 		writeJSONStatus(w, http.StatusOK, h.withTaskWake(r, detail))
 		return
 	}

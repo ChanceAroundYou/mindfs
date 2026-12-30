@@ -119,6 +119,7 @@ type HTTPHandler struct {
 	// AcceptSessionLink checks the receiving account, project and active chat.
 	AcceptSessionLink   func(ctx context.Context, from, fromRoot, fromKey, root, key string, binding SessionLinkBinding) bool
 	OutgoingSessionLink func(context.Context, actionclass.Request) (SessionLinkBinding, bool)
+	ChatProjectRead     func(context.Context, actionclass.Request) (controlsync.ProjectRef, bool)
 	// ProjectRefs 由服务端按目标节点/根解析项目引用；客户端自报引用不被信任。
 	ProjectRefs              ProjectRefResolver
 	ProjectPeerStatusRecheck func(context.Context, controlsync.ProjectRef) error

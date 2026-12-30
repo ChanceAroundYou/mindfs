@@ -12,6 +12,7 @@ import (
 type PilotControl struct {
 	mu        sync.Mutex
 	Workspace func(context.Context, string) (ProjectWorkspace, error)
+	Observe   func(context.Context, string) (ProjectWorkspace, error) // Does not initialize a workspace or adopt tasks.
 	Snapshot  func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error)
 }
 type PilotSnapshot struct {

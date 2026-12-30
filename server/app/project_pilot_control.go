@@ -14,7 +14,7 @@ import (
 // The HTTP handler always rebuilds this snapshot before a mutation. Neither the
 // actor nor the project reference comes from the browser.
 func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogReadGrantSource) *api.PilotControl {
-	return &api.PilotControl{Workspace: m.projectWorkspace(ws, src), Snapshot: func(ctx context.Context, p kanban.ProjectTaskRoute) (api.PilotSnapshot, error) {
+	return &api.PilotControl{Workspace: m.projectWorkspace(ws, src, false), Observe: m.projectWorkspace(ws, src, true), Snapshot: func(ctx context.Context, p kanban.ProjectTaskRoute) (api.PilotSnapshot, error) {
 		var v api.PilotSnapshot
 		unavailable := errors.New("project task binding unavailable")
 		if !src.workspaceOwner(ws) {
