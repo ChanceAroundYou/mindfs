@@ -23,13 +23,7 @@ import {
 } from "./e2e/harness.mjs";
 
 const ENABLED = process.env.MINDFS_E2E === "1";
-const SKIP = ENABLED ? false : "设 MINDFS_E2E=1 才跑；需要隔离实例：bash scripts/mindfs-iso.sh start";
-
-const runScenario = async (_name, optionsOrFn, maybeFn) => {
-  if (typeof optionsOrFn === "function") return optionsOrFn();
-  if (optionsOrFn?.skip) return;
-  return maybeFn?.();
-};
+const runScenario = async (_name, fn) => fn();
 
 /** pending 信号消失的超时阈值（宽松值，不跟具体修复方式绑死）。 */
 const PENDING_CLEAR_TIMEOUT_MS = 30_000;

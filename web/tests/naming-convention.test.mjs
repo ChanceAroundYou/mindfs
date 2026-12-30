@@ -99,6 +99,7 @@ function isHookDeclaration(declaration) {
       || (ts.isVariableDeclaration(declaration.node) && declaration.node.initializer));
 }
 
+// This includes every *Utils.ts file, so a second scan adds no coverage.
 test(".ts files contain no JSX", () => {
   const violations = walk(SRC).filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))
     .filter((file) => tsHasJsx(sourceFor(file)))
@@ -113,13 +114,6 @@ test(".tsx files contain JSX", () => {
       return !containsJsx(parsed);
     })
     .map((file) => `${file}: .tsx files must contain JSX`);
-  assert.deepEqual(violations, [], violations.join("\n"));
-});
-
-test("Utils files contain no JSX", () => {
-  const violations = walk(SRC).filter((file) => /Utils\.ts$/.test(file))
-    .filter((file) => tsHasJsx(sourceFor(file)))
-    .map((file) => `${file}: *Utils.ts must contain pure logic`);
   assert.deepEqual(violations, [], violations.join("\n"));
 });
 

@@ -174,14 +174,14 @@ func buildLegacyMigrationFixture(t *testing.T, now time.Time) legacyDrillFixture
 		}
 		return db
 	}
-	execAll := func(db *sql.DB, statements ...string) {
+	execAll := func(db *sql.Tx, statements ...string) {
 		for _, stmt := range statements {
 			if _, err := db.Exec(stmt); err != nil {
 				t.Fatalf("fixture DDL: %v\n%s", err, stmt)
 			}
 		}
 	}
-	execArgs := func(db *sql.DB, query string, args ...any) {
+	execArgs := func(db *sql.Tx, query string, args ...any) {
 		if _, err := db.Exec(query, args...); err != nil {
 			t.Fatalf("fixture insert: %v\n%s", err, query)
 		}
@@ -191,7 +191,12 @@ func buildLegacyMigrationFixture(t *testing.T, now time.Time) legacyDrillFixture
 	future := now.Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)
 
 	taskDB := legacyMustOpen(taskPath)
-	execAll(taskDB, legacyDrillTasksDDL, legacyDrillActivitiesDDL, legacyDrillOutboxDDL, legacyDrillWorkflowDDL)
+	taskTx, err := taskDB.Begin()
+	if err != nil {
+		t.Fatalf("begin fixture task transaction: %v", err)
+	}
+	defer taskTx.Rollback()
+	execAll(taskTx, legacyDrillTasksDDL, legacyDrillActivitiesDDL, legacyDrillOutboxDDL, legacyDrillWorkflowDDL)
 	for _, task := range []struct {
 		id, rootID, status, resultSummary, mainSession, auxError string
 		number                                                   int
@@ -205,7 +210,7 @@ func buildLegacyMigrationFixture(t *testing.T, now time.Time) legacyDrillFixture
 		{"task-success", "root-a", StatusSuccess, "", "", "", 7},
 		{"task-success-gap", "root-a", StatusSuccess, "", "", "", 8},
 	} {
-		execArgs(taskDB, `
+		execArgs(taskTx, `
 INSERT INTO tasks (id, task_number, root_id, task_template_id, task_template_name,
 	template_snapshot_json, current_stage_index, status, scheduler_admitted,
 	main_session_key, result_summary, aux_session_error, created_at, updated_at, name, task_stages_json)
@@ -221,7 +226,7 @@ VALUES (?, ?, ?, '', '', '{}', 0, ?, 1, ?, ?, ?, ?, ?, ?, '[]')`,
 		{"run-success-ok", "task-success", successGraph},
 		{"run-success-gap", "task-success-gap", gapGraph},
 	} {
-		execArgs(taskDB, `
+		execArgs(taskTx, `
 INSERT INTO workflow_runs (id, task_id, version, revision, graph_json, created_at, updated_at)
 VALUES (?, ?, '', 1, ?, ?, ?)`, run.id, run.taskID, run.graph, ts, ts)
 	}
@@ -245,7 +250,7 @@ VALUES (?, ?, '', 1, ?, ?, ?)`, run.id, run.taskID, run.graph, ts, ts)
 		if nr.id == "nr-legacy-2" || nr.id == "nr-deploy-2" {
 			attempt = 2
 		}
-		execArgs(taskDB, `
+		execArgs(taskTx, `
 INSERT INTO workflow_node_runs (id, run_id, node_id, loop_path, iteration, attempt,
 	agent, model, session_key, status, input_json, output_json, started_at, finished_at,
 	prev_attempt_id, created_at, updated_at, harness)
@@ -258,7 +263,7 @@ VALUES (?, ?, ?, ?, 0, ?, 'claude', 'sonnet', ?, ?, '{}', ?, ?, '', ?, ?, ?, ?)`
 		{"act-legacy-router-msg", "task-active", "router follow-up"},
 		{"act-history-comment", "task-active", "historical comment stays historical"},
 	} {
-		execArgs(taskDB, `
+		execArgs(taskTx, `
 INSERT INTO task_activities (id, task_id, type, author, role, body, created_at)
 VALUES (?, ?, 'user_comment', 'alice', 'user', ?, ?)`,
 			activity.id, activity.taskID, activity.body, ts)
@@ -283,7 +288,7 @@ VALUES (?, ?, 'user_comment', 'alice', 'user', ?, ?)`,
 		{"q-missing-node", "task-success", "nr-missing", "sess-fallback", "tool-fallback", "waiting_user",
 			`{"questions":[{"question":"Which fallback?"}]}`, "missing node run", ""},
 	} {
-		execArgs(taskDB, `
+		execArgs(taskTx, `
 INSERT INTO task_activities (id, task_id, root_id, type, author, role, body, status,
 	payload_json, session_key, tool_use_id, node_run_id, completed_at, created_at, updated_at)
 VALUES (?, ?, 'root-a', 'question', 'claude', 'agent', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -300,7 +305,7 @@ VALUES (?, ?, 'root-a', 'question', 'claude', 'agent', ?, ?, ?, ?, ?, ?, ?, ?, ?
 		{"req-missing-node-1", "task-active", "act-legacy-orphan-node", "root-a", "nr-missing", "sess-x", "bad node target", "queued"},
 		{"req-terminal-1", "task-failed", "act-legacy-terminal", "root-a", "", "", "queued for failed task", "queued"},
 	} {
-		execArgs(taskDB, `
+		execArgs(taskTx, `
 INSERT INTO continue_requests (request_id, task_id, comment_id, root_id, node_run_id,
 	session_key, message, author, workflow_choice, status, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, 'alice', 'empty', ?, ?, ?)`,
@@ -317,19 +322,27 @@ VALUES (?, ?, ?, ?, ?, ?, ?, 'alice', 'empty', ?, ?, ?)`,
 		{"ob-missing-node-1", "task-active", "req-missing-node-1", "nr-missing", "sess-x", "bad node target", "recorded"},
 		{"ob-terminal-1", "task-failed", "req-terminal-1", "", "", "queued for failed task", "queued"},
 	} {
-		execArgs(taskDB, `
+		execArgs(taskTx, `
 INSERT INTO outbox_items (id, task_id, request_id, node_run_id, session_key, message, status, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			ob.id, ob.taskID, ob.requestID, ob.runflowNodeID, ob.sessionKey, ob.message, ob.status, ts, ts)
+	}
+	if err := taskTx.Commit(); err != nil {
+		t.Fatalf("commit fixture task transaction: %v", err)
 	}
 	if err := taskDB.Close(); err != nil {
 		t.Fatalf("close fixture task db: %v", err)
 	}
 
 	approvalDB := legacyMustOpen(approvalPath)
-	execAll(approvalDB, legacyDrillApprovalsDDL)
+	approvalTx, err := approvalDB.Begin()
+	if err != nil {
+		t.Fatalf("begin fixture approval transaction: %v", err)
+	}
+	defer approvalTx.Rollback()
+	execAll(approvalTx, legacyDrillApprovalsDDL)
 	insertApproval := func(id, status, kind, payload, precondition, expires string, execution int) {
-		execArgs(approvalDB, `
+		execArgs(approvalTx, `
 INSERT INTO action_approvals (id, user_id, origin_node, origin_root_id, origin_session,
 	origin_task_id, caller_role, caller_agent, reason, target_node, target_root_id,
 	action_kind, summary, payload_json, precondition_json, status,
@@ -346,6 +359,9 @@ VALUES (?, 'user-1', 'pc-wsl', 'root-a', 'sess-old', 'task-active', 'router', 'c
 	insertApproval("apr-bad-precondition", "pending", "task.cancel", `{"task_id":"task-active"}`, `{"mystery":"anchor"}`, future, 0)
 	insertApproval("apr-executed", "executed", "session.delete", `{"session_key":"sess-old"}`, `{}`, future, 200)
 	insertApproval("apr-rejected", "rejected", "task.terminate", `{"task_id":"task-active"}`, `{}`, future, 0)
+	if err := approvalTx.Commit(); err != nil {
+		t.Fatalf("commit fixture approval transaction: %v", err)
+	}
 	if err := approvalDB.Close(); err != nil {
 		t.Fatalf("close fixture approval db: %v", err)
 	}

@@ -30,13 +30,7 @@ import {
 } from "./e2e/harness.mjs";
 
 const ENABLED = process.env.MINDFS_E2E === "1";
-const SKIP = ENABLED ? false : "设 MINDFS_E2E=1 才跑；需要隔离实例：bash scripts/mindfs-iso.sh start";
-
-const runScenario = async (_name, optionsOrFn, maybeFn) => {
-  if (typeof optionsOrFn === "function") return optionsOrFn();
-  if (optionsOrFn?.skip) return;
-  return maybeFn?.();
-};
+const runScenario = async (_name, fn) => fn();
 
 const SESSION_WINDOW_SIZE = 20; // 与 services/session.ts 的常量一致
 
@@ -203,16 +197,6 @@ test.skipIf(!ENABLED)("E2E：消息渲染行为（隔离实例）", async () => 
     );
   });
 
-  await runScenario(
-    "跳转到较早消息后，尾部不得出现渲染空洞（冲突②）",
-    {
-      skip: "实际浏览器入口仍不可驱动；session-overlay-unit.test.mjs 覆盖窗口/缓存身份对账。",
-    },
-    async () => {
-      // 此入口仍不可驱动；持久行缺口由 overlay 按 seq 补齐，不依赖窗口水位线。
-    },
-  );
-
   await runScenario("查库判据：区分「导入层写了两行」与「渲染层渲染两次」", async () => {
     // 判据工具本身也要有测试。线上真机复现时「同一段正文两遍」有两种成因，
     // 症状一样但层次不同：库里 2 行 → 写入/导入层重复；库里 1 行 → 渲染层把一行渲染了两次。
@@ -257,3 +241,7 @@ test.skipIf(!ENABLED)("E2E：消息渲染行为（隔离实例）", async () => 
     );
   });
 });
+
+// Browser navigation to an older message is not automated yet. The overlay
+// unit tests cover window and cache reconciliation, but not this end-to-end path.
+test.todo("跳转到较早消息后，尾部不得出现渲染空洞（冲突②）");

@@ -8,9 +8,10 @@ try {
   chromium = undefined;
 }
 
-const enabled = process.env.MIND_FS_E2E === "1" && Boolean(chromium);
+const enabled = process.env.MIND_FS_E2E === "1";
 
 test.skipIf(!enabled)("multi-node root routing targets the node that owns the root", async () => {
+  assert.ok(chromium, "MIND_FS_E2E=1 requires the Playwright package and browser installation");
   const pcURL = "https://pc.xiaokubao.space/mindfs/";
   const homeOrigin = "https://home.xiaokubao.space";
   const homeURL = `${homeOrigin}/mindfs`;

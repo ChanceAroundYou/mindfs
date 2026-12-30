@@ -25,6 +25,7 @@ func TestLegacyMigrationDrillResumesAfterInterruptionWithoutDuplicates(t *testin
 	}
 	for _, interruptedPhase := range phases {
 		t.Run(interruptedPhase, func(t *testing.T) {
+			t.Parallel()
 			fx := buildLegacyMigrationFixture(t, now)
 			workDir := filepath.Join(t.TempDir(), "drill-work")
 			opts := LegacyMigrationDrillOptions{

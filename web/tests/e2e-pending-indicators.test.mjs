@@ -30,7 +30,6 @@ import {
 } from "./e2e/harness.mjs";
 
 const ENABLED = process.env.MINDFS_E2E === "1";
-const SKIP = ENABLED ? false : "设 MINDFS_E2E=1 才跑；需要隔离实例：bash scripts/mindfs-iso.sh start";
 
 // 中英两个 locale 都要匹配 —— 隔离实例的 locale 取决于浏览器语言。
 const REPLYING_SEL = '[aria-label="正在回复"], [aria-label="Replying"]';
