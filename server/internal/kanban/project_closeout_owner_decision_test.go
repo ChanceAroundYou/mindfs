@@ -17,9 +17,7 @@ func ownerFixture(t *testing.T, reason string) *lcCloseoutFixture {
 	f.svc.ProjectTaskIntake = func(context.Context, ProjectContext, string, string, func() error) (string, error) {
 		panic("unexpected intake")
 	}
-	tieredGitDocs(t, dir)
-	tieredGitCommit(t, dir, "main.go", "package labels\nfunc Label() string { return \"blue\" }\n")
-	tieredGitCommit(t, dir, "report.md", "go test ./labels -run TestLabel\nPASS TestLabel (blue)\n")
+	copyCloseoutGitFixture(t, dir, true)
 	id := f.tasks["task-a"]
 	request := "将 Label 的返回值设为 blue，并提交验证报告"
 	status := "failed"

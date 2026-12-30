@@ -14,7 +14,7 @@ make test-changed                  # 只跑 git 改动波及的包（默认基�
 make test-fast                     # 除慢包外的全部 Go 包（约 1-1.5min）
 make test                          # Go 全量（发布门禁）
 make test-mindfs                   # mindfs 项目主控与工作流测试
-make test-mindfs-sharded           # 同包全量，两进程并行；逐项核对结果
+make test-mindfs-sharded           # 同包全量，按可用 CPU 分组并逐项核对结果
 go test ./server/internal/api/...  # 单包
 ```
 
@@ -40,7 +40,15 @@ mindfs 项目主控与工作流测试对应 Go 包 `server/internal/kanban`，�
   退回全量。发布前以 `make test` 为准。
 - 慢包清单用 `MINDFS_TEST_SLOW_PKGS` 可调（逗号分隔正则），默认 `internal/kanban`。
 
-`test-mindfs-sharded` 依赖 Python 3 和 Go，默认两个进程，可通过 `MINDFS_TEST_SHARDS` 设置 1～8。它编译一次测试二进制，逐次获取完整测试清单，子进程独立运行，并拒绝漏跑、重复、失败或异常退出。历史耗时仅用于分配，不决定是否运行；新测试自动纳入。它不使用 Go 测试结果缓存，发布门禁仍执行常规全量测试。旧入口 `test-kanban`、`test-kanban-sharded` 和变量 `MINDFS_KANBAN_SHARDS` 保留兼容，新变量优先。
+`test-mindfs-sharded` 依赖 Python 3 和 Go，按可用 CPU 自动分组。1 核用 1 组，2～3 核或容量未知用 2 组，至少 4 核用 4 组。可通过 `MINDFS_TEST_SHARDS` 指定 1～8 组。Linux 取进程可用核数和 cgroup v2 CPU 配额的较小值。配额不可读或格式异常时，自动分组最多用 2 组。至少 4 核且实际使用多组时，测试进程默认用 `GOMAXPROCS=2`，保留用户显式设置。编译和枚举沿用原环境。
+
+每次只编译一次测试二进制，然后获取完整测试清单。各组独立运行，漏跑、重复、失败或异常退出都会使整轮失败。每组列出跳过的顶层用例和耗时最长的三项。历史耗时只用于分组，新增测试自动纳入。它不使用 Go 测试结果缓存，发布门禁仍执行常规全量测试。旧入口 `test-kanban`、`test-kanban-sharded` 和变量 `MINDFS_KANBAN_SHARDS` 保留兼容，新变量优先。
+
+### 项目工作流测试夹具
+
+- 收尾测试按进程构建文档版和代码版两个 Git 初始快照。每例复制到自己的目录，提交、合并、审批和复核仍在独立仓库执行。
+- 验证引擎测试两次使用离线空缓存沙箱。首次验证普通 Go 包的成功回执，第二次同时检查子包测试成功、主包测试失败和输出脱敏，避免重复冷编译测试框架。
+- 更新分组耗时时要核对并行子用例的实际用时。Go 的顶层计时会排除暂停后并行执行的子用例。
 
 ### 任务库夹具
 

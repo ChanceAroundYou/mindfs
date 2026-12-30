@@ -5,7 +5,7 @@
 # 用法：
 #   bash scripts/test.sh fast            # 默认反馈：除慢包外的全部 Go 测试包
 #   bash scripts/test.sh mindfs          # 项目主控与工作流
-#   bash scripts/test.sh mindfs-sharded  # 两个独立进程并行，核对全部顶层用例
+#   bash scripts/test.sh mindfs-sharded  # 按 CPU 容量分组，核对全部顶层用例
 #   bash scripts/test.sh changed [BASE]  # 只跑 git 改动波及的包（影响面触发）
 #   bash scripts/test.sh full            # 全量 go test ./...（与 make test 等价）
 #

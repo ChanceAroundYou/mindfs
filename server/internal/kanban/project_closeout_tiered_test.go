@@ -28,25 +28,7 @@ func newTieredCloseout(t *testing.T) *lcCloseoutFixture {
 // 时收尾必须不降级，所以夹具必须给出可推导的分叉点。
 func tieredGitDocs(t *testing.T, dir string) {
 	t.Helper()
-	git := func(args ...string) {
-		t.Helper()
-		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
-	git("init")
-	git("config", "user.name", "tiered-test")
-	git("config", "user.email", "tiered@example.invalid")
-	// 基线提交只含放行清单；交付分支上的文档与非文档产物都能入库。
-	must(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("/*\n!/.gitignore\n!/notes.md\n!/report.md\n!/main.go\n!/deploy.sh\n!/helper.go\n"), 0600), "ignore")
-	git("add", ".gitignore")
-	git("commit", "-m", "baseline")
-	git("checkout", "-b", "task-delivery")
-	must(t, os.WriteFile(filepath.Join(dir, "notes.md"), []byte("# 交付说明\n"), 0600), "notes")
-	must(t, os.WriteFile(filepath.Join(dir, "report.md"), []byte("# 验证报告\n"), 0600), "report")
-	git("add", "notes.md", "report.md")
-	git("commit", "-m", "docs delivery")
+	copyCloseoutGitFixture(t, dir, false)
 }
 
 // tieredGitCommit 在交付分支上追加一个提交（测试变更范围用）。

@@ -17,6 +17,72 @@ NAME = re.compile(r'(?:Test|Example|Fuzz)[A-Za-z0-9_]+')
 RESULT = re.compile(r'^--- (PASS|SKIP|FAIL): ((?:Test|Example|Fuzz)[A-Za-z0-9_]+) \(', re.M)
 
 
+def quota_cpus(cpu_max):
+    if not cpu_max:
+        return False, None
+    try:
+        quota, period = cpu_max.split()
+        if quota == 'max':
+            if int(period) <= 0:
+                return False, None
+            return True, None
+        quota, period = int(quota), int(period)
+        if quota <= 0 or period <= 0:
+            return False, None
+        return True, max(1, quota // period)
+    except (ValueError, TypeError):
+        return False, None
+
+
+def effective_cpus(affinity, cpu_count, cpu_max=None, linux=False):
+    available = affinity if isinstance(affinity, int) and affinity > 0 else cpu_count
+    if not isinstance(available, int) or available < 1:
+        available = None
+    if not linux:
+        return available
+    valid, quota = quota_cpus(cpu_max)
+    if not valid:
+        return min(available, 2) if available is not None else None
+    return min(available, quota) if available is not None and quota is not None else available
+
+
+def detect_cpus():
+    try:
+        affinity = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        affinity = None
+    fallback = os.cpu_count() if affinity is None else None
+    cpu_max = None
+    if sys.platform.startswith('linux'):
+        try:
+            cpu_max = Path('/sys/fs/cgroup/cpu.max').read_text().strip()
+        except (OSError, UnicodeError):
+            pass
+    return effective_cpus(affinity, fallback, cpu_max, sys.platform.startswith('linux'))
+
+
+def shard_count(env, cpus):
+    raw = env.get('MINDFS_TEST_SHARDS', env.get('MINDFS_KANBAN_SHARDS'))
+    if raw is not None:
+        count = int(raw)
+    elif cpus == 1:
+        count = 1
+    elif cpus is not None and cpus >= 4:
+        count = 4
+    else:
+        count = 2
+    if count < 1 or count > 8:
+        raise ValueError('MINDFS_TEST_SHARDS must be between 1 and 8')
+    return count
+
+
+def shard_process_env(cpus, groups, env):
+    process_env = dict(env)
+    if cpus is not None and cpus >= 4 and groups > 1:
+        process_env.setdefault('GOMAXPROCS', '2')
+    return process_env
+
+
 def parse_list(output):
     names = output.splitlines()
     if not names or len(names) != len(set(names)) or any(not NAME.fullmatch(n) for n in names):
@@ -42,6 +108,10 @@ def check_results(expected, output):
     return sum(result == 'PASS' for result, _ in rows), sum(result == 'SKIP' for result, _ in rows)
 
 
+def skipped_names(output):
+    return [name for result, name in RESULT.findall(output) if result == 'SKIP']
+
+
 def slowest(output, limit):
     durations = [(name, float(seconds)) for name, seconds in
                  re.findall(r'^--- PASS: (\w+) \(([0-9]+(?:\.[0-9]+)?)s\)$', output, re.M)]
@@ -49,9 +119,8 @@ def slowest(output, limit):
 
 
 def main():
-    count = int(os.environ.get('MINDFS_TEST_SHARDS', os.environ.get('MINDFS_KANBAN_SHARDS', '2')))
-    if count < 1 or count > 8:
-        raise ValueError('MINDFS_TEST_SHARDS must be between 1 and 8')
+    cpus = detect_cpus()
+    count = shard_count(os.environ, cpus)
     go = os.environ.get('GO', 'go')
     hints = json.loads(HINTS.read_text())
     if not isinstance(hints, dict) or any(not isinstance(k, str) or not isinstance(v, (int, float)) or not 0 <= v < 3600 for k, v in hints.items()):
@@ -65,13 +134,14 @@ def main():
         listed = subprocess.run([str(binary), '-test.list=^(Test|Example|Fuzz)'], cwd=PACKAGE, text=True, stdout=subprocess.PIPE, check=True)
         names = parse_list(listed.stdout)
         groups = assign_groups(names, hints, min(count, len(names)))
+        process_env = shard_process_env(cpus, len(groups), os.environ)
         running = []
         try:
             for index, group in enumerate(groups):
                 path = directory / f'shard-{index + 1}.log'
                 log = path.open('w', encoding='utf-8')
                 pattern = '^(' + '|'.join(map(re.escape, group)) + ')$'
-                process = subprocess.Popen([str(binary), '-test.v', '-test.timeout=20m', '-test.parallel=4', '-test.run=' + pattern], cwd=PACKAGE, stdout=log, stderr=subprocess.STDOUT)
+                process = subprocess.Popen([str(binary), '-test.v', '-test.timeout=20m', '-test.parallel=4', '-test.run=' + pattern], cwd=PACKAGE, stdout=log, stderr=subprocess.STDOUT, env=process_env)
                 running.append((index, group, path, log, process))
             print(f'[mindfs] running {len(names)} top-level cases in {len(groups)} isolated processes', flush=True)
             failed = False
@@ -90,6 +160,9 @@ def main():
                 if code:
                     failed = True
                 print(f'[mindfs] shard {index+1}: passed={passed}, skipped={skipped}, exit={code}', flush=True)
+                if skipped:
+                    names_skipped = skipped_names(output)
+                    print(f'[mindfs] shard {index+1}: skipped top-level tests: {", ".join(names_skipped)}', flush=True)
                 for name, seconds in slowest(output, 3):
                     print(f'[mindfs]   {seconds:.2f}s {name}', flush=True)
                 if code or mismatch:
