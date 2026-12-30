@@ -15,7 +15,7 @@ import { agentSendText } from "../editor/tokenEditorUtils";
 import { getClipboardImageFiles } from "../editor/pasteSupport";
 import { parsePlanCommand, stripPlanCommandPrefix } from "../../shared/planCommand";
 import type { ActionBarProps } from "./actionTypes";
-import { claimDraft, clearComposerDraft, draftVersion, draftWithTarget, moveComposerDraft, readComposerDraft, releaseDraft } from "./composerDraft";
+import { beginComposerSend, draftWithTarget, moveComposerDraft } from "./composerDraft";
 import { movePendingAttachments } from "./usePendingAttachments";
 
 type ActiveToken = { type: "file" | "slash" | "prompt" | "command"; query: string } | null;
@@ -187,63 +187,40 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
     const messageText = agentSendText(latestText, agent).trim();
     if ((!messageText && pendingAttachments.length === 0) || !isConnected || sending || (mode !== "command" && !agent)) return;
     const planCommand = !currentSession?.projectNodeId && pendingAttachments.length === 0 ? parsePlanCommand(messageText) : null;
-    if (planCommand !== null) {
-      const planContent = stripPlanCommandPrefix(messageText);
-      if (!planContent) {
-        const version = draftVersion(draftKey);
-        setSending(true);
-        try {
-          await onSetPlanMode?.(planCommand, planSessionKey, planRootId);
-          const cleared = clearComposerDraft(draftKey, version);
-          if (cleared && currentDraftKeyRef.current === draftKey) {
-            editorRef.current?.clear();
-            setSerializedInput("");
-          }
-          setActiveToken(null);
-          setCandidates([]);
-          setActiveCandidateIndex(0);
-        } finally {
-          setSending(false);
-          if (!isMobile) requestAnimationFrame(() => editorRef.current?.focus());
-        }
-        return;
-      }
-    }
-    const submittedVersion = draftVersion(draftKey);
+    const planOnly = planCommand !== null && !stripPlanCommandPrefix(messageText);
+    if (planOnly ? !onSetPlanMode : !onSendMessage) return;
+    const submitted = beginComposerSend(draftKey, latestText);
+    if (!submitted) return;
     const submittedAttachments = pendingAttachments.map((item) => item.id);
-    if (!claimDraft(draftKey, submittedVersion)) return;
     const finish = (sessionKey = "", tempKey = "", accepted = true) => {
-      releaseDraft(draftKey, submittedVersion);
-      if (!accepted) return;
+      if (!submitted.settle(accepted) || !accepted) return;
       if (sessionKey && tempKey) {
         const from = draftWithTarget(draftKey, tempKey);
         const to = draftWithTarget(draftKey, sessionKey);
         moveComposerDraft(from, to);
         movePendingAttachments(from, to);
       }
-      if (currentDraftKeyRef.current === draftKey && draftVersion(draftKey) === submittedVersion) {
-        const latest = editorRef.current?.getSerializedText();
-        if (latest !== undefined && latest !== readComposerDraft(draftKey)) setSerializedInput(latest);
-      }
-      const cleared = clearComposerDraft(draftKey, submittedVersion);
       submittedAttachments.forEach(removePendingAttachment);
-      if (currentDraftKeyRef.current !== draftKey) return;
-      if (cleared) {
-        editorRef.current?.clear();
-        setSerializedInput("");
-        resetEditorHeight();
-      }
     };
+    resetEditorHeight();
+    setInputHistoryIndex(null);
+    inputHistoryDraftRef.current = "";
+    setActiveToken(null);
     setSending(true);
     setUploadProgress(null);
     setCandidates([]);
     setActiveCandidateIndex(0);
     try {
+      if (planOnly) {
+        await onSetPlanMode?.(planCommand, planSessionKey, planRootId);
+        finish();
+        return;
+      }
       let modelForSend = effectiveModelForSend;
       if (pendingReset && mode !== "command") {
         const configured = await pendingReset;
         if (configured === null || currentDraftKeyRef.current !== draftKey) {
-          releaseDraft(draftKey, submittedVersion);
+          finish("", "", false);
           return;
         }
         modelForSend = longContext ? with1MSuffix(configured, true) : "";
@@ -252,7 +229,7 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
       if (pendingAttachments.length > 0) {
         if (!currentRootId) {
           reportError("file.write_failed", t("action.uploadNoProject"));
-          releaseDraft(draftKey, submittedVersion);
+          finish("", "", false);
           return;
         }
         const uploadAbort = new AbortController();
@@ -267,7 +244,7 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
         attachmentTokens = uploaded.map((file) => formatFileToken(currentSession?.projectNodeId ? file.path : fileTokenPath(file))).join("\n");
       }
       const payload = [messageText, attachmentTokens].filter(Boolean).join("\n");
-      if (!payload) { releaseDraft(draftKey, submittedVersion); return; }
+      if (!payload) { finish("", "", false); return; }
       await onSendMessage?.(
         payload, mode, mode === "command" ? "" : agent, mode === "command" ? undefined : modelForSend,
         agentMode || undefined, supportsEffort ? effort || undefined : undefined,
@@ -275,26 +252,24 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
         !currentSession && mode !== "command" && currentRootIsGitRepo
           ? { create: createWorktree, branchMode: worktreeBranchMode, branch: worktreeBranchMode === "existing" ? worktreeBranch : "" }
           : undefined,
-        currentSession?.projectNodeId ? undefined : Object.assign(finish, { draftKey, draftVersion: submittedVersion }),
+        currentSession?.projectNodeId ? undefined : Object.assign(finish, {
+          draftKey, draftVersion: submitted.version, onExpire: () => submitted.settle(undefined),
+        }),
       );
       if (currentSession?.projectNodeId) finish();
-      setInputHistoryIndex(null);
-      inputHistoryDraftRef.current = "";
-      setActiveToken(null);
-      setCandidates([]);
-      setActiveCandidateIndex(0);
+      if (currentDraftKeyRef.current !== draftKey) return;
       setCreateWorktree(false);
       setWorktreeBranchMode("new");
       setWorktreeBranch("");
-      if (isMobile) requestAnimationFrame(() => editorRef.current?.blur());
+      if (isMobile) requestAnimationFrame(() => { if (currentDraftKeyRef.current === draftKey) editorRef.current?.blur(); });
     } catch (err) {
-      releaseDraft(draftKey, submittedVersion);
+      finish("", "", false);
       if (!isUploadAbortError(err)) reportError("file.write_failed", String((err as Error)?.message || t("action.uploadFailed")));
     } finally {
       uploadAbortRef.current = null;
       setSending(false);
       setUploadProgress(null);
-      if (!isMobile) requestAnimationFrame(() => editorRef.current?.focus());
+      if (!isMobile) requestAnimationFrame(() => { if (currentDraftKeyRef.current === draftKey) editorRef.current?.focus(); });
     }
   }, [agent, agentMode, clearPendingAttachments, removePendingAttachment, draftKey, currentDraftKeyRef, createWorktree, currentRootId, currentRootIsGitRepo, currentSession, editorRef, effectiveModelForSend, pendingReset, longContext, effort, fastService, inputHistoryDraftRef, isConnected, isMobile, mode, onSendMessage, onSetPlanMode, pendingAttachments, planRootId, planSessionKey, resetEditorHeight, sending, serializedInput, setActiveCandidateIndex, setActiveToken, setCandidates, setCreateWorktree, setInputHistoryIndex, setSending, setSerializedInput, setUploadProgress, setWorktreeBranch, setWorktreeBranchMode, shell, supportsEffort, supportsServiceTier, t, uploadAbortRef, worktreeBranch, worktreeBranchMode]);
 

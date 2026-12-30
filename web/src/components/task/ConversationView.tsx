@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type React from "react";
 import { useI18n } from "../../i18n/index";
 import type { Locale } from "../../i18n/types";
@@ -6,7 +6,8 @@ import { useTaskTranscript } from "../../hooks/useTaskTranscript";
 import { useTaskMessageQueue } from "../../hooks/useTaskMessageQueue";
 import { useTaskMessageSend } from "../../hooks/useTaskMessageSend";
 import { usePendingAttachments } from "../action/usePendingAttachments";
-import { composerDraftKey, readComposerDraft, writeComposerDraft, draftVersion, clearComposerDraft } from "../action/composerDraft";
+import { beginComposerSend, composerDraftKey } from "../action/composerDraft";
+import { useComposerDraft } from "../../hooks/useComposerDraft";
 import type { WorkflowChoice } from "../../shared/taskComments";
 import type { AgentStatus } from "../../shared/agentTypes";
 import type { TaskMessage, TranscriptTurn } from "../../shared/taskMessages";
@@ -138,13 +139,6 @@ export function ConversationView({
 
   // 输入框状态：正文、工作流选择、这一轮的 Agent/模型档位。
   const draftKey = composerDraftKey("task", nodeId || "", rootId, taskId);
-  const draftKeyRef = useRef(draftKey);
-  draftKeyRef.current = draftKey;
-  const [body, setBody] = useState(() => readComposerDraft(draftKey));
-  const updateBody = (text: string) => {
-    writeComposerDraft(draftKey, text);
-    setBody(text);
-  };
   const [choice, setChoice] = useState<WorkflowChoice>("empty");
   const [versionId, setVersionId] = useState("");
   const [turn, setTurn] = useState<TaskTurnChoice>({ agent: "", model: "" });
@@ -155,10 +149,8 @@ export function ConversationView({
     removePendingAttachment,
   } = usePendingAttachments(draftKey);
 
-  useEffect(() => {
-    setBody(readComposerDraft(draftKey));
-    setComposerResetKey((key) => key + 1);
-  }, [draftKey]);
+  const resetEditor = useCallback(() => setComposerResetKey(key => key + 1), []);
+  const [body, updateBody] = useComposerDraft(draftKey, resetEditor);
 
   const scrollAnchorRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -230,7 +222,8 @@ export function ConversationView({
 
   const handleSend = async (text: string) => {
     // The input flushes the editor synchronously before invoking this callback.
-    const version = draftVersion(draftKey);
+    const submitted = beginComposerSend(draftKey, text);
+    if (!submitted) return;
     const submittedAttachments = pendingAttachments.map((attachment) => attachment.id);
     try {
       await sender.send(
@@ -249,20 +242,14 @@ export function ConversationView({
         },
         nodeId,
       );
-      const cleared = clearComposerDraft(draftKey, version);
+      submitted.settle(true);
       submittedAttachments.forEach(removePendingAttachment);
-      if (draftKeyRef.current === draftKey) {
-        if (cleared) {
-          setBody("");
-          setComposerResetKey((key) => key + 1);
-        }
-      }
       // 留言已进队列/已派发：立刻补拉两张表，不等 WS 回声。
       void transcript.reload();
       void queue.refresh();
       onAgentActivityChange?.();
     } catch {
-      // 失败原因已由 sender 落在 sendError；草稿与附件保留，用户可改后重发。
+      submitted.settle(false);
     }
   };
 

@@ -32,7 +32,12 @@ import { type ActionBarProps } from "./actionTypes";
 import type { ShellStatus } from "../../services/agents";
 import type { SessionMode } from "../../shared/actionBarTypes";
 import { useActionBarHandlers } from "./useActionBarHandlers";
-import { composerDraftKey, readComposerDraft, subscribeComposerDraft, writeComposerDraft } from "./composerDraft";
+import { composerDraftKey } from "./composerDraft";
+import { useComposerDraft } from "../../hooks/useComposerDraft";
+
+// Editing a past message is a one-shot command. A remount must restore the
+// current draft, not reapply the edit that originally populated it.
+const appliedEdits = new WeakSet<object>();
 
 export function useActionBar(props: ActionBarProps) {
   const {
@@ -70,14 +75,6 @@ export function useActionBar(props: ActionBarProps) {
   const draftKey = composerDraftKey(currentSession?.projectNodeId ? "router" : "session", currentSession?.projectNodeId || currentRootNodeId || getRootNodeId(currentRootId || "") || "", currentRootId || "", currentSession?.key || currentSession?.session_key || "new");
   const currentDraftKeyRef = useRef(draftKey);
   currentDraftKeyRef.current = draftKey;
-  const [serializedInput, setSerializedInputState] = useState(() => readComposerDraft(draftKey));
-  const serializedInputRef = useRef(serializedInput);
-  const setSerializedInput: typeof setSerializedInputState = useCallback((value) => {
-    const next = typeof value === "function" ? value(serializedInputRef.current) : value;
-    serializedInputRef.current = next;
-    writeComposerDraft(draftKey, next);
-    setSerializedInputState(next);
-  }, [draftKey]);
   const [activeToken, setActiveToken] = useState<{ type: "file" | "slash" | "prompt" | "command"; query: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
@@ -90,18 +87,10 @@ export function useActionBar(props: ActionBarProps) {
   const [modeSelectorOpen, setModeSelectorOpen] = useState(false);
   const syncedSessionSignatureRef = useRef<string>("");
   const editorRef = useRef<TokenEditorHandle>(null);
-  useEffect(() => {
-    const restore = () => {
-      const text = readComposerDraft(draftKey);
-      serializedInputRef.current = text;
-      setSerializedInputState(text);
-      editorRef.current?.setText(text);
-    };
-    restore();
-    return subscribeComposerDraft(key => {
-      if (key === draftKey && readComposerDraft(key) !== serializedInputRef.current) restore();
-    });
+  const restoreEditor = useCallback((text: string) => {
+    if (!hideComposer && currentDraftKeyRef.current === draftKey) editorRef.current?.setText(text);
   }, [draftKey, hideComposer]);
+  const [serializedInput, setSerializedInput] = useComposerDraft(draftKey, restoreEditor);
   const suppressedCommandCandidateTextRef = useRef("");
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -325,9 +314,10 @@ export function useActionBar(props: ActionBarProps) {
   });
 
   useEffect(() => {
-    if (!editDraftRequest) {
+    if (!editDraftRequest || appliedEdits.has(editDraftRequest)) {
       return;
     }
+    appliedEdits.add(editDraftRequest);
     const nextText = editDraftRequest.content || "";
     editorRef.current?.setText(nextText);
     setSerializedInput(nextText);

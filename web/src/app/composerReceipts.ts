@@ -4,6 +4,7 @@ import { clearComposerDraft, draftWithTarget, moveComposerDraft, releaseDraft } 
 export type ReceiptCallback = ((sessionKey: string, tempKey: string, accepted: boolean) => void) & {
   draftKey?: string;
   draftVersion?: string;
+  onExpire?: () => void;
 };
 type Receipt = { draftKey: string; draftVersion: string; tempKey: string; expires: number };
 const lifetime = 24 * 60 * 60 * 1000;
@@ -50,7 +51,9 @@ export function watchComposerReceipt(id: string, callback: ReceiptCallback, temp
   if (previous) clearTimeout(previous.timer);
   const timer = setTimeout(() => {
     callbacks.delete(key);
-    callback("", "", false);
+    // A missing receipt says nothing about delivery. Only a rejection should restore sent text.
+    if (callback.onExpire) callback.onExpire();
+    else callback("", "", false);
     const entries = load(account);
     if (entries[id]?.expires <= Date.now()) { delete entries[id]; save(account, entries); }
   }, lifetime);

@@ -73,3 +73,22 @@ export function claimDraft(key: string, version: string): boolean {
 export function releaseDraft(key: string, version: string): void {
   if (pendingVersions.get(key) === version) pendingVersions.delete(key);
 }
+
+// Remove submitted text from both the editor and remount storage before any
+// async work. Only this exact empty revision may be rolled back on failure.
+export function beginComposerSend(key: string, text: string) {
+  const version = draftVersion(key);
+  if (!claimDraft(key, version)) return;
+  const emptyVersion = writeComposerDraft(key, "");
+  let settled = false;
+  return {
+    version,
+    settle(accepted: boolean | undefined) {
+      if (settled) return false;
+      settled = true;
+      releaseDraft(key, version);
+      if (accepted === false && text && draftVersion(key) === emptyVersion) writeComposerDraft(key, text);
+      return true;
+    },
+  };
+}
