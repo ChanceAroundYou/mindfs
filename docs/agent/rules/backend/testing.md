@@ -13,21 +13,21 @@
 make test-changed                  # 只跑 git 改动波及的包（默认基线 origin/main）
 make test-fast                     # 除慢包外的全部 Go 包（约 1-1.5min）
 make test                          # Go 全量（发布门禁）
-make test-kanban                   # 只跑 internal/kanban（慢，按需）
-make test-kanban-sharded           # 完整 kanban 包，两进程并行；逐项核对结果
+make test-mindfs                   # mindfs 项目主控与工作流测试
+make test-mindfs-sharded           # 同包全量，两进程并行；逐项核对结果
 go test ./server/internal/api/...  # 单包
 ```
 
 ## 分层运行：快反馈 / 影响面触发 / 全量门禁
 
-看板包有两千多个测试，覆盖独立任务库、迁移、工作树和真实子进程。按改动选择开发期反馈范围，发布仍跑全量。
+mindfs 项目主控与工作流测试对应 Go 包 `server/internal/kanban`，有两千多个用例，覆盖独立任务库、迁移、工作树和真实子进程。按改动选择开发期反馈范围，发布仍跑全量。
 
 | 档位 | 命令 | 何时跑 | 覆盖 |
 |---|---|---|---|
-| 快反馈（每次改完） | `make test-fast` | 默认迭代 | 除慢包外全部包（含 api/controlsync/app），**不含 kanban** |
+| 快反馈（每次改完） | `make test-fast` | 默认迭代 | 除慢包外全部包（含 api/controlsync/app），**不含 mindfs 项目工作流包** |
 | 影响面触发 | `make test-changed` | 想更省时 | 改动包 + 反向依赖（依赖它们的包）；影响面过半自动退回全量 |
-| 慢包（按需） | `make test-kanban` | 动了 kanban / 提交前自检 | `internal/kanban` 全量 |
-| 慢包并行（按需） | `make test-kanban-sharded` | 内存充足时的快速反馈 | 同包全部顶层测试，按历史耗时分组 |
+| 慢包（按需） | `make test-mindfs` | 动了项目工作流 / 提交前自检 | `internal/kanban` 全量 |
+| 慢包并行（按需） | `make test-mindfs-sharded` | 内存充足时的快速反馈 | 同包全部顶层测试，按历史耗时分组 |
 | 全量门禁 | `make test`（= `go test ./...`） | 发布 / ship / 合并前 | 全部包，**不降级** |
 
 - **`make test` 与 ship / `scripts/deploy-all.sh` 的全量门禁保持不变**：分层只服务开发内循环，
@@ -39,7 +39,8 @@ go test ./server/internal/api/...  # 单包
   连带跑调用方）；`go.mod/go.sum` 或根目录 Go 文件变化、依赖图不可得、或影响面超过仓库一半时
   退回全量。发布前以 `make test` 为准。
 - 慢包清单用 `MINDFS_TEST_SLOW_PKGS` 可调（逗号分隔正则），默认 `internal/kanban`。
-`test-kanban-sharded` 依赖 Python 3 和 Go，默认两个进程，可通过 `MINDFS_KANBAN_SHARDS` 设置 1～8。它编译一次测试二进制，逐次获取完整测试清单，子进程独立运行，并拒绝漏跑、重复、失败或异常退出。历史耗时仅用于分配，不决定是否运行；新测试自动纳入。它不使用 Go 测试结果缓存，发布门禁仍执行常规全量测试。
+
+`test-mindfs-sharded` 依赖 Python 3 和 Go，默认两个进程，可通过 `MINDFS_TEST_SHARDS` 设置 1～8。它编译一次测试二进制，逐次获取完整测试清单，子进程独立运行，并拒绝漏跑、重复、失败或异常退出。历史耗时仅用于分配，不决定是否运行；新测试自动纳入。它不使用 Go 测试结果缓存，发布门禁仍执行常规全量测试。旧入口 `test-kanban`、`test-kanban-sharded` 和变量 `MINDFS_KANBAN_SHARDS` 保留兼容，新变量优先。
 
 ### 任务库夹具
 

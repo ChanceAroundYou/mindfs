@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-kanban test-changed test-web router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
+.PHONY: help dev dev-backend dev-web build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-mindfs test-mindfs-sharded test-kanban test-kanban-sharded test-changed test-web router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
 
 GO ?= go
 NPM ?= npm
@@ -33,8 +33,9 @@ help:
 		"  make start        # run mindfs on $(ADDR) with built static assets" \
 		"  make start-server # backend entrypoint serving built static assets" \
 		"  make test         # run Go tests (full, release gate)" \
-		"  make test-fast    # 开发快反馈：除慢包(默认 internal/kanban)外的全部 Go 包" \
-		"  make test-kanban  # 只跑 internal/kanban（慢，约 6-7min，按需）" \
+		"  make test-fast    # 开发快反馈：除 mindfs 项目工作流包外的全部 Go 包" \
+		"  make test-mindfs  # mindfs 项目主控与工作流测试（单包，支持 Go 缓存）" \
+		"  make test-mindfs-sharded # 同一包分组并行，逐项核对结果" \
 		"  make test-changed # 只跑 git 改动波及的包（BASE=origin/main 可改基线）" \
 		"  make test-web     # run web source-guard tests" \
 		"  make router-s12   # Router S0-S12 定点验收（Go 定向+golden+web 类型检查/Vitest）" \
@@ -106,17 +107,17 @@ test:
 	$(GO) test ./...
 
 # 分层测试（见 docs/agent/rules/backend/testing.md）。
-# test 是发布门禁（全量），下面三档是开发快反馈，不让慢包拖住每次迭代。
-# 慢包默认 internal/kanban（单包 ~390s）；用 MINDFS_TEST_SLOW_PKGS 可改。
+# test 是全量发布门禁，以下仅用于开发反馈。旧命令保留为别名。
 test-fast:
 	@bash scripts/test.sh fast
 
-test-kanban:
-	@bash scripts/test.sh kanban
+test-kanban: test-mindfs
+test-mindfs:
+	@bash scripts/test.sh mindfs
 
-# 可选的完整包快速反馈。发布仍走 test 和 go test ./...。
-test-kanban-sharded:
-	@bash scripts/test.sh kanban-sharded
+test-kanban-sharded: test-mindfs-sharded
+test-mindfs-sharded:
+	@bash scripts/test.sh mindfs-sharded
 
 test-changed:
 	@bash scripts/test.sh changed $(BASE)
