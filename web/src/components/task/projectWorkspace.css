@@ -96,7 +96,7 @@
   background: var(--pr-accent);
 }
 .pr-head {
-  margin: 4px 16px 6px;
+  margin: 2px 16px;
   display: flex;
   flex-direction: column;
   max-height: 48%;
@@ -111,7 +111,8 @@
   overflow: auto;
   scrollbar-width: thin;
   overscroll-behavior: contain;
-  scroll-padding-block-start: 44px;
+  --plan-row-height: 28px;
+  scroll-padding-block-start: var(--plan-row-height);
   --plan-accent: var(--pr-accent, var(--accent-color));
   --pr-plan-bg: color-mix(in srgb, var(--plan-accent) 4%, var(--panel-bg));
   --plan-line: color-mix(in srgb, var(--plan-accent) 14%, var(--border-color));
@@ -124,11 +125,14 @@
   color: var(--text-primary);
   font: inherit;
   font-size: calc(14px * var(--mindfs-font-scale, 1));
-  line-height: 1.6;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
+@media (pointer: coarse) {
+  .pr-plan { --plan-row-height: 32px; }
+}
 .pr-plan summary {
-  min-height: 44px;
+  min-height: var(--plan-row-height);
   cursor: pointer;
   list-style: none;
   user-select: none;
@@ -208,14 +212,14 @@
 .pr-plan-body dl,
 .pr-plan-body > p {
   display: grid;
-  gap: 12px;
-  padding-block: 13px;
+  gap: 5px;
+  padding-block: 6px;
 }
 .pr-plan-body dt {
   font-weight: 650;
   font-size: var(--plan-label);
   color: var(--text-secondary);
-  margin-bottom: 3px;
+  margin-bottom: 1px;
 }
 .pr-plan-current dt {
   color: var(--plan-accent);
@@ -232,7 +236,7 @@
 }
 .pr-plan-roadmap > summary {
   position: sticky;
-  top: 44px;
+  top: var(--plan-row-height);
   z-index: 1;
   background: var(--plan-body-bg);
   color: var(--plan-accent);
@@ -248,7 +252,7 @@
 }
 .pr-plan-roadmap > ol {
   margin: 0;
-  padding: 0 0 12px;
+  padding: 0 0 6px;
   list-style: none;
   counter-reset: plan-step;
 }
@@ -258,7 +262,7 @@
   padding-inline-start: 2.4em;
 }
 .pr-plan-roadmap > ol > li:not(:last-child) {
-  padding-bottom: 10px;
+  padding-bottom: 5px;
 }
 .pr-plan-roadmap > ol > li::before {
   content: counter(plan-step);
@@ -290,10 +294,10 @@
   line-height: inherit !important;
 }
 .pr-plan .markdown-viewer {
-  padding-bottom: 12px !important;
+  padding-bottom: 6px !important;
 }
 .pr-plan .markdown-viewer :is(p,ol,ul,h1,h2,h3,h4,h5,h6) {
-  margin-block: 0 0.6em !important;
+  margin-block: 0 0.35em !important;
 }
 @container plan (min-width: 600px) {
   .pr-plan-body dl > div {

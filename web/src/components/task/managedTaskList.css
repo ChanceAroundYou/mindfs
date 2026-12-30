@@ -41,8 +41,8 @@
   gap: 8px;
   min-width: 0;
   width: 100%;
-  min-height: 32px;
-  padding: 4px 0;
+  min-height: var(--plan-row-height);
+  padding: 2px 0;
   border: 0;
   background: transparent;
   color: inherit;
@@ -90,9 +90,6 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-}
-@media (pointer: coarse) {
-  .pr-managed-row { min-height: 40px; }
 }
 @media (hover: hover) {
   .pr-managed-row:enabled:hover .pr-managed-name,

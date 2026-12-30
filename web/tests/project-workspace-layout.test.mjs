@@ -165,9 +165,20 @@ test('managed tasks and the plan share disclosure behavior and the task detail e
 test("项目概览与会话正文对齐，等待提示复用普通尾行", () => {
   const css = read("../src/components/task/projectWorkspace.css");
   const viewer = read("../src/components/session/SessionViewer.tsx");
-  expect(css).toMatch(/\.pr-head\s*\{[^}]*margin: 4px 16px 6px/);
-  expect(viewer).toMatch(/externalHistory \? \{ paddingTop: "10px" \}/);
+  expect(css).toMatch(/\.pr-head\s*\{[^}]*margin: 2px 16px/);
+  expect(viewer).toMatch(/externalHistory \? \{ paddingTop: "4px" \}/);
   expect(css).not.toContain(".pr-feedback");
+});
+
+test("项目计划与在管任务共用紧凑行高，路线图吸顶和滚动避让跟随标题", () => {
+  const css = read("../src/components/task/projectWorkspace.css");
+  const tasks = read("../src/components/task/managedTaskList.css");
+  expect(css).toContain("--plan-row-height: 28px");
+  expect(css).toMatch(/@media \(pointer: coarse\)[^{]*\{\s*\.pr-plan\s*\{[^}]*--plan-row-height: 32px/);
+  expect(css).toMatch(/\.pr-plan summary\s*\{[^}]*min-height: var\(--plan-row-height\)/);
+  expect(css).toContain("scroll-padding-block-start: var(--plan-row-height)");
+  expect(css).toMatch(/\.pr-plan-roadmap > summary\s*\{\s*position: sticky;\s*top: var\(--plan-row-height\)/);
+  expect(tasks).toMatch(/\.pr-managed-row\s*\{[^}]*min-height: var\(--plan-row-height\)/);
 });
 
 test('mobile board leaves room for the project and delegates back to the system', () => {

@@ -213,6 +213,12 @@ def verify_headers(browser, root, width):
     expect(page.get_by_role("dialog")).not_to_be_visible()
     page.get_by_role("button", name="项目对话", exact=True).click()
     expect(page.locator(".pr-head")).to_be_visible()
+    # Include the outside margins so moving whitespace out of summary cannot hide a regression.
+    overview_height = page.locator(".pr-head").evaluate("""el => {
+        const css = getComputedStyle(el);
+        return el.offsetHeight + parseFloat(css.marginTop) + parseFloat(css.marginBottom);
+    }""")
+    assert overview_height <= (72 if width < 600 else 64), overview_height
     expect(page.locator(".pr-head [role=status], .pr-head [role=alert]")).to_have_count(0)
     expect(page.get_by_text("答复证据不完整")).to_have_count(0)
     page.get_by_role("button", name="任务看板", exact=True).click()
@@ -264,7 +270,7 @@ def verify(browser, root, width, height):
     expect(rows.nth(1).locator(".pr-managed-state")).to_have_text("待答复")
     expect(managed).not_to_contain_text("worktree")
     assert rows.evaluate_all("""items => items.every(item =>
-        item.offsetHeight <= 44 && item.scrollWidth <= item.clientWidth + 1)""")
+        item.offsetHeight <= 33 && item.scrollWidth <= item.clientWidth + 1)""")
     assert managed.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
     name = entries.first.locator(".pr-managed-name")
     name.evaluate("el=>el.textContent='长标题'.repeat(60)")
