@@ -237,3 +237,85 @@ func TestProjectForceCloseRejectsDelegatedAuthority(t *testing.T) {
 		t.Fatalf("delegated action changed task: %+v", task)
 	}
 }
+
+func TestProjectForceCloseHistoricalCards(t *testing.T) {
+	for _, tc := range []struct {
+		effect       string
+		legacy, busy bool
+	}{
+		{effect: newID("taskwake")},
+		{effect: "task-instruction:msg-a"},
+		{effect: "router-event:event-a"},
+		{effect: "pact-010203", busy: true},
+		{effect: "taskwakeX123", busy: true},
+		{effect: "router-event:", busy: true},
+		{effect: newID("taskwake"), legacy: true, busy: true},
+	} {
+		t.Run(tc.effect, func(t *testing.T) {
+			f := forceCloseFixture(t, "task-a")
+			ctx, id := t.Context(), f.tasks["task-a"]
+			state, err := f.store.ProjectCutover().ResolveTask(ctx, f.rootID, id)
+			must(t, err, "current binding")
+			_, err = f.store.ProjectCutover().ClaimExecution(ctx, ProjectCutoverClaimRequest{
+				RootID: f.rootID, TaskID: id, Binding: state.Binding,
+				ExpectedGeneration: state.Generation, Side: ProjectCutoverSideProject, EffectID: tc.effect,
+			})
+			must(t, err, "claim")
+			if tc.legacy {
+				_, err = f.store.db.ExecContext(ctx, "UPDATE project_task_cutover_claims SET side='legacy' WHERE task_id=? AND effect_id=?", id, tc.effect)
+				must(t, err, "prior legacy writer")
+			}
+			task, err := f.store.GetTask(ctx, id)
+			must(t, err, "task")
+			run, err := projectBoundRun(ctx, f.store, id)
+			must(t, err, "run")
+			out := map[string]any{}
+			must(t, projectDispositionReadout(ctx, f.svc, f.store, task, run, out), "preflight")
+			info := out["force_close"].(map[string]any)
+			if tc.busy {
+				if info["state"] != "busy" || !strings.Contains(fmt.Sprint(info["reason"]), "active execution claim") {
+					t.Fatalf("unexplained active writer: %v", info)
+				}
+			} else if info["state"] != "idle" {
+				t.Fatalf("delivery blocked preflight: %v", info)
+			}
+			reply, err := forceCloseInvoke(t, f, "task-a", nil)
+			if !tc.busy && (err != nil || !reply.Processed) {
+				t.Fatalf("idle card blocked: %+v %v", reply, err)
+			}
+			if tc.busy && err == nil && reply.Processed {
+				t.Fatal("active writer not protected")
+			}
+			task, err = f.store.GetTask(ctx, id)
+			must(t, err, "task")
+			if (task.ArchivedAt != "") == tc.busy {
+				t.Fatalf("archive=%q busy=%t", task.ArchivedAt, tc.busy)
+			}
+			var got string
+			must(t, f.store.db.QueryRowContext(ctx, "SELECT state FROM project_task_cutover_claims WHERE task_id=? AND effect_id=?", id, tc.effect).Scan(&got), "claim retained")
+			if got != "claimed" {
+				t.Fatalf("unrelated receipt changed: %s", got)
+			}
+		})
+	}
+}
+
+func TestProjectForceCloseReopenedWithDisposition(t *testing.T) {
+	f := forceCloseFixture(t, "task-a")
+	ctx, id := t.Context(), f.tasks["task-a"]
+	_, err := f.store.db.ExecContext(ctx, "UPDATE tasks SET status='success',worktree_path=? WHERE id=?", t.TempDir(), id)
+	must(t, err, "prior terminal status")
+	must(t, f.store.ReopenTask(ctx, id), "reopen")
+	_, err = f.store.db.ExecContext(ctx, `INSERT INTO task_events(id,task_id,type,payload_json,created_at)
+ SELECT 'previous',id,'project_disposition','{"decision":{"kind":"external_verified"}}',created_at FROM tasks WHERE id=?`, id)
+	must(t, err, "prior disposition")
+	reply, err := forceCloseInvoke(t, f, "task-a", nil)
+	if err != nil || !reply.Processed {
+		t.Fatalf("reopened card blocked: %+v %v", reply, err)
+	}
+	var n int
+	must(t, f.store.db.QueryRowContext(ctx, "SELECT count(*) FROM task_events WHERE task_id=? AND type='project_disposition'", id).Scan(&n), "dispositions")
+	if n != 2 {
+		t.Fatalf("dispositions=%d", n)
+	}
+}

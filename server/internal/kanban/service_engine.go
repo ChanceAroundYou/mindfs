@@ -33,7 +33,7 @@ func (s *TaskStore) migrateTaskEngines() error {
 }
 
 // taskEngineOf 读任务绑定的引擎；没有行即对话（存量零改动）。
-func taskEngineOf(ctx context.Context, db *sql.DB, taskID string) (TaskEngine, error) {
+func taskEngineOf(ctx context.Context, db queryRower, taskID string) (TaskEngine, error) {
 	var e TaskEngine
 	var ts string
 	err := db.QueryRowContext(ctx,

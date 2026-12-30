@@ -22,7 +22,11 @@ func forceCloseIdle(ctx context.Context, svc *Service, s *TaskStore, t Task) err
 			return ErrTaskSessionRunning
 		}
 	}
-	return forceCloseQuiet(ctx, s.db, t)
+	if err := forceCloseQuiet(ctx, s.db, t); err != nil {
+		return err
+	}
+	e, _ := ctx.Value(projectEffectKey{}).(projectEffect)
+	return forceCloseWriters(ctx, s.db, t, e.action)
 }
 
 func forceCloseQuiet(ctx context.Context, q messageQueueExecer, t Task) error {
@@ -108,14 +112,14 @@ func (r *projectActionResume) forceClose(ctx context.Context, p projectCloseoutP
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrProjectActionSubmitConflict
+		return fmt.Errorf("%w: task status changed before archiving", ErrProjectActionSubmitConflict)
 	}
 	res, err = tx.ExecContext(ctx, `UPDATE stop_scopes SET state='confirmed',actor='project-owner',reason=?,confirmed_at=?,updated_at=? WHERE scope_id=? AND task_id=? AND state='sealed' AND terminal_status='success' AND actor='trigger'`, summary, stamp, stamp, "terminal:"+t.ID, t.ID)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrProjectActionSubmitConflict
+		return fmt.Errorf("%w: terminal seal not created", ErrProjectActionSubmitConflict)
 	}
 	if err = recordDispositionTx(ctx, tx, t.ID); err != nil {
 		return err
@@ -167,33 +171,51 @@ func checkForceCloseTarget(ctx context.Context, tx *sql.Tx, p projectCloseoutPro
 	if err = forceCloseQuiet(ctx, tx, t); err != nil {
 		return err
 	}
-	var stale bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_stops WHERE project_id=? AND node_id=? AND root_id=? AND action_id=? AND state='confirmed')
- OR COALESCE((SELECT runflow_id FROM task_execution_engines WHERE task_id=?),'')<>?
- OR EXISTS(SELECT 1 FROM project_task_cutover_claims WHERE task_id=? AND effect_id<>? AND state='claimed')`, p.Ref.ProjectID, p.Ref.NodeID, t.RootID, p.actionID(), t.ID, p.Args.RunID, t.ID, p.actionID()).Scan(&stale)
+	var stopped bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_stops WHERE project_id=? AND node_id=? AND root_id=? AND (action_id=? OR action_id='') AND state='confirmed')`, p.Ref.ProjectID, p.Ref.NodeID, t.RootID, p.actionID()).Scan(&stopped)
 	if err != nil {
 		return err
 	}
-	if stale {
-		return ErrProjectActionSubmitConflict
+	if stopped {
+		return ErrProjectActionSubmitRevoked
+	}
+	if err = forceCloseWriters(ctx, tx, t, p.actionID()); err != nil {
+		return err
 	}
 	fresh, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskSelectColumns+" FROM tasks WHERE id=?", t.ID))
 	if err != nil {
 		return err
 	}
-	var run *Runflow
-	if p.Args.RunID != "" {
-		run, err = scanRunflow(tx.QueryRowContext(ctx, "SELECT "+runflowColumns+" FROM runflows WHERE id=? AND task_id=?", p.Args.RunID, t.ID))
-		if err != nil {
-			return err
-		}
+	run, err := projectBoundRunFrom(ctx, tx, t.ID)
+	if err != nil {
+		return fmt.Errorf("force close run binding: %w", err)
+	}
+	if runIDOf(run) != p.Args.RunID {
+		return fmt.Errorf("%w: current run changed", ErrProjectActionSubmitConflict)
 	}
 	version, err := dispositionVersionFor(ctx, tx, fresh, run)
 	if err != nil {
 		return err
 	}
 	if version != p.Stamp {
-		return ErrProjectActionSubmitConflict
+		return fmt.Errorf("%w: disposition changed, refresh disposition_version", ErrProjectActionSubmitConflict)
+	}
+	return nil
+}
+
+// A wake, user instruction or event claims delivery, not permission to write.
+// The dispatcher owns those receipts. Do not settle them here, and fail closed
+// for all other active claims, including unrecognized or legacy producers.
+func forceCloseWriters(ctx context.Context, q queryRower, t Task, own string) error {
+	var busy bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM project_task_cutover_claims WHERE root_id=? AND task_id=? AND state='claimed' AND effect_id<>?
+ AND NOT (side='project' AND (effect_id GLOB 'taskwake_?*' OR effect_id GLOB 'router-event:?*' OR effect_id GLOB 'task-instruction:?*')))`, t.RootID, t.ID, own).Scan(&busy)
+	if err != nil {
+		return err
+	}
+	if busy {
+		return fmt.Errorf("%w: active execution claim", ErrWorkflowTurnActive)
 	}
 	return nil
 }

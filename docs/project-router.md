@@ -325,7 +325,7 @@ MindFS 自动提供当前分工、执行绑定、工作区与未提交变更、�
 
 负责人在原卡处理积压。先用 `project_tasks(progress=true)` 挑出能正常完成的任务。需要写入时尽量续用原 Worker，不为清理积压另建任务。按实际归档数汇报，分开统计正常验收、例外收口和取消。
 
-用户允许项目负责人自行结束空闲任务。缺少独立复核、浏览器实测、正式汇报记录或旧版证据无法识别时，负责人可以记录判断后强制完成并归档。先通过 `project_inspect(view=disposition,task)` 取当前 `disposition_version`，并核对 `force_close.state`。状态为 busy 时依据 reason 查执行节点、作业或未决操作，状态为 unknown 时先核实现场。空闲时在原卡使用下列参数调用 `project_disposition`。
+用户允许项目负责人自行结束空闲任务。缺少独立复核、浏览器实测、正式汇报记录或旧版证据无法识别时，负责人可以记录判断后强制完成并归档。先通过 `project_inspect(view=disposition,task)` 取当前 `disposition_version`，并核对 `force_close.state`。状态为 busy 时依据 reason 查执行节点、作业或未决操作，状态为 unknown 时先核实现场。单独等待唤醒、留言或事件投递回执不会占用写入权，收口保留原投递记录。其他未完成的执行认领会在预检和提交时阻止收口。空闲时在原卡使用下列参数调用 `project_disposition`。
 
 ```json
 {

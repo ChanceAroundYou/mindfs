@@ -41,13 +41,17 @@ func resolveProjectSelector(ctx context.Context, store *TaskStore, turn *Project
 // Never infer a write target from the last historical run. A direct
 // conversation must have no runs, even if its engine row has disappeared.
 func projectBoundRun(ctx context.Context, store *TaskStore, id string) (*Runflow, error) {
-	e, err := taskEngineOf(ctx, store.db, id)
+	return projectBoundRunFrom(ctx, store.db, id)
+}
+
+func projectBoundRunFrom(ctx context.Context, q queryRower, id string) (*Runflow, error) {
+	e, err := taskEngineOf(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}
 	if e.Engine == EngineConversation && e.RunflowID == "" {
 		var history bool
-		if err = store.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runflows WHERE task_id=?)", id).Scan(&history); err != nil {
+		if err = q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runflows WHERE task_id=?)", id).Scan(&history); err != nil {
 			return nil, err
 		}
 		if !history {
@@ -57,7 +61,7 @@ func projectBoundRun(ctx context.Context, store *TaskStore, id string) (*Runflow
 	if e.Engine != EngineWorkflow || !projectHintID(e.RunflowID) {
 		return nil, ErrProjectCutoverTargetMismatch
 	}
-	run, err := store.RunflowByID(ctx, e.RunflowID)
+	run, err := scanRunflow(q.QueryRowContext(ctx, "SELECT "+runflowColumns+" FROM runflows WHERE id=?", e.RunflowID))
 	if err != nil {
 		return nil, err
 	}
