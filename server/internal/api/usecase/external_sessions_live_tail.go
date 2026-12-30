@@ -219,6 +219,9 @@ func (s *Service) recoverInterruptedLiveTurn(
 		interruptedLiveTailAttempts.Delete(attemptKey)
 		return err
 	}
+	if !importer.HasTranscriptTimestamps() {
+		imported.Exchanges = matchedReplayTail(imported.Exchanges, lastUser)
+	}
 	items := recoveryAgentExchanges(imported.Exchanges)
 	if len(items) == 0 {
 		return nil
@@ -226,6 +229,25 @@ func (s *Service) recoverInterruptedLiveTurn(
 	log.Printf("[session/recovery] live_tail.recover root=%s session=%s agent=%s agent_session_id=%s user_seq=%d items=%d",
 		strings.TrimSpace(rootID), current.Key, agentName, binding.AgentSessionID, lastUser.Seq, len(items))
 	return applyRecoveredLiveTail(ctx, manager, current, agentName, binding.AgentSessionID, lastUser, items)
+}
+
+// ACP 重放整段历史，合成时间无法划分轮次。只认最后一个用户消息回显的身份，
+// 且必须已有正文，否则仅写入思考块会让 liveTailIndex 把未完成的回复判为已收尾。
+func matchedReplayTail(rows []agenttypes.ImportedExchange, user *session.Exchange) []agenttypes.ImportedExchange {
+	hasText := false
+	for i := len(rows) - 1; i >= 0; i-- {
+		switch strings.TrimSpace(rows[i].Role) {
+		case "agent":
+			hasText = hasText || strings.TrimSpace(rows[i].Content) != ""
+		case "user":
+			id := strings.TrimSpace(rows[i].NativeID)
+			if hasText && id != "" && (id == user.MindFSID || id == exchangeAgentKey(*user)) {
+				return rows[i+1:]
+			}
+			return nil
+		}
+	}
+	return nil
 }
 
 // liveTailIndex 找到最后一轮的 user 行，并判断这一轮是否已经收尾（尾部有块或旧格式正文）。

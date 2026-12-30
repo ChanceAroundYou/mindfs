@@ -9379,6 +9379,7 @@ groups:
 
   # ── 重启中断回合的转录兜底 + 首轮绑定落库 ───────────────────────────────
   - id: G-MD
+    # ACP 全量重放只能按末条用户身份补有正文的尾轮，否则历史思考块会淹没最新回复。
     title: 进程在回合中途重启后，从 agent 转录补回被掐断的最后一轮
     kind: fix
     symptom: "长任务回合中 systemctl restart / 崩溃后，用户屏幕上流式看过的回复在库里一个字都没有：只剩用户行和一条空助手行，刷新/重开都不回来。根因是实时路径原本只在回合收尾时写块流，而 live-owned 会话的常规增量同步被所有权守卫故意关掉；kill -9 撞在工具调用中时，助手正文可能还没结束，但已经流到屏幕的文字/工具卡本来就应留下。A+ 把流式内容即时写成隐藏 provisional 块，重启后封口成可见记录，并把中断工具卡标成失败态。另有同源缺口：转录 id 只在收尾时写回绑定，死在第一轮中途时绑定为空，重启后既不能 resume 也找不到转录。"
@@ -9386,6 +9387,7 @@ groups:
     boundary: "只修「被中断的最后一轮」的可恢复性与首轮绑定落库；流式路径只新增隐藏 provisional 块，不改正常收尾块的内容与时序。不改所有权守卫本身、不改常规增量同步语义、不改通用导入的子代理导入语义、不改 importer 只认闭合尾的规则，也不做每会话启动兜底补齐、进程级回合续跑或代理接管（后者依赖随服务端死亡的进程内代理，且该兜底方案已被事故证伪并撤掉）。"
     files:
       - server/internal/api/usecase/external_sessions_live_tail.go
+      - server/internal/api/usecase/external_sessions_live_tail_replay_test.go
       - server/internal/api/usecase/external_sessions_live_tail_test.go
       - server/internal/api/usecase/external_sessions_sync.go
       - server/internal/api/usecase/external_sessions_sync_helpers.go
@@ -9407,6 +9409,7 @@ groups:
       - web/src/components/stream/toolCallRender.tsx
       - web/tests/tool-card-interrupted.test.mjs
     tests:
+      - server/internal/api/usecase/external_sessions_live_tail_replay_test.go
       - server/internal/api/usecase/external_sessions_live_tail_test.go
       - server/internal/api/usecase/external_sessions_live_tail_full_test.go
       - server/internal/api/usecase/external_sessions_ownership_test.go
@@ -9415,6 +9418,7 @@ groups:
       - server/internal/api/usecase/external_sessions_provisional_test.go
       - web/tests/tool-card-interrupted.test.mjs
     anchors:
+      - 'server/internal/api/usecase/external_sessions_live_tail.go:imported.Exchanges = matchedReplayTail(imported.Exchanges, lastUser)'
       - 'server/internal/api/usecase/external_sessions_sync.go:recoverInterruptedLiveTurn('
       - 'server/internal/api/usecase/external_sessions_live_tail.go:func (s *Service) recoverInterruptedLiveTurn('
       - 'server/internal/api/usecase/external_sessions_live_tail.go:if SessionTurnActive(rootID, current.Key) {'
