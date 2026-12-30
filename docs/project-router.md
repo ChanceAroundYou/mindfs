@@ -415,6 +415,8 @@ go test ./server/internal/kanban -count=1 -v -run '^Test(ProjectWorker|ProjectOb
 
 **返修与接续。** 先查单卡摘要，按缺口展开节点、回执或负责人证据。再次返修须有可验证的新事实。系统可自动引用当前有效的 `owner_repair`、`review_defect` 或 `review_missing`，其他来源显式传 `repair_source`。首次无来源纠偏仍受原有条件和防重限制。
 
+混合复核后，先按 `repair_next` 分开处理实际缺陷和未验证项。负责人的 `supplement` 只记录待补材料，不能替代纯缺证回执。复核历史变化会更新负责人的证据快照。如果原 `repair` 已失效，先查 `owner_evidence` 与已有派发记录。仅在缺陷依然成立且该提交尚未派发时，用最新快照重新登记 `repair`，再查 `review` 取得可用来源。
+
 | kind | 引用 | 服务端检查 |
 |---|---|---|
 | `user_message` | 原用户消息的 `id` | 来自本卡，或明确写有完整任务 ID 的项目指令。按原文核对，排除自动提案 |

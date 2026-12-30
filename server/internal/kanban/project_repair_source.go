@@ -153,10 +153,14 @@ func projectReviewMissingSourceTx(ctx context.Context, tx *sql.Tx, run *Runflow,
 	if running {
 		return "", "", ErrProjectActionSubmitInvalid
 	}
+	// Filter the joined receipt, never the review itself. An inconsistent
+	// latest verdict cannot make a previous missing receipt current again.
 	var action, content, at, status, graph, baseline string
 	var revision int
 	err = tx.QueryRowContext(ctx, `SELECT r.action_id,COALESCE(m.missing_json,''),COALESCE(m.created_at,''),r.status,r.run_revision,r.graph_hash,r.baseline_json
  FROM project_delivery_reviews r LEFT JOIN project_review_evidence_missing m ON m.action_id=r.action_id AND m.task_id=r.task_id AND m.run_id=r.run_id
+ AND NOT EXISTS (SELECT 1 FROM project_review_defects d WHERE d.action_id=r.action_id AND d.task_id=r.task_id AND d.run_id=r.run_id)
+ AND NOT EXISTS (SELECT 1 FROM project_review_verdicts v WHERE v.action_id=r.action_id AND COALESCE(json_extract(v.verdict_json,'$.mixed'),0)<>0)
 	 WHERE r.task_id=? AND r.run_id=? AND r.status<>'running' ORDER BY r.rowid DESC LIMIT 1`, run.TaskID, run.ID).Scan(&action, &content, &at, &status, &revision, &graph, &baseline)
 	if err != nil {
 		return "", "", err

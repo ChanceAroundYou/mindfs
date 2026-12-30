@@ -45,10 +45,42 @@ func projectReviewRepairProjection(ctx context.Context, svc *Service, store *Tas
 			out["evidence_missing"] = true
 		}
 	}
-	inspectReviewSource(ctx, svc, store, task, run, review, out)
+	inspectRepairOptions(ctx, svc, store, task, run, review, out)
 	delete(out, "evidence_missing")
 	delete(out, "verdict")
 	return out, nil
+}
+
+// An owner decision and a subsequent review have independent reasons for
+// being unavailable. Keep the review verdict, and explain how to re-evaluate
+// the decision without granting a source or reclassifying mixed evidence.
+func inspectRepairOptions(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow, r ProjectDeliveryReview, out map[string]any) {
+	inspectReviewSource(ctx, svc, store, task, run, r, out)
+	if run == nil || out["repair_source"] != nil {
+		return
+	}
+	reason := out["repair_blocked_reason"]
+	if out["evidence_missing"] != nil && (reason == "unavailable" || reason == "stale_version") &&
+		r.Status == "failed" && r.RunRevision == run.Revision && r.GraphHash == run.GraphHash &&
+		task.ArchivedAt == "" && !isTerminalStatus(task.Status) {
+		if e, err := readReviewEvidence(ctx, store, r); err == nil && e.missing && (e.Mixed || e.defect) {
+			out["repair_blocked_reason"] = "mixed_evidence"
+			out["repair_next"] = "缺证与其他发现混合，不能按纯缺证补证。请核实具体问题与交付证据。"
+		}
+	}
+	if out["repair_blocked_reason"] != "mixed_evidence" {
+		return
+	}
+	prior, err := lastOwnerReceipt(ctx, store, task.ID, run.ID)
+	if err != nil || prior.decision == nil {
+		return
+	}
+	switch prior.decision.Outcome {
+	case "supplement":
+		out["repair_next"] = "负责人 supplement 只登记缺口。混合复核不能直接补证。核读完整交付和依赖，取得新证据后复核，或引用明确指向本卡的新用户要求。"
+	case "repair":
+		out["repair_next"] = "混合复核不能直接补证。请查 owner_evidence 重新核对当前版本及原返修回执。仅在缺陷仍成立且该提交未派发时，按最新 snapshot 登记 repair，再查 review。"
+	}
 }
 
 func projectReadRepairSource(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow) (*projectRepairSource, error) {

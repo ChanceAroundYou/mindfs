@@ -141,7 +141,7 @@ func projectTurnEvidence(ctx context.Context, t *ProjectContextTurn, store *Task
 				}
 			}
 			if run != nil {
-				inspectReviewSource(ctx, svc, store, card, run, review, out)
+				inspectRepairOptions(ctx, svc, store, card, run, review, out)
 			}
 			review.Baseline.Root = ""
 			review.Error, _ = redactRouterReadContent(review.Error)
