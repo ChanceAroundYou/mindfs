@@ -10,33 +10,56 @@ import { rawReadFileSync } from "./source-map.mjs";
 
 const SRC = join(fileURLToPath(import.meta.url), "..", "..", "src");
 
-function walk(dir, out = []) {
+function walkFiles(dir, out = []) {
   for (const entry of readdirSync(dir)) {
     const file = join(dir, entry);
     if (statSync(file).isDirectory()) {
-      if (entry !== "node_modules") walk(file, out);
+      if (entry !== "node_modules") walkFiles(file, out);
     } else if (file.endsWith(".ts") || file.endsWith(".tsx")) out.push(file);
   }
   return out;
 }
 
+let cachedFiles;
+function walk(dir) {
+  if (dir !== SRC) return walkFiles(dir);
+  return cachedFiles ||= walkFiles(dir);
+}
+
+const jsxResults = new Map();
+const sources = new Map();
+const parsedFiles = new Map();
+
+function sourceFor(file) {
+  if (!sources.has(file)) sources.set(file, rawReadFileSync(file, "utf8"));
+  return sources.get(file);
+}
+
+function parsedFile(file, source) {
+  if (!parsedFiles.has(file)) {
+    parsedFiles.set(file, ts.createSourceFile(
+      file, source, ts.ScriptTarget.Latest, true,
+      file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    ));
+  }
+  return parsedFiles.get(file);
+}
+
 function tsHasJsx(source) {
+  if (jsxResults.has(source)) return jsxResults.get(source);
+  let hasJsx;
   try {
     transformSync(source, { loader: "ts" });
-    return false;
+    hasJsx = false;
   } catch (error) {
-    return /expected ">"|unterminated|JSX|jsx/i.test(String(error?.message || error));
+    hasJsx = /expected ">"|unterminated|JSX|jsx/i.test(String(error?.message || error));
   }
+  jsxResults.set(source, hasJsx);
+  return hasJsx;
 }
 
 function exportedDeclarations(file, source) {
-  const parsed = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  const parsed = parsedFile(file, source);
   const declarations = [];
   for (const statement of parsed.statements) {
     const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
@@ -78,7 +101,7 @@ function isHookDeclaration(declaration) {
 
 test(".ts files contain no JSX", () => {
   const violations = walk(SRC).filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))
-    .filter((file) => tsHasJsx(rawReadFileSync(file, "utf8")))
+    .filter((file) => tsHasJsx(sourceFor(file)))
     .map((file) => `${file}: contains JSX`);
   assert.deepEqual(violations, [], violations.join("\n"));
 });
@@ -86,7 +109,7 @@ test(".ts files contain no JSX", () => {
 test(".tsx files contain JSX", () => {
   const violations = walk(SRC).filter((file) => file.endsWith(".tsx"))
     .filter((file) => {
-      const parsed = ts.createSourceFile(file, rawReadFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const parsed = parsedFile(file, sourceFor(file));
       return !containsJsx(parsed);
     })
     .map((file) => `${file}: .tsx files must contain JSX`);
@@ -95,14 +118,14 @@ test(".tsx files contain JSX", () => {
 
 test("Utils files contain no JSX", () => {
   const violations = walk(SRC).filter((file) => /Utils\.ts$/.test(file))
-    .filter((file) => tsHasJsx(rawReadFileSync(file, "utf8")))
+    .filter((file) => tsHasJsx(sourceFor(file)))
     .map((file) => `${file}: *Utils.ts must contain pure logic`);
   assert.deepEqual(violations, [], violations.join("\n"));
 });
 
 test("JSX helpers use Helpers.tsx", () => {
   const violations = walk(SRC).filter((file) => /Utils\.tsx$/.test(file))
-    .filter((file) => tsHasJsx(rawReadFileSync(file, "utf8")))
+    .filter((file) => tsHasJsx(sourceFor(file)))
     .map((file) => `${file}: JSX helpers must use *Helpers.tsx`);
   assert.deepEqual(violations, [], violations.join("\n"));
 });
@@ -122,7 +145,7 @@ test("style modules use Styles.ts and contain no JSX", () => {
 test("standalone component entries use the exported component name", () => {
   const violations = [];
   for (const file of walk(SRC).filter((name) => name.endsWith(".tsx") && name.includes("/components/"))) {
-    const declarations = exportedDeclarations(file, rawReadFileSync(file, "utf8"));
+    const declarations = exportedDeclarations(file, sourceFor(file));
     const runtime = declarations.filter((declaration) => !declaration.typeOnly);
     const components = runtime.filter((declaration) => /^[A-Z]/.test(declaration.name) && containsJsx(declaration.node));
     // Multiple exported components or other runtime exports identify a responsibility module.
@@ -138,7 +161,7 @@ test("standalone component entries use the exported component name", () => {
 test("standalone hook entries use the exported hook name", () => {
   const violations = [];
   for (const file of walk(SRC).filter((name) => name.includes("/hooks/") && /\.tsx?$/.test(name))) {
-    const declarations = exportedDeclarations(file, rawReadFileSync(file, "utf8"));
+    const declarations = exportedDeclarations(file, sourceFor(file));
     const runtime = declarations.filter((declaration) => !declaration.typeOnly);
     const hooks = runtime.filter(isHookDeclaration);
     if (hooks.length !== 1 || runtime.length !== 1) continue;

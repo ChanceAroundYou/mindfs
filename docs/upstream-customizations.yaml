@@ -21286,11 +21286,15 @@ groups:
       - web/src/App.tsx
       - web/src/app/AppRootView.tsx
       - web/tests/app-root-view-props-budget.test.mjs
+      - web/tests/app-root-props-check.mjs
+      - web/tests/app-root-props-check.test.mjs
     tests:
+      - web/tests/app-root-props-check.test.mjs
       - web/tests/app-root-view-props-budget.test.mjs
       - web/tests/app-session-layer-split.test.mjs
       - web/tests/app-domain-layer-split.test.mjs
     anchors:
+      - 'web/tests/app-root-props-check.mjs:export function rootViewPropNames(source)'
       - 'web/src/app/AppRootView.tsx:state: ReturnType<typeof useAppStateLayer>;'
       - 'web/src/app/AppRootView.tsx:const { onGoHome, state, session, domain, view } = props;'
       - 'web/src/App.tsx:state={l1} session={l2} domain={l3} view={l4}'
@@ -23897,8 +23901,9 @@ groups:
     title: 测试分层门禁：快反馈 / 影响面触发 / 全量发布门禁
     kind: perf
     symptom: "看板测试重复读模板、执行空库迁移并逐事务刷盘，后台 Router 在用例结束后继续轮询。前端按文件启动进程并重复加载依赖，时间线组件首次加载还会耗尽底栏测试的执行时间。"
-    why: "保留 test-fast、test-changed、test-kanban 和全量门禁。只有测试进程注册的空库镜像可在专属目录首次复制时复用迁移结果，并以 WAL NORMAL 打开。重开、旧库和迁移专测仍走真实迁移和默认同步级别。收尾依次停止 Router 和关闭连接。Vitest 为每个文件创建独立上下文，复用线程和外部依赖，依赖 Node 加载器或原型比较的文件保留独立进程。工具历史分页测试批量填充 512 条记录，保留真实并发冷启动和跨页写入。"
+    why: "保留 test-fast、test-changed、test-kanban 和全量门禁。只有测试进程注册的空库镜像可在专属目录首次复制时复用迁移结果，并以 WAL NORMAL 打开。重开、旧库和迁移专测仍走真实迁移和默认同步级别。收尾依次停止 Router 和关闭连接。Vitest 为每个文件创建独立上下文，复用线程和外部依赖，依赖 Node 加载器或原型比较的文件保留独立进程。命名检查复用文件树、源码和解析结果，根视图属性检查只解析其自身并对复杂类型拒绝。工具历史分页测试批量填充 512 条记录，保留真实并发冷启动和跨页写入。"
     files:
+      - web/tests/naming-convention.test.mjs
       - Makefile
       - docs/agent/rules/backend/testing.md
       - scripts/test.sh
@@ -23935,6 +23940,7 @@ groups:
       - web/tests/session-bottom-bar.test.mjs
       - docs/agent/rules/frontend/testing.md
     tests:
+      - web/tests/naming-convention.test.mjs
       - server/internal/api/project_tool_progress_persistent_test.go
       - server/internal/kanban/test_store_lifecycle_test.go
       - server/internal/kanban/project_legacy_binary_test.go

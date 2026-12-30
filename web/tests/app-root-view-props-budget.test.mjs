@@ -1,49 +1,20 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import ts from "typescript";
 import { test } from "vitest";
 import { rawReadFileSync, WEB_ROOT } from "./source-map.mjs";
+import { rootViewPropNames } from "./app-root-props-check.mjs";
 
 // AppRootView 的直接 props 预算。
 //
 // 拆 bundles 之前它是四层 hook 返回类型的交叉，用 TS 类型检查器实测 = **495 个字段**
 // （状态层 311 + 会话层 97 + 领域层 50 + 视图层 30 + onGoHome），任何一层加一个字段，
 // 根视图的契约就自己变宽。现在按域传：`onGoHome` + `state` / `session` / `domain` / `view`。
-// 计数用类型定义而不是正则 —— 字段数由 checker 给出，改类型就会反映到这里。
-const budget = 100;
-
-let cached = null;
-
-function propsFieldCount() {
-  if (cached) return cached;
-  const configPath = path.join(WEB_ROOT, "tsconfig.json");
-  const parsed = ts.parseJsonConfigFileContent(
-    ts.readConfigFile(configPath, ts.sys.readFile).config,
-    ts.sys,
-    WEB_ROOT,
-  );
-  const program = ts.createProgram(parsed.fileNames, { ...parsed.options, noEmit: true });
-  const checker = program.getTypeChecker();
-  const source = program.getSourceFile(path.join(WEB_ROOT, "src/app/AppRootView.tsx"));
-  for (const statement of source.statements) {
-    if (!ts.isFunctionDeclaration(statement)) continue;
-    if (statement.name?.text !== "AppRootView") continue;
-    const parameter = statement.parameters[0];
-    const type = checker.getTypeAtLocation(parameter);
-    cached = { fields: type.getProperties() };
-    return cached;
-  }
-  throw new Error("AppRootView 函数声明未找到");
-}
+// 属性类型必须直接声明为字面量，组合类型无法静态确认时检查会失败。
 
 test("AppRootView 直接 props 字段数 ≤100", { timeout: 180000 }, () => {
-  const { fields } = propsFieldCount();
-  assert.ok(
-    fields.length <= budget,
-    `AppRootView 直接 props ${fields.length} 个，超过预算 ${budget}：${fields.map((f) => f.getName()).join(", ")}`,
-  );
+  const source = rawReadFileSync(path.join(WEB_ROOT, "src/app/AppRootView.tsx"), "utf8");
   assert.deepEqual(
-    fields.map((f) => f.getName()).sort(),
+    rootViewPropNames(source),
     ["domain", "onGoHome", "session", "state", "view"],
   );
 });
