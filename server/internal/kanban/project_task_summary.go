@@ -130,6 +130,11 @@ func projectTaskAdvice(progress map[string]any, recovery string, hasSource bool)
 	case "owner_block":
 		return "inspect_owner_evidence", "inspect the previous owner decision"
 	}
+	// A parked node is unfinished work. An older review cannot make it
+	// ready for completion or establish a new defect on this attempt.
+	if counts, ok := progress["nodes"].(map[string]int); ok && counts["parked"] > 0 {
+		return "inspect_nodes", "inspect the parked node result before deciding whether to continue"
+	}
 	if (ProjectAcceptanceRecovery{State: recovery}).ready() {
 		return "project_complete_task", "request completion after verifying acceptance"
 	}

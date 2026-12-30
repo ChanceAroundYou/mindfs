@@ -10,13 +10,9 @@ import (
 )
 
 // Runflow 动态改图的统一规则：未完成节点（可重试、失败、停在等待上的 pending、
-// 跳过）与运行中 Agent 节点的 agent/model 配置可编辑；已完成/成功节点保持冻结；
+// 跳过）与运行中 Agent 节点的 agent/model/effort 配置可编辑；已完成/成功节点保持冻结；
 // 条件节点修改后清除选中路由并重算其未完成分支。
 
-// runflowEditReopenable 是编辑路径的「可重开」口径（含 skipped）；与
-// runflowEditRetryable（不含 skipped）是两套口径，patch 路径用前者。
-// 停在诊断上的 pending 行（等待回答/审批/待核实）可重开；普通 pending（还没跑）
-// 不算 —— 它本来就会被新一轮带上。
 func runflowEditReopenable(nr RunflowNode) bool {
 	switch nr.Status {
 	case RunflowNodeFail, RunflowNodeCancelled, RunflowNodeSkipped:
@@ -59,33 +55,12 @@ func runflowJSONEqual(a, b any) bool {
 	return string(ra) == string(rb)
 }
 
-// workflowNodeConfigOnlyChange reports whether only agent/model config changed
-// on an otherwise identical Agent node.
-func workflowNodeConfigOnlyChange(old, next WorkflowNode) bool {
-	if old.ID != next.ID || old.Name != next.Name || old.Kind != next.Kind || old.Kind != NodeKindAgent {
-		return false
-	}
-	oldParams := make(map[string]any, len(old.Params))
-	for k, v := range old.Params {
-		oldParams[k] = v
-	}
-	nextParams := make(map[string]any, len(next.Params))
-	for k, v := range next.Params {
-		nextParams[k] = v
-	}
-	for _, key := range []string{"agent", "model"} {
-		delete(oldParams, key)
-		delete(nextParams, key)
-	}
-	return runflowJSONEqual(oldParams, nextParams)
-}
-
 func configOnlyChangeFields(old, next WorkflowNode) bool {
 	normalized := cloneWorkflowNode(old)
 	if normalized.Params == nil {
 		normalized.Params = map[string]any{}
 	}
-	for _, key := range []string{"agent", "model"} {
+	for _, key := range []string{"agent", "model", "effort"} {
 		if v, ok := next.Params[key]; ok {
 			normalized.Params[key] = v
 		} else {
@@ -125,7 +100,7 @@ func runflowPatchFrozen(base WorkflowDefinition, rows []RunflowNode, frozen map[
 }
 
 // validateRunflowPatchEditability enforces the narrower rules for running nodes:
-// only agent/model config changes are allowed; structural edits/edges require
+// only agent/model/effort config changes are allowed; structural edits/edges require
 // stopping the node first.
 func validateRunflowPatchEditability(base WorkflowDefinition, patch WorkflowPatch, rows []RunflowNode) *WorkflowPatchError {
 	latest := latestTopLevelStatuses(rows)
@@ -168,7 +143,7 @@ func validateRunflowPatchEditability(base WorkflowDefinition, patch WorkflowPatc
 			if old.Kind == NodeKindAgent && op.Node.Kind == NodeKindAgent && configOnlyChangeFields(old, *op.Node) {
 				continue
 			}
-			frozenIssue(opID, "node", old.ID, "only agent/model config can change while running")
+			frozenIssue(opID, "node", old.ID, "only agent/model/effort config can change while running")
 		case "remove_future_node":
 			if row, ok := latest[op.NodeID]; ok && runflowNodeActive(row.Status) {
 				frozenIssue(opID, "node_id", op.NodeID, "stop the node before removing it")
@@ -335,18 +310,6 @@ func internalTransitionNode(ctx context.Context, store *TaskStore, run *Runflow,
 		}
 	}
 	return n, nil
-}
-
-func pendingConditionRecompute(run *Runflow) bool {
-	if run == nil {
-		return false
-	}
-	for _, state := range run.NodeStates {
-		if state == RunflowNodePending {
-			return true
-		}
-	}
-	return false
 }
 
 // saveEditedRun 在同一事务里提交图、重新排队和审计事件。保留原节点和绑定。

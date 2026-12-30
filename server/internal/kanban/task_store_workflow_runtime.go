@@ -63,22 +63,7 @@ func (s *TaskStore) ListOpenRunflowNodes(ctx context.Context, runID string) ([]R
 // 停在审批/提问/核实上的 parked pending 行必须和未启动、运行中的行一起变
 // cancelled。单节点取消仍由 CancelWorkflowNodeForRouter 按事实拒绝不该动的行。
 func (s *TaskStore) ListCancellableRunflowNodes(ctx context.Context, runID string) ([]RunflowNode, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND status IN (?,?) ORDER BY created_at,id`,
-		runID, RunflowNodePending, RunflowNodeRunning)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []RunflowNode{}
-	for rows.Next() {
-		n, err := scanRunflowNode(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *n)
-	}
-	return out, rows.Err()
+	return s.ListOpenRunflowNodes(ctx, runID)
 }
 
 // pendingReason 只在目标状态为 pending 且这一轮停在「等待用户/等待核实」时非空；

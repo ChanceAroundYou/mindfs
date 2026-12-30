@@ -8,7 +8,7 @@ import (
 // EditRunflowGraph 编辑 Runflow 运行图，并原地重新排队被编辑的未完成节点：
 // 保留绑定和历史事件，投影复位后调度自动继续（唤醒 driver）。
 // 未完成节点（可重试/失败/跳过）与条件节点可改；running 的 Agent 节点仅允许
-// agent/model 配置更新；success 保持冻结。返回编辑后的权威修订号。
+// agent/model/effort 配置更新；success 保持冻结。返回编辑后的权威修订号。
 func (s *Service) EditRunflowGraph(ctx context.Context, rootID, taskID string, baseRevision int, graph WorkflowDefinition) (int, error) {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
@@ -51,32 +51,4 @@ func editedRunflowNodeIDs(old, updated WorkflowDefinition) map[string]bool {
 		}
 	}
 	return changed
-}
-
-// runflowEditRetryable 是「编辑后能重开一轮」的状态口径：fail / cancelled，
-// 以及停在诊断上的 pending 行（等待回答/审批/待核实）。running 必须先停，
-// success/skipped 是结论，不可变。
-func runflowEditRetryable(nr RunflowNode) bool {
-	switch nr.Status {
-	case RunflowNodeFail, RunflowNodeCancelled:
-		return true
-	case RunflowNodePending:
-		return nr.PendingReason != ""
-	}
-	return false
-}
-
-// runflowRetryableTopLevelNodes 返回运行图里顶层行可重试的节点集合，
-// 供 EditRunflowGraph 放宽冻结判定使用（patch 路径保持更严格，不共享）。
-func runflowRetryableTopLevelNodes(rows []RunflowNode) map[string]bool {
-	editable := map[string]bool{}
-	for _, r := range rows {
-		if r.LoopPath != "" {
-			continue
-		}
-		if runflowEditRetryable(r) {
-			editable[r.NodeID] = true
-		}
-	}
-	return editable
 }

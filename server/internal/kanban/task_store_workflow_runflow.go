@@ -142,6 +142,21 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 	if run.Revision != baseRevision {
 		return ErrRunConflict
 	}
+	runflowNodeRows, err := s.ListRunflowNodes(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	if err := validateRunflowEdit(run, graph, runflowNodeRows); err != nil {
+		return err
+	}
+	oldGraph := run.Graph
+	run.Graph = cloneGraph(graph)
+	runflowApplyEditResets(run, oldGraph, graph, runflowNodeRows)
+	return s.saveEditedRun(ctx, run, oldGraph, runflowNodeRows, busy)
+}
+
+// The project proposal and the write must apply the same frozen-graph rules.
+func validateRunflowEdit(run *Runflow, graph WorkflowDefinition, runflowNodeRows []RunflowNode) error {
 	// 运行图是创建点绑定完成的快照。只检查新增或改动的节点：未改动的节点
 	// 即使带着历史字面量也不再回头判定；新增/改动的参数里出现任何 {param.*}
 	// 都拒绝，避免把模板写回已绑定的运行图。
@@ -160,10 +175,6 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 	// 模型与 harness 的兼容性也在写入期判，和 set_node_model、patch_run 一条规矩。
 	// 只跑结构性校验的话，不兼容的模型能直接落库，等下一个 attempt 起来才炸
 	// （#47 那一类）。执行档按图上 agent 加这一行冻结的口径算，与执行器同一套。
-	runflowNodeRows, err := s.ListRunflowNodes(ctx, run.ID)
-	if err != nil {
-		return err
-	}
 	latestByNode := latestTopLevelStatuses(runflowNodeRows)
 	for _, node := range graph.Nodes {
 		old, existed := storedNodes[node.ID]
@@ -187,13 +198,10 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 	if completionContractHash(run.Graph.Completion) != completionContractHash(graph.Completion) {
 		return errors.New("完成契约不能在中途修改：请开新一轮 Run")
 	}
-	frozen, err := s.runflowFrozenNodes(ctx, run)
-	if err != nil {
-		return err
-	}
+	frozen := runflowFrozenNodes(run, runflowNodeRows)
 	// 未完成节点（可重试、等待用户、跳过）与条件节点可编辑并可移除；编辑后
 	// 由服务层就地重排或 driver 重算条件分支。运行中的 Agent 节点仅
-	// 允许 agent/model 配置更新，结构性改动与出边修改仍要求先安全停止。
+	// 允许执行配置更新，结构性改动与出边修改仍要求先安全停止。
 	editable := map[string]bool{}
 	configEditable := map[string]bool{}
 	for _, node := range run.Graph.Nodes {
@@ -248,13 +256,7 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 			edgeFrozen[id] = true
 		}
 	}
-	if err := checkWorkflowFrozenEdges(run.Graph.Edges, graph.Edges, edgeFrozen); err != nil {
-		return err
-	}
-	oldGraph := run.Graph
-	run.Graph = cloneGraph(graph)
-	runflowApplyEditResets(run, oldGraph, graph, runflowNodeRows)
-	return s.saveEditedRun(ctx, run, oldGraph, runflowNodeRows, busy)
+	return checkWorkflowFrozenEdges(run.Graph.Edges, graph.Edges, edgeFrozen)
 }
 
 type workflowEdgeKey struct {

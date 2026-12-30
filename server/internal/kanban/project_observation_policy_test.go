@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -18,6 +19,10 @@ func TestProjectCapabilitiesMixedOwnerAndDelegation(t *testing.T) {
 		}
 		if capability.Handler == nil {
 			t.Fatal("missing capabilities")
+		}
+		list, err := capability.Handler(ctx, json.RawMessage(`{}`))
+		if err != nil || strings.Contains(list, "task_router_only") || strings.Contains(list, "router_resume_node") {
+			t.Fatalf("project capabilities advertised retired task tools: %v", err)
 		}
 		for _, tc := range []struct {
 			task     string

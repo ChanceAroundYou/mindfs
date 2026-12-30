@@ -10,6 +10,8 @@ func TestProjectTaskNextStepPriority(t *testing.T) {
 		hasSource bool
 		want      string
 	}{
+		{"ongoing review", map[string]any{"execution_state": "blocked", "nodes": map[string]int{"parked": 1}}, "review_running", false, "wait for the current review receipt"},
+		{"blocked before review", map[string]any{"execution_state": "blocked", "nodes": map[string]int{"parked": 1}}, "ready", true, "inspect the parked node result before deciding whether to continue"},
 		{"verified source", map[string]any{}, "owner_repair", true, "check the issue and request only the indicated correction"},
 		{"approval before running", map[string]any{"execution_state": "running"}, "approval_pending", false, "inspect the existing approval or action receipt before taking another action"},
 		{"running before ready", map[string]any{"execution_state": "running"}, "ready", true, "wait for current Run nodes and verify their receipts"},

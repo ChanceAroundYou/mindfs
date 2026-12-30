@@ -36,6 +36,10 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 	}
 	src, _ := ctx.Value(projectRepairSourceKey{}).(projectRepairSource)
 	src.Kind, src.ID = strings.TrimSpace(src.Kind), strings.TrimSpace(src.ID)
+	operation, _ := ctx.Value(projectCorrectionOperationKey{}).(string)
+	if operation == "" {
+		operation = "repair"
+	}
 	fact := "legacy"
 	anchor := ""
 	if src.Kind != "" || src.ID != "" || src.Seq != 0 {
@@ -210,10 +214,10 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			}
 		}
 	} else {
-		// The first unstructured correction is not an escape hatch for a
-		// rejected review or an owner disagreement. Repeat this under the
-		// writer lock, including when a review arrived after preflight.
-		if err := guardUnsourcedReviewRepairTx(ctx, tx, run); err != nil {
+		// Only the explicit continuation of an unfinished attempt may
+		// proceed after a failed review. Recheck under the writer lock.
+		continuing := operation == "repair" && projectDependencyBlocked(row)
+		if err := guardUnsourcedReviewRepairTx(ctx, tx, run, continuing); err != nil {
 			return err
 		}
 		// A renamed node or a fresh Run is not evidence. Without a source,
@@ -230,10 +234,6 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 		if taskPrevious > 0 || effectCount > 0 {
 			return projectRepairDuplicateTx(ctx, tx, run.TaskID)
 		}
-	}
-	operation, _ := ctx.Value(projectCorrectionOperationKey{}).(string)
-	if operation == "" {
-		operation = "repair"
 	}
 	category := "defect"
 	if src.Kind == "review_missing" {

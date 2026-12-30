@@ -37,6 +37,10 @@ func TestProjectMultiRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	selected, err := f.e.store.taskWakeRowsFor(f.ctx, f.e.store.db, "account", second)
+	if err != nil || len(selected) != 2 || selected[0].TaskID != second || selected[1].TaskID != second || (selected[0].project == nil) == (selected[1].project == nil) {
+		t.Fatalf("single task subscriptions: %v %v", selected, err)
+	}
 	counts := map[string]int{}
 	for _, r := range rows {
 		if r.project != nil {

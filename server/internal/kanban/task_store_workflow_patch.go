@@ -74,15 +74,11 @@ func (s *TaskStore) applyRunflowPatch(ctx context.Context, taskID, runID string,
 	if issues := workflowPatchParameterPlaceholderIssues(patch); len(issues) > 0 {
 		return run, WorkflowDiff{}, &WorkflowPatchError{Issues: issues}
 	}
-	frozen, err := s.runflowFrozenNodes(ctx, run)
-	if err != nil {
-		return run, WorkflowDiff{}, err
-	}
 	rows, err := s.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return run, WorkflowDiff{}, err
 	}
-	frozen = runflowPatchFrozen(run.Graph, rows, frozen)
+	frozen := runflowPatchFrozen(run.Graph, rows, runflowFrozenNodes(run, rows))
 	if editErr := validateRunflowPatchEditability(run.Graph, patch, rows); editErr != nil {
 		return run, WorkflowDiff{}, editErr
 	}
@@ -132,15 +128,11 @@ func (s *TaskStore) PreviewRunflowPatch(ctx context.Context, taskID, runID strin
 	if issues := workflowPatchParameterPlaceholderIssues(patch); len(issues) > 0 {
 		return WorkflowDefinition{}, WorkflowDiff{}, issues, nil
 	}
-	frozen, err := s.runflowFrozenNodes(ctx, run)
-	if err != nil {
-		return WorkflowDefinition{}, WorkflowDiff{}, nil, err
-	}
 	rows, err := s.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return WorkflowDefinition{}, WorkflowDiff{}, nil, err
 	}
-	frozen = runflowPatchFrozen(run.Graph, rows, frozen)
+	frozen := runflowPatchFrozen(run.Graph, rows, runflowFrozenNodes(run, rows))
 	if editErr := validateRunflowPatchEditability(run.Graph, patch, rows); editErr != nil {
 		var patchErr *WorkflowPatchError
 		if errors.As(editErr, &patchErr) {
@@ -154,21 +146,17 @@ func (s *TaskStore) PreviewRunflowPatch(ctx context.Context, taskID, runID strin
 
 // runflowFrozenNodes is the single definition of triggered history used by
 // both full-graph edits and typed patches.
-func (s *TaskStore) runflowFrozenNodes(ctx context.Context, run *Runflow) (map[string]bool, error) {
+func runflowFrozenNodes(run *Runflow, runflowNodes []RunflowNode) map[string]bool {
 	frozen := run.FrozenNodeIDs()
 	// Loop inner nodes never enter the run-level NodeStates projection (they are
 	// per-iteration facts), so their history lives only in RunflowNode rows. Treat a
 	// node with any persisted attempt — and the loop container owning it — as
 	// triggered, otherwise deleting an inner node would orphan its records.
-	runflowNodes, err := s.ListRunflowNodes(ctx, run.ID)
-	if err != nil {
-		return nil, err
-	}
 	for _, nr := range runflowNodes {
 		frozen[nr.NodeID] = true
 		if nr.LoopPath != "" {
 			frozen[nr.LoopPath] = true
 		}
 	}
-	return frozen, nil
+	return frozen
 }

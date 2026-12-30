@@ -78,7 +78,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description = "负责人例外处置。先查 project_inspect(view=disposition,task) 的 disposition_version，传 disposition.version、kind、basis、evidence、risk。force_close 由负责人免审批强制完成并归档空闲卡，可越过复核、缺证和缺汇报，basis 写理由，evidence 写已有事实（可写无），risk 列未验证项。保留验收和 Git 现状。risk 留风险，external_verified 核对同项目另一任务的已提交报告（related_task_id、report、commit、evidence 引用包含本卡编号或 ID 的单行原文），均不代替正式验收。superseded 需 related_task_id，terminated 需明确终止依据，仅空闲任务经用户批准后按取消收尾，另行归档。禁止把暂时缺证当终止。"
 		}
 		if kind == "request_repair" {
-			description += "系统可自动定位唯一顶层 Agent 和当前有效的负责人或复核来源。其他返修请传 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。独立复核发现实质缺陷时使用 project_inspect(review) 返回的 review_defect 来源。相同来源内容不能重复派发。"
+			description += "已结束且无待答的 blocked 节点可用本工具显式接续。首次无来源接续保留失败独审结论，不能据此验收。系统可自动定位唯一顶层 Agent 和当前有效的负责人或复核来源。其他返修请传 repair_source，引用新用户消息 ID，或同任务内依赖成功/失败事件的 run ID 与 seq；依赖须为直接前置且输出非空，失败节点输出须有 counterexample 的 command、input、actual。独立复核发现实质缺陷时使用 project_inspect(review) 返回的 review_defect 来源。相同来源内容不能重复派发。"
 			description += "原执行已明确返回 blocked 且没有待答、审批或其他执行时，依赖解除后可携带核实依据请求原节点继续。"
 		}
 		if kind == "record_acceptance" {
@@ -90,7 +90,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
 			required = append(required, "control", "run_id")
-			description = "按当前 run_id 和 revision 操作。 pause 暂停、resume 恢复已暂停运行、edit 修改未执行部分（提供完整 graph）、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
+			description = "按当前 run_id 和 revision 操作。 pause 暂停、resume 恢复已暂停运行、edit 修改未执行部分或为已阻塞节点预设 agent/model/effort（提供完整 graph）、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
 		}
 		if kind == "review" {
 			properties["report_message_id"] = map[string]any{"type": "string", "description": "可选。当前 Run 的单卡工作台汇报原消息号。仅作答复已存档的辅助证据，不证明送达或批准。须先核对 message_receipt。"}

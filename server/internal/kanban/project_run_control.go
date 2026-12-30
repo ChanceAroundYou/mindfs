@@ -77,6 +77,9 @@ func projectRunControlStamp(ctx context.Context, store *TaskStore, task Task, ru
 		if projectGraphWritesWorkspace(*c.Graph) && !projectGraphWritesWorkspace(run.Graph) {
 			return "", errors.New("cannot add write scope to a read-only Run")
 		}
+		if err := validateRunflowEdit(run, *c.Graph, rows); err != nil {
+			return "", err
+		}
 		changed := editedRunflowNodeIDs(run.Graph, *c.Graph)
 		for _, row := range rows {
 			if changed[row.NodeID] && (row.Status == RunflowNodeRunning || row.Status == RunflowNodeSuccess) {

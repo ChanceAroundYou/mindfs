@@ -21,7 +21,7 @@ type projectCapability struct {
 }
 
 // Snapshot the actual project functions after pilot and closeout injection.
-// Task Router tools are diagnostic entries only; never borrow their handlers.
+// Retired Task Router tools are not part of this surface.
 func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextTurn, cfg RouterConfig) {
 	if in.dialog == nil || in.observationCheck == nil || turn.ContextKey != ProjectMainContextKey {
 		return
@@ -110,9 +110,6 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			}
 		}
 		rows := map[string]projectCapability{}
-		for _, t := range RouterToolSurface() {
-			rows[t.Name] = projectCapability{Name: t.Name, Registered: true, Reason: "task_router_only"}
-		}
 		for key, t := range specs {
 			row := projectCapability{Name: key, Registered: true, Bound: t.Handler != nil, Available: t.Handler != nil}
 			if key == args.Name {

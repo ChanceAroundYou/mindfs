@@ -11,7 +11,7 @@ import (
 // out-of-band 会话回合的重启恢复（C2）。
 //
 // 用户直接在任务绑定的会话里推一轮时，任务头被推进到 running，收尾依赖
-// 「回合结束」回调（SettleSessionTurn → restoreOutOfBandTask）。进程重启会
+// 「回合结束」回调（SettleSessionTurn → reconcileTaskRuntimeStatus）。进程重启会
 // 把那个回调和进程内标记一起带走，任务从此永远停在 running。
 //
 // 判定口径（用户 2026-11-23 裁定）：超过 30 分钟的 OOB 标记一定是被重启带走

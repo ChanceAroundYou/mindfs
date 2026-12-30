@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-30 任务执行和项目调度简化（Scope: G-WVI）
+
+- [重复判断、局部修复和剩余问题](../archive/plans/2026-12-30-task-simplification.md) — 统一阻塞回合结算、配置编辑检查和项目接续提示，缩小订阅读取范围。本地隔离验证，未部署。
+
 ## 2026-12-30 项目负责人、普通主控与 Worker 的调用约定（Scope: G-WVH）
 
 - [实现与隔离验收](../archive/plans/2026-12-30-project-agent-contract.md) — 统一结构化派发，按角色加载指引，同项目进度汇报与任务控制分开。

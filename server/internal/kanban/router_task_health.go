@@ -186,12 +186,15 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 			// 单个任务取证失败不影响其他任务：下一拍照样会再看一次。
 			continue
 		}
+		if task.Status == StatusRunning && in.OpenNodes && !in.SessionLive && len(in.Replies) == 0 && s.releaseParkedTask(ctx, store, task.ID) {
+			continue
+		}
 		var kind RouterEventKind
 		payload := map[string]any{"task_id": task.ID, "status": task.Status, "session_key": task.MainSessionKey}
 		switch classifyTaskHealth(in) {
 		case taskHealthWaitingBusy:
 			// 任务头已经落到待处理，但绑定会话/在跑节点其实还在干活：巡检把
-			// 任务头纠回 running。这是唯一由巡检直接改任务状态的分支 —— 它不
+			// 任务头纠回 running。它不
 			// 产生事件、不替代 Router 的决策，只让看板不再说谎。
 			if s.taskRuntimeLive(ctx, store, task.ID, "") {
 				s.markTaskRuntimeRunning(ctx, store, task.ID)

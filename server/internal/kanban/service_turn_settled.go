@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -212,7 +213,9 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 	// out-of-band 回合结束了：任务头按「确实没人再跑」回落。
 	// 放在错误返回之前：事件落库失败不代表这一轮没结束，任务头不能永远 running。
 	if outOfBand {
-		s.restoreOutOfBandTask(ctx, store, taskID, sessionKey)
+		if clearErr := NewRouterStore(store.db).ClearOutOfBand(ctx, taskID); clearErr != nil {
+			log.Printf("[kanban/follow] clear out-of-band task %s: %v", taskID, clearErr)
+		}
 	}
 	// 任何绑定会话的结算都顺手对账一次：任务可能被节点会话或回答提问卡抬到
 	// running 而没人收尾，这一拍按「确实没人再跑」统一回落。

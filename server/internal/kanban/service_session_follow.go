@@ -112,28 +112,3 @@ func (s *Service) takeSessionOutOfBandTurn(rootID, sessionKey string) bool {
 	delete(s.sessionOutOfBand, key)
 	return true
 }
-
-// restoreOutOfBandTask 把 out-of-band 回合开始前被推进到 running 的任务放回
-// waiting_user —— 前提是同一任务上确实没人再跑了：同一任务可能绑着多条会话
-// （多节点并行、Run 共享会话），结算一条就把任务放回待处理会让另一条还在跑的
-// 会话看起来像卡死。判定与回落口径统一在 reconcileTaskRuntimeStatus。
-// 失败只记日志（调用方已经拿到了结算结果，不该因展示状态失败而丢弃）。
-func (s *Service) restoreOutOfBandTask(ctx context.Context, store *TaskStore, taskID, sessionKey string) {
-	if s == nil || store == nil || strings.TrimSpace(taskID) == "" {
-		return
-	}
-	// 标记先清：这一轮对进程而言已经结束，无论任务头停在哪，留着它只会在下一
-	// 拍被当成「超过 30 分钟被重启带走」再恢复一次。
-	if err := NewRouterStore(store.db).ClearOutOfBand(ctx, taskID); err != nil {
-		log.Printf("[kanban/follow] clear out-of-band task %s: %v", taskID, err)
-	}
-	task, err := store.GetTask(ctx, taskID)
-	if err != nil {
-		log.Printf("[kanban/follow] restore out-of-band task %s: %v", taskID, err)
-		return
-	}
-	if task.Status != StatusRunning {
-		return
-	}
-	s.reconcileTaskRuntimeStatus(ctx, store, taskID, sessionKey)
-}

@@ -60,24 +60,7 @@ func (s *Service) recoverSingleProjectTaskWake(ctx context.Context, store *TaskS
 	if err != nil {
 		return err
 	}
-	// Carry forward the ordinary observer's acknowledged fact. If it has an
-	// outstanding claim, let that delivery settle before installing its successor.
-	rows, err := store.taskWakeRows(ctx, user)
-	if err != nil {
-		return err
-	}
-	cursor := ""
-	for _, row := range rows {
-		if row.TaskID != pilot.TaskID || row.project != nil {
-			continue
-		}
-		if row.wakeID != "" {
-			return nil
-		}
-		if row.cursor != "" {
-			cursor = row.cursor
-		}
-	}
+	var cursor string
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -137,6 +120,27 @@ func (s *Service) recoverSingleProjectTaskWake(ctx context.Context, store *TaskS
 		} else if lastStatus == "cancelled" && lastWake == "" && lastCursor != "" {
 			cursor = lastCursor
 		}
+	}
+	// Read only this task's previous observer, and only when installing
+	// a successor. Check pending delivery in the registration transaction.
+	rows, err := store.taskWakeRowsFor(ctx, tx, user, pilot.TaskID)
+	if err != nil {
+		return err
+	}
+	var inherited string
+	for _, row := range rows {
+		if row.project != nil {
+			continue
+		}
+		if row.wakeID != "" {
+			return nil
+		}
+		if row.cursor != "" {
+			inherited = row.cursor
+		}
+	}
+	if cursor == "" {
+		cursor = inherited
 	}
 	_, err = store.ProjectWait().insertWaitTx(ctx, tx, ProjectWaitRegistration{RootID: store.root.ID, ProjectID: main.ProjectID, SessionKey: main.SessionKey, OwnerRef: "project-task-wake:" + user, Mode: ProjectWaitModeAny, Target: target, Cursor: cursor, Conditions: []ProjectWaitConditionSpec{{ConditionID: "change", SourceKind: taskWakeSource, SourceID: pilot.TaskID}}}, now)
 	if err != nil {
