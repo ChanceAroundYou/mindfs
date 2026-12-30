@@ -59,7 +59,7 @@ func (h *HTTPHandler) readProjectForward(w http.ResponseWriter, r *http.Request,
 	if !decodeProjectCommand(w, r, cmd) {
 		return false
 	}
-	if !h.activePeerAccount(cmd.Account) || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account || cmd.Receipt == "" || cmd.Target == "" || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || cmd.Ref.NodeID == "" || cmd.Ref.NodeID == cmd.Target || !peerCommandAllowed(cmd.Action) || cmd.Write.Action() != string(cmd.Action) {
+	if cmd.Read != nil || !h.activePeerAccount(cmd.Account) || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account || cmd.Receipt == "" || cmd.Target == "" || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || cmd.Ref.NodeID == "" || cmd.Ref.NodeID == cmd.Target || !peerCommandAllowed(cmd.Action) || cmd.Write.Action() != string(cmd.Action) {
 		http.Error(w, "project operation unavailable", 403)
 		return false
 	}

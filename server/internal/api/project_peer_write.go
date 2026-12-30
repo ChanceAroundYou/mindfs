@@ -46,7 +46,7 @@ func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Req
 		}
 		respondJSON(w, 200, map[string]string{"root_id": cmd.Root, "agent": write.Agent, "model": write.Model})
 	case agentgw.ActionProjectRouterCreate:
-		split := kanban.ProjectTaskSplit{MessageID: write.RequestID, Sequence: write.Sequence, Goal: write.Goal}
+		split := kanban.ProjectTaskSplit{MessageID: write.RequestID, Sequence: write.Sequence, Goal: write.Goal, CreateWorktree: write.Worktree}
 		intake := c.projectTaskIntake(h.AppContext, write.Worktree)
 		id, err := intake(kanban.WithProjectTaskSplit(ctx, split), v.Main, write.Name, write.Input, check)
 		if id == "" {

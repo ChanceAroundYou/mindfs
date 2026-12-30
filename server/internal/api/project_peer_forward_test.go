@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
+	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/nodeinfo"
 )
 
@@ -124,5 +126,35 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 	}
 	if executed.Load() != 2 {
 		t.Fatalf("executions %d", executed.Load())
+	}
+
+	dest.AppContext.Kanban.SetApprovalCreator(&recordingApprovalCreator{})
+	dest.AppContext.Kanban.SetApprovalUserProvider(func() string { return acct })
+	main, err := dest.AppContext.Kanban.EnsureProjectContext(t.Context(), kanban.EnsureProjectContextInput{RootID: "root", Ref: refs["dest"], OwnerID: "owner", ContextKey: kanban.ProjectMainContextKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest.AppContext.ProjectPilotControl = &PilotControl{
+		Workspace: func(context.Context, string) (ProjectWorkspace, error) {
+			return ProjectWorkspace{Main: main, RootID: "root", Ready: true, Enabled: true, Active: true}, nil
+		},
+		Snapshot: func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+			return PilotSnapshot{}, errors.New("offline handoff")
+		},
+	}
+	write := &kanban.ProjectPeerWrite{RequestID: "stable", Sequence: 1, Name: "remote", Input: "verify result"}
+	cmd := projectPeerCommand{Ref: refs["worker"], Account: acct, Target: "dest", Root: "root", Write: write, Action: agentgw.ActionProjectRouterCreate}
+	var first string
+	for range 2 {
+		data, err := worker.forwardOwnerProject(t.Context(), cmd, func(context.Context) error { return nil })
+		var receipt struct{ Task struct{ ID string } }
+		if err != nil || json.Unmarshal(data, &receipt) != nil || receipt.Task.ID == "" || first != "" && receipt.Task.ID != first {
+			t.Fatalf("create: %s %v", data, err)
+		}
+		first = receipt.Task.ID
+	}
+	write.Input = "different"
+	if _, err := worker.forwardOwnerProject(t.Context(), cmd, func(context.Context) error { return nil }); err == nil {
+		t.Fatal("conflicting create accepted")
 	}
 }
