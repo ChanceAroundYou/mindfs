@@ -1,4 +1,4 @@
-import { SessionViewer } from "../components/session/SessionViewer";
+import { SessionViewer } from "../components/session/DeferredSessionViewer";
 import type { RelatedFileClickTarget, SessionItem, SlashCommandResult, GitFileStat } from "./appSession";
 import type { ManagedRootPayload } from "./appMisc";
 import type { AgentStatus } from "../services/agents";

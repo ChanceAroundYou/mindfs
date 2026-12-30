@@ -19,6 +19,9 @@ assert.ok(main.split("\n").length - 1 < 500, "the content coordinator also stays
 assert.match(shell, /export type \{ SessionPaneProps \} from "\.\/sessionPaneTypes";/);
 assert.match(shell, /display: showSessionPane \? "flex" : "none"/);
 assert.match(shell, /display: showSessionPane \? "none" : "flex"/);
+assert.match(shell, /const shouldRenderSessionView = showSessionPane \|\| sessionViewMounted/);
+assert.match(shell, /\{shouldRenderSessionView \? sessionView : null\}/);
+assert.match(shell, /if \(showSessionPane\) setSessionViewMounted\(true\)/);
 assert.match(shell, /<SessionMainContent \{\.\.\.props\} \/>/);
 assert.match(main, /mainView === "chat" && !selectedSession/);
 assert.match(main, /activePendingPluginTrust/);

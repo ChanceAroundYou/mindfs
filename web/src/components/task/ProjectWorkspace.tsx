@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProjectWorkspaceHeader } from "../../layout/ProjectWorkspaceHeader";
 import { useI18n, type MessageKey } from "../../i18n";
-import { SessionViewer } from "../session/SessionViewer";
+import { SessionViewer } from "../session/DeferredSessionViewer";
 import { ActionBar } from "../action/ActionBar";
 import { ProjectPlanRow } from "./ProjectPlanRow";
 import { ManagedTaskList } from "./ManagedTaskList";

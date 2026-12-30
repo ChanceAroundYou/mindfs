@@ -45,11 +45,12 @@ describe("login entry split", () => {
       "draft.js": { fileName: "draft.js", type: "chunk", moduleIds: ["/src/components/task/WorkflowDraftEditor.tsx"], imports: ["shared.js"] },
       "sidebar.js": { fileName: "sidebar.js", type: "chunk", moduleIds: ["/src/components/app/FileTreePanel.tsx"], imports: ["shared.js"] },
       "sheet.js": { fileName: "sheet.js", type: "chunk", moduleIds: ["/src/components/app/SessionSheet.tsx"], imports: ["shared.js"] },
+      "session.js": { fileName: "session.js", type: "chunk", moduleIds: ["/src/components/session/SessionViewer.tsx"], imports: ["shared.js"] },
       "flow.css": { fileName: "flow.css", type: "asset" },
       "shared.js": { fileName: "shared.js", type: "chunk" },
       "lang.js": { fileName: "lang.js", type: "chunk" },
     });
-    expect(assets).toEqual(["./App.js", "./board.js", "./draft.js", "./edit.js", "./flow.css", "./flow.js", "./shared.js", "./sheet.js", "./sidebar.js"]);
+    expect(assets).toEqual(["./App.js", "./board.js", "./draft.js", "./edit.js", "./flow.css", "./flow.js", "./session.js", "./shared.js", "./sheet.js", "./sidebar.js"]);
   });
   it("loads the workspace only when AuthGate renders its children", () => {
     const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");

@@ -4,7 +4,7 @@ import { ErrorBoundary } from "../shell/ErrorBoundary";
 import { AsyncStateMessage } from "./AsyncStateMessage";
 import { Button } from "./Button";
 
-type Feature = "CodeTextEditor" | "WorkflowCanvas" | "TaskBoardView" | "WorkflowDraftEditor" | "FileTreePanel" | "SessionSheet";
+type Feature = "CodeTextEditor" | "WorkflowCanvas" | "TaskBoardView" | "WorkflowDraftEditor" | "FileTreePanel" | "SessionSheet" | "SessionViewer";
 
 // Chromium remembers failed module URLs for the life of the document.
 // Retry only a hashed sibling of this bundle, never a URL supplied by a view.

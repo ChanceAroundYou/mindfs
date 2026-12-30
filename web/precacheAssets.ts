@@ -51,10 +51,10 @@ export function listWorkspaceBundleAssets(bundle: Record<string, BundleItem>): s
   const shell = new Set(listShellBundleAssets(bundle));
   // The worker already caches fonts on use. KaTeX includes three formats per
   // family, and none of them is needed to boot the workspace.
-  // Keep lazy editors, side panels and task views available offline after login.
+  // Keep lazy editors, side panels, task views and the session reader available offline after login.
   // Precache their dependency closure without executing it at app startup.
   const deferredViews = Object.values(bundle).filter(item => item.moduleIds?.some(id =>
-    /\/src\/components\/(editor\/CodeTextEditor|task\/(?:WorkflowCanvas|TaskBoardView|WorkflowDraftEditor)|app\/(?:FileTreePanel|SessionSheet))\.tsx$/.test(id.replaceAll("\\", "/"))));
+    /\/src\/components\/(editor\/CodeTextEditor|task\/(?:WorkflowCanvas|TaskBoardView|WorkflowDraftEditor)|app\/(?:FileTreePanel|SessionSheet)|session\/SessionViewer)\.tsx$/.test(id.replaceAll("\\", "/"))));
   return staticBundleAssets(bundle, [app.fileName, ...deferredViews.map(item => item.fileName)]).filter(url =>
     !shell.has(url) && !/\.(?:woff2?|ttf|otf)$/i.test(url));
 }

@@ -30,7 +30,7 @@ const workspace = gzip([...mobileWorkspace].filter(c => !entry.has(c)));
 const worker = output.find(asset => asset.fileName === "service-worker.js");
 assert(worker?.source, "Missing offline worker");
 const workerText = Buffer.from(worker.source).toString();
-for (const module of ["/editor/CodeTextEditor.tsx", "/task/WorkflowCanvas.tsx", "/task/WorkflowDraftEditor.tsx", "/app/FileTreePanel.tsx", "/app/SessionSheet.tsx"]) {
+for (const module of ["/editor/CodeTextEditor.tsx", "/task/WorkflowCanvas.tsx", "/task/WorkflowDraftEditor.tsx", "/app/FileTreePanel.tsx", "/app/SessionSheet.tsx", "/session/SessionViewer.tsx"]) {
   const feature = containing(module);
   assert(!entry.has(feature) && !app.has(feature), module + " is statically imported");
   assert(!mobileWorkspace.has(feature), module + " is loaded by the initial mobile workspace");

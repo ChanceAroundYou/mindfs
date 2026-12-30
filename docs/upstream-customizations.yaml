@@ -30676,20 +30676,28 @@ groups:
   - id: G-WVN
     title: 移动端工作区首屏按需加载
     kind: perf
-    symptom: "移动端冷启动长时间无响应，隐藏的文件侧栏、会话抽屉和编辑器仍进入首屏 JavaScript 依赖图。"
-    why: "看板、工作流编辑器、文件侧栏和会话抽屉改为按需分块，抽屉只在文件页打开时挂载。离线 worker 延后至首屏加载后的空闲时间缓存工作区依赖，避免与首屏请求竞争。启动预算把默认工作台实际渲染的 TaskBoardView 纳入测量，并检查其余延迟视图不进入首屏依赖图。"
+    symptom: "移动端冷启动长时间无响应，隐藏的文件侧栏、会话阅读器、会话抽屉和编辑器仍进入首屏 JavaScript 依赖图。"
+    why: "看板、工作流编辑器、文件侧栏、会话阅读器和会话抽屉按需分块，普通会话和项目看板复用阅读器入口，首次打开后保留状态，抽屉只在文件页打开时挂载。离线 worker 延后至首屏加载后的空闲时间缓存工作区依赖，避免与首屏请求竞争。启动预算把默认工作台实际渲染的 TaskBoardView 纳入测量，并检查其余延迟视图不进入首屏依赖图。"
     files:
       - web/precacheAssets.ts
       - web/src/main.tsx
       - web/scripts/verify-startup.mjs
+      - web/src/app/useAppSessionView.tsx
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/app/SessionPane.tsx
+      - web/src/components/session/DeferredSessionViewer.ts
       - web/src/app/AppRootView.tsx
       - web/src/app/useAppKanbanTaskPanel.tsx
       - web/src/components/common/deferredView.tsx
       - web/tests/login-entry-split.test.ts
     tests:
+      - web/tests/main-content-view-memory.test.mjs
+      - web/tests/session-pane-split.test.mjs
       - web/tests/login-entry-split.test.ts
       - web/scripts/verify-startup.mjs
     anchors:
+      - 'web/src/components/session/DeferredSessionViewer.ts:export const SessionViewer = deferredView("SessionViewer"'
+      - 'web/src/components/app/SessionPane.tsx:const shouldRenderSessionView = showSessionPane || sessionViewMounted'
       - 'web/src/main.tsx:window.requestIdleCallback(cacheWorkspace, { timeout: 15000 })'
       - 'web/src/app/AppRootView.tsx:const FileTreePanel = deferredView("FileTreePanel"'
       - 'web/src/app/AppRootView.tsx:drawer={isDrawerOpen && mainView === "files" ?'

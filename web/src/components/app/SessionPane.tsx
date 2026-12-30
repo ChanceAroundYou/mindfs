@@ -1,8 +1,14 @@
+import { useEffect, useState } from "react";
 import { SessionMainContent } from "./SessionMainContent";
 import type { SessionPaneProps } from "./sessionPaneTypes";
 export type { SessionPaneProps } from "./sessionPaneTypes";
 
 export function SessionPane({ sessionView, showSessionPane, ...props }: SessionPaneProps) {
+  const [sessionViewMounted, setSessionViewMounted] = useState(showSessionPane);
+  useEffect(() => {
+    if (showSessionPane) setSessionViewMounted(true);
+  }, [showSessionPane]);
+  const shouldRenderSessionView = showSessionPane || sessionViewMounted;
 
   return (
     <>
@@ -36,7 +42,7 @@ export function SessionPane({ sessionView, showSessionPane, ...props }: SessionP
                       minWidth: 0,
                     }}
                   >
-                    {sessionView}
+                    {shouldRenderSessionView ? sessionView : null}
                   </div>
                   <div
                     style={{
