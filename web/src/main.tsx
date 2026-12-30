@@ -18,9 +18,18 @@ const App = lazy(() => {
   return import("./App").then(({ App }) => {
     // The worker may not control this first visit yet; message its active instance directly.
     if (!import.meta.env.DEV && "serviceWorker" in navigator && shouldRegisterServiceWorker()) {
-      void navigator.serviceWorker.ready.then((registration) => {
-        registration.active?.postMessage({ type: "mindfs:cache-workspace" });
-      }).catch(() => undefined);
+      window.setTimeout(() => {
+        const cacheWorkspace = () => {
+          void navigator.serviceWorker.ready.then((registration) => {
+            registration.active?.postMessage({ type: "mindfs:cache-workspace" });
+          }).catch(() => undefined);
+        };
+        if (typeof window.requestIdleCallback === "function") {
+          window.requestIdleCallback(cacheWorkspace, { timeout: 15000 });
+        } else {
+          cacheWorkspace();
+        }
+      }, 8000);
     }
     return { default: App };
   }).catch((error: unknown) => {

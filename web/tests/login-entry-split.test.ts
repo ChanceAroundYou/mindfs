@@ -56,6 +56,7 @@ describe("login entry split", () => {
     const gate = readFileSync(new URL("../src/components/account/AuthGate.tsx", import.meta.url), "utf8");
     expect(main).toMatch(/lazy\(\(\) =>/);
     expect(main).toMatch(/import\("\.\/App"\)\.then\(\(\{ App \}\) => \{[\s\S]*postMessage/);
+    expect(main).toMatch(/setTimeout\(\(\) => \{[\s\S]*requestIdleCallback\(cacheWorkspace, \{ timeout: 15000 \}\)[\s\S]*\}, 8000\)/);
     expect(main).not.toMatch(/import\s+\{\s*App\s*\}\s+from/);
     expect(main).toMatch(/<AuthGate>[\s\S]*<App /);
     expect(gate).toMatch(/state === "open"[\s\S]*?\{children\}/);

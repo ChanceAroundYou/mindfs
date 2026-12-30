@@ -30677,9 +30677,10 @@ groups:
     title: 移动端工作区首屏按需加载
     kind: perf
     symptom: "移动端冷启动长时间无响应，隐藏的文件侧栏、会话抽屉和编辑器仍进入首屏 JavaScript 依赖图。"
-    why: "看板、工作流编辑器、文件侧栏和会话抽屉改为按需分块，抽屉只在文件页打开时挂载。离线 worker 仍缓存这些页面的依赖闭包。启动预算把默认工作台实际渲染的 TaskBoardView 纳入测量，并检查其余延迟视图不进入首屏依赖图。"
+    why: "看板、工作流编辑器、文件侧栏和会话抽屉改为按需分块，抽屉只在文件页打开时挂载。离线 worker 延后至首屏加载后的空闲时间缓存工作区依赖，避免与首屏请求竞争。启动预算把默认工作台实际渲染的 TaskBoardView 纳入测量，并检查其余延迟视图不进入首屏依赖图。"
     files:
       - web/precacheAssets.ts
+      - web/src/main.tsx
       - web/scripts/verify-startup.mjs
       - web/src/app/AppRootView.tsx
       - web/src/app/useAppKanbanTaskPanel.tsx
@@ -30689,6 +30690,7 @@ groups:
       - web/tests/login-entry-split.test.ts
       - web/scripts/verify-startup.mjs
     anchors:
+      - 'web/src/main.tsx:window.requestIdleCallback(cacheWorkspace, { timeout: 15000 })'
       - 'web/src/app/AppRootView.tsx:const FileTreePanel = deferredView("FileTreePanel"'
       - 'web/src/app/AppRootView.tsx:drawer={isDrawerOpen && mainView === "files" ?'
       - 'web/src/app/useAppKanbanTaskPanel.tsx:const TaskBoardView = deferredView("TaskBoardView"'
