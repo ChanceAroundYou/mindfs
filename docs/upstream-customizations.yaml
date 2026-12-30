@@ -12473,7 +12473,7 @@ groups:
       - 'web/src/app/useReplyingSessionPoll.ts:if (item?.subSession === true || item?.silent === true) {'
       - 'web/vite.config.ts:const title = payload.title || "提醒";'
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent || completion.read || !isActionableFailure(completion.kind)) {'
-      - 'web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java:if (entry.subSession || entry.silent) {'
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java:if (entry.subSession || entry.silent || !ReplyCompletionFeed.isActionableFailure(entry.kind)) {'
 
   - id: G-PB
     title: Super agent 节点级管理员 W1 底座（取消三档 + 每 Run/每小时监管预算 + 验收项与证据等级 + 取消类故障恢复）
