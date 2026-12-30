@@ -327,7 +327,11 @@ Codex 项目回合在尚未收到响应流且上游明确返回 502、503 或 50
 | 工作台用户消息 | `project_create_task` | 可按同一条明确要求拆分多张任务。每张卡分开保存用户原文、拆解目标与执行选项，`goal` 补充本项交付范围。不同子任务使用不同的 `task_seq`，从 0 开始。同一项目内按原消息和子序号防重。重启后重试仍返回原卡，修改标题、交付范围或原文会被拒绝。同一拆分目标的后台事件可凭已核实的原始消息、项目和子序号续建。事件正文不能充当新要求 |
 | 在管任务 | `router_start_runflow` | 按当前任务和工作流启动执行。常规执行图由负责人策略放行；收到 `approval_requested` 时等待原卡决定，收到 `started` 后按返回的 Run 查证 |
 
-项目负责人不直接通过 Shell 写入工程文件。模型适配器检查当轮工具清单，名称或权限不匹配时拒绝。建卡响应保留兼容字段 `project_handoff_pending`。收到该标记时按返回的任务 ID 核对提案或投递结果，避免重复建卡。
+项目负责人不直接通过 Shell 写入工程文件。模型适配器检查当轮工具清单，名称或权限不匹配时拒绝。建卡不会扩大本轮任务范围。`router_capabilities` 对本项目可见但本轮未绑定的卡返回 `available_for_task=false`，启动工具标记为 `not_bound_this_turn`。这项查询不会尝试启动工作流。
+
+`project_create_task` 返回 `proposal_queued` 时，提案已交接。完成其余独立工作后结束当前回合，调度器可在后续回合处理提案。`started=false` 只说明本次建卡没有直接启动任务。重放时原卡可能已有 Run。`project_handoff_pending` 表示交接未确认，应查原卡，避免重复建卡或派发。
+
+精确查询待启动且没有当前 Run 的原卡时，`project_tasks` 在 `progress.proposal_receipt` 给出当前项目绑定下最近一条提案的收件状态。`received` 表示等待处理，`consumed` 表示已取走但处理结果尚未确认，`processed` 表示提案回合已处理，`revoked` 表示已撤销。`no_record` 和 `unavailable` 分别表示没有匹配记录和查询不可用。启动结果以动作回执和 Run 为准。
 
 `project_inspect` 的 `usage` 视图按回合展示项目主对话发出的模型请求配置、工具次数、耗时及可用的 Token 数据。按任务筛选时仅汇总当前 Run 的 Worker 折叠样本。未上报的用量和费用保留为空。用 `config` 查当前配置，不能据此推定供应商实际模型。用 `review` 核对当前 Run 的复核者、提交和结论，`schedules` 核对预约记录。复核处于未知状态时先核实原动作，查询本身不会重启付费回合。
 

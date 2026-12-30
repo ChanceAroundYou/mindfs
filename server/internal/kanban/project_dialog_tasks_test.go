@@ -69,8 +69,8 @@ func TestProjectIntakeBoundaries(t *testing.T) {
 					if err == nil || calls != 0 {
 						t.Fatal("revoked intake allowed")
 					}
-				} else if err != nil || !strings.Contains(out, "project_handoff_pending") || !strings.Contains(out, "task_saved") {
-					t.Fatalf("lost partial result: %s %v", out, err)
+				} else if err != nil || !strings.Contains(out, "project_handoff_pending") || !strings.Contains(out, "task_saved") || !strings.Contains(out, "handoff is unconfirmed") || !strings.Contains(out, `"started":false`) {
+					t.Fatalf("lost or misrepresented partial result: %s %v", out, err)
 				}
 				if source == "pending" {
 					for _, raw := range []string{`{"name":"second","task_seq":1,"goal":"verify only"}`, `{"name":"second","goal":"verify only","task_seq":1}`} {

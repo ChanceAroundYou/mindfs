@@ -57,10 +57,6 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		if _, err := in.observationCheck(); err != nil {
 			return "", err
 		}
-		// Only expose targets captured for this turn, even if another project has
-		// a registration in the same root. Recheck each captured grant now.
-		// A plan change keeps observation available, but it invalidates writes
-		// from this turn. Report that distinction before the next tool call.
 		writeErr := turn.ValidateToolCall(ctx, "project_create_task")
 		if writeErr != nil && !errors.Is(writeErr, ErrProjectContextAuthVersionStale) {
 			return "", writeErr
@@ -70,13 +66,13 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			targets = map[string]*ProjectDialogActionPilot{turn.dialogPilot.TaskID: turn.dialogPilot}
 		}
 		if args.Task != "" && targets[args.Task] == nil {
-			if id, err := resolveProjectSelector(ctx, turn.holder.taskStore(), turn, args.Task); err == nil {
-				args.Task = id
+			id, err := resolveProjectSelector(ctx, turn.holder.taskStore(), turn, args.Task)
+			if err != nil {
+				return "", err
 			}
+			args.Task = id
 		}
-		if args.Task != "" && targets[args.Task] == nil {
-			return "", errors.New("TASK_NOT_IN_TURN")
-		}
+		unboundTarget := args.Task != "" && targets[args.Task] == nil
 		type targetStatus struct {
 			TaskID         string `json:"task_id"`
 			Eligible       bool   `json:"eligible"`
@@ -90,7 +86,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		}
 		sort.Strings(ids)
 		statuses := make([]targetStatus, 0, len(ids))
-		var status ProjectDialogActionPilotStatus
+		status := ProjectDialogActionPilotStatus{TaskID: args.Task}
 		var anyEligible, anyAvailable, anyDelegated, anyOwner bool
 		for _, id := range ids {
 			s := svc.taskPilotStatus(ctx, projectDialogMainBinding(turn), id)
@@ -146,6 +142,8 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		}
 		reason = ""
 		switch {
+		case unboundTarget:
+			reason = "not_bound_this_turn"
 		case len(targets) == 0:
 			reason = "task_required"
 		case !anyEligible:
@@ -156,7 +154,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			reason = "approval_channel_missing"
 		}
 		workerReason := reason
-		if anyEligible {
+		if anyEligible && !unboundTarget {
 			workerReason = ""
 			if svc.routerTranscriptReader() == nil {
 				workerReason = "transcript_port_missing"

@@ -142,6 +142,14 @@ func projectTaskAdvice(progress map[string]any, recovery string, hasSource bool)
 		return "inspect_nodes", step
 	}
 	if progress["run_state"] == "no_current_run" {
+		switch progress["proposal_receipt"] {
+		case "received":
+			return "wait", "proposal awaiting a separate dialog turn; finish independent work and yield without resubmitting"
+		case "consumed", "processed":
+			return "inspect_task", "proposal reached a dialog turn; check its action receipt and current Run before resubmitting"
+		case "revoked":
+			return "inspect_task", "proposal revoked; verify the original request before acting"
+		}
 		return "inspect_task", "inspect the direct exchange or launch state"
 	}
 	if recovery == "" {

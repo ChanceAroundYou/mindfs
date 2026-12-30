@@ -77,6 +77,14 @@ func (a *workspaceDispatchAgent) check(ctx context.Context, req kanban.RouterAge
 		return fmt.Errorf("create: %s %v", body, err)
 	}
 	a.task = out.ID
+	caps, err := tools["router_capabilities"].Handler(ctx, []byte(fmt.Sprintf(`{"task":%q,"name":"router_start_runflow"}`, a.task)))
+	if err != nil || !strings.Contains(caps, `"available_for_task":false`) || !strings.Contains(caps, "not_bound_this_turn") {
+		return fmt.Errorf("same-turn capabilities: %s %v", caps, err)
+	}
+	cards, err = tools["project_tasks"].Handler(ctx, []byte(fmt.Sprintf(`{"task":%q}`, a.task)))
+	if err != nil || !strings.Contains(cards, `"proposal_receipt":"received"`) || !strings.Contains(cards, `"next_action":"wait"`) {
+		return fmt.Errorf("queued proposal: %s %v", cards, err)
+	}
 	again, err := create(ctx, input)
 	if err != nil || again != body {
 		return fmt.Errorf("replay: %s %v", again, err)
