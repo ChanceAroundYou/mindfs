@@ -120,7 +120,7 @@ func (p *Process) joinedPrompt(ctx context.Context, state *sessionState, req sdk
 }
 
 func (s *session) ChatSteerTarget() (string, func(context.Context, string) (types.SteerReceipt, error)) {
-	if s == nil || s.proc == nil || !s.proc.agyJoin || s.agentName != "antigravity" {
+	if s == nil || s.proc == nil || !s.proc.agyJoin || s.proc.agySteerDisabled.Load() || s.agentName != "antigravity" {
 		return "", nil
 	}
 	p := s.proc
@@ -141,7 +141,7 @@ func (s *session) ChatSteerTarget() (string, func(context.Context, string) (type
 			return types.SteerReceiptRejected, nil
 		}
 		a.mu.Lock()
-		if used || !a.eligible(t) {
+		if used || p.agySteerDisabled.Load() || !a.eligible(t) {
 			a.mu.Unlock()
 			return types.SteerReceiptRejected, nil
 		}
@@ -160,6 +160,43 @@ func agyPermissionRefusal(err error, id sdk.SessionId) bool {
 		"Can't add this prompt to session "+string(id)+": the running prompt is waiting for a permission or question answer;")
 }
 
+func agyBusyRefusal(err error) bool {
+	var rpc *sdk.RequestError
+	if !errors.As(err, &rpc) {
+		return false
+	}
+	msg := strings.ToLower(strings.TrimSpace(rpc.Message))
+	for _, phrase := range []string{"session is busy", "session busy", "prompt already in progress", "prompt is already in progress"} {
+		if msg == phrase {
+			return true
+		}
+	}
+	return false
+}
+
+// Only explicit protocol or concurrent-prompt incompatibility proves that the
+// request was not consumed. Busy, permission and unrecognized failures do not.
+func agyUnsupported(err error) bool {
+	var rpc *sdk.RequestError
+	if !errors.As(err, &rpc) {
+		return false
+	}
+	if rpc.Code == -32601 {
+		return true
+	}
+	msg := strings.ToLower(strings.TrimSpace(rpc.Message))
+	for _, phrase := range []string{
+		"concurrent prompts are not supported", "concurrent prompt is not supported",
+		"does not support concurrent prompts", "does not support concurrent prompt",
+		"concurrent prompts not supported", "concurrent prompt not supported",
+	} {
+		if msg == phrase {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *Process) continueAGY(ticket context.Context, state *sessionState, t *agyTurn, n int, text string) (types.SteerReceipt, error) {
 	w := &agyWrite{state: &state.agy, turn: t, ctx: ticket, written: make(chan struct{})}
 	meta, release := p.trackAGYWrite(w)
@@ -171,16 +208,38 @@ func (p *Process) continueAGY(ticket context.Context, state *sessionState, t *ag
 		resp, err := p.conn.Prompt(t.ctx, sdk.PromptRequest{SessionId: state.ID, Prompt: []sdk.ContentBlock{sdk.TextBlock(text)}, Meta: meta})
 		result := types.SteerReceiptSent
 		switch {
-		case !w.started.Load() || agyPermissionRefusal(err, state.ID):
+		case !w.started.Load() || agyPermissionRefusal(err, state.ID) || agyBusyRefusal(err) || agyUnsupported(err):
+			if w.started.Load() && agyUnsupported(err) {
+				p.agySteerDisabled.Store(true)
+			}
 			result = types.SteerReceiptRejected
+			n = -1
+			resp = sdk.PromptResponse{}
 			err = nil
 		case err != nil || resp.StopReason == sdk.StopReasonCancelled:
 			result = types.SteerReceiptUnknown
-			// A failed follow-up does not mean the initial user prompt failed.
-			// Do not invoke ordinary transport recovery while it is still active.
+			// The delivery is unknown; preserve the interrupted-turn contract
+			// while waiting for the original prompt and its notifications.
+			n = -1
 			if !errors.Is(t.ctx.Err(), context.Canceled) && resp.StopReason != sdk.StopReasonCancelled {
 				err = types.ErrJoinedTurnInterrupted
 			}
+		}
+		if result == types.SteerReceiptRejected {
+			// Let the queue restore the rejected item before the original turn
+			// drains; otherwise the next turn can miss that item.
+			done <- result
+			if settled := types.SteerSettled(ticket); settled != nil {
+				timer := time.NewTimer(2 * time.Second)
+				select {
+				case <-settled:
+				case <-t.ctx.Done():
+				case <-timer.C:
+				}
+				timer.Stop()
+			}
+			state.agy.finish(t, w, n, resp, err)
+			return
 		}
 		state.agy.finish(t, w, n, resp, err)
 		done <- result

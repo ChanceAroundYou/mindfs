@@ -42,14 +42,14 @@ func (w *agyWrite) withdraw() bool {
 	return !w.started.Load()
 }
 
-func (w *agyWrite) begin() bool {
+func (w *agyWrite) begin(p *Process) bool {
 	s := w.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.turn != w.turn || w.withdrawn || w.ctx.Err() != nil || w.started.Load() {
 		return false
 	}
-	if !w.cancel && (w.turn.stopped || (!w.initial && (!s.eligible(w.turn) || w.turn.native == 0))) {
+	if !w.cancel && (w.turn.stopped || (!w.initial && (p.agySteerDisabled.Load() || !s.eligible(w.turn) || w.turn.native == 0))) {
 		return false
 	}
 	if !w.cancel {
@@ -81,7 +81,7 @@ func (out agyWriter) Write(b []byte) (int, error) {
 		return 0, context.Canceled
 	}
 	w := value.(*agyWrite)
-	if !w.begin() {
+	if !w.begin(out.p) {
 		return 0, context.Canceled
 	}
 	if f, ok := out.out.(interface{ SetWriteDeadline(time.Time) error }); ok {

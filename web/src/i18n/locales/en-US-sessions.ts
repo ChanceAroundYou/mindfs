@@ -209,7 +209,6 @@ export const enUSSessions = {
   "session.activity.tool": "Using tool",
   "session.backgroundActivity": "Background activity",
   "session.steerConfirmed": "Added to this turn",
-  "session.steerAgySent": "Sent to AGY",
   "session.steerSent": "Sent to Claude",
   "session.activity.scheduled_wait": "Scheduled wait",
   "session.activity.waiting": "Waiting",

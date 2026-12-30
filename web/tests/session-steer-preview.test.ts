@@ -41,4 +41,23 @@ describe("in-turn delivery previews", () => {
     expect(overlaySteers({},users,[{...row,steer_state:"rejected"}])).toEqual({});
     expect(isSteerPreview({...row,steer_placement:undefined})).toBe(false);
   });
+  it("replays an AGY addition without an anchor as one ordinary user bubble", () => {
+    const oldPlacement = { user_seq: 3, mindfs_id: "m" };
+    const live: QueuedUserMessage = { ...row, id: "old-agy", steer_placement: oldPlacement };
+    const preview = overlaySteers({}, users, [live]);
+    const previewTimeline = timeline(preview);
+    expect(preview["3"]).toContainEqual(expect.objectContaining({
+      steer_queue_id: "old-agy", steer_status: "agy_sent", text: "follow-up",
+      steer_anchor_tool: undefined, steer_anchor_kind: undefined,
+    }));
+    expect(previewTimeline.filter(item => item.type === "user_text" && item.content === "follow-up")).toHaveLength(1);
+    expect(previewTimeline[1]).toMatchObject({ content: "follow-up", steerStatus: "agy_sent" });
+
+    const replay = mergeConfirmedSteer(preview, users, {
+      rootId: "r", sessionKey: "s", userSeq: 3, mindfsId: "m", queueId: "old-agy",
+      content: live.content, status: "agy_sent",
+    });
+    expect(replay).toBe(preview);
+    expect(timeline(replay).filter(item => item.type === "user_text" && item.content === "follow-up")).toHaveLength(1);
+  });
 });

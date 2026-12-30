@@ -116,3 +116,55 @@ func TestChatSteerDefaultDeliveryPersistsHistory(t *testing.T) {
 		t.Run(name, func(t *testing.T) { checkChatSteerWebSocketHistory(t, name, true) })
 	}
 }
+
+func TestAGYRejectedReceiptSettledBeforeTurnCanFinish(t *testing.T) {
+	registry := fs.NewRegistry(filepath.Join(t.TempDir(), "registry.json"))
+	dir := t.TempDir()
+	root, err := registry.Upsert(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &AppContext{Dirs: registry}
+	t.Cleanup(func() { _, _ = app.RemoveRoot(dir) })
+	m, err := app.GetSessionManager(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := m.Create(t.Context(), session.CreateInput{Type: session.TypeChat, Agent: "antigravity"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := app.GetSessionStreamHub()
+	user, turn := hub.SetPendingUserAt(root.ID, chat.Key, "", "antigravity", "", "", "", "", "", false, "original", time.Now(), 1)
+	hub.allowChatSteer(chat.Key, turn, *user)
+	observed := make(chan []QueuedUserMessage, 1)
+	q := QueuedUserMessage{ID: "followup", PendingUserMessage: *user, steer: &chatSteerTarget{root: root.ID, turn: turn}}
+	q.steer.send = func(ctx context.Context, _ string) (types.SteerReceipt, error) {
+		types.NotifySteerSubmitted(ctx)
+		settled := types.SteerSettled(ctx)
+		if settled == nil {
+			t.Error("missing settlement handoff")
+			return types.SteerReceiptRejected, nil
+		}
+		go func() {
+			<-settled
+			_, rows, _ := hub.queueSnapshot(chat.Key)
+			hub.ClearSessionPending(chat.Key, turn)
+			observed <- rows
+		}()
+		return types.SteerReceiptRejected, nil
+	}
+	_, _, claimed := hub.reserveOrQueueSessionMessageAuto(root.ID, chat.Key, "", q, true)
+	if claimed == nil {
+		t.Fatal("steer was not claimed")
+	}
+	(&WSHandler{AppContext: app}).deliverClaimedChatSteer(root.ID, chat.Key, *claimed)
+	select {
+	case rows := <-observed:
+		if len(rows) != 1 || rows[0].ID != q.ID || rows[0].SteerState != "rejected" {
+			t.Fatalf("queue at settlement: %+v", rows)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("settlement was not signaled")
+	}
+}

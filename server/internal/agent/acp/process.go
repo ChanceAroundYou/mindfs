@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"regexp"
 	"sync"
+	"sync/atomic"
 
 	acp "github.com/coder/acp-go-sdk"
 )
@@ -34,19 +35,20 @@ type Process struct {
 	tree       processTree
 	closeMu    sync.Mutex
 
-	mu            sync.RWMutex
-	sessions      map[string]*sessionState // sessionKey -> state
-	sessionsByID  map[string]*sessionState // ACP session id -> state
-	capability    CapabilitySnapshot
-	authMethods   []acp.AuthMethod
-	models        *acp.SessionModelState
-	modes         *acp.SessionModeState
-	configOptions []acp.SessionConfigOption
-	commands      []acp.AvailableCommand
-	stderrHint    stderrHintState
-	activePrompt  activePromptState
-	agyJoin       bool
-	agyWrites     sync.Map
+	mu               sync.RWMutex
+	sessions         map[string]*sessionState // sessionKey -> state
+	sessionsByID     map[string]*sessionState // ACP session id -> state
+	capability       CapabilitySnapshot
+	authMethods      []acp.AuthMethod
+	models           *acp.SessionModelState
+	modes            *acp.SessionModeState
+	configOptions    []acp.SessionConfigOption
+	commands         []acp.AvailableCommand
+	stderrHint       stderrHintState
+	activePrompt     activePromptState
+	agyJoin          bool
+	agySteerDisabled atomic.Bool
+	agyWrites        sync.Map
 
 	// elicitationMu 只保护 pendingAskUserByCallID。单独一把锁而不是复用 p.mu：
 	// 提问路径要在持锁状态下往 waiter 投递，而 waiter 的对面是可能长时间阻塞的

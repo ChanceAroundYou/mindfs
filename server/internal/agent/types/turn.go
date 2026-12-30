@@ -98,6 +98,19 @@ func NotifySteerSubmitted(ctx context.Context) {
 	}
 }
 
+type steerSettledKey struct{}
+
+// WithSteerSettled provides a short handoff for an explicit refusal. The
+// receiver closes settled after applying the receipt to its queue and journal.
+func WithSteerSettled(ctx context.Context, settled <-chan struct{}) context.Context {
+	return context.WithValue(ctx, steerSettledKey{}, settled)
+}
+
+func SteerSettled(ctx context.Context) <-chan struct{} {
+	settled, _ := ctx.Value(steerSettledKey{}).(<-chan struct{})
+	return settled
+}
+
 // Notify only once a native turn can accept follow-ups, never on mere reservation.
 type steerReadyKey struct{}
 

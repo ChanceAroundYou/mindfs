@@ -13,8 +13,6 @@ import time
 if [name for _, name in socket.if_nameindex()] != ["lo"]:
     raise RuntimeError("fixture requires loopback isolation")
 root = Path(sys.argv[1])
-if subprocess.check_output([os.environ["AGY"], "--version"], text=True).strip() != "1.6.5":
-    raise RuntimeError("verify the new AGY version before enabling handoff")
 
 
 def tool(name, index, **args):

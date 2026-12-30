@@ -19,7 +19,7 @@ function QueueHint({ item, unavailable, sessionAgent }: {
   const state = item.steer_state;
   if (!state && !unavailable) return null;
   const agy = /^(agy|antigravity)$/i.test(item.agent || sessionAgent || "");
-  const message = state ? t(({
+  const message = state === "sent" && item.steer_mode === "agy_prompt" ? t("session.steerConfirmed") : state ? t(({
     sending: item.steer_mode === "tool_batch" ? "action.queueSteerBatchWaiting" : "action.queueSteerSending",
     sent: "action.queueSteerSent",
     unknown: "action.queueSteerUnknown",
@@ -196,8 +196,6 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
                   </svg>
                 </button>
               </>
-            ) : item.steer_state === "sent" && item.steer_mode === "agy_prompt" ? (
-              <span style={{ fontSize: 11, whiteSpace: "nowrap", color: "var(--text-secondary)" }}>{t("session.steerAgySent")}</span>
             ) : (
               <>
                 <QueueHint item={item} unavailable={index === 0 && unavailable} sessionAgent={props.sessionAgent} />

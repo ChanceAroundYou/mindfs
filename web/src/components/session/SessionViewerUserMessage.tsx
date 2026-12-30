@@ -7,7 +7,7 @@ import { renderToolIcon } from "../stream/toolCallIcons";
 import { CopyIcon } from "../common/ActionIcons";
 
 const steerLabels = {
-  confirmed: "session.steerConfirmed", agy_sent: "session.steerAgySent", sent: "session.steerSent",
+  confirmed: "session.steerConfirmed", agy_sent: "session.steerConfirmed", sent: "session.steerSent",
   sending: "action.queueSteerSending", waiting_batch: "action.queueSteerBatchWaiting",
   unknown: "action.queueSteerUnknown", record_failed: "action.queueSteerRecordFailed",
 } as const;

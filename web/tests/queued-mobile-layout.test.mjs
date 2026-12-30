@@ -47,10 +47,15 @@ test("排队说明只出现在操作区的感叹号中，兼容 AGY 的正式名
     assert.match(html, /queued-message-actions.*queued-message-hint.*AGY.*popover="auto"/);
   }
   const submitted = render({ agent: "antigravity", steer_mode: "agy_prompt", steer_state: "sent" });
-  assert.match(submitted, /AGY/);
+  assert.match(submitted, /Added to this turn/);
+  assert.doesNotMatch(submitted, /AGY/);
   assert.doesNotMatch(submitted, /Claude|queued-message-steer/);
   assert.doesNotMatch(render({ steer_token: "ok" }), /queued-message-hint/);
   for (const steer_state of ["sending", "unknown", "sent", "record_failed", "rejected"]) {
     assert.match(render({ steer_state }), /queued-message-hint/);
   }
+  const rejected = render({ agent: "antigravity", steer_mode: "agy_prompt", steer_state: "rejected" });
+  assert.match(rejected, /aria-label="Edit queued message"/);
+  assert.doesNotMatch(rejected.match(/<button[^>]*aria-label="Edit queued message"[^>]*>/)?.[0] || "", /disabled/);
+  assert.match(rejected, /queued-message-hint/);
 });

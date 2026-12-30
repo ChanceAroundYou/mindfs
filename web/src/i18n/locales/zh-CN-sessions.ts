@@ -212,7 +212,6 @@ export const zhCNSessions = {
   "session.activity.tool": "执行工具中",
   "session.backgroundActivity": "后台有活动",
   "session.steerConfirmed": "本轮追加",
-  "session.steerAgySent": "已交给 AGY",
   "session.steerSent": "已交给 Claude",
   "session.activity.scheduled_wait": "定时等待",
   "session.activity.waiting": "等待中",

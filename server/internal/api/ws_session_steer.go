@@ -107,9 +107,16 @@ func (h *WSHandler) deliverClaimedChatSteerWithContext(root, key string, q Queue
 	// Delivery outlives a disconnected tab. The adapter bounds both pipe writes
 	// and response waits and rejects a target that has already ended.
 	finish, err := h.startSteerJournal(root, key, q)
+	settled := make(chan struct{})
+	defer func() {
+		if settled != nil {
+			close(settled)
+		}
+	}()
 	status := "unknown"
 	if err == nil {
 		if q.SteerMode == agySteerMode {
+			ctx = types.WithSteerSettled(ctx, settled)
 			ctx = types.WithSteerSubmitted(ctx, func() {
 				if hub.markAGYSubmitted(root, key, q) {
 					h.resumeAfterSteer(root, key)
@@ -139,6 +146,8 @@ func (h *WSHandler) deliverClaimedChatSteerWithContext(root, key string, q Queue
 	if finish != nil {
 		finish(status)
 	}
+	close(settled)
+	settled = nil
 	result.Payload["status"] = status
 	for _, cid := range hub.GetSessionClientIDs(key, false) {
 		hub.SendToClient(cid, result)

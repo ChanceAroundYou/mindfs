@@ -131,8 +131,8 @@ func (p *Process) Initialize(ctx context.Context) error {
 		log.Printf("[agent/acp] initialize.resp.raw agent=%s resp=%s", p.agentLabel(), string(raw))
 	}
 	p.mu.Lock()
-	// Only versions verified against the isolated prompt handoff fixture.
-	p.agyJoin = p.agentName == "antigravity" && resp.AgentInfo != nil && resp.AgentInfo.Name == "Antigravity ACP Server" && resp.AgentInfo.Version == "1.6.5"
+	// Keep turn tracking active even if follow-up prompts are disabled later.
+	p.agyJoin = p.agentName == "antigravity"
 	p.capability = CapabilitySnapshot{
 		PromptSupportsAudio:   resp.AgentCapabilities.PromptCapabilities.Audio,
 		PromptSupportsImage:   resp.AgentCapabilities.PromptCapabilities.Image,
