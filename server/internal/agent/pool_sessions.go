@@ -279,6 +279,7 @@ func (p *Pool) CloseAll() {
 			releaseWorkerLease(entry.workerLease)
 		}
 	}
+	removeAGYHookDir(p.agyHookDir)
 	guard := p.processGuard
 	p.processGuard = nil
 	if guard != nil {

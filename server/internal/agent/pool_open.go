@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"strings"
 	"time"
 
@@ -92,93 +91,6 @@ func (p *Pool) compactProxyAccess(sessionKey string, def Definition, configDir s
 		},
 		settingsJSON: string(settingsJSON),
 	}
-}
-
-// antigravityCompactProxyEnv points an Antigravity session at the live-compact
-// proxy when the agent is already configured for gateway mode.
-//
-// `agy` switches its model traffic to OpenAI Chat Completions as soon as
-// AGY_LLM_GATEWAY_URL is set, so that URL is the only interception point the CLI
-// offers. The original URL becomes the proxy's upstream; without one there is
-// no OpenAI-compatible backend to forward to, and the session keeps its normal
-// OAuth path untouched.
-func (p *Pool) antigravityCompactProxyEnv(agentName, sessionKey string, env map[string]string, observeOnly bool) map[string]string {
-	if p.compactProxy == nil {
-		return env
-	}
-	realBaseURL := strings.TrimSpace(env["AGY_LLM_GATEWAY_URL"])
-	if realBaseURL == "" {
-		return env
-	}
-	// A gateway HTTP proxy would have to be applied by MindFS's own outbound
-	// transport; forwarding the absolute-form requests `agy` sends to a local
-	// proxy through a second proxy is not supported. Leave the session alone
-	// rather than break a working enterprise setup.
-	if strings.TrimSpace(env["AGY_LLM_GATEWAY_PROXY_URL"]) != "" {
-		log.Printf("[agent/pool] antigravity.live_compact.skip reason=gateway_proxy_url_set")
-		return env
-	}
-	u, err := url.Parse(realBaseURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		log.Printf("[agent/pool] antigravity.live_compact.skip reason=bad_gateway_url")
-		return env
-	}
-	// `agy acp` keeps one process per configured agent and reads its gateway
-	// URL once, at start. Every session on a live process therefore reuses the
-	// token that URL carries; folding is attributed per conversation from the
-	// request body, so a second conversation does not have to give up its fold
-	// state.
-	if p.antigravityProcessRunning(agentName) {
-		p.mu.Lock()
-		binding := p.antigravityProxyBindings[agentName]
-		if binding != "" {
-			p.pendingProxyTokens[sessionKey] = binding
-		}
-		p.mu.Unlock()
-		if binding == "" {
-			log.Printf("[agent/pool] antigravity.live_compact.skip reason=existing_process_without_binding")
-			return env
-		}
-		return env
-	}
-
-	token := make([]byte, 8)
-	if _, err := rand.Read(token); err != nil {
-		return env
-	}
-	tok := hex.EncodeToString(token)
-
-	// A process that is gone leaves its token unregistered by its session's
-	// close; drop any stale binding before publishing the new one.
-	p.mu.Lock()
-	stale := p.antigravityProxyBindings[agentName]
-	if p.antigravityProxyBindings == nil {
-		p.antigravityProxyBindings = make(map[string]string)
-	}
-	p.antigravityProxyBindings[agentName] = tok
-	p.pendingProxyTokens[sessionKey] = tok
-	p.mu.Unlock()
-	if stale != "" {
-		p.compactProxy.UnregisterSession(stale)
-	}
-
-	p.compactProxy.RegisterSessionWithHarness(tok, realBaseURL, sessionKey, "antigravity", !observeOnly)
-
-	out := cloneEnv(env)
-	out["AGY_LLM_GATEWAY_URL"] = fmt.Sprintf("http://127.0.0.1:%d/p/%s", p.compactProxy.Port(), tok)
-	out["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"
-	log.Printf("[proxy] session bound token=%s harness=antigravity upstream=%s", proxy.ShortToken(tok), clampUpstreamForLog(realBaseURL))
-	return out
-}
-
-// antigravityProcessRunning reports whether the shared ACP process for this
-// agent is alive. ACP refuses to apply Env to an existing process.
-func (p *Pool) antigravityProcessRunning(agentName string) bool {
-	if p.acp == nil {
-		return false
-	}
-	_, ok := p.acp.ProcessIDs()[agentName]
-	return ok
 }
 
 // cloneEnv 在空输入时返回 nil，直接写会 panic —— agent 定义没有 env 是常态
@@ -413,11 +325,19 @@ func (p *Pool) openBoundSession(ctx context.Context, protocol Protocol, def Defi
 	case ProtocolACP:
 		fallthrough
 	default:
-		env := cloneEnv(def.Env)
+		env := p.runtimeChildEnv(ProtocolACP, cloneEnv(def.Env), "")
+		args := def.BuildArgs(in.RootPath)
 		if strings.EqualFold(strings.TrimSpace(in.AgentName), "antigravity") {
-			// Isolated ConfigDir sessions cannot read the user's archive, so they
-			// are measured but never folded — the same rule as Claude.
-			env = p.antigravityCompactProxyEnv(in.AgentName, in.SessionKey, env, strings.TrimSpace(in.ConfigDir) != "")
+			dedicated := in.SessionChannel != ""
+			if env == nil {
+				env = map[string]string{}
+			}
+			env["MINDFS_AGY_COMPACT_PORT"] = ""
+			env["MINDFS_AGY_COMPACT_TOKEN"] = ""
+			if agyNativeCommand(def.Command, args) || (!dedicated && p.antigravityProcessRunning(in.AgentName)) {
+				env, args = p.prepareAGYNative(in.AgentName, in.SessionKey, env, args, dedicated)
+			}
+			env = p.antigravityCompactProxyEnvForProcess(in.AgentName, in.SessionKey, env, !compactMayRead(in) || in.Probe || lease != nil, dedicated)
 		}
 		return p.openACPAdapter(ctx, acp.OpenOptions{
 			AgentName:       in.AgentName,
@@ -427,8 +347,8 @@ func (p *Pool) openBoundSession(ctx context.Context, protocol Protocol, def Defi
 			Effort:          in.Effort,
 			RootPath:        in.RootPath,
 			Command:         def.Command,
-			Args:            def.BuildArgs(in.RootPath),
-			Env:             channelEnv(p.runtimeChildEnv(ProtocolACP, env, ""), in.SessionChannel),
+			Args:            args,
+			Env:             channelEnv(env, in.SessionChannel),
 			Dedicated:       in.SessionChannel != "",
 			Cwd:             def.ResolveCwd(in.RootPath),
 			ResumeSessionID: in.AgentSessionID,
