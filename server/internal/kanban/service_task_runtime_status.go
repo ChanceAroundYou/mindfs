@@ -20,7 +20,7 @@ import (
 // 这里给出唯一判定 taskRuntimeLive 与两个动作：开工抬到 running（只从
 // waiting_user/pending 抬，不碰 paused/终态/归档），收尾按同一判定回落。
 
-// TaskHasRunningWorkflowNode 报告任务当前 Run 是否有节点行真的在跑。
+// TaskHasRunningWorkflowNode 检查所有 Run 的执行占用，旧 Run 仍可能有写入。
 //
 // 不看 NodeStates：投影只写终态（见 router_brief_open_nodes.go），运行中的节点
 // 在投影里仍是 pending/空，用它判「有没有在跑」恒为假。行状态是执行器 claim 时
@@ -43,7 +43,7 @@ LIMIT 1`,
 }
 
 // taskRuntimeLive 是「任务此刻是否有人在跑」的唯一判定：任一绑定会话正在回话，
-// 或当前 Run 有节点行在跑。excludeSessionKey 用于回合收尾：结算中的那条会话已经
+// 或任一 Run 有节点行在跑。excludeSessionKey 用于回合收尾：结算中的那条会话已经
 // 不再算「还在跑」，否则它自己会把自己永远挡在 running。
 func (s *Service) taskRuntimeLive(ctx context.Context, store *TaskStore, taskID, excludeSessionKey string) bool {
 	if s == nil || store == nil || strings.TrimSpace(taskID) == "" {

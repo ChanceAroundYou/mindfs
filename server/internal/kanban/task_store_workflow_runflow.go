@@ -183,8 +183,7 @@ func validateRunflowEdit(run *Runflow, graph WorkflowDefinition, runflowNodeRows
 		}
 		profile := graph.AgentProfileFor(node)
 		configOnlyActive := existed && node.Kind == NodeKindAgent &&
-			configOnlyChangeFields(old, node) &&
-			(runflowNodeActive(latestByNode[node.ID].Status) || runflowNodeActive(run.NodeStates[node.ID]))
+			configOnlyChangeFields(old, node)
 		if latest, ok := latestByNode[node.ID]; ok && !configOnlyActive {
 			profile = workflowFrozenNodeProfile(profile, latest)
 		}

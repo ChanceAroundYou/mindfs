@@ -60,7 +60,7 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	if runflowNode.Input == nil {
 		runflowNode.Input = map[string]any{"prompt": node.Params["prompt"]}
 	}
-	claimed, won, err := store.ClaimRunflowNode(ctx, runflowNode)
+	claimed, won, err := store.claimRunflowNode(ctx, runflowNode, run.GraphHash)
 	if err != nil {
 		return RunflowNode{}, err
 	}
@@ -74,7 +74,7 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	}
 	runflowNode = claimed
 	started := time.Now().UTC()
-	if err := store.BeginRunflowNode(ctx, runflowNode, started); err != nil {
+	if err := store.beginRunflowNode(ctx, runflowNode, started, run.GraphHash); err != nil {
 		if errors.Is(err, ErrRunflowNodeNotPending) {
 			// Lost the queued→running race to a cancel/finish. Report the row's
 			// current truth without starting an external turn.

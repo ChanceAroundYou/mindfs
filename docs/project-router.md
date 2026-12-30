@@ -86,7 +86,7 @@ Router 可主动发现问题、检查已有工作、安排调查与改进，并�
 - 图中含常规节点以外的步骤、或嵌套步骤不在常规集合内时，按人工申请处理；没有审批通道就不执行，不静默降级。
 - 执行图非常规、范围扩大、目标换代或存在待决事项时，停在相应边界，其他工作继续。
 
-`router_capabilities` 把这条分界直接告诉模型：动作工具的 `approval_policy` 为 `owner_routine_auto; high_risk_requires_approval; timed_delegation_requires_approval`，`project_review` 额外带 `direct_reply_requires_approval`；目标级 `approval_policy` 取 `owner_policy`、`timed_delegation` 或 `unavailable`。`approval_required` 只在该动作确实落在人工侧时为真。事后再用 `project_inspect` 的 `approvals` 视图按 `decided_by` 区分用户决定与控制器策略记录；策略标识 `project-owner-policy-v1` 写在 `decision_note`，不在该视图返回列内，需要时另查账本。**控制器署名不等于用户批准，任何展示和汇报都不得把前者说成后者。**
+`router_capabilities` 只列项目工具。指定退役或未知工具名返回空列表。指定任务时只查询该任务，省略任务时返回项目目标汇总，不能从汇总判断某一张卡是否可操作。目标的 `approval_policy` 取 `owner_policy`、`requires_user_approval` 或 `unavailable`。操作时仍按真实风险核验，`project_review` 的直接回复路径保留人工审批。事后再用 `project_inspect` 的 `approvals` 视图按 `decided_by` 区分用户决定与控制器策略记录；策略标识 `project-owner-policy-v1` 写在 `decision_note`，不在该视图返回列内，需要时另查账本。**控制器署名不等于用户批准，任何展示和汇报都不得把前者说成后者。**
 
 ## 沟通与汇报
 
@@ -431,7 +431,7 @@ go test ./server/internal/kanban -count=1 -v -run '^Test(ProjectWorker|ProjectOb
 
 | 工具 | 任务操作 | 拒绝执行的典型条件 |
 |---|---|---|
-| `project_control_run` | 按当前版本暂停、恢复、调整未执行步骤或回答节点问题 | 版本、待答节点或执行状态已变化 |
+| `project_control_run` | 按当前版本预设节点执行配置、调整未来步骤、暂停、恢复或回答节点问题 | 版本、待答节点或执行状态已变化 |
 | `project_control_node` | 按节点行、会话和执行代次补充指令、中断、重试或对账 | 节点已换代、状态不适用或需要独立验证 |
 | `project_schedule_check` | 按含时区的 RFC3339 时间预约单次检查 | 已过期、Run 已变化或缺少检查原因 |
 | `project_review` | 由已选定的独立 Codex 模型只读复核 Git 提交或用户确认范围的非文件成果 | 模型或强度不可用、核验范围内有未提交变更、文件漏读或证据已变化 |
@@ -439,6 +439,24 @@ go test ./server/internal/kanban -count=1 -v -run '^Test(ProjectWorker|ProjectOb
 | `project_request_repair` | 在当前 Run 内重开已结束的顶层 Agent 节点，有多个时指定 `node_run_id`，带上返修说明 | 任务不在待处理状态、另有活动节点、待答问题、会话仍忙或执行代次已变 |
 | `project_complete_task` | 优先使用已有清单，从已审交付补齐空清单或相符子集，检查完成条件后标记成功 | 清单变化、其他阻塞审批、缺失产物或完成条件未满足 |
 | `project_archive_task` | 归档已结束任务，结束该任务的活动管理周期 | 任务未结束、当前 Run 或归属已变化 |
+
+### 切换 Worker 模型或思考档位
+
+调用 `project_control_run` 时保留单卡查到的 Run 和版本。只改思考档位的请求如下。
+
+```json
+{"task":"#42","run_id":"run-example","control":{"mode":"edit","revision":6,"reason":"下一轮核对实验结果","node_id":"implement","profile":{"effort":"high"}}}
+```
+
+`profile` 可只提供变化的字段，也可同时提供 `agent`、`model`、`effort`。切换到另一适配器时选择兼容的模型，下一次用新会话执行。没有开始的节点按新配置启动，正在执行的尝试继续使用当前配置。等待答复、阻塞和失败的节点保留原记录，改档不会重新派发。成功节点保持冻结。改结构与换档分开提交，配置相同无需再改。
+
+### 接续原节点
+
+先查单卡摘要。若有 `prior_run_active`，核对旧 Run 的在途节点。若有 `continuations`，从中选择一个 `node_run_id`，用 `project_request_repair` 写清继续工作的要求。已有交付时只请求交接。修改模型用图上的 `node_id`，接续用实际节点记录的 `node_run_id`。
+
+同时阻塞的两个分支只有原来就并存、彼此没有依赖且都已结束时，才能分别申请首次接续。在前一分支结束后重新查询。不能创建替代节点、换 Run 或换措辞重派同一事实。待答、复核、验收各自保留，接续不代表验收通过。
+
+新版本的工作流编辑和原节点返修在同一事务写入动作回执。恢复时只按原动作核对。可证明回滚的动作记失败，已写入的动作保留生效记录，外部调用结果不明、旧版缺少可靠回执时不自动重放。
 
 **交错核验交付。** `owner_evidence` 在同一回合内为每个任务与 Run 分别保留翻页进度。默认每页 12,000 字节，`page_size` 最多 48,000 字节，使用响应中的 `next_offset` 继续。每页重验当前版本，末页才给出 `snapshot`。变更后从头核查，不拼接不同版本。
 

@@ -364,9 +364,9 @@ func (s *Service) retryWorkflowNodeBound(ctx context.Context, rootID, taskID, ru
 	}
 	sessionMode = strings.TrimSpace(sessionMode)
 	if sessionMode == "" {
-		sessionMode = RouterSessionModeNew
-		if strings.TrimSpace(original.SessionKey) != "" {
-			sessionMode = RouterSessionModeContinue
+		sessionMode, err = projectDefaultNodeSessionMode(ctx, store, run, original)
+		if err != nil {
+			return RunflowNode{}, err
 		}
 	}
 	if sessionMode != RouterSessionModeNew && sessionMode != RouterSessionModeContinue {

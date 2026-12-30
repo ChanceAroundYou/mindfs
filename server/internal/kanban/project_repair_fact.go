@@ -221,14 +221,9 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			return err
 		}
 		// A renamed node or a fresh Run is not evidence. Without a source,
-		// permit only one unstructured dispatch across the task.
-		var taskPrevious int
-		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND ((e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')<>'stage' AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL) OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume')) OR e.type=?)`, run.TaskID, projectCorrectionFactEvent, WorkflowEventNodeRetried, correctionQueued).Scan(&taskPrevious)
+		// ignore only independently attributable sibling work in this Run.
+		taskPrevious, effectCount, err := projectUnsourcedPriorTx(ctx, tx, run, row, continuing)
 		if err != nil {
-			return err
-		}
-		var effectCount int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_events WHERE task_id=? AND type='project_effect' AND json_extract(payload_json,'$.kind')='request_repair'`, run.TaskID).Scan(&effectCount); err != nil {
 			return err
 		}
 		if taskPrevious > 0 || effectCount > 0 {
@@ -246,6 +241,9 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 			return err
 		}
 	}
+	if now.IsZero() { // Preflight never inserts a speculative event.
+		return nil
+	}
 	receipt := map[string]any{"project_repair_fact": fact, "source_kind": src.Kind, "source_id": src.ID, "source_seq": src.Seq, "category": category, "operation": operation, "execution_gen": row.ExecutionGen + 1}
 	if anchor != "" {
 		receipt["project_repair_anchor"] = anchor
@@ -260,18 +258,48 @@ func guardProjectRepairFactTx(ctx context.Context, tx *sql.Tx, run *Runflow, row
 	return err
 }
 
-// Preview before claiming an action; the write is always rolled back. The
+// Only receipts provably belonging to another existing independent branch can
+// be ignored. An orphan effect, a renamed node, or an old Run remains a fence.
+func projectUnsourcedPriorTx(ctx context.Context, tx *sql.Tx, run *Runflow, row RunflowNode, continuing bool) (int, int, error) {
+	independent := []string{}
+	if continuing {
+		for _, n := range run.Graph.Nodes {
+			if n.Kind == NodeKindAgent && projectRepairIndependent(run.Graph, row.NodeID, n.ID) {
+				independent = append(independent, n.ID)
+			}
+		}
+	}
+	ids, err := json.Marshal(independent)
+	if err != nil {
+		return 0, 0, err
+	}
+	// Qualify both logical and physical node identity, and require the row to
+	// have existed at the time of the event.
+	sibling := `EXISTS(SELECT 1 FROM runflow_nodes n WHERE n.id=e.node_run_id AND n.run_id=e.run_id AND n.node_id=e.node_id AND n.loop_path='' AND n.id<>? AND n.created_at<=e.created_at AND EXISTS(SELECT 1 FROM runflow_nodes target WHERE target.id=? AND target.run_id=e.run_id AND target.node_id=? AND target.created_at<=e.created_at) AND n.node_id IN (SELECT value FROM json_each(?)))`
+	var prior int
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runflow_events e JOIN runflows r ON r.id=e.run_id WHERE r.task_id=? AND ((e.type=? AND COALESCE(json_extract(e.payload_json,'$.category'),'defect')<>'stage' AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL) OR (e.type=? AND json_extract(e.payload_json,'$.reason') IN ('project_repair','project_resume')) OR e.type=?) AND NOT (e.run_id=? AND `+sibling+`)`, run.TaskID, projectCorrectionFactEvent, WorkflowEventNodeRetried, correctionQueued, run.ID, row.ID, row.ID, row.NodeID, string(ids)).Scan(&prior)
+	if err != nil {
+		return 0, 0, err
+	}
+	var effects int
+	// An action ID must identify exactly one correction fact in this task, and
+	// that fact must identify an independent sibling in the effect's Run.
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_events t WHERE t.task_id=? AND t.type='project_effect' AND json_extract(t.payload_json,'$.kind')='request_repair' AND NOT (COALESCE(json_extract(t.payload_json,'$.action_id'),'')<>'' AND COALESCE(json_extract(t.payload_json,'$.run_id'),'')=? AND (SELECT COUNT(*) FROM runflow_events f JOIN runflows r ON r.id=f.run_id WHERE r.task_id=t.task_id AND f.type=? AND json_extract(f.payload_json,'$.action_id')=json_extract(t.payload_json,'$.action_id'))=1 AND EXISTS(SELECT 1 FROM runflow_events e WHERE e.run_id=? AND e.type=? AND json_extract(e.payload_json,'$.action_id')=json_extract(t.payload_json,'$.action_id') AND json_extract(e.payload_json,'$.project_repair_fact') IS NOT NULL AND `+sibling+`))`, run.TaskID, run.ID, projectCorrectionFactEvent, run.ID, projectCorrectionFactEvent, row.ID, row.ID, row.NodeID, string(ids)).Scan(&effects)
+	return prior, effects, err
+}
+
+// Read-only preview before claiming an action. The
 // transaction guard repeats the check at the actual serialization point.
 func preflightProjectRepairFact(ctx context.Context, store *TaskStore, run *Runflow, row RunflowNode, source *projectRepairSource) error {
 	if source != nil {
 		ctx = context.WithValue(ctx, projectRepairSourceKey{}, *source)
 	}
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	return guardProjectRepairFactTx(ctx, tx, run, row, time.Now().UTC())
+	return guardProjectRepairFactTx(ctx, tx, run, row, time.Time{})
 }
 
 // The completion record already counts rejected decisions; never increment it

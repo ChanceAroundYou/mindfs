@@ -24,7 +24,11 @@ func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecuti
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if errors.Is(dispatchErr, agentgw.ErrDispatchUnknown) || errors.Is(dispatchErr, kanban.ErrProjectActionSubmitUnknown) {
-		return l.MarkTaskApprovalExecutionUnknown(finish, a.ID, kanban.PendingAskExecutionUnknownInput{ClaimToken: a.ExecutionClaimToken, Reason: dispatchErr.Error()})
+		unknown, err := l.MarkTaskApprovalExecutionUnknown(finish, a.ID, kanban.PendingAskExecutionUnknownInput{ClaimToken: a.ExecutionClaimToken, Reason: dispatchErr.Error()})
+		if err != nil {
+			return unknown, err
+		}
+		return h.reconcileProjectWrite(finish, unknown, user)
 	}
 	completion := kanban.PendingAskExecutionCompletion{ClaimToken: a.ExecutionClaimToken, Succeeded: dispatchErr == nil, Result: result}
 	if dispatchErr != nil {
@@ -47,7 +51,26 @@ func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecuti
 	if markErr != nil {
 		return unknown, errors.Join(err, markErr)
 	}
-	return unknown, nil
+	return h.reconcileProjectWrite(fallback, unknown, user)
+}
+
+// Manual approval and the owner policy share the original receipt check.
+// Reconciliation never repeats the operation or infers a result from task status.
+func (h *HTTPHandler) reconcileProjectWrite(ctx context.Context, a kanban.PendingAsk, user string) (kanban.PendingAsk, error) {
+	if (a.ActionKind != "project.control_run" && a.ActionKind != "project.request_repair") || h.AppContext == nil || h.AppContext.Kanban == nil {
+		return a, nil
+	}
+	svc := h.AppContext.Kanban
+	if svc.ApprovalUser() != user || user == "" {
+		return a, nil // retain the original unknown claim without a live matching owner
+	}
+	if err := svc.ReconcileInterruptedProjectCloseout(ctx, a, user); err != nil {
+		if errors.Is(err, kanban.ErrProjectActionSubmitUnknown) {
+			return a, nil
+		}
+		return a, err
+	}
+	return kanban.NewPendingAskApprovalLifecycle(svc, func() string { return user }).GetTaskApproval(ctx, a.ID)
 }
 
 type pendingExecutionStore interface {

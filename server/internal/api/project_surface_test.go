@@ -62,7 +62,7 @@ func checkOwnerSurface(t *testing.T, req kanban.RouterAgentRequest) {
 		case "project_control_run":
 			control, _ := props["control"].(map[string]any)
 			nested, _ := control["properties"].(map[string]any)
-			for _, key := range []string{"mode", "revision", "reason", "ask_id", "answers"} {
+			for _, key := range []string{"mode", "revision", "reason", "ask_id", "answers", "node_id", "profile", "graph"} {
 				if props["run_id"] == nil || nested[key] == nil || props[key] != nil {
 					t.Errorf("expected run_id and nested control.%s", key)
 				}

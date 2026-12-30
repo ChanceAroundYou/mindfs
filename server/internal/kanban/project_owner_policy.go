@@ -73,6 +73,9 @@ func routineProjectAction(i ProjectActionIntent, snap projectActionSnapshot) boo
 			case "pause", "resume", "answer":
 				return true
 			case "edit":
+				if c.Profile != nil {
+					return c.Graph == nil && p.HasWriteReceipt && p.RoutineEdit
+				}
 				return c.Graph != nil && routineProjectGraph(*c.Graph)
 			}
 		}

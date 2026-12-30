@@ -27480,7 +27480,7 @@ groups:
       - 'server/internal/kanban/project_dialog_tasks.go:func (e *routerToolEnv) projectCreateTask('
       - 'server/internal/kanban/project_dialog_tasks.go:func (e *routerToolEnv) projectTasks('
       - 'server/internal/kanban/project_dialog_files.go:func (e *routerToolEnv) projectFindFiles('
-      - 'server/internal/kanban/project_observation.go:func attachProjectCapabilities('
+      - 'server/internal/kanban/project_capabilities.go:func attachProjectCapabilities('
       - 'server/internal/kanban/project_read_scope.go:func projectWorktreeTarget('
       - 'server/internal/kanban/project_search_code.go:func (e *routerToolEnv) projectSearchCode('
       - 'server/internal/kanban/project_worker_inspect.go:func projectWorkerBinding('
@@ -30486,9 +30486,78 @@ groups:
       - 'server/internal/kanban/service_task_runtime_status.go:func (store *TaskStore) releaseParkedTask('
       - 'server/internal/kanban/router_task_health.go:s.releaseParkedTask(ctx, store, task.ID)'
       - 'server/internal/kanban/task_store_workflow_runflow.go:func validateRunflowEdit('
-      - 'server/internal/kanban/project_run_control.go:validateRunflowEdit(run, *c.Graph, rows)'
+      - 'server/internal/kanban/project_run_control.go:validateRunflowEdit(run, graph, rows)'
       - 'server/internal/kanban/project_repair_fact.go:continuing := operation == "repair" && projectDependencyBlocked(row)'
       - 'server/internal/kanban/project_task_wake.go:store.taskWakeRowsFor(ctx, tx, user, pilot.TaskID)'
       - 'server/internal/kanban/task_parked_settlement_test.go:func TestManualTurnOnParkedWorkflowContinuesOnce('
       - 'server/internal/kanban/task_parked_settlement_test.go:func TestParkedGraphEditPreflightMatchesCommit('
       - 'server/internal/kanban/project_observation_policy_test.go:project capabilities advertised retired task tools'
+
+  - id: G-WVJ
+    title: "简化项目任务接续、单卡能力查询和下次执行选型"
+    kind: feature
+    symptom: "改模型要复制整张图且可能重排等待节点，旧工具混入能力列表，独立阻塞分支互相占用接续机会，明确回滚仍会产生未结动作。"
+    why: "预设配置不改变当前尝试，执行前重验图与冻结依据。项目表只显示有效白名单，单卡只查询当前目标。按原始事实和分支核对接续与占用，回滚和生效按同事务回执核实。保留高风险审批、过往未知动作与真实在途保护。"
+    files:
+      - docs/archive/plans/2026-12-30-router-trim.md
+      - docs/plans/PLAN_HISTORY.md
+      - docs/project-router.md
+      - internal/agentskills/skills/mindfs-project-router.md
+      - server/internal/api/pending_action_execution.go
+      - server/internal/api/project_closeout_integration_test.go
+      - server/internal/api/project_surface_test.go
+      - server/internal/kanban/project_action_outcome_test.go
+      - server/internal/kanban/project_capabilities.go
+      - server/internal/kanban/project_capability_scope_test.go
+      - server/internal/kanban/project_closeout.go
+      - server/internal/kanban/project_closeout_defaults.go
+      - server/internal/kanban/project_closeout_recovery.go
+      - server/internal/kanban/project_closeout_resume.go
+      - server/internal/kanban/project_multi_test.go
+      - server/internal/kanban/project_next_action_test.go
+      - server/internal/kanban/project_observation.go
+      - server/internal/kanban/project_observation_policy_test.go
+      - server/internal/kanban/project_optional_tools_test.go
+      - server/internal/kanban/project_owner_policy.go
+      - server/internal/kanban/project_repair.go
+      - server/internal/kanban/project_repair_branches_test.go
+      - server/internal/kanban/project_repair_fact.go
+      - server/internal/kanban/project_run_control.go
+      - server/internal/kanban/project_run_profile.go
+      - server/internal/kanban/task_store_workflow_runtime.go
+      - server/internal/kanban/project_run_profile_test.go
+      - server/internal/kanban/project_task_continuation.go
+      - server/internal/kanban/project_task_progress.go
+      - server/internal/kanban/project_task_summary.go
+      - server/internal/kanban/runflow_edit.go
+      - server/internal/kanban/service_task_runtime_status.go
+      - server/internal/kanban/task_store_node_reopen.go
+      - server/internal/kanban/task_store_workflow_node_runs.go
+      - server/internal/kanban/task_store_workflow_runflow.go
+      - server/internal/kanban/workflow_executor.go
+      - server/internal/kanban/workflow_node_answer.go
+      - server/internal/kanban/workflow_runtime.go
+    tests:
+      - server/internal/api/project_closeout_integration_test.go
+      - server/internal/api/project_surface_test.go
+      - server/internal/kanban/project_action_outcome_test.go
+      - server/internal/kanban/project_capability_scope_test.go
+      - server/internal/kanban/project_multi_test.go
+      - server/internal/kanban/project_next_action_test.go
+      - server/internal/kanban/project_observation_policy_test.go
+      - server/internal/kanban/project_optional_tools_test.go
+      - server/internal/kanban/project_repair_branches_test.go
+      - server/internal/kanban/project_run_profile_test.go
+    anchors:
+      - 'server/internal/kanban/project_run_control.go:func projectValidateRunEdit('
+      - 'server/internal/kanban/project_run_profile.go:func projectSaveRunConfig('
+      - 'server/internal/kanban/project_capabilities.go:targets = turn.projectTargets(ctx)'
+      - 'server/internal/kanban/project_repair.go:func projectRepairOpenAllowed('
+      - 'server/internal/kanban/project_repair_fact.go:func projectUnsourcedPriorTx('
+      - 'server/internal/kanban/project_task_continuation.go:func attachProjectContinuation('
+      - 'server/internal/kanban/project_closeout_recovery.go:if p.HasWriteReceipt {'
+      - 'server/internal/api/pending_action_execution.go:func (h *HTTPHandler) reconcileProjectWrite('
+      - 'server/internal/kanban/project_action_outcome_test.go:func TestProjectEditReceiptAndPolicy('
+      - 'server/internal/kanban/project_run_profile_test.go:func TestProjectProfileWaitingForAnswer('
+      - 'server/internal/kanban/project_repair_branches_test.go:func TestProjectRepairIndependentSerialContinuation('
+      - 'server/internal/api/project_closeout_integration_test.go:func TestProjectRepairHTTPResolvesInterruptedWrite('

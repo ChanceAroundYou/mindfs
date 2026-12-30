@@ -28,6 +28,8 @@ func projectTaskExecutionSummaries(ctx context.Context, store *TaskStore, tasks 
  COUNT(*) FILTER (WHERE n.status='success'), COUNT(*) FILTER (WHERE n.status='skipped'),
  COUNT(*) FILTER (WHERE n.status='pending' AND n.pending_reason='' AND json_valid(n.output_json) AND json_extract(n.output_json,'$.outcome') IN ('blocked','silent')),
  COUNT(*) FILTER (WHERE n.status='fail'), COUNT(*) FILTER (WHERE n.status='cancelled'),
+ EXISTS(SELECT 1 FROM runflows older JOIN runflow_nodes busy ON busy.run_id=older.id
+ WHERE older.task_id=t.id AND older.id<>COALESCE(r.id,'') AND busy.status='running'),
  EXISTS(SELECT 1 FROM pending_asks a WHERE a.task_id=t.id AND a.root_id=t.root_id AND a.user_id=? AND a.user_id!='' AND a.kind='approval' AND a.action_kind LIKE 'project.%' AND a.status IN ('pending','approved','executing','execution_unknown'))
  FROM tasks t LEFT JOIN task_execution_engines e ON e.task_id=t.id
  LEFT JOIN runflows r ON r.id=e.runflow_id AND r.task_id=t.id
@@ -41,13 +43,16 @@ func projectTaskExecutionSummaries(ctx context.Context, store *TaskStore, tasks 
 	for rows.Next() {
 		var id, status, engine, bound, run string
 		var revision, total, running, pending, waiting, recovery, success, skipped, parked, failed, cancelled int
-		var pendingAction bool
-		if rows.Scan(&id, &status, &engine, &bound, &run, &revision, &total, &running, &pending, &waiting, &recovery, &success, &skipped, &parked, &failed, &cancelled, &pendingAction) != nil {
+		var pendingAction, priorActive bool
+		if rows.Scan(&id, &status, &engine, &bound, &run, &revision, &total, &running, &pending, &waiting, &recovery, &success, &skipped, &parked, &failed, &cancelled, &priorActive, &pendingAction) != nil {
 			return nil
 		}
 		task := cards[id]
 		row := map[string]any{}
 		out[id] = row
+		if priorActive {
+			row["prior_run_active"] = true
+		}
 		if pendingAction {
 			row["pending_action"] = true
 		}

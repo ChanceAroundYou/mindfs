@@ -80,10 +80,9 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	}
 	sessionMode = strings.TrimSpace(sessionMode)
 	if sessionMode == "" {
-		if strings.TrimSpace(original.SessionKey) == "" {
-			sessionMode = RouterSessionModeNew
-		} else {
-			sessionMode = RouterSessionModeContinue
+		sessionMode, err = projectDefaultNodeSessionMode(ctx, store, run, original)
+		if err != nil {
+			return RunflowNode{}, false, err
 		}
 	}
 	if sessionMode != RouterSessionModeNew && sessionMode != RouterSessionModeContinue {

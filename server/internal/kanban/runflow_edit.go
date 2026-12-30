@@ -331,6 +331,26 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old Workflo
 		return err
 	}
 	defer tx.Rollback()
+	if expected, ok := ctx.Value(projectRunEditKey{}).(string); ok {
+		if expected != run.ID {
+			return ErrRunConflict
+		}
+		if err := projectGuardRunBindingTx(ctx, tx, run); err != nil {
+			return err
+		}
+		fresh, err := listRunflowNodes(ctx, tx, run.ID)
+		if err != nil {
+			return err
+		}
+		before := *run
+		before.Graph = old
+		if err := projectValidateRunEdit(&before, run.Graph, fresh); err != nil {
+			return err
+		}
+		if err := recordProjectEffect(ctx, tx, run.TaskID, run.ID, "control_run"); err != nil {
+			return err
+		}
+	}
 	for _, nodeID := range removedNodeIDs {
 		if _, err := s.MessageQueueTx(tx).ClearTarget(ctx, MessageTarget{
 			TaskID: run.TaskID, Kind: MessageTargetNode, RunflowID: run.ID, NodeID: nodeID,

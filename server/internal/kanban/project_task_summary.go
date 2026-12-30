@@ -114,6 +114,9 @@ func projectTaskAdvice(progress map[string]any, recovery string, hasSource bool)
 	case "archived", "cancelled", "completed":
 		return "none", ""
 	}
+	if progress["prior_run_active"] == true {
+		return "inspect_nodes", "check active nodes from an earlier Run before starting more work"
+	}
 	switch progress["execution_state"] {
 	case "running":
 		return "wait", "wait for current Run nodes and verify their receipts"
@@ -222,6 +225,9 @@ func projectTaskSummary(ctx context.Context, svc *Service, store *TaskStore, tas
 	out["state"] = "ok"
 	_, hasSource := repair["repair_source"]
 	out["next_action"], out["next_step"] = projectTaskAdvice(progress, recovery.State, hasSource)
+	if run != nil && task.Status == StatusPending && task.ArchivedAt == "" && progress["prior_run_active"] != true && out["next_action"] == "inspect_nodes" {
+		attachProjectContinuation(ctx, svc, store, task, run, progress, out)
+	}
 	return out
 }
 

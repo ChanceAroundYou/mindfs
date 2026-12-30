@@ -24,11 +24,14 @@ func TestProjectCapabilitiesVisibleUnboundTask(t *testing.T) {
 					TaskID    string              `json:"task_id"`
 					Available bool                `json:"available_for_task"`
 					Tools     []projectCapability `json:"tools"`
+					Targets   []struct {
+						TaskID string `json:"task_id"`
+					} `json:"targets"`
 				}
 				if err := json.Unmarshal([]byte(raw), &result); err != nil {
 					t.Fatal(err)
 				}
-				if result.TaskID != f.tasks["task-b"] || result.Available {
+				if result.TaskID != f.tasks["task-b"] || result.Available || len(result.Targets) != 0 {
 					t.Fatalf("wrong target: %s", raw)
 				}
 				rows := map[string]projectCapability{}

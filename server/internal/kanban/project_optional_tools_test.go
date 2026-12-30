@@ -15,8 +15,9 @@ func TestProjectToolFailureIsLocal(t *testing.T) {
 	missing.Name, missing.Handler = "router_readonly_shell", nil
 	wrong.Name = "project_create_task"
 	for range 2 {
-		tools, blocked := availableProjectTools([]RouterToolSpec{dup, invalid, unknown, good, dup, missing, wrong})
-		if len(tools) != 1 || tools[0].Name != good.Name || len(blocked) != 5 || blocked[missing.Name] != "handler_missing" || blocked[wrong.Name] != "tool_class_mismatch" || blocked[unknown.Name] != "unregistered_tool" || blocked[dup.Name] != "duplicate_binding" || blocked[invalid.Name] != "invalid_schema" {
+		unknownDuplicate := unknown
+		tools, blocked := availableProjectTools([]RouterToolSpec{dup, invalid, unknown, unknownDuplicate, good, dup, missing, wrong})
+		if len(tools) != 1 || tools[0].Name != good.Name || len(blocked) != 5 || blocked[missing.Name] != "handler_missing" || blocked[wrong.Name] != "tool_class_mismatch" || blocked[unknown.Name] != "duplicate_binding" || blocked[dup.Name] != "duplicate_binding" || blocked[invalid.Name] != "invalid_schema" {
 			t.Fatalf("tools=%v blocked=%v", tools, blocked)
 		}
 	}

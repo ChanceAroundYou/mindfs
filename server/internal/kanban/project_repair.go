@@ -19,6 +19,41 @@ func projectDependencyBlocked(row RunflowNode) bool {
 		row.Output["question"] == nil && row.Output["unverified"] == nil && row.Output[WorkflowParkOutputKey] == nil
 }
 
+// projectRepairIndependent reports whether neither node depends on the other.
+func projectRepairIndependent(graph WorkflowDefinition, a, b string) bool {
+	return a != b && !workflowDescendants([]string{a}, graph)[b] && !workflowDescendants([]string{b}, graph)[a]
+}
+
+// Apply exactly the same occupancy rules before and under the writer lock.
+func projectRepairOpenAllowed(run *Runflow, target RunflowNode, open []RunflowNode, running func(string) bool) bool {
+	seen := map[string]bool{target.NodeID: true}
+	for _, other := range open {
+		if other.ID == target.ID {
+			continue
+		}
+		node, ok := workflowNodeByID(run.Graph, other.NodeID)
+		if seen[other.NodeID] {
+			return false
+		}
+		seen[other.NodeID] = true
+		if !projectDependencyBlocked(target) || other.RunID != run.ID || other.LoopPath != "" || !ok || node.Kind != NodeKindAgent || !projectDependencyBlocked(other) || !projectRepairIndependent(run.Graph, target.NodeID, other.NodeID) || (running != nil && running(other.SessionKey)) {
+			return false
+		}
+	}
+	return true
+}
+
+func guardOtherRunningRuns(ctx context.Context, q queryRower, run *Runflow) error {
+	var active bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflows r JOIN runflow_nodes n ON n.run_id=r.id WHERE r.task_id=? AND r.id<>? AND n.status='running')`, run.TaskID, run.ID).Scan(&active); err != nil {
+		return err
+	}
+	if active {
+		return fmt.Errorf("%w: another Run has an active worker", ErrRunflowNodeNotActionable)
+	}
+	return nil
+}
+
 // Check the original task and execution row without scheduling any work.
 func (s *Service) preflightProjectRepair(ctx context.Context, rootID, taskID, runID, runflowNodeID, instruction string) (RunflowNode, error) {
 	instruction = strings.TrimSpace(instruction)
@@ -39,6 +74,9 @@ func (s *Service) preflightProjectRepair(ctx context.Context, rootID, taskID, ru
 	if !found || run.ID != strings.TrimSpace(runID) {
 		return RunflowNode{}, fmt.Errorf("%w: current run changed", ErrRunflowNodeNotActionable)
 	}
+	if err := guardOtherRunningRuns(ctx, store.db, run); err != nil {
+		return RunflowNode{}, err
+	}
 	row, err := store.RunflowNodeByID(ctx, strings.TrimSpace(runflowNodeID))
 	if err != nil {
 		return RunflowNode{}, err
@@ -52,7 +90,7 @@ func (s *Service) preflightProjectRepair(ctx context.Context, rootID, taskID, ru
 	if err != nil {
 		return RunflowNode{}, err
 	}
-	if len(open) != 0 && !(blocked && len(open) == 1 && open[0].ID == row.ID) {
+	if !projectRepairOpenAllowed(run, row, open, s.sessionRunning) {
 		return RunflowNode{}, fmt.Errorf("%w: run has active or waiting nodes", ErrRunflowNodeNotActionable)
 	}
 	asks, err := NewPendingAskStore(store.db).ListOpenPendingAsks(ctx, PendingAskFilter{TaskID: taskID, Kind: PendingAskKindQuestion})
@@ -93,9 +131,13 @@ func (s *Service) requestProjectRepair(ctx context.Context, rootID, taskID, runI
 		return RunflowNode{}, err
 	}
 	instruction = strings.TrimSpace(instruction)
-	mode, key := RouterSessionModeNew, ""
-	if strings.TrimSpace(row.SessionKey) != "" {
-		mode, key = RouterSessionModeContinue, strings.TrimSpace(row.SessionKey)
+	mode, err := projectDefaultNodeSessionMode(ctx, store, run, row)
+	if err != nil {
+		return RunflowNode{}, err
+	}
+	key := ""
+	if mode == RouterSessionModeContinue {
+		key = strings.TrimSpace(row.SessionKey)
 		belongs, err := store.WorkflowNodeHasSession(ctx, run.ID, row.NodeID, key)
 		if err != nil {
 			return RunflowNode{}, err
@@ -182,13 +224,17 @@ func guardProjectRepairTx(ctx context.Context, tx *sql.Tx, run *Runflow, row Run
 	if bound != run.ID {
 		return fmt.Errorf("%w: current run changed", ErrRunflowNodeNotActionable)
 	}
-	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM runflow_nodes WHERE run_id=? AND id<>? AND status IN (?,?)`, run.ID, row.ID, RunflowNodePending, RunflowNodeRunning).Scan(&count); err != nil {
+	if err := guardOtherRunningRuns(ctx, tx, run); err != nil {
 		return err
 	}
-	if count != 0 {
+	open, err := listOpenRunflowNodes(ctx, tx, run.ID)
+	if err != nil {
+		return err
+	}
+	if !projectRepairOpenAllowed(run, row, open, nil) {
 		return fmt.Errorf("%w: run has active or waiting nodes", ErrRunflowNodeNotActionable)
 	}
+	var count int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pending_asks WHERE task_id=? AND kind=? AND status IN ('pending','answering','approved','executing','execution_unknown') AND (status IN ('executing','execution_unknown') OR expires_at='' OR expires_at>?)`, run.TaskID, PendingAskKindQuestion, formatPendingAskTime(now)).Scan(&count); err != nil {
 		return err
 	}

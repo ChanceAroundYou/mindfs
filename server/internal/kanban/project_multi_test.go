@@ -110,17 +110,20 @@ func TestProjectMultiDialogTargets(t *testing.T) {
 			if err := json.Unmarshal([]byte(got), &result); err != nil {
 				t.Fatal(err)
 			}
-			if len(result.Targets) != 2 || len(result.Tools) != 1 || result.Tools[0].Name != projectActionToolName || result.Tools[0].Available != want {
+			if len(result.Tools) != 1 || result.Tools[0].Name != projectActionToolName || result.Tools[0].Available != want {
 				t.Fatalf("task %q capability: %s", task, got)
 			}
 			available := map[string]bool{}
 			for _, item := range result.Targets {
 				available[item.TaskID] = item.Available
 			}
-			if available[first.TaskID] != firstAvailable || !available[target] {
+			if task == "" && (len(result.Targets) != 2 || available[first.TaskID] != firstAvailable || !available[target]) {
 				t.Fatalf("wrong available targets: %s", got)
 			}
-			if task != "" && result.PilotTask != task {
+			if task != "" && (len(result.Targets) != 1 || result.Targets[0].TaskID != task || available[task] != want) {
+				t.Fatalf("unexpected single-card targets: %+v", result.Targets)
+			}
+			if result.PilotTask != task {
 				t.Fatalf("wrong current target: %s", got)
 			}
 		}

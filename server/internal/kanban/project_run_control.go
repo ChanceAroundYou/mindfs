@@ -9,7 +9,15 @@ import (
 	"time"
 )
 
+type projectRunProfile struct {
+	Agent  *string `json:"agent,omitempty"`
+	Model  *string `json:"model,omitempty"`
+	Effort *string `json:"effort,omitempty"`
+}
+
 type projectRunControl struct {
+	NodeID   string              `json:"node_id,omitempty"`
+	Profile  *projectRunProfile  `json:"profile,omitempty"`
 	Mode     string              `json:"mode"`
 	Reason   string              `json:"reason"`
 	Revision int                 `json:"revision"`
@@ -26,10 +34,12 @@ func projectRunControlSchema() map[string]any {
 		"ask_id":   map[string]any{"type": "string"},
 		"answers":  map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 		"graph":    map[string]any{"type": "object"},
+		"node_id":  map[string]any{"type": "string"},
+		"profile":  objectSchema(map[string]any{"agent": map[string]any{"type": "string"}, "model": map[string]any{"type": "string"}, "effort": map[string]any{"type": "string"}}, nil),
 	}, []string{"mode", "revision", "reason"})
 }
 func projectRunControlStamp(ctx context.Context, store *TaskStore, task Task, run *Runflow, c *projectRunControl, user string) (string, error) {
-	if c == nil || c.Revision != run.Revision || strings.TrimSpace(c.Reason) == "" || len(c.Reason) > 1500 || c.Mode != "edit" && c.Graph != nil || c.Mode != "answer" && (c.AskID != "" || c.Answers != nil) {
+	if c == nil || c.Revision != run.Revision || strings.TrimSpace(c.Reason) == "" || len(c.Reason) > 1500 || c.Mode != "edit" && (c.Graph != nil || c.Profile != nil || c.NodeID != "") || c.Mode != "answer" && (c.AskID != "" || c.Answers != nil) {
 		return "", ErrProjectActionSubmitInvalid
 	}
 	rows, err := store.ListRunflowNodes(ctx, run.ID)
@@ -68,29 +78,14 @@ func projectRunControlStamp(ctx context.Context, store *TaskStore, task Task, ru
 		}
 		state = append(state, ask.Questions, ask.ToolCallID, ask.NodeID, ask.UserID, row.ID, row.ExecutionGen, row.BindingVersion, row.SessionKey)
 	case "edit":
-		if c.Graph == nil {
-			return "", ErrProjectActionSubmitInvalid
-		}
-		if err := ValidateWorkflowDefinitionForAuthoring(*c.Graph); err != nil {
+		graph, err := projectRunControlGraph(run, c)
+		if err != nil {
 			return "", err
 		}
-		if projectGraphWritesWorkspace(*c.Graph) && !projectGraphWritesWorkspace(run.Graph) {
-			return "", errors.New("cannot add write scope to a read-only Run")
-		}
-		if err := validateRunflowEdit(run, *c.Graph, rows); err != nil {
+		if err := projectValidateRunEdit(run, graph, rows); err != nil {
 			return "", err
 		}
-		changed := editedRunflowNodeIDs(run.Graph, *c.Graph)
-		for _, row := range rows {
-			if changed[row.NodeID] && (row.Status == RunflowNodeRunning || row.Status == RunflowNodeSuccess) {
-				return "", ErrRunflowNodeNotActionable
-			}
-		}
-		for _, prev := range run.Graph.Nodes {
-			if _, ok := c.Graph.node(prev.ID); !ok {
-				return "", errors.New("removing existing nodes is not supported")
-			}
-		}
+
 	default:
 		return "", ErrProjectActionSubmitInvalid
 	}
@@ -114,7 +109,19 @@ func (r *projectActionResume) applyRunControl(ctx context.Context, p projectClos
 		}
 		return act.applyRouteAnswerAsk(ctx, &RouterDecision{ID: p.actionID(), TaskID: task.ID, RootID: task.RootID}, task, nil, nil, RouterAction{Seq: *p.Args.ActionSeq, AskID: c.AskID, Answers: c.Answers, Reason: c.Reason, Kind: RouterActionAnswerWaiting})
 	case "edit":
-		next, err := r.svc.EditRunflowGraph(ctx, task.RootID, task.ID, c.Revision, *c.Graph)
+		graph, err := projectRunControlGraph(run, c)
+		if err != nil {
+			return err
+		}
+		store, _, err := r.svc.loadForMove(ctx, task.RootID, task.ID)
+		if err != nil {
+			return err
+		}
+		if projectGraphConfigOnly(run.Graph, graph) {
+			return projectSaveRunConfig(ctx, store, run, graph)
+		}
+		ctx = context.WithValue(ctx, projectRunEditKey{}, run.ID)
+		next, err := r.svc.EditRunflowGraph(ctx, task.RootID, task.ID, c.Revision, graph)
 		if err != nil {
 			return err
 		}
@@ -124,4 +131,112 @@ func (r *projectActionResume) applyRunControl(ctx context.Context, p projectClos
 		return nil
 	}
 	return ErrProjectActionSubmitInvalid
+}
+
+func projectRunControlGraph(run *Runflow, c *projectRunControl) (WorkflowDefinition, error) {
+	if run == nil || c == nil || c.Mode != "edit" {
+		return WorkflowDefinition{}, ErrProjectActionSubmitInvalid
+	}
+	if c.Graph != nil {
+		if c.Profile != nil || c.NodeID != "" {
+			return WorkflowDefinition{}, ErrProjectActionSubmitInvalid
+		}
+		return cloneGraph(*c.Graph), nil
+	}
+	if c.Profile == nil || strings.TrimSpace(c.NodeID) == "" {
+		return WorkflowDefinition{}, ErrProjectActionSubmitInvalid
+	}
+	graph := cloneGraph(run.Graph)
+	if _, err := requireAgentNode(run, c.NodeID); err != nil {
+		return WorkflowDefinition{}, err
+	}
+	fields := []struct {
+		key   string
+		value *string
+		max   int
+	}{{"agent", c.Profile.Agent, 64}, {"model", c.Profile.Model, 128}, {"effort", c.Profile.Effort, 64}}
+	changed := false
+	for _, f := range fields {
+		if f.value != nil {
+			v := strings.TrimSpace(*f.value)
+			if v == "" || len(v) > f.max {
+				return WorkflowDefinition{}, ErrProjectActionSubmitInvalid
+			}
+			setGraphNodeParam(&graph, c.NodeID, f.key, v)
+			changed = true
+		}
+	}
+	if !changed {
+		return WorkflowDefinition{}, ErrProjectActionSubmitInvalid
+	}
+	return graph, nil
+}
+
+func projectGraphConfigOnly(old, next WorkflowDefinition) bool {
+	copy := cloneGraph(next)
+	if len(old.Nodes) != len(next.Nodes) {
+		return false
+	}
+	for i, n := range next.Nodes {
+		if old.Nodes[i].ID != n.ID || n.Kind != NodeKindAgent && !workflowNodeParamsEquivalent(old.Nodes[i], n) || !configOnlyChangeFields(old.Nodes[i], n) {
+			return false
+		}
+		copy.Nodes[i] = cloneWorkflowNode(old.Nodes[i])
+	}
+	return runflowJSONEqual(old, copy)
+}
+
+func projectValidateRunEdit(run *Runflow, graph WorkflowDefinition, rows []RunflowNode) error {
+	if err := ValidateWorkflowDefinitionForAuthoring(graph); err != nil {
+		return err
+	}
+	if projectGraphWritesWorkspace(graph) && !projectGraphWritesWorkspace(run.Graph) {
+		return errors.New("cannot add write scope to a read-only Run")
+	}
+	if err := validateRunflowEdit(run, graph, rows); err != nil {
+		return err
+	}
+	if runflowJSONEqual(run.Graph, graph) {
+		return fmt.Errorf("%w: unchanged workflow", ErrProjectActionSubmitInvalid)
+	}
+	changed := editedRunflowNodeIDs(run.Graph, graph)
+	config := projectGraphConfigOnly(run.Graph, graph)
+	for _, node := range graph.Nodes {
+		if !changed[node.ID] || node.Kind != NodeKindAgent {
+			continue
+		}
+		desired, err := ResolveNodeAgentProfile(graph.AgentProfileFor(node))
+		if err != nil {
+			return err
+		}
+		actual, basis, err := ResolveWorkflowNodeConnector(desired, node)
+		if err != nil {
+			return err
+		}
+		if err = validateWorkflowNodeModel(actual, basis, node.ID); err != nil {
+			return err
+		}
+		if prev, ok := run.Graph.node(node.ID); ok {
+			before := run.Graph.AgentProfileFor(prev)
+			after := graph.AgentProfileFor(node)
+			selectionChanged := before.Model != after.Model || before.Agent != after.Agent
+			if !config && (selectionChanged || before.Effort != after.Effort) {
+				return fmt.Errorf("%w: edit execution settings separately from graph structure", ErrProjectActionSubmitInvalid)
+			}
+			if selectionChanged && (actual.Agent != desired.Agent || actual.Model != desired.Model) {
+				return fmt.Errorf("%w: selected model does not meet node %s requirements", ErrRunflowNodeNotActionable, node.ID)
+			}
+		}
+	}
+	for _, row := range rows {
+		if changed[row.NodeID] && (row.Status == RunflowNodeSuccess || !config && (row.Status == RunflowNodeRunning || row.PendingReason != "")) {
+			return ErrRunflowNodeNotActionable
+		}
+	}
+	for _, prev := range run.Graph.Nodes {
+		if _, ok := graph.node(prev.ID); !ok {
+			return errors.New("removing existing nodes is not supported")
+		}
+	}
+	return nil
 }

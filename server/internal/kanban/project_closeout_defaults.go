@@ -72,6 +72,14 @@ func applyCloseoutDefaults(ctx context.Context, svc *Service, store *TaskStore, 
 		a.NodeRunID = ids[0]
 	}
 	if a.RepairSource == nil {
+		row, err := store.RunflowNodeByID(ctx, a.NodeRunID)
+		if err != nil {
+			return err
+		}
+		node, ok := workflowNodeByID(run.Graph, row.NodeID)
+		if row.RunID == run.ID && row.LoopPath == "" && ok && node.Kind == NodeKindAgent && projectDependencyBlocked(row) {
+			return nil
+		}
 		task, err := readAcceptanceTask(ctx, store, a.TaskID)
 		if err != nil {
 			return err
@@ -121,6 +129,7 @@ func priorCloseoutReceipt(ctx context.Context, store *TaskStore, p projectCloseo
 		return "", true, err
 	}
 	p.Stamp = saved.Stamp
+	p.HasWriteReceipt, p.RoutineEdit = saved.HasWriteReceipt, saved.RoutineEdit
 	// An already executed owner action may be read back after the same turn
 	// advanced. This branch returns a receipt only, never a new execution.
 	if a.Status == PendingAskStatusExecuted && a.DecidedBy == PendingAskActorController && ProjectDecisionActorValid(a) && p.Version > saved.Version && saved.Version == snap.ExpectedVersion {

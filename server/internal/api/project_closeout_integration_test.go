@@ -26,7 +26,13 @@ func TestProjectCloseoutRecoveryOriginalApprovals(t *testing.T) {
 func TestProjectCloseoutRecoveryAfterEffect(t *testing.T) {
 	testProjectCloseoutApprovals(t, true, true)
 }
+func TestProjectRepairHTTPResolvesInterruptedWrite(t *testing.T) {
+	testProjectApprovalCycle(t, false, false, true)
+}
 func testProjectCloseoutApprovals(t *testing.T, recovery, interrupt bool) {
+	testProjectApprovalCycle(t, recovery, interrupt, false)
+}
+func testProjectApprovalCycle(t *testing.T, recovery, interrupt, repair bool) {
 	f := newPendingAskAnswerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -43,6 +49,9 @@ func testProjectCloseoutApprovals(t *testing.T, recovery, interrupt bool) {
 	f.svc.SetRouterAgent(projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
 		args := map[string]any{"action_seq": 0, "task_id": f.taskID, "run_id": runID}
 		switch kind {
+		case "request_repair":
+			args["node_run_id"] = "node-closeout-http"
+			args["instruction"] = "fill the missing result"
 		case "record_acceptance":
 			args["items"] = []map[string]any{{"text": "verified artifact", "evidence_class": "artifact", "evidence_ref": "result.txt"}}
 		case "complete_task":
@@ -103,7 +112,12 @@ func testProjectCloseoutApprovals(t *testing.T, recovery, interrupt bool) {
 	if err := os.WriteFile(filepath.Join(f.root.RootPath, "result.txt"), []byte("artifact"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for i, action := range []string{"record_acceptance", "complete_task", "archive_task"} {
+	actions := []string{"record_acceptance", "complete_task", "archive_task"}
+	if repair {
+		actions = []string{"request_repair"}
+		lcSetApprovalPort(t, f, &lcApprovalCounter{err: kanban.ErrProjectActionSubmitUnknown}, "request_repair")
+	}
+	for i, action := range actions {
 		kind = action
 		msg, _, err := f.svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: f.root.ID, Ref: ref, Body: "处理当前任务", Origin: kanban.ProjectDialogOriginUser, Source: "desktop", Timeline: "main", ClientMessageID: fmt.Sprintf("closeout-message-%d", i), ReplyID: fmt.Sprintf("closeout-reply-%d", i)})
 		if err != nil {
@@ -156,6 +170,12 @@ func testProjectCloseoutApprovals(t *testing.T, recovery, interrupt bool) {
 			}
 		}
 		final, err := f.store.GetPendingAsk(ctx, card.ID)
+		if repair {
+			if err != nil || final.Status != kanban.PendingAskStatusFailed {
+				t.Fatalf("unstarted repair not settled: %v %s %v", err, final.Status, final.ExecutionError)
+			}
+			continue
+		}
 		if err != nil || final.Status != kanban.PendingAskStatusExecuted {
 			t.Fatalf("%s card status=%s error=%q err=%v", action, final.Status, final.ExecutionError, err)
 		}

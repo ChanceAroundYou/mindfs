@@ -41,7 +41,13 @@ func (s *TaskStore) WorkflowNodeHasSession(ctx context.Context, runID, nodeID, s
 // and running turns. Terminal rows are history and are never rewritten by
 // cancellation.
 func (s *TaskStore) ListOpenRunflowNodes(ctx context.Context, runID string) ([]RunflowNode, error) {
-	rows, err := s.db.QueryContext(ctx,
+	return listOpenRunflowNodes(ctx, s.db, runID)
+}
+
+func listOpenRunflowNodes(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, runID string) ([]RunflowNode, error) {
+	rows, err := q.QueryContext(ctx,
 		`SELECT `+runflowNodeColumns+` FROM runflow_nodes WHERE run_id=? AND status IN (?,?) ORDER BY created_at,id`,
 		runID, RunflowNodePending, RunflowNodeRunning)
 	if err != nil {

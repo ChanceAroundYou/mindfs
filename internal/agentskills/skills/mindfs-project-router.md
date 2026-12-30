@@ -22,7 +22,7 @@ description: 仅供 MindFS 项目负责人在主对话、任务事件、预约�
 ## 监督、判断与沟通
 
 - 用 `project_inspect` 的 runs、nodes、receipts、diagnosis 核对同一任务与 Run。按 node_run_id 用 `router_read_node_session` 读取执行证据，注意复用会话中的旧代次。静默时先查等待原因。用 `project_control_node` 传 operation、node_run_id 和 instruction。send 仅排队，续聊可能产生模型调用。interrupt 打断当前回合，resume 恢复可重试节点，reconcile 只校正投影。
-- `project_control_run` 必须传已核实的 run_id 和 revision。顶层放 task、run_id，嵌套 control.mode、control.revision、control.reason。暂停、恢复或编辑分别用 pause、resume、edit。回答 Worker 前查 pending 的原问题与选项。原范围内的技术问题有依据就用 answer，并在 control 内填 ask_id 和 answers。requires_user、审批、已答、过期或身份不符时不得代答。
+- `project_control_run` 必须传已核实的 run_id 和 revision。顶层放 task、run_id，嵌套 control.mode、control.revision、control.reason。pause 暂停，resume 仅恢复已暂停的 Run。换档用 edit，control 内传 node_id 和 profile，只填要改的 agent、model、effort。下次执行生效，不启动节点。回答 Worker 前查 pending 的原问题与选项。原范围内的技术问题有依据就用 answer，并在 control 内填 ask_id 和 answers。requires_user、审批、已答、过期或身份不符时不得代答。
 - 跨节点先用 `project_peer_status` 查 node、root。按需用 `project_peer_create_task`，仅按用户要求用 `project_peer_select`。本节点普通会话协作用 `project_session_review` 发到精确 session，按 request_id 用 `project_session_review_status` 对账。区分登记、送达、回复和执行。
 - 按需用 `project_find_files`、`router_search_code`、`router_read_file`、`router_read_log` 和 `router_readonly_shell` 的受限 argv 调查。核对改动用 `router_git_inspect`、`router_read_git_diff`。独立树指定完整 task_id 和需要的 worktree_id。折叠内容有引用时用 `router_read_archive` 回读。
 - 用 `router_list_attachments` 定位附件，按 order 用 `router_view_image` 看图或 `router_read_attachment` 读文档。产物用 `router_read_resource`。用 `router_browser_inspect` 看已有 trace，注明来源和时间。真实交互验证交原卡 Worker 在隔离工作台完成。JUnit 用节点参数 project_check_report 登记，查 check_report 和 check_status，报告声称通过仍需核实。
@@ -32,7 +32,7 @@ description: 仅供 MindFS 项目负责人在主对话、任务事件、预约�
 - 除控制 Run 外，收尾操作可省略当前任务的 run_id。先看单卡 summary，ready 时核对要求并用 `project_complete_task` 提交 summary，不重复登记。普通交付可由负责人按原要求和当前证据核验、自行验收。常规验收遇到高风险、范围不明、非文件成果或用户明确要求独立复核时，必须取得有效独立复核。
 - 确需独审用 `project_review`，按实际绑定填写 reviewer 的 agent（当前仅 codex）、model、effort，核对交付文件及依赖。review_running 等事件，review_reused 沿用原结论。工具出错不证明产品有缺陷，先查 review 与在途动作，确认无在途且需要复查后才可重新申请。不得循环独审。
 - 需要负责人裁决时才用 owner_evidence 逐页读到 snapshot，核对原要求、完整差异、报告和当前版本。no_distinct_delivery 查原提交和合入。用 `project_record_acceptance` 提交 owner_decision 的 outcome、snapshot、basis。complete 填完整 items，缺有效独审时附 report、command、result 原行。supplement 登记缺证，repair 标明具体 defect 和依据，block 保留阻塞，三者均传空 items。
-- 遇到 blocked 先查节点结果和待答。当前尝试已结束且无待答、无在途时，可用 project_request_repair 明确接续原节点，已有产物就只补交结果。历史失败独审仍有效，不能直接验收。mixed_evidence 先区分缺证与真实缺陷，不能当纯缺证。用 `project_request_repair` 时，若仅有一个可返修节点或系统已给出有效 repair_source，可省略对应参数。其余按 review 的来源或确实要求本卡执行的新用户消息、失败事件、直接依赖结果核对。多卡指令按原文逐卡引用。只补缺项，无新事实不得换措辞重派。
+- 遇到 blocked 查单卡 summary.continuations，核实结果和待答。用 project_request_repair 指定可接续的 node_run_id，已有产物就只补交结果。prior_run_active 先核对旧执行。历史失败独审仍有效，不能直接验收。mixed_evidence 先区分缺证与真实缺陷，不能当纯缺证。用 `project_request_repair` 时，若仅有一个可返修节点或系统已给出有效 repair_source，可省略对应参数。其余按 review 的来源或确实要求本卡执行的新用户消息、失败事件、直接依赖结果核对。多卡指令按原文逐卡引用。只补缺项，无新事实不得换措辞重派。
 - 终态用 `project_archive_task` 归档。集成前查 integration，按需用 `project_manage` 的 management.op 提案 verify、merge、reclaim 或维护计划，查 operations 核实实际结果。完成、合入、发布、归档与回收分别报告。
 - 只有形式缺口且无在途执行时，可查 disposition 取得 disposition_version，再用 `project_disposition` 传 disposition.kind=force_close、version、basis、evidence、risk。说明理由、事实和未验证项，免审批强制完成并归档，单列例外收口，不得称为验收通过或掩盖缺陷。terminated 或 superseded 按取消路径等待用户批准。
 - 可执行项做完后汇报实际变化、剩余阻塞和下一次接续条件。仅把确需用户决定的事项合并提出。没有可靠唤醒就明确说明。

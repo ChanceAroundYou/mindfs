@@ -14,6 +14,11 @@ func (r *projectActionResume) verifyCloseoutReceipt(ctx context.Context, p proje
 	switch p.Kind {
 	case "manage", "disposition", "archive_task", "request_repair", "record_acceptance":
 		return r.verifyProjectEffect(ctx, p)
+	case "control_run":
+		if !p.HasWriteReceipt || p.Args.Control == nil || p.Args.Control.Mode != "edit" {
+			return missing("no transaction receipt for this control")
+		}
+		return r.verifyProjectEffect(ctx, p)
 	case "schedule_check":
 		var ok bool
 		err := r.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM router_events WHERE task_id=? AND run_id=? AND kind=? AND instance_key=? AND json_extract(payload_json,'$.action_id')=?)`, p.Args.TaskID, p.Args.RunID, RouterEventScheduledCheck, "project-check:"+p.actionID(), p.actionID()).Scan(&ok)
@@ -165,7 +170,7 @@ func (s *Service) ReconcileInterruptedProjectCloseout(ctx context.Context, a Pen
 		// All resolved claims are persisted only after successful application,
 		// with the original immutable proposal. Review and completion also
 		// have independent receipts which must agree with that claim.
-		if p.Kind == "review" || p.Kind == "complete_task" || p.Kind == "disposition" || p.Kind == "manage" {
+		if p.Kind == "review" || p.Kind == "complete_task" || p.Kind == "disposition" || p.Kind == "manage" || p.HasWriteReceipt {
 			if err = r.verifyCloseoutReceipt(ctx, p); err != nil {
 				return err
 			}
@@ -264,6 +269,9 @@ func (r *projectActionResume) settleUnappliedAction(ctx context.Context, tx *sql
 // Only these writes commit together with their effect. Git and external actions
 // can succeed before a receipt is written, so absence is not proof for them.
 func atomicProjectOperation(p projectCloseoutProposal) bool {
+	if p.HasWriteReceipt {
+		return p.Kind == "request_repair" || p.Kind == "control_run" && p.Args.Control != nil && p.Args.Control.Mode == "edit"
+	}
 	if p.Kind == "disposition" {
 		return p.Args.Disposition.forced()
 	}

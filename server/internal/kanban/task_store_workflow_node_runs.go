@@ -111,6 +111,10 @@ func (s *TaskStore) RunflowNodeBySessionKey(ctx context.Context, taskID, session
 // claimed=false. The claim is a single DB statement and never calls a Runner:
 // external turns start only after the caller observes claimed=true.
 func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (RunflowNode, bool, error) {
+	return s.claimRunflowNode(ctx, n, "")
+}
+
+func (s *TaskStore) claimRunflowNode(ctx context.Context, n RunflowNode, graphHash string) (RunflowNode, bool, error) {
 	if strings.TrimSpace(n.ID) == "" || strings.TrimSpace(n.RunID) == "" || strings.TrimSpace(n.NodeID) == "" {
 		return RunflowNode{}, false, errors.New("workflow node run id, run id and node id required")
 	}
@@ -139,6 +143,15 @@ func (s *TaskStore) ClaimRunflowNode(ctx context.Context, n RunflowNode) (Runflo
 		return RunflowNode{}, false, err
 	}
 	defer tx.Rollback()
+	if graphHash != "" {
+		var stale bool
+		if err := tx.QueryRowContext(ctx, "SELECT graph_hash<>'' AND graph_hash<>? FROM runflows WHERE id=?", graphHash, n.RunID).Scan(&stale); err != nil {
+			return RunflowNode{}, false, err
+		}
+		if stale {
+			return RunflowNode{}, false, nil
+		} // driver reloads the graph before claiming again
+	}
 	result, err := advanceLoopNodeTx(ctx, tx, &n, input, output, started, finished, stamp)
 	if err == nil && result == nil {
 		result, err = tx.ExecContext(ctx,
@@ -186,6 +199,10 @@ const unsentNodeGuard = " AND started_at='' AND finished_at='' AND pending_reaso
 // started event in the same transaction. A rejected transition returns an
 // error so the caller never starts an external turn on a row it does not own.
 func (s *TaskStore) BeginRunflowNode(ctx context.Context, runflowNode RunflowNode, startedAt time.Time) error {
+	return s.beginRunflowNode(ctx, runflowNode, startedAt, "")
+}
+
+func (s *TaskStore) beginRunflowNode(ctx context.Context, runflowNode RunflowNode, startedAt time.Time, graphHash string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -198,12 +215,13 @@ func (s *TaskStore) BeginRunflowNode(ctx context.Context, runflowNode RunflowNod
 	// 行只是历史，不会被重新派发。parked 行（pending_reason 非空、等待核实或
 	// 等待用户）由调用方先经事实判定，不会走到这里。
 	res, err := tx.ExecContext(ctx,
-		`UPDATE runflow_nodes SET status=?, started_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`+unsentNodeGuard+` AND EXISTS (
+		`UPDATE runflow_nodes SET status=?, started_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND agent=? AND model=? AND capability_basis=?`+unsentNodeGuard+` AND EXISTS (
 			SELECT 1 FROM runflows wr JOIN tasks t ON t.id = wr.task_id
 			WHERE wr.id = runflow_nodes.run_id AND t.status NOT IN (?,?)
+            AND (?='' OR wr.graph_hash='' OR wr.graph_hash=?)
 		)`,
-		RunflowNodeRunning, stamp, stamp, runflowNode.ID, RunflowNodePending, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen,
-		StatusSuccess, StatusCancelled)
+		RunflowNodeRunning, stamp, stamp, runflowNode.ID, RunflowNodePending, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen, runflowNode.Agent, runflowNode.Model, runflowNode.CapabilityBasis,
+		StatusSuccess, StatusCancelled, graphHash, graphHash)
 	if err != nil {
 		return err
 	}

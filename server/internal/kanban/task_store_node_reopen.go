@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"reflect"
 	"time"
 )
@@ -27,6 +28,27 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 		return RunflowNode{}, false, err
 	}
 	defer tx.Rollback()
+	staged, err := stagedNodeProfile(ctx, tx, old)
+	if err != nil {
+		return RunflowNode{}, false, err
+	}
+	if staged {
+		node, ok := source.Graph.node(old.NodeID)
+		if !ok {
+			return RunflowNode{}, false, ErrRunflowNodeNotActionable
+		}
+		resolved, basis, err := ResolveWorkflowNodeConnector(source.Graph.AgentProfileFor(node), node)
+		if err != nil {
+			return RunflowNode{}, false, err
+		}
+		if next.SessionKey != "" && old.Agent == "" {
+			return RunflowNode{}, false, fmt.Errorf("%w: session adapter is unknown", ErrRunflowNodeNotActionable)
+		}
+		if next.SessionKey != "" && old.Agent != "" && old.Agent != resolved.Agent {
+			return RunflowNode{}, false, fmt.Errorf("%w: adapter changed; select a new session", ErrRunflowNodeNotActionable)
+		}
+		next.Agent, next.Model, next.CapabilityBasis = resolved.Agent, resolved.Model, basis
+	}
 	now := time.Now().UTC()
 	if ctx.Value(projectRepairGuardKey{}) != nil {
 		var terminal bool
@@ -60,8 +82,8 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next 
 			return RunflowNode{}, false, ErrRunflowNodeNotActionable
 		}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,session_key=?,binding_version=?,execution_gen=?,model=?,input_json=?,output_json='{}',pending_reason='',started_at='',finished_at='',not_before=?,updated_at=?
- WHERE id=? AND run_id=? AND node_id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`, RunflowNodePending, next.SessionKey, next.BindingVersion, next.ExecutionGen, next.Model, input, next.NotBefore, now.Format(time.RFC3339Nano), old.ID, old.RunID, old.NodeID, old.Status, old.SessionKey, old.BindingVersion, old.ExecutionGen)
+	res, err := tx.ExecContext(ctx, `UPDATE runflow_nodes SET status=?,session_key=?,binding_version=?,execution_gen=?,agent=?,model=?,capability_basis=?,input_json=?,output_json='{}',pending_reason='',started_at='',finished_at='',not_before=?,updated_at=?
+ WHERE id=? AND run_id=? AND node_id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`, RunflowNodePending, next.SessionKey, next.BindingVersion, next.ExecutionGen, next.Agent, next.Model, next.CapabilityBasis, input, next.NotBefore, now.Format(time.RFC3339Nano), old.ID, old.RunID, old.NodeID, old.Status, old.SessionKey, old.BindingVersion, old.ExecutionGen)
 	if err != nil {
 		return RunflowNode{}, false, err
 	}

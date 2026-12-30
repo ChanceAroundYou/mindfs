@@ -20,6 +20,11 @@ func TestProjectCapabilitiesMixedOwnerAndDelegation(t *testing.T) {
 		if capability.Handler == nil {
 			t.Fatal("missing capabilities")
 		}
+		for _, tool := range req.Tools {
+			if tool.Name == "task_router_only" || tool.Name == "router_resume_node" {
+				t.Fatalf("retired project runtime tool was bound: %s", tool.Name)
+			}
+		}
 		list, err := capability.Handler(ctx, json.RawMessage(`{}`))
 		if err != nil || strings.Contains(list, "task_router_only") || strings.Contains(list, "router_resume_node") {
 			t.Fatalf("project capabilities advertised retired task tools: %v", err)
@@ -27,15 +32,19 @@ func TestProjectCapabilitiesMixedOwnerAndDelegation(t *testing.T) {
 		for _, tc := range []struct {
 			task     string
 			approval bool
-		}{{f.tasks["task-a"], false}, {f.tasks["task-b"], true}, {"", true}} {
+			targets  int
+		}{{f.tasks["task-a"], false, 1}, {f.tasks["task-b"], true, 1}, {"", true, 2}} {
 			args, _ := json.Marshal(map[string]string{"name": "project_complete_task", "task": tc.task})
 			raw, err := capability.Handler(ctx, args)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var result struct {
-				Tools   []projectCapability `json:"tools"`
-				Targets []struct {
+				TaskID           string              `json:"task_id"`
+				Generation       int64               `json:"generation"`
+				AvailableForTask bool                `json:"available_for_task"`
+				Tools            []projectCapability `json:"tools"`
+				Targets          []struct {
 					TaskID string `json:"task_id"`
 					Policy string `json:"approval_policy"`
 				} `json:"targets"`
@@ -43,15 +52,40 @@ func TestProjectCapabilitiesMixedOwnerAndDelegation(t *testing.T) {
 			if err := json.Unmarshal([]byte(raw), &result); err != nil {
 				t.Fatal(err)
 			}
-			if len(result.Tools) != 1 || result.Tools[0].Approval != tc.approval || !result.Tools[0].Available {
+			if len(result.Tools) != 1 || result.Tools[0].Approval != tc.approval || !result.Tools[0].Available || !result.AvailableForTask || len(result.Targets) != tc.targets {
 				t.Fatalf("task %s: %s", tc.task, raw)
 			}
 			policies := map[string]string{}
 			for _, target := range result.Targets {
 				policies[target.TaskID] = target.Policy
 			}
-			if policies[f.tasks["task-a"]] != "owner_policy" || policies[f.tasks["task-b"]] != "timed_delegation" {
-				t.Fatalf("policies: %s", raw)
+			if tc.task == "" {
+				if result.TaskID != "" || result.Generation != 0 {
+					t.Fatalf("aggregate query returned a specific task: %s", raw)
+				}
+				if policies[f.tasks["task-a"]] != "owner_policy" || policies[f.tasks["task-b"]] != "requires_user_approval" {
+					t.Fatalf("policies: %s", raw)
+				}
+			} else {
+				if result.TaskID != tc.task {
+					t.Fatalf("target query returned wrong task id: %s", raw)
+				}
+				if _, ok := policies[tc.task]; !ok {
+					t.Fatalf("target query enumerated the wrong task: %s", raw)
+				}
+			}
+		}
+		for _, retired := range []string{"task_router_only", "router_resume_node", "not_registered_tool"} {
+			args, _ := json.Marshal(map[string]string{"name": retired})
+			raw, err := capability.Handler(ctx, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct {
+				Tools []projectCapability `json:"tools"`
+			}
+			if err := json.Unmarshal([]byte(raw), &result); err != nil || len(result.Tools) != 0 {
+				t.Fatalf("retired or unknown tool %q leaked: %s (%v)", retired, raw, err)
 			}
 		}
 		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
