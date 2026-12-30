@@ -299,8 +299,10 @@ func renderFirstForwardPointer(in PointerInput, tokens int, excerpt string) stri
 	builder.WriteString(PointerMarker)
 	builder.WriteString(" 首次精简（这不是当前指令） tool=")
 	builder.WriteString(in.ToolName)
-	builder.WriteString(" input=")
-	builder.WriteString(in.InputSummary)
+	if !in.PathOnly || in.InputSummary != "" {
+		builder.WriteString(" input=")
+		builder.WriteString(in.InputSummary)
+	}
 	if in.Failed {
 		builder.WriteString(" failed=is_error")
 	}
@@ -324,11 +326,11 @@ func renderFirstForwardPointer(in PointerInput, tokens int, excerpt string) stri
 	if index := strings.LastIndexByte(name, '/'); index >= 0 {
 		name = name[index+1:]
 	}
-	builder.WriteString("原文已完整归档；按需回读：Read 上面的 archive 路径（可设 offset/limit）或 shell `sed -n '起,止p'`，")
 	if in.PathOnly {
-		builder.WriteString("不要重复原命令，也不要凭猜测作答。")
+		builder.WriteString("原文已完整归档；按需用 run_command 对上面的 archive 路径执行 `sed -n '起,止p'` 按行分段读取；不要重复原命令，也不要凭猜测作答。")
 		return builder.String()
 	}
+	builder.WriteString("原文已完整归档；按需回读：Read 上面的 archive 路径（可设 offset/limit）或 shell `sed -n '起,止p'`，")
 	builder.WriteString("或 GET /context/read?archive=")
 	builder.WriteString(name)
 	builder.WriteString("&offset=0&limit=")

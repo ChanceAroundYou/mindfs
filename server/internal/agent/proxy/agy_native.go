@@ -114,7 +114,15 @@ func (s *Server) handleAGYPostToolUse(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	path := rt.archive.PathFor(e.Result)
-	pointer := fold.RenderPointer(fold.PointerInput{ToolName: "run_command", Text: text, ArchivePath: path, FirstForward: true, PathOnly: true, Category: decision.Category, Lines: decision.Lines, OriginalBytes: len(e.Result)})
+	lines := strings.Count(e.Result, "\n")
+	if !strings.HasSuffix(e.Result, "\n") {
+		lines++
+	}
+	pointer := fold.RenderPointer(fold.PointerInput{
+		ToolName: "run_command", Text: e.Result, ArchivePath: path,
+		FirstForward: true, PathOnly: true, Category: decision.Category,
+		Lines: lines, OriginalBytes: len(e.Result),
+	})
 	if len(e.Result)-len(pointer) < rt.cfg.FirstForwardMinSavings {
 		return
 	}
@@ -125,7 +133,10 @@ func (s *Server) handleAGYPostToolUse(w http.ResponseWriter, r *http.Request) {
 	if err != nil || r.Context().Err() != nil || !s.AGYNativeEnabled() {
 		return
 	}
-	record := fold.FirstForwardRecord{TS: time.Now().Unix(), Name: filepath.Base(path), Category: decision.Category, OriginalBytes: len(e.Result), CompactBytes: len(pointer), Lines: decision.Lines}
+	record := fold.FirstForwardRecord{
+		TS: time.Now().Unix(), Name: filepath.Base(path), Category: decision.Category,
+		OriginalBytes: len(e.Result), CompactBytes: len(pointer), Lines: lines,
+	}
 	state.Commit(fold.NewPointerCacheKey("run_command", command, []byte(e.Result)), fold.FirstForwardEntry{Record: record, Path: path, Literal: pointer})
 	rt.archive.SweepProtectedLazy(time.Now(), s.referencedArchives)
 	result = pointer

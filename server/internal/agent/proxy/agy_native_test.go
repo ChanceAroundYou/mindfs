@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -52,7 +54,12 @@ func TestAGYNativePostToolUse(t *testing.T) {
 	s.RegisterConversation("native", id, "session", true)
 	output := strings.Repeat("ok  \texample.com/pkg0\t0.031s\r\n", 500)
 	result := "Command exited with code 0.\n\nCommand output:\n" + output
-	event := map[string]any{"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id, "lastUserInput": "summarize", "toolCall": map[string]any{"name": "run_command", "id": "call_1", "args": map[string]any{"CommandLine": "go test ./..."}}, "error": "", "result": result}
+	event := map[string]any{
+		"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id,
+		"lastUserInput": "summarize", "toolCall": map[string]any{
+			"name": "run_command", "id": "call_1", "args": map[string]any{"CommandLine": "go test ./..."},
+		}, "error": "", "result": result,
+	}
 	post := func(token string) map[string]string {
 		t.Helper()
 		b, _ := json.Marshal(event)
@@ -72,6 +79,17 @@ func TestAGYNativePostToolUse(t *testing.T) {
 	got := post("native")["overwriteResult"]
 	if got == "" || strings.Contains(got, "GET /context/read") {
 		t.Fatalf("missing or invalid pointer: %q", got)
+	}
+	if !strings.Contains(got, "Command exited with code 0.") || !strings.Contains(got, "按需用 run_command") || !strings.Contains(got, "sed -n") || strings.Contains(got, "Read ") || strings.Contains(got, " input=") {
+		t.Fatalf("incorrect pointer instructions or status: %q", got)
+	}
+	match := regexp.MustCompile(`size=([0-9,]+)B`).FindStringSubmatch(got)
+	if len(match) != 2 {
+		t.Fatalf("missing archive size: %q", got)
+	}
+	size, err := strconv.Atoi(strings.ReplaceAll(match[1], ",", ""))
+	if err != nil || size != len(result) || !strings.Contains(got, fmt.Sprintf("lines=%d ", strings.Count(result, "\n"))) {
+		t.Fatalf("pointer does not describe full archived result: %q", got)
 	}
 	state := s.sessionFirstForward(antigravityConversationStateKey("native", id))
 	names := state.ProtectedNames()
@@ -144,7 +162,12 @@ func TestAGYNativeRebindDuringBody(t *testing.T) {
 			const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 			s.RegisterAGYNative("native")
 			s.RegisterConversation("native", id, "old", true)
-			event := map[string]any{"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id, "lastUserInput": "summarize", "toolCall": map[string]any{"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."}}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500)}
+			event := map[string]any{
+				"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id,
+				"lastUserInput": "summarize", "toolCall": map[string]any{
+					"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."},
+				}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500),
+			}
 			data, _ := json.Marshal(event)
 			body := &agyBlockedBody{started: make(chan struct{}), resume: make(chan struct{}), body: bytes.NewReader(data)}
 			req := httptest.NewRequest(http.MethodPost, "/agy/post-tool-use", nil)
@@ -179,7 +202,12 @@ func TestAGYNativeRejectsOversizeInvalidAndDisabled(t *testing.T) {
 	const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	s.RegisterAGYNative("native")
 	s.RegisterConversation("native", id, "allowed", true)
-	event := map[string]any{"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id, "lastUserInput": "summarize", "toolCall": map[string]any{"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."}}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500)}
+	event := map[string]any{
+		"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id,
+		"lastUserInput": "summarize", "toolCall": map[string]any{
+			"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."},
+		}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500),
+	}
 	data, _ := json.Marshal(event)
 	for _, tc := range []struct {
 		name, token string
@@ -244,7 +272,12 @@ func TestAGYNativeIndependentGates(t *testing.T) {
 			defer s.Close()
 			s.RegisterAGYNative("native")
 			s.RegisterConversation("native", id, "session", tc.allowed)
-			event := map[string]any{"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id, "lastUserInput": "summarize", "toolCall": map[string]any{"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."}}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500)}
+			event := map[string]any{
+				"hookEventName": "PostToolUse", "conversationId": id, "rootConversationId": id,
+				"lastUserInput": "summarize", "toolCall": map[string]any{
+					"name": "run_command", "id": "call", "args": map[string]any{"CommandLine": "go test ./..."},
+				}, "error": "", "result": "Command exited with code 0.\n\nCommand output:\n" + strings.Repeat("ok  \texample.com/pkg0\t0.031s\n", 500),
+			}
 			data, _ := json.Marshal(event)
 			req := httptest.NewRequest(http.MethodPost, "/agy/post-tool-use", bytes.NewReader(data))
 			req.Header.Set("Authorization", "Bearer native")
