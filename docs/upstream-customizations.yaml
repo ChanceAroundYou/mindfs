@@ -1624,9 +1624,14 @@ groups:
   - id: G-AT
     title: 会话打开性能（窗口去重 / 载荷压缩 / 工具卡分组）
     kind: perf
-    symptom: "打开会话卡顿、加载慢。实测：窗口响应 515 KB，其中 exchange_aux 449 KB（87.4%）；同一 sessionKey 在访问日志里恰好出现两次；20 分钟内 related-files 被拉 74 次、/api/pins 被拉 30 次；单会话 389 张工具卡同步渲染。"
-    why: "七条各自独立的坏法，合起来才是「打开会话慢」：① 窗口去重（sessionWindowFetch.ts 的 windowInflight 合并同键并发调用，键必须含 nodeId，同名项目跨节点是两个不同请求）；② edit 有 content 时丢掉冗余的 meta.input/output（渲染从不读）；③ 窗口轻压缩 CompactExchangeAuxLight（只用于窗口读路径，全量 sync/重锚定仍保留 content）；④ 窗口 20→8；⑤ related-files 去抖 500ms；⑥ 工具卡分组（连续同类、数量 >= 5 折成 tool_group，阈值 5：2–4 张直接显示更直观）；⑦ pins 去重。合上游时这七条要么全留要么全弃 —— 它们是同一条热路径（取窗 → 载荷 → 渲染）上的接力。⑧ **工具卡视图缓存（toolViewCache）必须从 SessionViewer 一路接到 ToolCallCard/ToolCallGroupCard**：分组把上百张卡折进组卡后，虚拟化会把整行卸载再挂回来，展开态与已拉详情若只存在组件 state 里，滚出视口再滚回来组卡自己合上、详情重新请求。「接线断了也不报错」是这条的固有风险 —— `976a5d0f` 合上游 v0.5.5 时 `SessionViewer.tsx` 被整体替换成上游版本，`useToolCallCard` 的 `viewCache` 参数从此没有调用方，编译、类型、全量测试全绿，只有真机上滚一次才看得出来。守卫只能钉接线本身（web/tests/tool-view-cache.test.mjs）。"
+    symptom: "打开会话卡顿、加载慢。实测：窗口响应 515 KB，其中 exchange_aux 449 KB（87.4%）；同一 sessionKey 在访问日志里恰好出现两次；20 分钟内 related-files 被拉 74 次、/api/pins 被拉 30 次；单会话 389 张工具卡同步渲染。展开旧工具卡时，详情里过期的运行状态会重新点亮黄灯。"
+    why: "七条各自独立的坏法，合起来才是「打开会话慢」：① 窗口去重（sessionWindowFetch.ts 的 windowInflight 合并同键并发调用，键必须含 nodeId，同名项目跨节点是两个不同请求）；② edit 有 content 时丢掉冗余的 meta.input/output（渲染从不读）；③ 窗口轻压缩 CompactExchangeAuxLight（只用于窗口读路径，全量 sync/重锚定仍保留 content）；④ 窗口 20→8；⑤ related-files 去抖 500ms；⑥ 工具卡分组（连续同类、数量 >= 5 折成 tool_group，阈值 5：2–4 张直接显示更直观）；⑦ pins 去重。合上游时这七条要么全留要么全弃 —— 它们是同一条热路径（取窗 → 载荷 → 渲染）上的接力。⑧ **工具卡视图缓存（toolViewCache）必须从 SessionViewer 一路接到 ToolCallCard/ToolCallGroupCard**：分组把上百张卡折进组卡后，虚拟化会把整行卸载再挂回来，展开态与已拉详情若只存在组件 state 里，滚出视口再滚回来组卡自己合上、详情重新请求。「接线断了也不报错」是这条的固有风险 —— `976a5d0f` 合上游 v0.5.5 时 `SessionViewer.tsx` 被整体替换成上游版本，`useToolCallCard` 的 `viewCache` 参数从此没有调用方，编译、类型、全量测试全绿，只有真机上滚一次才看得出来。守卫只能钉接线本身（web/tests/tool-view-cache.test.mjs）。工具分组、单卡和实时缓存共用运行状态判定，历史详情和迟到心跳不能把已结束或结果未知的工具重新标为运行中。"
     files:
+      - 'web/src/app/useSessionStreamCache.ts'
+      - 'web/src/components/stream/toolCallHelpers.tsx'
+      - 'web/src/components/stream/useToolCallCard.ts'
+      - 'web/src/shared/toolCallStatus.ts'
+      - 'web/tests/session-tool-reconciliation.test.ts'
       - server/internal/session/types.go
       - server/internal/session/manager.go
       - server/internal/session/manager_aux_reads.go
@@ -1652,6 +1657,7 @@ groups:
       - web/tests/pins-refresh-dedup.test.mjs
       - web/tests/session-window.test.mjs
     tests:
+      - 'web/tests/session-tool-reconciliation.test.ts'
       - server/internal/session/compact_toolcall_test.go
       - server/internal/session/aux_window_tail_test.go
       - web/tests/session-window-dedup.test.mjs
@@ -1661,6 +1667,10 @@ groups:
       - web/tests/pins-refresh-dedup.test.mjs
       - web/tests/session-window.test.mjs
     anchors:
+      - 'web/src/shared/toolCallStatus.ts:export function shouldPreserveDisplayStatus('
+      - 'web/src/app/useSessionStreamCache.ts:shouldPreserveDisplayStatus(existing?.status, incoming?.status)'
+      - 'web/src/components/stream/ToolCallGroupCard.tsx:if (isRunningStatus(status))'
+      - 'web/tests/session-tool-reconciliation.test.ts:keeps stale details from relighting'
       - server/internal/session/types_aux_compact.go:func CompactExchangeAuxLight
       - server/internal/session/types_aux_compact.go:func lightCompactToolCall
       - server/internal/session/types_aux_compact.go:func dropEditRedundantMeta

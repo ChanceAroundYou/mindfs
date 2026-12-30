@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { finishSessionTimeline, dedupeToolCards, groupConsecutiveToolCalls, settleRunningTools } from "../src/hooks/sessionTimeline";
+import { shouldPreserveDisplayStatus } from "../src/shared/toolCallStatus";
 import type { TimelineItem, TurnMeta } from "../src/hooks/sessionBlocks";
 const meta: TurnMeta = { turnKey: "s1", completed: true, content: "" };
 function tool(id: string, status: string, turnMeta = meta): TimelineItem {
@@ -31,4 +32,26 @@ describe("tool reconciliation", () => {
     expect(result).toHaveLength(2);
     expect(result[0].type === "tool" && result[0].toolCall.status).toBe("running");
   });
+});
+
+it("keeps stale details from relighting an ended or interrupted tool", () => {
+  for (const settled of ["unknown", "interrupted", "complete", "failed", "cancelled", "canceled", "completed"]) {
+    for (const active of ["running", "pending", "in_progress"]) {
+      expect(shouldPreserveDisplayStatus(settled, active), settled).toBe(true);
+    }
+  }
+  expect(shouldPreserveDisplayStatus("unknown", "failed")).toBe(false);
+  expect(shouldPreserveDisplayStatus("running", "running")).toBe(false);
+});
+
+it("settles a live tool group one result at a time without a turn footer", () => {
+  const live = { ...meta, completed: false };
+  const calls = Array.from({ length: 9 }, (_, n) => tool(String(n), "running", live));
+  const updates = calls.map((_, n) => tool(String(n), n === 2 ? "failed" : "complete", live)).reverse();
+  const statuses = (results: TimelineItem[]) => {
+    const [group] = finishSessionTimeline([...calls, ...results, tool("2", "running", live)], [], {});
+    return group.type === "tool_group" ? group.toolCalls.map(c => c.status) : [];
+  };
+  expect(statuses(updates.slice(0, 8)).filter(status => status === "running")).toHaveLength(1);
+  expect(statuses(updates)).toEqual(["complete", "complete", "failed", ...Array(6).fill("complete")]);
 });

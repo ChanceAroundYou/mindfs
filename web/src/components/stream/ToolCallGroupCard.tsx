@@ -1,3 +1,4 @@
+import { isRunningStatus } from "../../shared/toolCallStatus";
 import { ChevronIcon } from "../common/ChevronIcon";
 import React, { memo, useState } from "react";
 import { ToolCallCard } from "./ToolCallCard";
@@ -50,7 +51,7 @@ function summarizeStatus(toolCalls: ToolCall[]): { running: number; failed: numb
   let failed = 0;
   for (const toolCall of toolCalls) {
     const status = `${toolCall.status || ""}`.toLowerCase();
-    if (status === "running" || status === "pending" || status === "in_progress") {
+    if (isRunningStatus(status)) {
       running += 1;
     } else if (status === "failed" || status === "error" || status === "interrupted") {
       failed += 1;

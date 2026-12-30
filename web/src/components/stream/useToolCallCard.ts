@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sessionService, type ToolCall, type ToolCallContentItem, type ToolCallLocation } from "../../services/session";
 import { buildDetailSections, normalizeDisplayPath, isDiffLikeText, extractDiffPath } from "./toolCallSections";
-import { basename, shouldPreserveDisplayStatus, isRunningStatus, stringMeta, toolProgressText, extractExecuteCommand } from "./toolCallHelpers";
+import { shouldPreserveDisplayStatus, isRunningStatus } from "../../shared/toolCallStatus";
+import { basename, stringMeta, toolProgressText, extractExecuteCommand } from "./toolCallHelpers";
 import { renderToolIcon } from "./toolCallIcons";
 import { statusColors } from "./toolCallRender";
 import { collabToolNeedsRemoteDetails, collabToolOutput, isCollabToolMeta } from "./collabToolDetails";
@@ -156,7 +157,7 @@ export function useToolCallCard({
     : isFileChange
     ? displayTitle
     : displayTitle || "tool";
-  const isRunning = normalizedStatus === "running" || normalizedStatus === "in_progress";
+  const isRunning = isRunningStatus(normalizedStatus);
   const isComplete = normalizedStatus === "complete" || normalizedStatus === "success";
   const isFailed = normalizedStatus === "failed" || normalizedStatus === "error" || normalizedStatus === "interrupted";
   const progressText = toolProgressText(effectiveMeta);

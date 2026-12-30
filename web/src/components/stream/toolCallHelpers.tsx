@@ -10,27 +10,6 @@ export function basename(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
-export function shouldPreserveDisplayStatus(current?: string, incoming?: string): boolean {
-  const currentStatus = (current || "").toLowerCase();
-  const incomingStatus = (incoming || "").toLowerCase();
-  const currentIsTerminal =
-    currentStatus === "complete" ||
-    currentStatus === "success" ||
-    currentStatus === "failed" ||
-    currentStatus === "error" ||
-    currentStatus === "cancelled";
-  const incomingIsRunning =
-    incomingStatus === "running" ||
-    incomingStatus === "pending" ||
-    incomingStatus === "in_progress";
-  return currentIsTerminal && incomingIsRunning;
-}
-
-export function isRunningStatus(status?: string): boolean {
-  const normalized = (status || "").toLowerCase();
-  return normalized === "running" || normalized === "pending" || normalized === "in_progress";
-}
-
 export function stringMeta(meta: Record<string, unknown> | undefined, key: string): string {
   const value = meta?.[key];
   return typeof value === "string" ? value.trim() : "";

@@ -16,6 +16,7 @@ import type { Exchange, SessionItem } from "./appSession";
  */
 
 export type { SessionRuntimeMeta } from "./sessionStreamCacheTypes";
+import { shouldPreserveDisplayStatus } from "../shared/toolCallStatus";
 import { useSessionStreamRuntimeMeta } from "./useSessionStreamRuntimeMeta";
 import type { SessionListWrites } from "./appSessionWrites";
 
@@ -176,17 +177,7 @@ export function useSessionStreamCache({
       }
       if (!incoming.kind && existing?.kind) merged.kind = existing.kind;
       if (!incoming.title && existing?.title) merged.title = existing.title;
-      const existingStatus = `${existing?.status || ""}`.toLowerCase();
-      const incomingStatus = `${incoming?.status || ""}`.toLowerCase();
-      if (
-        (existingStatus === "failed" ||
-          existingStatus === "error" ||
-          existingStatus === "complete" ||
-          existingStatus === "success") &&
-        (incomingStatus === "running" ||
-          incomingStatus === "pending" ||
-          incomingStatus === "in_progress")
-      ) {
+      if (shouldPreserveDisplayStatus(existing?.status, incoming?.status)) {
         merged.status = existing.status;
       }
       return merged;
