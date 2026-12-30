@@ -171,13 +171,17 @@ func (p *Pool) closeSessions(entries []*sessionEntry) {
 		if entry.session != nil {
 			_ = entry.session.Close()
 		}
-		p.detachCompact(entry)
-		if entry.proxyToken != "" && p.compactProxy != nil &&
-			!p.proxyTokenShared(entry.proxyToken, entry.sessionKey) &&
-			!p.proxyTokenBoundToLiveProcess(entry.agentName, entry.proxyToken) {
-			p.compactProxy.UnregisterSession(entry.proxyToken)
-		}
+		p.releaseCompactBinding(entry)
 		releaseWorkerLease(entry.workerLease)
+	}
+}
+
+func (p *Pool) releaseCompactBinding(entry *sessionEntry) {
+	p.detachCompact(entry)
+	if entry.proxyToken != "" && p.compactProxy != nil &&
+		!p.proxyTokenShared(entry.proxyToken, entry.sessionKey) &&
+		!p.proxyTokenBoundToLiveProcess(entry.agentName, entry.proxyToken) {
+		p.compactProxy.UnregisterSession(entry.proxyToken)
 	}
 }
 

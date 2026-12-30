@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"os"
 	"strings"
 
 	"mindfs/server/internal/agent/proxy"
@@ -15,8 +16,8 @@ import (
 // proxy when the agent is already configured for gateway mode.
 //
 // `agy` switches its model traffic to OpenAI Chat Completions as soon as
-// AGY_LLM_GATEWAY_URL is set, so that URL is the only interception point the CLI
-// offers. The original URL becomes the proxy's upstream; without one there is
+// AGY_LLM_GATEWAY_URL is set. This path proxies those model requests; the
+// native tool-result hook handles sessions without a gateway. Without a URL there is
 // no OpenAI-compatible backend to forward to, and the session keeps its normal
 // OAuth path untouched.
 func (p *Pool) antigravityCompactProxyEnv(agentName, sessionKey string, env map[string]string, observeOnly bool) map[string]string {
@@ -35,7 +36,11 @@ func (p *Pool) antigravityCompactProxyEnvForProcess(agentName, sessionKey string
 	// transport; forwarding the absolute-form requests `agy` sends to a local
 	// proxy through a second proxy is not supported. Leave the session alone
 	// rather than break a working enterprise setup.
-	if strings.TrimSpace(env["AGY_LLM_GATEWAY_PROXY_URL"]) != "" {
+	gatewayProxy, explicit := env["AGY_LLM_GATEWAY_PROXY_URL"]
+	if !explicit {
+		gatewayProxy = os.Getenv("AGY_LLM_GATEWAY_PROXY_URL")
+	}
+	if strings.TrimSpace(gatewayProxy) != "" {
 		log.Printf("[agent/pool] antigravity.live_compact.skip reason=gateway_proxy_url_set")
 		return env
 	}

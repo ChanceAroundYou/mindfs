@@ -269,9 +269,10 @@ retryExisting:
 		return nil, err
 	}
 	// openSession starts subprocesses and can be slow, so keep it outside the pool lock.
-	entry := &sessionEntry{sessionKey: in.SessionKey, compactRestricted: !compactMayRead(in) || lease != nil || (in.Probe && protocol == ProtocolACP && strings.EqualFold(strings.TrimSpace(in.AgentName), "antigravity"))}
+	isAGY := protocol == ProtocolACP && strings.EqualFold(strings.TrimSpace(in.AgentName), "antigravity")
+	entry := &sessionEntry{sessionKey: in.SessionKey, compactRestricted: !compactMayRead(in) || lease != nil || (in.Probe && isAGY)}
 	bound := false
-	if protocol == ProtocolACP && strings.EqualFold(strings.TrimSpace(in.AgentName), "antigravity") {
+	if isAGY {
 		defer func() {
 			if !bound {
 				p.cleanupFailedAGY(in.AgentName, in.SessionKey, in.SessionChannel != "")
@@ -280,7 +281,6 @@ retryExisting:
 	}
 	sess, err := p.openBoundSession(ctx, protocol, def, in, lease, entry)
 	if err != nil {
-
 		releaseWorkerLease(lease)
 		return nil, err
 	}

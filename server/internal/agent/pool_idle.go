@@ -77,10 +77,7 @@ func (p *Pool) releaseSessionsDetailed(now time.Time, reason string, eligible fu
 		// A dedicated Codex client is permanently closed even if its thread failed to unsubscribe.
 		discarded := err == nil || (entry.channel != "" && entry.protocol == ProtocolCodexSDK)
 		if discarded && entry.protocol == ProtocolACP {
-			p.detachCompact(entry)
-			if entry.proxyToken != "" && p.compactProxy != nil && !p.proxyTokenShared(entry.proxyToken, entry.sessionKey) && !p.proxyTokenBoundToLiveProcess(entry.agentName, entry.proxyToken) {
-				p.compactProxy.UnregisterSession(entry.proxyToken)
-			}
+			p.releaseCompactBinding(entry)
 		}
 		if err == nil {
 			releaseWorkerLease(entry.workerLease)

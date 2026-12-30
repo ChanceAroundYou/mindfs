@@ -10,26 +10,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestAGYNativeHookPrivateAndQuoted(t *testing.T) {
+func agyHookFixture(t *testing.T, cli string) (string, string) {
+	t.Helper()
 	p := &Pool{}
-	cli := filepath.Join(t.TempDir(), "mindfs 'quoted' bin")
-	if err := os.WriteFile(cli, []byte("#!/bin/sh\nprintf '%s' \"$1\""), 0700); err != nil {
-		t.Fatal(err)
-	}
 	dir, err := p.agyNativeHookDir(cli)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
-	stat, err := os.Stat(dir)
-	if err != nil || stat.Mode().Perm() != 0700 {
-		t.Fatalf("directory permissions: %v %v", stat, err)
-	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	contents, err := os.ReadFile(filepath.Join(dir, ".agents", "hooks.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +32,7 @@ func TestAGYNativeHookPrivateAndQuoted(t *testing.T) {
 		PostToolUse []struct {
 			Matcher string `json:"matcher"`
 			Hooks   []struct {
+				Type    string `json:"type"`
 				Command string `json:"command"`
 				Timeout int    `json:"timeout"`
 			} `json:"hooks"`
@@ -47,20 +42,51 @@ func TestAGYNativeHookPrivateAndQuoted(t *testing.T) {
 		t.Fatal(err)
 	}
 	hooks := cfg["mindfs-live-compact"].PostToolUse
-	if len(hooks) != 1 || hooks[0].Matcher != "run_command" || len(hooks[0].Hooks) != 1 || hooks[0].Hooks[0].Timeout != 5 {
+	if len(hooks) != 1 || hooks[0].Matcher != "run_command" || len(hooks[0].Hooks) != 1 || hooks[0].Hooks[0].Type != "command" || hooks[0].Hooks[0].Timeout != 5 {
 		t.Fatalf("hooks = %s", contents)
-	}
-	out, err := exec.Command("sh", "-c", hooks[0].Hooks[0].Command).Output()
-	if err != nil || string(out) != "--internal-agy-compact" {
-		t.Fatalf("command output %q: %v", out, err)
 	}
 	entries, err := os.ReadDir(filepath.Join(dir, ".agents"))
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("unexpected files: %v %v", entries, err)
 	}
+	return dir, hooks[0].Hooks[0].Command
+}
+
+func TestAGYNativeHookConfiguration(t *testing.T) {
+	cli := filepath.Join(t.TempDir(), "mindfs quoted bin")
+	_, command := agyHookFixture(t, cli)
+	if command != shellQuote(cli)+" --internal-agy-compact" {
+		t.Fatalf("command = %q", command)
+	}
+}
+
+func TestAGYNativeHookPrivateAndQuoted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell and permissions")
+	}
+	cli := filepath.Join(t.TempDir(), "mindfs 'quoted' bin")
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\nprintf '%s' \"$1\""), 0700); err != nil {
+		t.Fatal(err)
+	}
+	dir, command := agyHookFixture(t, cli)
+	stat, err := os.Stat(dir)
+	if err != nil || stat.Mode().Perm() != 0700 {
+		t.Fatalf("directory permissions: %v %v", stat, err)
+	}
+	out, err := exec.Command("sh", "-c", command).Output()
+	if err != nil || string(out) != "--internal-agy-compact" {
+		t.Fatalf("command output %q: %v", out, err)
+	}
+}
+
+func clearAGYInheritedEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("AGY_LLM_GATEWAY_URL", "")
+	t.Setenv("AGY_LLM_GATEWAY_PROXY_URL", "")
 }
 
 func TestAGYNativeEligibility(t *testing.T) {
+	clearAGYInheritedEnv(t)
 	for _, tc := range []struct {
 		name string
 		env  map[string]string
@@ -101,6 +127,7 @@ func (s *agyNativeSession) SessionID() string { return s.id }
 func (s *agyNativeSession) Close() error      { return nil }
 
 func TestAGYNativeDedicatedProbeAndFailure(t *testing.T) {
+	clearAGYInheritedEnv(t)
 	ps, err := proxy.NewServerWithLiveCompact(proxy.LiveCompactConfig{Mode: proxy.LiveCompactOn, ArchiveEnabled: true, ArchiveDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -147,6 +174,7 @@ func TestAGYNativeDedicatedProbeAndFailure(t *testing.T) {
 }
 
 func TestAGYDedicatedGatewayHasIndependentBinding(t *testing.T) {
+	clearAGYInheritedEnv(t)
 	ps, err := proxy.NewServer()
 	if err != nil {
 		t.Fatal(err)
@@ -211,5 +239,25 @@ func TestAGYHookCleanupPreservesUnexpectedFiles(t *testing.T) {
 	removeAGYHookDir(dir)
 	if _, err := os.Stat(extra); err != nil {
 		t.Fatalf("unexpected file removed: %v", err)
+	}
+}
+
+func TestAGYGatewayInheritedProxyKeepsRoute(t *testing.T) {
+	t.Setenv("AGY_LLM_GATEWAY_PROXY_URL", "http://proxy.example")
+	ps, err := proxy.NewServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ps.Close()
+	p := &Pool{compactProxy: ps, pendingProxyTokens: map[string]string{}}
+	env := map[string]string{"AGY_LLM_GATEWAY_URL": "https://gateway.example"}
+	got := p.antigravityCompactProxyEnvForProcess("antigravity", "one", env, false, true)
+	if got["AGY_LLM_GATEWAY_URL"] != env["AGY_LLM_GATEWAY_URL"] || len(p.pendingProxyTokens) != 0 {
+		t.Fatal("inherited proxy route changed")
+	}
+	env["AGY_LLM_GATEWAY_PROXY_URL"] = ""
+	got = p.antigravityCompactProxyEnvForProcess("antigravity", "two", env, false, true)
+	if !strings.Contains(got["AGY_LLM_GATEWAY_URL"], "/p/") {
+		t.Fatal("explicit empty override ignored")
 	}
 }
