@@ -1,6 +1,7 @@
 import type { KanbanTask, TaskDetail, TaskOverviewItem } from "./types";
 import type { WorkflowChoice } from "../../shared/taskComments";
 import { appURL } from "../net/base";
+import { getNodeById, isSelfNode, syncNodesFromServer } from "../net/nodeRegistry";
 import { requireProjectNode } from "./projectWorkspace";
 import { getRootNodeId } from "../net/rootNode";
 import { translateNow } from "../../i18n";
@@ -25,6 +26,7 @@ export async function fetchTaskDetails(rootId: string, filters?: {
   limit?: number;
   /** 项目内的任务号（每项目自增）。命中即一条 —— 工作台就地开详情就走这条 */
   taskNumber?: number;
+  taskId?: string;
 }, nodeId?: string): Promise<TaskDetail[]> {
   const params = new URLSearchParams({ root: rootId });
   if (filters?.status) params.set("status", filters.status);
@@ -32,6 +34,13 @@ export async function fetchTaskDetails(rootId: string, filters?: {
   if (filters?.archivedAfter) params.set("archived_after", filters.archivedAfter);
   if (filters?.before) params.set("before", filters.before);
   if (typeof filters?.limit === "number" && filters.limit > 0) params.set("limit", String(filters.limit));
+  if (filters?.taskId) {
+    // Cold-start taps may arrive before the node list. Join its in-flight sync
+    // instead of letting appURL send this task to the current page's server.
+    if (nodeId && !isSelfNode(nodeId) && !getNodeById(nodeId)) await syncNodesFromServer();
+    if (nodeId) requireProjectNode(nodeId);
+    params.set("task_id", filters.taskId);
+  }
   if (typeof filters?.taskNumber === "number" && filters.taskNumber > 0) params.set("task_number", String(filters.taskNumber));
   nodeId = nodeId || getRootNodeId(rootId);
   const payload = await protectedJSON<any>(appURL("/api/tasks", params, nodeId));

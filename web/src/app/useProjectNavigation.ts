@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { parseTaskProjectScopeKey } from "./appTask";
-import { readURLState, type URLState } from "../shared/navigationURL";
+import { takePendingReplySession } from "../services/net/replyPoller";
+import { notificationTaskId, readURLState, type URLState } from "../shared/navigationURL";
+import { sessionService } from "../services/session";
 import { fetchTaskDetails } from "../services/tasks";
 import type { AppRootViewProps } from "./AppRootView";
 import type { ProjectOption } from "../layout/ProjectNavigation";
@@ -20,33 +22,78 @@ export function useProjectNavigation({ state, view, domain }: AppRootViewProps) 
   const { currentRootNodeId, taskCreateProjectOptions, setSelectedKanbanTaskId, taskDetailsById, applyTaskDetails, rootEntries } = state;
   const { openWorkspaceProject } = view;
   const { actionHandlers } = domain;
-  const latest = useRef({ taskDetailsById, applyTaskDetails });
-  latest.current = { taskDetailsById, applyTaskDetails };
+  const openSession = domain.handleSessionChipClick;
+  const latest = useRef({ taskDetailsById, applyTaskDetails, openSession });
+  latest.current = { taskDetailsById, applyTaskDetails, openSession };
+  const ready = state.bootstrapState.phase === "ready";
   useEffect(() => {
+    if (!ready) return;
     let request = 0;
-    const restore = async (target: URLState) => {
+    const openTask = async (target: URLState, notification = false) => {
       const token = ++request;
       const { task, taskRoot, taskNode } = target;
       if (!task) { setSelectedKanbanTaskId(""); return; }
+      const root = taskRoot || target.root;
+      const node = notification ? taskNode : taskNode || target.node;
+      if (!root) return;
       const known = latest.current.taskDetailsById[task]?.task;
-      if (known && (!taskRoot || known.root_id === taskRoot) && (!taskNode || !known._nodeId || known._nodeId === taskNode)) {
+      if (!notification && known?.root_id === root && (!node || known._nodeId === node)) {
         setSelectedKanbanTaskId(task);
         return;
       }
-      const root = taskRoot || target.root;
-      const node = taskNode || target.node;
-      if (!root) return;
-      const rows = await fetchTaskDetails(root, {}, node).catch(() => []);
-      const detail = rows.find(row => row.task.id === task && row.task.root_id === root);
-      if (!detail || token !== request || readURLState().task !== task) return;
+      const before = window.location.search;
+      const rows = await fetchTaskDetails(root, { taskId: task }, node).catch(() => []);
+      const detail = rows.find(row => row.task?.id === task && row.task.root_id === root);
+      if (!detail || token !== request || window.location.search !== before) return;
       latest.current.applyTaskDetails(root, [{ ...detail, task: { ...detail.task, _nodeId: node } }], false);
+      if (notification) {
+        recordTask(task, root, node || "");
+        void sessionService.markCompletionRead(root, "task:" + task, node);
+      }
       setSelectedKanbanTaskId(task);
     };
-    const onRestore = (e: Event) => void restore((e as CustomEvent<URLState>).detail);
+    const onRestore = (e: Event) => void openTask((e as CustomEvent<URLState>).detail);
+    const openReply = (detail: unknown) => {
+      if (!detail || typeof detail !== "object") return;
+      const { sessionKey, rootId, nodeId } = detail as Record<string, unknown>;
+      const key = typeof sessionKey === "string" ? sessionKey.trim() : "";
+      const root = typeof rootId === "string" ? rootId.trim() : "";
+      const node = typeof nodeId === "string" ? nodeId.trim() : "";
+      if (!root || !key) return;
+      const task = notificationTaskId(key);
+      if (task === undefined) {
+        request++;
+        latest.current.openSession(key, root, node);
+      } else if (task) {
+        void openTask({ ...readURLState(), task, taskRoot: root, taskNode: node }, true);
+      }
+    };
+
+    // MainActivity stores the tap for cold start and also dispatches it 250 ms
+    // later. Drain the bridge on warm taps too, so a rerender cannot replay one.
+    let cold = takePendingReplySession();
+    const onReply = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      const pending = takePendingReplySession();
+      if (!pending && cold && detail?.sessionKey === cold.sessionKey &&
+          detail.rootId === cold.rootId && (detail.nodeId || "") === (cold.nodeId || "")) {
+        cold = null;
+        return;
+      }
+      cold = null;
+      openReply(detail);
+    };
     window.addEventListener("mindfs:navigation-restore", onRestore);
-    if (readURLState().task) void restore(readURLState());
-    return () => { request++; window.removeEventListener("mindfs:navigation-restore", onRestore); };
-  }, [setSelectedKanbanTaskId]);
+    window.addEventListener("mindfs:open-reply-session", onReply);
+    const initial = readURLState();
+    if (cold) openReply(cold);
+    else if (initial.task) void openTask(initial);
+    return () => {
+      request++;
+      window.removeEventListener("mindfs:navigation-restore", onRestore);
+      window.removeEventListener("mindfs:open-reply-session", onReply);
+    };
+  }, [ready, setSelectedKanbanTaskId]);
   return useMemo(() => {
     const nodeNames = new Map(rootEntries.map(entry => {
       const r = entry as typeof entry & { _nodeId?: string; _nodeName?: string };

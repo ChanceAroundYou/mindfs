@@ -30,7 +30,7 @@ type NativeReplyPollerBridge = {
 type NativeReplyPollerSyncWindow = Window & {
   MindFSReplyPoller?: NativeReplyPollerBridge;
   __mindfsLatestReplyPollerConfig?: ReplyPollerConfigPayload;
-  __mindfsPendingReplySession?: { rootId: string; sessionKey: string };
+  __mindfsPendingReplySession?: { nodeId?: string; rootId: string; sessionKey: string };
 };
 
 const ReplyPoller = registerPlugin<ReplyPollerPlugin>("ReplyPoller");
@@ -222,7 +222,7 @@ export function takePendingReplySession(): { nodeId?: string; rootId: string; se
       const pending = (window as NativeReplyPollerSyncWindow).__mindfsPendingReplySession;
       if (pending && pending.rootId && pending.sessionKey) {
         (window as NativeReplyPollerSyncWindow).__mindfsPendingReplySession = undefined;
-        return { nodeId: "", rootId: pending.rootId, sessionKey: pending.sessionKey };
+        return { nodeId: pending.nodeId || "", rootId: pending.rootId, sessionKey: pending.sessionKey };
       }
       return null;
     }

@@ -4,7 +4,7 @@ import type { QueuedUserMessage, RelatedFile, RelatedWorktree, SyncSessionResult
 import { bootstrapService } from "../services/net/bootstrap";
 import type { BootstrapState } from "../services/net/bootstrap";
 import { reportError } from "../services/net/error";
-import { syncNativeReplyPoller, takePendingReplySession } from "../services/net/replyPoller";
+import { syncNativeReplyPoller } from "../services/net/replyPoller";
 import { resolveLockedSessionKey } from "../services/session/sessionLock";
 import { publishRootNodeMap } from "./rootNodeMapOwner";
 import { useAppPluginRenderEffects } from "./useAppPluginRenderEffects";
@@ -219,40 +219,10 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
     updateSessionRelatedFilesForKey,
   });
 
-
-
-
-
-	  useEffect(() => {
-    function openReplySession(detail: any) {
-      const nodeId = typeof detail?.nodeId === "string" ? detail.nodeId.trim() : "";
-      const rootId = typeof detail?.rootId === "string" ? detail.rootId.trim() : "";
-      const sessionKey = typeof detail?.sessionKey === "string" ? detail.sessionKey.trim() : "";
-      if (!rootId || !sessionKey) {
-        return;
-      }
-      // nodeId 让跨节点通知点进来时先切到那台机器，再选中会话。
-      handleSessionChipClick(sessionKey, rootId, nodeId);
-    }
-
-    function handleOpenReplySession(event: Event) {
-      openReplySession((event as CustomEvent).detail);
-    }
-
-    // 原生轮询器只拿得到 origin，挂载前缀（/mindfs）只能由这里上报。
-    // 少了这一步，后台轮询会打到 https://host/api/… → 404，完成提醒永不出现。
+  useEffect(() => {
+    // The native poller needs the mounted API prefix, not only the origin.
     void syncNativeReplyPoller();
-    window.addEventListener("mindfs:open-reply-session", handleOpenReplySession);
-    const pending = takePendingReplySession();
-    if (pending) openReplySession(pending);
-    return () => {
-      window.removeEventListener("mindfs:open-reply-session", handleOpenReplySession);
-    };
-  }, [handleSessionChipClick]);
-
-
-
-
+  }, [bootstrapState.phase]);
 
   const visibleMainEntries = useMemo(
     () =>

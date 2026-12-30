@@ -18556,7 +18556,7 @@ groups:
       - web/tests/session-deep-link-node-preserve.test.mjs
     anchors:
       - 'web/src/app/useSessionSelection.ts:node: String(options?.urlNode || nextNode || "").trim() || undefined,'
-      - 'web/src/app/useAppInit.ts:{ preserveMainView: true, urlNode: urlNode },'
+      - 'web/src/app/useAppInit.ts:{ preserveMainView: true, urlNode: urlNode, preserveTaskSelection: !!urlState.task },'
       - 'web/src/app/useManagedRoots.ts:if (url.session && url.root && nextRootIds.includes(url.root)) {'
       - 'web/src/app/useManagedRoots.ts:currentRootNodeIdRef.current = url.node || String(currentRootNodeIdRef.current || "");'
       - 'web/tests/session-deep-link-node-preserve.test.mjs:test("managed-roots fallback defers to an explicit URL session"'
@@ -28948,9 +28948,15 @@ groups:
   - id: G-WUU
     title: "工作台概览、跨页面导航与会话输入恢复"
     kind: feature
-    symptom: "切换看板会清空输入，切换会话可能串稿。返回时项目和任务丢失，工作台重复任务操作，离线同步覆盖实时消息。"
-    why: "以节点、项目和目标隔离草稿与历史，确认回执匹配提交版本。移动端四个主视图使用紧凑底栏，保留 44px 触控高度和安全区。会话和工作台复用项目名徽标直达主控，工作台按节点和项目筛选任务、会话和最近访问，项目选择器保持实色，附件区仅展示附件和操作，工作台聚合需要关注的信息。同步失败不得丢失实时进度。"
+    symptom: "切换看板会清空输入，切换会话可能串稿。返回时项目和任务丢失，工作台重复任务操作，离线同步覆盖实时消息。点击 Android 任务完成提醒会打开以 task: 开头的空会话。"
+    why: "以节点、项目和目标隔离草稿与历史，确认回执匹配提交版本。移动端四个主视图使用紧凑底栏，保留 44px 触控高度和安全区。会话和工作台复用项目名徽标直达主控，工作台按节点和项目筛选任务、会话和最近访问，项目选择器保持实色，附件区仅展示附件和操作，工作台聚合需要关注的信息。同步失败不得丢失实时进度。任务提醒按通知指定的节点、项目和任务 ID 读取详情，校验后打开面板并发送已读回执。原生暂存与延迟事件只消费一次，恢复聊天时保留任务面板，过期响应不能抢回焦点。"
     files:
+      - 'web/src/app/useTaskBoard.ts'
+      - 'web/src/services/net/replyPoller.ts'
+      - 'web/src/services/task/crud.ts'
+      - 'web/tests/session-selection-warm.test.ts'
+      - 'web/tests/startup-roots.test.ts'
+      - 'web/tests/task-notification-navigation.test.ts'
       - web/src/app/AppRootView.tsx
       - web/src/app/appPath.ts
       - web/src/app/appTask.ts
@@ -29035,6 +29041,10 @@ groups:
       - web/tests/fixtures/workspace-projects.tsx
       - web/tests/workspace_projects_browser.py
     tests:
+      - 'web/tests/navigation_browser.py'
+      - 'web/tests/session-selection-warm.test.ts'
+      - 'web/tests/startup-roots.test.ts'
+      - 'web/tests/task-notification-navigation.test.ts'
       - e2e/test_workspace_project_toggle.py
       - web/tests/back-navigation.test.mjs
       - web/tests/composer-draft.test.ts
@@ -29055,6 +29065,10 @@ groups:
       - web/tests/workspace-dashboard.test.ts
       - web/tests/workspace-project-toggle.test.ts
     anchors:
+      - 'web/src/shared/navigationURL.ts:export function notificationTaskId('
+      - 'web/src/app/useProjectNavigation.ts:fetchTaskDetails(root, { taskId: task }, node)'
+      - 'web/src/app/useTaskBoard.ts:target.task === selectedKanbanTaskId'
+      - 'web/tests/task-notification-navigation.test.ts:opens the recorded task on its own node once'
       - 'web/src/components/action/composerDraft.ts:export function composerDraftKey'
       - 'web/src/app/composerReceipts.ts:export function watchComposerReceipt'
       - 'web/src/app/useSessionSyncAction.ts:if (!synced || result.failure)'

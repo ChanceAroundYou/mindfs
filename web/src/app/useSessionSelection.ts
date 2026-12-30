@@ -1,4 +1,5 @@
 import { windowSelection } from "../services/session/sessionWindowFetch";
+import { notificationTaskId } from "../shared/navigationURL";
 import { warmSession } from "./warmSession";
 import { useCallback } from "react";
 import { waitForNextPaint } from "./appMisc";
@@ -74,7 +75,7 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
       const key = session?.key || session?.session_key;
       const targetRoot =
         (session?.root_id as string | undefined) || currentRootIdRef.current;
-      if (!targetRoot || !key) return;
+      if (!targetRoot || !key || notificationTaskId(key) !== undefined) return;
       if (!options?.preserveTaskSelection) {
         setSelectedKanbanTaskId("");
       }
@@ -260,10 +261,9 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
       const drawerKey = String(
         drawerSessionByRootRef.current[scopedRootKey(resolvedRoot)]?.key || "",
       ).trim();
-      const preferredKey =
-        (selectedKey && !selectedKey.startsWith("pending-") ? selectedKey : "") ||
-        (boundKey && !boundKey.startsWith("pending-") ? boundKey : "") ||
-        (drawerKey && !drawerKey.startsWith("pending-") ? drawerKey : "");
+      const preferredKey = [selectedKey, boundKey, drawerKey].find(
+        key => key && !key.startsWith("pending-") && notificationTaskId(key) === undefined,
+      );
       if (!preferredKey) {
         return false;
       }

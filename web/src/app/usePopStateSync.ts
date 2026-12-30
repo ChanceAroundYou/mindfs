@@ -82,7 +82,7 @@ export function usePopStateSync(params: usePopStateSyncParams) {
                 root_id: state.root,
                 _nodeId: state.node,
               },
-              { preserveMainView: !!state.view && state.view !== "chat", urlNode: state.node },
+              { preserveMainView: !!state.view && state.view !== "chat", urlNode: state.node, preserveTaskSelection: !!state.task },
             );
           }
           return;

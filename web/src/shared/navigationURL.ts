@@ -34,19 +34,27 @@ export function parseCursor(value: string | null): number {
   return parsed;
 }
 
+// Android task completion receipts share the session notification transport.
+// Older clients also persisted the receipt key in the session query parameter.
+export function notificationTaskId(key: string): string | undefined {
+  return key.startsWith("task:") ? key.slice(5).trim() : undefined;
+}
+
 export function readURLState(): URLState {
   const params = new URLSearchParams(window.location.search);
-  const view = params.get("view");
+  const session = params.get("session") || "";
+  const legacyTask = notificationTaskId(session);
+  const view = legacyTask !== undefined ? "board" : params.get("view");
   return {
     root: params.get("root") || "",
     node: params.get("node") || "",
     file: params.get("file") || "",
-    session: params.get("session") || "",
+    session: legacyTask === undefined ? session : "",
     cursor: parseCursor(params.get("cursor")),
     pluginQuery: parsePluginQuery(window.location.search),
-    task: params.get("task") || "",
-    taskRoot: params.get("taskRoot") || "",
-    taskNode: params.get("taskNode") || "",
+    task: params.get("task") || legacyTask || "",
+    taskRoot: params.get("taskRoot") || (legacyTask && params.get("root")) || "",
+    taskNode: params.get("taskNode") || (legacyTask && params.get("node")) || "",
     router: (["board", "chat", "split"].includes(params.get("router") || "") ? params.get("router") : undefined) as URLState["router"],
     view: MAIN_VIEW_MODES.includes(view as MainViewMode)
       ? (view as MainViewMode)

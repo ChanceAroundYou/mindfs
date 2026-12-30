@@ -1,3 +1,4 @@
+import { readURLState } from "../shared/navigationURL";
 import { finishWorktreeMessage } from "../shared/finishWorktreeMessage";
 /**
  * 看板/任务编排核心 —— T1 簇（5 个 useCallback + 3 个 useEffect + useRefreshSpin，~308 行）。
@@ -360,7 +361,12 @@ export function useTaskBoard(params: UseTaskBoardParams) {
 	    // 工作台上选中的任务往往属于**别的**项目，而 kanbanTasks 按 currentRootId 过滤，
 	    // 天然不含它们 —— 不放行的话，刚弹出来的详情会被这个守卫立刻关掉。
 	    // 详情已经在 taskDetailsById 里（openWorkspaceTaskDetail 灌的），选中是合法的。
-	    if (workspaceOpenRef.current && taskDetailsByIdRef.current[selectedKanbanTaskId]) return;
+	    const detail = taskDetailsByIdRef.current[selectedKanbanTaskId]?.task;
+	    if (detail && workspaceOpenRef.current) return;
+	    // A notification can open another project's task over chat or files.
+	    const target = readURLState();
+	    if (detail && target.task === selectedKanbanTaskId &&
+	        detail.root_id === target.taskRoot && (!target.taskNode || detail._nodeId === target.taskNode)) return;
 	    setSelectedKanbanTaskId("");
 	  }, [kanbanTasks, selectedKanbanTaskId]);
 

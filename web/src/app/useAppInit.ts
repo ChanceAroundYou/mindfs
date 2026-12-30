@@ -130,7 +130,7 @@ export function useAppInit(params: useAppInitParams) {
             beginNavigationRestore();
             const opening = handleSelectSessionRef.current({
               key: initial.session, session_key: initial.session, root_id: target.id, _nodeId: node, _startupOpen: selection,
-            }, { preserveMainView: true, urlNode: node });
+            }, { preserveMainView: true, urlNode: node, preserveTaskSelection: !!readURLState().task });
             endNavigationRestore();
             void opening.catch((err) => {
               if (!cancelled) reportError("app.init_failed", String(err));
@@ -210,7 +210,7 @@ export function useAppInit(params: useAppInitParams) {
             },
             // 已经切到 chat 了，别让 handleSelectSession 再按 URL 的 view 改回去
             // （深链 ?session=k&view=board 也一律进对话：会话 id 是明确的落点）。
-            { preserveMainView: true, urlNode: urlNode },
+            { preserveMainView: true, urlNode: urlNode, preserveTaskSelection: !!urlState.task },
           );
           endNavigationRestore();
           await opening;

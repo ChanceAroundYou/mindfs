@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import subprocess
+from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import sync_playwright
 
 
@@ -76,6 +77,33 @@ def run(page, script, width):
         check(expected)
     page.go_forward()
     check("pc/workspace/")
+    # Simulate a warm Android task tap and its native pending-session slot.
+    task_id = "task_5023faed6bce833d"
+    calls = []
+    def task_reply(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        calls.append((query.get("root"), query.get("task_id")))
+        route.fulfill(json={"items": [{"task": {"id": task_id, "root_id": "mindfs"},
+                                      "events": [{"id": "finished"}]}]})
+    page.route("**/api/tasks?*", task_reply)
+    page.go_back()
+    check("pc/chat/")
+    before = page.url
+    page.evaluate("""id => {
+        const detail = {rootId: "mindfs", nodeId: "local", sessionKey: "task:" + id};
+        let pending = JSON.stringify(detail);
+        window.MindFSReplyPoller = {takePendingSession() {
+            const value = pending; pending = ""; return value;
+        }};
+        window.dispatchEvent(new CustomEvent("mindfs:open-reply-session", {detail}));
+    }""", task_id)
+    check("pc/chat/" + task_id)
+    assert page.locator("#result").inner_text() == "finished"
+    assert page.evaluate("window.MindFSReplyPoller.takePendingSession()") == ""
+    assert calls == [(["mindfs"], [task_id])], calls
+    page.go_back()
+    check("pc/chat/")
+    assert page.url == before, page.url
     print(width, "passed")
 
 

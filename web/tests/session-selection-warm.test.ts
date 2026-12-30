@@ -82,3 +82,11 @@ it("does not prefetch drafts or sessions without a known node", async () => {
   beginWindowSelection("other", "s", "pc");
   await Promise.all([pending, unknown]);
 });
+
+it("never opens a notification receipt as a session, even from stale history", async () => {
+  const { handleSelectSession, restoreActiveSession } = fixture();
+  await handleSelectSession({ ...item, key: "task:task_5023faed6bce833d" });
+  expect(io.read).not.toHaveBeenCalled();
+  expect(io.cache).not.toHaveBeenCalled();
+  expect(restoreActiveSession).not.toHaveBeenCalled();
+});

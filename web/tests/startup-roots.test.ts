@@ -54,7 +54,7 @@ test("verified session opens before slow peer, with one final publication and no
   run.progress.report("fast", [run.fast]);
   expect(windowFetch).toHaveBeenCalledWith("docs", "one", { openReader: "warm", nodeId: "fast", latest: 50, reuseWithinMs: 2000 });
   expect(run.select).toHaveBeenCalledWith(expect.objectContaining({ _nodeId: "fast", key: "one" }),
-    { preserveMainView: true, urlNode: "fast" });
+    { preserveMainView: true, urlNode: "fast", preserveTaskSelection: false });
   expect(run.publish).not.toHaveBeenCalled();
   run.url.session = "two";
   run.finish([run.fast, run.slow]);
@@ -87,4 +87,13 @@ test("joined boot observes resolved nodes and only session metadata changes inva
   expect(sessionRootsChanged(before, { "a::r": { ...roots[0], mtime: "new" } })).toBe(false);
   expect(sessionRootsChanged(before, { "a::r": { ...roots[0], root_path: "/other" } })).toBe(true);
   expect(sessionRootsChanged(before, { "b::r": roots[0] })).toBe(true);
+});
+
+test("restoring a chat behind a task notification keeps the detail panel selected", async () => {
+  const run = await startup();
+  Object.assign(run.url, { task: "task_5023faed6bce833d", taskRoot: "mindfs", taskNode: "other" });
+  run.progress.report("fast", [run.fast]);
+  expect(run.select).toHaveBeenCalledWith(expect.objectContaining({ key: "one" }),
+    expect.objectContaining({ preserveTaskSelection: true }));
+  run.finish([run.fast, run.slow]);
 });
