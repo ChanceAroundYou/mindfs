@@ -32,38 +32,59 @@ run_step() {
   tail -n 3 "$log"
 }
 
-ACCEPTANCE_REGEX='^(TestRunflowProjectionMigration|TestRunflowCanonicalRead|TestKanbanTestProbeNeverWritesProductionDeviceDB|TestSetupTestDBTemplateAtSweepsStaleDirsAndCleansUp|TestApprovalReplayNotifiesOnlyCreator|TestLegacyMigrationDrill|TestRouterJourneyScenario|TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion|TestRouterModel429TimeoutAndStreamInterruptDoNotCancelOrRepeatUnknownSideEffects|TestInterruptKeepsRunningNodeAndContinuesSameSession|TestRouterQueueModeDecisionPersistsMessage|TestRouterPatchRepairsFailedConditionAndDriverContinues|TestLateCallbackAfterNodeSuccessKeepsCompletion|TestFinishTaskWorktreeRecoversPathFromRegistryWhenTaskPathChanged|TestWorkflowContinueKeepsOriginalSession|TestSharedSessionNodesRunSeriallyWithOwnAttribution|TestTaskProjectionKeepsStartedAtEmptyForUnstartedTask|TestInterruptedRunningTaskReturnsToPendingWithoutCancelling|TestUserTaskPendingAsksExcludesNodeSource|TestAnsweringRouterCardDoesNotDeliverStraightToNode|TestReconnectRestoresUnhandledPendingAsks|TestOrphanRunningTaskWithoutSessionAutoVerifiesAndConverges|TestRouterJourneyProactiveScheduledCheck|TestRouterJourneyProactiveCheckTerminalTaskNeverWakes)'
-# Fail on each missing scenario, not just a completely empty test selection.
-require_tests() {
-  local package="$1" pattern="$2" names name
-  names="$(go test -list "$pattern" "$package")" || return 1
-  shift 2
-  for name in "$@"; do
-    if ! grep -Eq "^${name}" <<<"$names"; then
-      echo "[s12] FAILED: $package missing $name" >&2
-      return 1
+# 每组只启动一次 go test，按实际通过的顶层结果逐项验收。空匹配、跳过和
+# 同名子测试都不能代替必测场景。每个参数是一个完整测试名或带 .* 的名称模式。
+run_go() {
+  local step="$1" package="$2" mode="$3" pattern names required
+  shift 3
+  local flags=()
+  case "$mode" in
+    race) flags=(-race) ;;
+    normal) ;;
+    *) echo "[s12] invalid Go test mode: $mode" >&2; exit 1 ;;
+  esac
+  pattern="^($(IFS='|'; echo "$*"))$"
+  run_step "$step" go test "${flags[@]}" "$package" -count=1 -v -run "$pattern"
+  names="$(awk '/^--- PASS: / { print $3 }' "$LOG_DIR/$step.log")"
+  for required in "$@"; do
+    if ! grep -Exq "$required" <<<"$names"; then
+      echo "[s12] FAILED: $step missing PASS for $required" >&2
+      KEEP_LOGS=1
+      exit 1
     fi
   done
 }
-IFS='|' read -ra acceptance_cases <<<"${ACCEPTANCE_REGEX:2:${#ACCEPTANCE_REGEX}-3}"
-require_tests ./server/internal/kanban "$ACCEPTANCE_REGEX" "${acceptance_cases[@]}" TestRouterJourneyScenario{1..5}
-run_step kanban-acceptance go test ./server/internal/kanban -count=1 -run "$ACCEPTANCE_REGEX"
+
+run_go mindfs-acceptance ./server/internal/kanban normal \
+  'TestRunflowProjectionMigration.*' 'TestRunflowCanonicalRead.*' \
+  'TestKanbanTestProbeNeverWritesProductionDeviceDB.*' 'TestSetupTestDBTemplateAtSweepsStaleDirsAndCleansUp.*' \
+  'TestApprovalReplayNotifiesOnlyCreator.*' 'TestLegacyMigrationDrill.*' \
+  'TestRouterJourneyScenario.*' 'TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion.*' \
+  'TestRouterModel429TimeoutAndStreamInterruptDoNotCancelOrRepeatUnknownSideEffects.*' 'TestInterruptKeepsRunningNodeAndContinuesSameSession.*' \
+  'TestRouterQueueModeDecisionPersistsMessage.*' 'TestRouterPatchRepairsFailedConditionAndDriverContinues.*' \
+  'TestLateCallbackAfterNodeSuccessKeepsCompletion.*' 'TestFinishTaskWorktreeRecoversPathFromRegistryWhenTaskPathChanged.*' \
+  'TestWorkflowContinueKeepsOriginalSession.*' 'TestSharedSessionNodesRunSeriallyWithOwnAttribution.*' \
+  'TestTaskProjectionKeepsStartedAtEmptyForUnstartedTask.*' 'TestInterruptedRunningTaskReturnsToPendingWithoutCancelling.*' \
+  'TestUserTaskPendingAsksExcludesNodeSource.*' 'TestAnsweringRouterCardDoesNotDeliverStraightToNode.*' \
+  'TestReconnectRestoresUnhandledPendingAsks.*' 'TestOrphanRunningTaskWithoutSessionAutoVerifiesAndConverges.*' \
+  'TestRouterJourneyProactiveScheduledCheck.*' 'TestRouterJourneyProactiveCheckTerminalTaskNeverWakes.*' \
+  'TestRouterJourneyScenario'{1..5}'[A-Z].*' \
+  TestRouterToolSurfaceMatchesGolden TestRouterToolSurfaceHasNoDirectTools 'TestRouterPrompt.*' 'Test.*RouterAction.*'
+
 # 计划 §20.3：关键并发路径必须在 -race 下通过（CAS 写入、恢复领取、共享写锁）。
-run_step kanban-race go test -race ./server/internal/kanban -count=1 -run '^(TestConcurrentRunflowEditsKeepOneRevisionWinner|TestConcurrentRunflowSavesLandOneRevision|TestRunflowEditRejectsRevisionLostToAnInterveningSave|TestRecoveryConcurrentClaimSingleEffect|TestWriterGateCausedByRaceStress)$'
+run_go mindfs-race ./server/internal/kanban race \
+  TestConcurrentRunflowEditsKeepOneRevisionWinner TestConcurrentRunflowSavesLandOneRevision \
+  TestRunflowEditRejectsRevisionLostToAnInterveningSave TestRecoveryConcurrentClaimSingleEffect TestWriterGateCausedByRaceStress
 
 approval_cases=(TestApprovalLostCompletionNeverReplays TestConcurrentApprovalAcrossBrowserRoutes TestApprovalCreationBroadcastsWSAndReadOnlyAlert
   TestTaskPendingAskAnswerApprovalNative TestPlainChatSessionAskAnswerRoundTripUnaffected
-  TestSessionBoundAnswerIsHandledThroughSessionPath TestApprovalToolCallerCannotDecide
-  TestTaskActionCannotDecideUnboundApproval TestApprovalRequiresBrowser TestGlobalPendingApproval TestRetiredApprovalRoutes TestRetiredTaskActions
+  TestSessionBoundAnswerIsHandledThroughSessionPath TestApprovalToolCallerCanDecide
+  TestTaskActionCannotDecideUnboundApproval TestApprovalNoLongerRequiresBrowser TestGlobalPendingApproval TestRetiredApprovalRoutes TestRetiredTaskActions
   TestLocalApprovalCancelOwnedOnly TestLocalApprovalListAndDetailAreOwnerScoped TestApprovalWaitWakesOnDecideAndCaps20s)
-approval_regex="^($(IFS='|'; echo "${approval_cases[*]}"))$"
-require_tests ./server/internal/api "$approval_regex" "${approval_cases[@]}"
-run_step approval-race go test -race ./server/internal/api -count=1 -run "$approval_regex"
-require_tests ./server/app '^TestWireApprovalLedger' TestWireApprovalLedgerInterruptedClaimNeverReplayed TestWireApprovalLedgerCreatesOnlyPendingAsks
-run_step approval-recovery go test ./server/app -count=1 -run '^TestWireApprovalLedger'
-
-run_step router-surface-tests go test ./server/internal/kanban -count=1 -run '^(TestRouterToolSurfaceMatchesGolden|TestRouterToolSurfaceHasNoDirectTools|TestRouterPrompt.*|TestRouterAction.*)$'
-run_step cli-surface-tests go test ./cli/cmd -count=1 -run '^TestSurfaceInventoryMatchesGolden$'
+run_go approval-race ./server/internal/api race "${approval_cases[@]}"
+run_go approval-recovery ./server/app normal 'TestWireApprovalLedger.*' \
+  TestWireApprovalLedgerInterruptedClaimNeverReplayed TestWireApprovalLedgerCreatesOnlyPendingAsks
+run_go cli-surface-tests ./cli/cmd normal TestSurfaceInventoryMatchesGolden
 
 # 计划 §20.3 的全量门禁含 TypeScript 类型检查与 Vitest；worktree 里 web/node_modules
 # 常不存在，先给出可执行的提示再失败，不静默跳过。

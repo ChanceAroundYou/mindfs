@@ -105,3 +105,39 @@ GO=fake_go MINDFS_TEST_SLOW_PKGS=internal/kanban bash scripts/test.sh "$1" 3>&1
 		t.Errorf("partial go list output accepted: %q, %v", out, err)
 	}
 }
+
+// S12 只认该组实际执行的顶层 PASS，不接受仅列出用例、子测试或跳过。
+func TestRouterS12RequiresPassedScenarios(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash unavailable")
+	}
+	script, err := os.ReadFile("../../../scripts/router-s12-acceptance.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defs, _, ok := strings.Cut(string(script), "\nrun_go mindfs-acceptance ")
+	start := strings.Index(defs, "run_step() {")
+	if !ok || start < 0 {
+		t.Fatal("missing mindfs acceptance step")
+	}
+	// 只加载函数，替代 go 命令，不运行验收脚本后续的构建与隔离实例。
+	for _, tc := range []struct {
+		line string
+		pass bool
+	}{
+		{"--- PASS: TestOne (0.01s)", true},
+		{"--- SKIP: TestOne (0.00s)", false},
+		{"    --- PASS: TestOne/child (0.00s)", false},
+		{"--- PASS: TestOneMore (0.00s)", false},
+	} {
+		cmd := exec.Command("bash", "-c", "set -euo pipefail\nLOG_DIR=$TMPDIR\n"+defs[start:]+`
+go() { echo "$RESULT"; }
+run_go trial ./example normal TestOne
+`)
+		cmd.Env = append(os.Environ(), "TMPDIR="+t.TempDir(), "RESULT="+tc.line)
+		output, err := cmd.CombinedOutput()
+		if (err == nil) != tc.pass || (!tc.pass && !strings.Contains(string(output), "missing PASS for TestOne")) {
+			t.Errorf("%q: %v, %s", tc.line, err, output)
+		}
+	}
+}
