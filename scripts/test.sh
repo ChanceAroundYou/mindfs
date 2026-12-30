@@ -77,13 +77,10 @@ case "$cmd" in
       fi
     fi
 
-    # 未提交 + 已暂存 + 相对基线已提交 + 未跟踪，全部并起来。
-    files="$(
-      {
-        git diff --name-only "$base" 2>/dev/null || true
-        git ls-files --others --exclude-standard 2>/dev/null || true
-      } | sort -u
-    )"
+    # 重命名必须同时检查新旧路径，防止业务文件改名为 *_test.go 时漏掉调用方。
+    tracked="$(git diff --no-renames --name-only "$base" --)" || die "无法获取相对 $base 的改动"
+    untracked="$(git ls-files --others --exclude-standard)" || die "无法获取未跟踪文件"
+    files="$(printf '%s\n' "$tracked" "$untracked" | sort -u)"
 
     if [[ -z "$files" ]]; then
       log "相对 $base 没有改动文件；无需跑测试"
@@ -97,10 +94,15 @@ case "$cmd" in
     fi
 
     declare -A dirs=()
+    tests_only=1
     while IFS= read -r f; do
       [[ -z "$f" ]] && continue
       # 只看 Go 源/测试文件；文档、Makefile、脚本的改动不代表任何包。
-      case "$f" in *.go) ;; *) continue ;; esac
+      case "$f" in
+        *_test.go) ;;
+        *.go) tests_only=0 ;;
+        *) continue ;;
+      esac
       d="$(dirname "$f")"
       if [[ "$d" == "." ]]; then
         log "根目录有 Go 文件改动 → 退回全量"
@@ -120,6 +122,13 @@ case "$cmd" in
     if ! seed="$("$GO" list "${dir_pkgs[@]}" 2>/dev/null)" || [[ -z "$seed" ]]; then
       log "无法解析改动包 → 退回全量"
       exec bash "$0" full
+    fi
+
+    # Go 不把 *_test.go 编进被其他包导入的库。混合改动仍查完整依赖图。
+    if ((tests_only)); then
+      mapfile -t pkgs <<<"$seed"
+      run_pkgs "${pkgs[@]}"
+      exit 0
     fi
 
     # 反向依赖：只跑改动包会漏掉依赖它的调用方（改共享包时尤其明显）。用 go list 的

@@ -25,7 +25,7 @@ mindfs 项目主控与工作流测试对应 Go 包 `server/internal/kanban`，�
 | 档位 | 命令 | 何时跑 | 覆盖 |
 |---|---|---|---|
 | 快反馈（每次改完） | `make test-fast` | 默认迭代 | 除慢包外全部包（含 api/controlsync/app），**不含 mindfs 项目工作流包** |
-| 影响面触发 | `make test-changed` | 想更省时 | 改动包 + 反向依赖（依赖它们的包）；影响面过半自动退回全量 |
+| 影响面触发 | `make test-changed` | 想更省时 | 纯测试改动只跑所属包，业务代码改动包含反向依赖，影响面过半自动退回全量 |
 | 慢包（按需） | `make test-mindfs` | 动了项目工作流 / 提交前自检 | `internal/kanban` 全量 |
 | 慢包并行（按需） | `make test-mindfs-sharded` | 内存充足时的快速反馈 | 同包全部顶层测试，按历史耗时分组 |
 | 全量门禁 | `make test`（= `go test ./...`） | 发布 / ship / 合并前 | 全部包，**不降级** |
@@ -35,7 +35,7 @@ mindfs 项目主控与工作流测试对应 Go 包 `server/internal/kanban`，�
   规则调整。
 - `make test-fast` / `make test-changed` 依赖 Go 自带测试结果缓存：没改的包命中 `(cached)`，
   重复跑很快。变异验证仍要 `-count=1`（见下节）。
-- `make test-changed` 覆盖改动包及其反向依赖（用 `go list` 的传递依赖反查，改共享包时会
+- `make test-changed` 在 Go 变更仅涉及 `*_test.go` 时只跑所属包。其他 Go 改动覆盖改动包及其反向依赖（用 `go list` 的传递依赖反查，改共享包时会
   连带跑调用方）；`go.mod/go.sum` 或根目录 Go 文件变化、依赖图不可得、或影响面超过仓库一半时
   退回全量。发布前以 `make test` 为准。
 - 慢包清单用 `MINDFS_TEST_SLOW_PKGS` 可调（逗号分隔正则），默认 `internal/kanban`。

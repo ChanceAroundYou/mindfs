@@ -76,23 +76,39 @@ func TestMindfsTestSelection(t *testing.T) {
 		t.Skip("bash unavailable")
 	}
 	const stub = `
+git() {
+  case "$1" in
+    diff) printf '%s\n' server/example/unit_test.go "${EXTRA_GO:-}" ;;
+    ls-files) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 fake_go() {
+  if [[ "$1" == list && "$2" == ./server/example ]]; then
+    echo mindfs/server/example
+    return
+  elif [[ "$1" == list && "$2" == -f ]]; then
+    printf '%s\n' mindfs/server/example 'mindfs/app mindfs/server/example' a b c
+    return
+  fi
   echo "$@" >&3
   if [[ "$1" == list ]]; then
     printf '%s\n' mindfs/cli mindfs/server/internal/kanban mindfs/server/internal/api
     return "${LIST_STATUS:-0}"
   fi
 }
-export -f fake_go
-GO=fake_go MINDFS_TEST_SLOW_PKGS=internal/kanban bash scripts/test.sh "$1" 3>&1
+export -f fake_go git
+MINDFS_ROOT="$PWD" EXTRA_GO="$2" GO=fake_go MINDFS_TEST_SLOW_PKGS=internal/kanban bash scripts/test.sh "$1" HEAD 3>&1
 `
-	for _, tc := range []struct{ tier, want string }{
-		{"fast", "list ./...\ntest mindfs/cli mindfs/server/internal/api"},
-		{"mindfs", "test ./server/internal/kanban/"},
-		{"kanban", "test ./server/internal/kanban/"},
-		{"full", "test ./..."},
+	for _, tc := range []struct{ tier, extra, want string }{
+		{"fast", "", "list ./...\ntest mindfs/cli mindfs/server/internal/api"},
+		{"mindfs", "", "test ./server/internal/kanban/"},
+		{"kanban", "", "test ./server/internal/kanban/"},
+		{"full", "", "test ./..."},
+		{"changed", "", "test mindfs/server/example"},
+		{"changed", "server/example/logic.go", "test mindfs/app mindfs/server/example"},
 	} {
-		cmd := exec.Command("bash", "-c", stub, "test", tc.tier)
+		cmd := exec.Command("bash", "-c", stub, "test", tc.tier, tc.extra)
 		cmd.Dir = "../../.."
 		if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != tc.want {
 			t.Errorf("%s: got %q, %v, want %q", tc.tier, out, err, tc.want)
