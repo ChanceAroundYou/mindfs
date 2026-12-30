@@ -8,15 +8,12 @@ import (
 )
 
 // Project pending has two distinct audiences. Keep approvals account-scoped.
-// Workflow questions can have no account, so resolve them only for captured
+// Workflow questions can have no account, so resolve them only for authorized
 // task grants and each task's current owner, run and worker session.
 func projectPendingWorkerQuestions(ctx context.Context, turn *ProjectContextTurn, store *TaskStore, taskID, user string, offset int, out map[string]any) error {
 	svc := turn.holder.service
 	taskIDs := []string{}
-	targets := turn.dialogTargets
-	if len(targets) == 0 && turn.dialogPilot != nil {
-		targets = map[string]*ProjectDialogActionPilot{turn.dialogPilot.TaskID: turn.dialogPilot}
-	}
+	targets := turn.projectTargets(ctx)
 	// An event scoped to an unavailable task must never expand to the
 	// remaining tasks registered on this root.
 	if len(targets) == 0 {

@@ -317,6 +317,9 @@ func durableDispositionTarget(p *ProjectDialogActionPilot) bool {
 	return p != nil && !p.injected && p.ownerRevision > 0 && p.ExpiresAt.IsZero()
 }
 func hasDispositionTarget(t *ProjectContextTurn, p *ProjectDialogActionPilot) bool {
+	if t.liveProjectTargets {
+		return true
+	}
 	if t.dialogTargets == nil {
 		return durableDispositionTarget(p)
 	}

@@ -25,7 +25,7 @@ func TestProjectProposalReceipt(t *testing.T) {
 			t.Fatalf("want %s, got %v", want, progress)
 		}
 		action, _ := projectTaskAdvice(progress, "", false)
-		if (action == "wait") != (want == "received") {
+		if (action == "router_capabilities") != (want == "received") {
 			t.Fatalf("%s: %s", want, action)
 		}
 		progress["pending_action"] = true

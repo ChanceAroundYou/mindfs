@@ -55,6 +55,9 @@ func (e *routerToolEnv) projectNodeSession(turn *ProjectContextTurn, targets map
 				return "", errors.New("WORKER_SESSION_NOT_BOUND")
 			}
 			bound := targets[task]
+			if bound == nil && turn.liveProjectTargets {
+				bound = turn.projectTarget(ctx, task)
+			}
 			if bound == nil {
 				return "", errors.New("WORKER_SESSION_NOT_BOUND")
 			}

@@ -266,6 +266,7 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 		return nil, err
 	}
 	owner := source != nil && initial.WorkspaceOwner && initial.ExpiresAt.IsZero() && turn.ContextKey == ProjectMainContextKey && turn.TaskID == ""
+	turn.liveProjectTargets = owner && workspaceTaskRequest(msg)
 	env := &routerToolEnv{projectReadTarget: check}
 	tools := env.projectDialogReadTools()
 	if s.ProjectTaskIntake != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
@@ -290,7 +291,7 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 					bound[id] = p
 				}
 			}
-			if len(bound) > 0 {
+			if len(bound) > 0 || turn.liveProjectTargets {
 				tools = append(tools, env.projectNodeSession(turn, bound))
 			}
 		}

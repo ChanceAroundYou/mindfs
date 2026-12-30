@@ -75,7 +75,7 @@ func attachProjectActionTool(in *ProjectContextRunInput, turn *ProjectContextTur
 		},
 	}
 	in.Tools = append(in.Tools, spec)
-	if in.ProjectAction.Pilot != nil {
+	if in.ProjectAction.Pilot != nil || turn.liveProjectTargets {
 		return attachProjectCloseoutTools(in, turn, store, in.ProjectAction.Pilot)
 	}
 	return nil
@@ -212,13 +212,16 @@ func prepareProjectActionLocked(ctx context.Context, turn *ProjectContextTurn, s
 		seq = *args.ActionSeq
 	}
 	var pilotState ProjectCutoverState
-	if pilot != nil {
-		if turn.dialogTargets != nil {
-			pilot = turn.dialogTargets[taskID]
-			if pilot == nil {
+	if turn.dialogTargets != nil || turn.liveProjectTargets {
+		pilot = turn.projectTarget(ctx, taskID)
+		if pilot == nil {
+			if !turn.liveProjectTargets && turn.dialogPilot != nil {
 				return preparedProjectAction{}, fmt.Errorf("%w: task %q is outside the turn targets (first %q)", ErrProjectDialogActionNotPiloted, taskID, turn.dialogPilot.TaskID)
 			}
+			return preparedProjectAction{}, fmt.Errorf("%w: task %q is not a currently managed project task", ErrProjectDialogActionNotPiloted, taskID)
 		}
+	}
+	if pilot != nil {
 		state, err := validateProjectDialogActionTarget(ctx, store, turn.holder.service, pilot,
 			projectDialogMainBinding(turn), taskID)
 		if err != nil {

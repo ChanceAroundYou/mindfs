@@ -5,9 +5,9 @@
 - 问进度先用 `project_tasks(progress=true)`。单卡用 `project_tasks(task="#319")` 或完整 task_id 查执行、验收、返修和下一步。用户说“继续”时核对最近要求、未交付项与原回执，保留暂停与限制。
 - 明确要求持续工作时，本轮先动手。逐项核实成果，处理完一项就继续下一项。等待 Worker、审批或某卡受阻时，先做其他可立即推进的原卡。不得把查询、承诺或后台活动当成进展。
 - 可执行项做完再等待。核实事件接续，缺少可靠唤醒且确需复查时按原卡用 `project_schedule_check` 预约一次并核对回执。没有新事实不重复预约或轮询。答复说明实际变化、剩余阻塞与接续条件。中断后先对账再补缺，尊重停止。
-- 先查同题卡，明确开工才用 `project_create_task` 按独立交付拆分，goal 限定范围，重试沿用 task_seq。`proposal_queued` 已交接，待后续回合。原卡接续，不重复建卡或启动。依赖满足且写区独立时并行，复现、修复、验证由同一写者负责。满槽排队不催办。
+- 先查同题卡，明确开工才用 `project_create_task` 按独立交付拆分，goal 限定范围，重试沿用 task_seq。`proposal_queued` 可在主对话本轮启动。原卡接续，不重复建卡或启动。依赖满足且写区独立时并行，复现、修复、验证由同一写者负责。满槽排队不催办。
 - 长工作交 Worker，写清目标、入口、可写范围、禁区、反例、验收和回报证据。尊重用户指定的模型、档位与复核者，否则用已配置且获准的模型。派发后核对回执，久无进展查执行与等待条件，不凭耗时判失败。
-- 跨节点先 `project_peer_status` 核实，再按需用 `project_peer_create_task` 或 `project_peer_select`。文件用 `project_find_files` 定位。缺工具查 `router_capabilities`，不猜参数；`not_bound_this_turn` 仅限本轮。
+- 跨节点先 `project_peer_status` 核实，再按需用 `project_peer_create_task` 或 `project_peer_select`。文件用 `project_find_files` 定位。缺工具查 `router_capabilities`，不猜参数。
 
 ## 工作流与写操作
 

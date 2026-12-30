@@ -36,7 +36,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		return
 	}
 	tool := RouterToolSpec{Name: "router_capabilities", Object: RouterToolTask, Action: "capabilities", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "查本回合实际绑定、不可用原因、接管状态和请求配置。指定 task 查回合目标的能力，省略时汇总可用目标；指定 name 查单个工具及输入结构。可调用不表示动作已获批准。",
+		Description: "查当前能力、不可用原因、接管状态和请求配置。指定 task 查在管任务（含刚建的卡），省略时汇总可用目标；指定 name 查单个工具及输入结构。可调用不表示动作已获批准。",
 		InputSchema: objectSchema(map[string]any{"name": map[string]any{"type": "string"}, "task": map[string]any{"type": "string"}}, nil)}
 	tool.Handler = func(ctx context.Context, raw json.RawMessage) (string, error) {
 		var args struct {
@@ -61,10 +61,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		if writeErr != nil && !errors.Is(writeErr, ErrProjectContextAuthVersionStale) {
 			return "", writeErr
 		}
-		targets := turn.dialogTargets
-		if len(targets) == 0 && turn.dialogPilot != nil {
-			targets = map[string]*ProjectDialogActionPilot{turn.dialogPilot.TaskID: turn.dialogPilot}
-		}
+		targets := turn.projectTargets(ctx)
 		if args.Task != "" && targets[args.Task] == nil {
 			id, err := resolveProjectSelector(ctx, turn.holder.taskStore(), turn, args.Task)
 			if err != nil {
@@ -142,13 +139,15 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		}
 		reason = ""
 		switch {
+		case unboundTarget && turn.liveProjectTargets:
+			reason = "task_unavailable"
 		case unboundTarget:
 			reason = "not_bound_this_turn"
 		case len(targets) == 0:
 			reason = "task_required"
 		case !anyEligible:
 			reason = "task_unavailable"
-		case turn.dialogPilot == nil:
+		case turn.dialogPilot == nil && !turn.liveProjectTargets:
 			reason = "not_bound_this_turn"
 		case !anyAvailable:
 			reason = "approval_channel_missing"
@@ -212,7 +211,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 			"turn_request": RouterSelection{Agent: cfg.Agent, Model: cfg.Model, Effort: cfg.Effort},
 			"next_config":  RouterSelection{Agent: next.Agent, Model: next.Model, Effort: next.Effort},
 			"task_id":      status.TaskID, "available_for_task": status.Eligible, "generation": status.CutoverGeneration, "targets": statuses, "tools": result,
-			"scope": "turn binding only; approval and current state are checked at invocation", "as_of": time.Now().UTC()})
+			"scope": "project ownership, approval and current task state are checked at invocation", "as_of": time.Now().UTC()})
 	}
 	specs[tool.Name] = tool
 	in.Tools = append(in.Tools, tool)

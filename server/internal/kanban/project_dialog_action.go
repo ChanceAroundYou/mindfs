@@ -165,8 +165,8 @@ func validateProjectDialogActionTarget(ctx context.Context, store *TaskStore, sv
 	return state, nil
 }
 
-// projectDialogActionOptions 只对当前绑定校验通过的项目主对话回合
-// 暴露实际工具；其余回合保持无动作工具，并在日志留下不可用原因。
+// projectDialogActionOptions 捕获本轮已有的有效任务绑定；工作区主对话
+// 可在准备回合时启用动态目标，并在工具调用时校验新增绑定。
 func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main ProjectContext, msg ProjectDialogMessage) *ProjectActionTurnOptions {
 	if rs == nil || rs.service == nil || rs.taskStore() == nil {
 		return nil
@@ -325,14 +325,17 @@ func (t *ProjectContextTurn) hasApprovalFor(ctx context.Context, pilot *ProjectD
 
 func prepareTurnAction(ctx context.Context, in *ProjectContextRunInput, turn *ProjectContextTurn, agent string) error {
 	if in.ProjectAction == nil {
-		return nil
+		if !turn.liveProjectTargets {
+			return nil
+		}
+		in.ProjectAction = &ProjectActionTurnOptions{}
 	}
 	// The pilot proposes a start through its own approval channel. Read access
 	// alone never adds an action tool.
 	turn.dialogPilot = in.ProjectAction.Pilot
 	turn.dialogTargets = in.ProjectAction.pilots
 	if in.dialog != nil && (agent == "codex" || (agent == "claude" && len(in.Tools) > 0)) {
-		if !turn.HasPilotApprovalChannel(ctx) {
+		if !turn.liveProjectTargets && !turn.HasPilotApprovalChannel(ctx) {
 			turn.dialogPilot = nil
 			return nil
 		}

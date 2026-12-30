@@ -84,6 +84,7 @@ type ProjectContextTurn struct {
 	lastActivity        time.Time
 	reply               replyActivity
 	quietReported       bool
+	liveProjectTargets  bool
 	dialogPilot         *ProjectDialogActionPilot
 	dialogTargets       map[string]*ProjectDialogActionPilot
 	done                <-chan struct{}
@@ -173,6 +174,9 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	c, err := rs.resolveTurnContext(ctx, in)
 	if err != nil {
 		return ProjectContextRunResult{}, err
+	}
+	if skipped, err := rs.preparePilotTaskProposal(ctx, c, &in); err != nil || skipped {
+		return ProjectContextRunResult{Context: c, SkippedTaskEvent: skipped}, err
 	}
 	if skipped, err := rs.prepareLateProjectTaskEvent(ctx, c, &in); err != nil || skipped {
 		return ProjectContextRunResult{Context: c, SkippedTaskEvent: skipped}, err

@@ -14,12 +14,16 @@ import (
 )
 
 type workspaceDispatchAgent struct {
-	turns chan error
-	task  string
+	turns     chan error
+	immediate bool
+	task      string
 }
 
 func (*workspaceDispatchAgent) CloseRouterSession(context.Context, string, string) error { return nil }
 func (a *workspaceDispatchAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+	if turn, ok := kanban.ProjectContextTurnFromContext(ctx); ok && turn.RuntimeSessionKey() != turn.SessionKey {
+		return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "后台事件已核对"}, nil
+	}
 	a.turns <- a.check(ctx, req)
 	return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "已处理"}, nil
 }
@@ -30,6 +34,12 @@ func (a *workspaceDispatchAgent) check(ctx context.Context, req kanban.RouterAge
 		tools[tool.Name] = tool
 	}
 	if a.task != "" {
+		if a.immediate {
+			if tools["project_create_task"].Handler == nil || !strings.Contains(req.Prompt, "verify first dispatch") {
+				return fmt.Errorf("queued proposal repeated an immediate dispatch: %s", req.Prompt)
+			}
+			return nil
+		}
 		for _, key := range []string{"router_start_runflow", "project_record_acceptance", "project_request_repair", "project_complete_task", "project_archive_task"} {
 			if tools[key].Handler == nil {
 				return fmt.Errorf("missing %s", key)
@@ -49,8 +59,11 @@ func (a *workspaceDispatchAgent) check(ctx context.Context, req kanban.RouterAge
 			return fmt.Errorf("missing %s", key)
 		}
 	}
-	if tools["router_start_runflow"].Handler != nil {
-		return fmt.Errorf("premature start tool")
+	if tools["router_start_runflow"].Handler == nil {
+		return fmt.Errorf("missing start tool in empty project")
+	}
+	if _, err := tools["router_start_runflow"].Handler(ctx, []byte(`{"task_id":"old-unrelated","graph":{"nodes":[{"id":"notify","kind":"notify","params":{"message":"invalid"}}]}}`)); err == nil {
+		return fmt.Errorf("empty project accepted a foreign task")
 	}
 	paths, err := tools["project_find_files"].Handler(ctx, []byte(`{"query":"AgentSelect"}`))
 	if err != nil || !strings.Contains(paths, "src/AgentSelect.tsx") || strings.Contains(paths, "secret") || strings.Contains(paths, ".mindfs") {
@@ -78,11 +91,11 @@ func (a *workspaceDispatchAgent) check(ctx context.Context, req kanban.RouterAge
 	}
 	a.task = out.ID
 	caps, err := tools["router_capabilities"].Handler(ctx, []byte(fmt.Sprintf(`{"task":%q,"name":"router_start_runflow"}`, a.task)))
-	if err != nil || !strings.Contains(caps, `"available_for_task":false`) || !strings.Contains(caps, "not_bound_this_turn") {
+	if err != nil || !strings.Contains(caps, `"available_for_task":true`) || !strings.Contains(caps, `"available":true`) {
 		return fmt.Errorf("same-turn capabilities: %s %v", caps, err)
 	}
 	cards, err = tools["project_tasks"].Handler(ctx, []byte(fmt.Sprintf(`{"task":%q}`, a.task)))
-	if err != nil || !strings.Contains(cards, `"proposal_receipt":"received"`) || !strings.Contains(cards, `"next_action":"wait"`) {
+	if err != nil || !strings.Contains(cards, `"proposal_receipt":"received"`) || !strings.Contains(cards, `"next_action":"router_capabilities"`) {
 		return fmt.Errorf("queued proposal: %s %v", cards, err)
 	}
 	again, err := create(ctx, input)
@@ -92,10 +105,21 @@ func (a *workspaceDispatchAgent) check(ctx context.Context, req kanban.RouterAge
 	if _, err := create(ctx, []byte(`{"name":"other"}`)); err == nil {
 		return fmt.Errorf("changed input accepted")
 	}
+	if a.immediate {
+		payload := []byte(fmt.Sprintf(`{"task":%q,"graph":{"nodes":[{"id":"notify","kind":"notify","params":{"message":"example"}}]}}`, a.task))
+		started, err := tools["router_start_runflow"].Handler(ctx, payload)
+		if err != nil || !strings.Contains(started, `"started":true`) {
+			return fmt.Errorf("same-turn start: %s %v", started, err)
+		}
+	}
 	return nil
 }
 
 func TestProjectDialogDispatch(t *testing.T) {
+	t.Run("immediate", func(t *testing.T) { checkProjectDialogDispatch(t, true) })
+	t.Run("fallback", func(t *testing.T) { checkProjectDialogDispatch(t, false) })
+}
+func checkProjectDialogDispatch(t *testing.T, immediate bool) {
 	useLCGrantCapabilityProvider(t)
 	f := newLCGrantFixture(t)
 	ctx := prmNewCtx(t)
@@ -128,7 +152,7 @@ func TestProjectDialogDispatch(t *testing.T) {
 	if _, err = store.SetTaskArchived(ctx, "old-"+root.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	a := &workspaceDispatchAgent{turns: make(chan error, 3)}
+	a := &workspaceDispatchAgent{immediate: immediate, turns: make(chan error, 3)}
 	ws.Kanban.SetRouterAgent(a)
 	// Stop the dispatcher and join its workflow before TempDir removes the root.
 	t.Cleanup(func() {
@@ -160,6 +184,12 @@ func TestProjectDialogDispatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if immediate && i == 0 {
+				_, _, err = ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: v.Main.ContextKey, Source: "workspace", Timeline: "project-main", Origin: kanban.ProjectDialogOriginUser, ClientMessageID: "workspace-check", Body: "verify first dispatch"})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 		case <-time.After(12 * time.Second):
 			t.Fatalf("turn %d missing", i)
 		}
@@ -171,6 +201,13 @@ func TestProjectDialogDispatch(t *testing.T) {
 	rows, err := store.ListTasks(ctx, kanban.ListTasksOptions{ExcludeArchived: true})
 	if err != nil || len(rows) != 1 || rows[0].ID != a.task || rows[0].RunflowID == "" || !rows[0].ProjectManaged {
 		t.Fatalf("unexpected dispatch %+v %v", rows, err)
+	}
+	runs, err := store.ListRunflowsForTask(ctx, a.task)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("expected one run; got %d, %v", len(runs), err)
+	}
+	if immediate {
+		return
 	}
 	intakeCtx := kanban.WithProjectTaskSplit(ctx, kanban.ProjectTaskSplit{MessageID: message.ID, Sequence: 1, Goal: "another task"})
 	second, err := ws.ProjectPilotControl.DialogTaskIntake(ws)(intakeCtx, v.Main, "another task", message.Body, func() error { return nil })

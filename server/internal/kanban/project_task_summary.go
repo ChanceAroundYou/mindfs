@@ -144,7 +144,7 @@ func projectTaskAdvice(progress map[string]any, recovery string, hasSource bool)
 	if progress["run_state"] == "no_current_run" {
 		switch progress["proposal_receipt"] {
 		case "received":
-			return "wait", "proposal awaiting a separate dialog turn; finish independent work and yield without resubmitting"
+			return "router_capabilities", "check router_start_runflow for this card; the workspace owner can start now if ready"
 		case "consumed", "processed":
 			return "inspect_task", "proposal reached a dialog turn; check its action receipt and current Run before resubmitting"
 		case "revoked":
