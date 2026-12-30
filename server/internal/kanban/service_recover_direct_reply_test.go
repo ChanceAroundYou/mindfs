@@ -259,6 +259,7 @@ func newDirectReplyRecoveryFixture(t *testing.T, taskID, sessionKey, status stri
 		t.Fatalf("CreateTask: %v", err)
 	}
 	svc := NewService(testRoots{root: root})
+	cleanupTestService(t, svc)
 	svc.stores = map[string]*TaskStore{root.ID: store}
 	return store, svc, root
 }

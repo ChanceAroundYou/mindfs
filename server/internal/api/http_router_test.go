@@ -37,6 +37,11 @@ func (staticRouterAgent) CloseRouterSession(context.Context, string, string) err
 // database explicitly so the public API test never needs a live task model.
 func archivedRouterStore(t *testing.T) *kanban.RouterStore {
 	t.Helper()
+	return kanban.NewRouterStore(isolatedTaskDB(t))
+}
+
+func isolatedTaskDB(t *testing.T) *sql.DB {
+	t.Helper()
 	dir := os.Getenv(kanban.TestTaskDBDirEnv)
 	if dir == "" {
 		t.Fatal("isolated task directory required")
@@ -50,7 +55,7 @@ func archivedRouterStore(t *testing.T) *kanban.RouterStore {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return kanban.NewRouterStore(db)
+	return db
 }
 
 func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {

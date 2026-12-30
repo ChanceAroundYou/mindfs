@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "vitest";
+import { SessionViewerTimeline } from "../src/components/session/SessionViewerTimeline";
 
 // 2026-11-28 用户要求重做会话尾部（G-SK）：
 //   1. 控件只留复制 / fork / 时间，agent 图标移除；
@@ -373,7 +374,6 @@ test("尾行左侧等待文案最多 7 个字，过长流状态也要截断", as
 test("等待、流式和回复完成之间切换，每轮只有一组复制和 Fork", async () => {
   const { createElement: h } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const { SessionViewerTimeline } = await import("../src/components/session/SessionViewerTimeline");
   const { SessionViewerTurnActionsSlot } = await import("../src/components/session/SessionViewerTurnActionsSlot");
   const { I18nProvider } = await import("../src/i18n/index.tsx");
   const reply = turn("s1", true);

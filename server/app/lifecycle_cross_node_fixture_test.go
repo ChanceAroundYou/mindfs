@@ -101,6 +101,7 @@ func newLifecycleFixture(t *testing.T, withRun bool) *lifecycleCrossNodeFixture 
 		t.Fatalf("task store B: %v", err)
 	}
 	t.Cleanup(func() { storeB.Close() })
+	t.Cleanup(func() { targetSvc.RouterServiceForRoot(rootB.ID).Close() })
 	if withRun {
 		run := &kanban.Runflow{ID: "run-b", TaskID: taskB.Task.ID, Revision: 1, Graph: kanban.WorkflowDefinition{
 			Defaults: &kanban.WorkflowDefaults{Model: "sonnet"},
@@ -152,6 +153,7 @@ func newLifecycleFixture(t *testing.T, withRun bool) *lifecycleCrossNodeFixture 
 		t.Fatalf("task store A: %v", err)
 	}
 	t.Cleanup(func() { storeA.Close() })
+	t.Cleanup(func() { svc.RouterServiceForRoot(rootA.ID).Close() })
 	primaryB := kanban.NewProjectOwnership(storeA, "worker1", nil)
 	if _, err := primaryB.PutProjectOwner(ctx, refB, "owner-1", 0); err != nil {
 		t.Fatal(err)

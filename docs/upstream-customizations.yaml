@@ -23896,8 +23896,8 @@ groups:
   - id: G-YU
     title: 测试分层门禁：快反馈 / 影响面触发 / 全量发布门禁
     kind: perf
-    symptom: "每次 go test ./... 约 7min，其中 server/internal/kanban 单包 245 文件 / 1220 用例约 390s（每例 ~0.3s 花在建临时任务库与 schema 迁移，包内 0 个 t.Parallel），把与 kanban 无关的迭代也一起拖慢；过去没有快/慢档位，也没有按改动触发的入口。"
-    why: "把慢包从默认开发循环移到按需/全量阶段。入口是 scripts/test.sh：fast 跑除慢包外的全部包（~1-1.5min），changed 跑改动包及其反向依赖（影响面过半退回全量），kanban 单独跑慢包，full 与 make test 等价；Makefile 暴露 test-fast/test-kanban/test-changed 三个 target。发布保护不降级——make test 与 ship / deploy-all 仍是全量 go test ./...。慢包清单用 MINDFS_TEST_SLOW_PKGS 可调（默认 internal/kanban）。docs/agent/rules/backend/testing.md 记录策略，以及「把 TMPDIR 指到 tmpfs 可提速 6-7 倍但会确定性触发 kanban 时序敏感用例」这一暂不采用的取舍。另用模板库消除逐例建库开销：NewTaskStore 在目标库不存在时从一次真实迁移生成的空库模板复制（checkpoint 后只拷主文件），省掉每例重跑整套 DDL 的 fsync；迁移语义专测显式退回真实 migrate。"
+    symptom: "看板测试重复读模板、执行空库迁移并逐事务刷盘，后台 Router 在用例结束后继续轮询。前端按文件启动进程并重复加载依赖，时间线组件首次加载还会耗尽底栏测试的执行时间。"
+    why: "保留 test-fast、test-changed、test-kanban 和全量门禁。只有测试进程注册的空库镜像可在专属目录首次复制时复用迁移结果，并以 WAL NORMAL 打开。重开、旧库和迁移专测仍走真实迁移和默认同步级别。收尾依次停止 Router 和关闭连接。Vitest 为每个文件创建独立上下文，复用线程和外部依赖，依赖 Node 加载器或原型比较的文件保留独立进程。工具历史分页测试批量填充 512 条记录，保留真实并发冷启动和跨页写入。"
     files:
       - Makefile
       - docs/agent/rules/backend/testing.md
@@ -23916,7 +23916,34 @@ groups:
       - server/internal/kanban/router_s5_session_continuity_test.go
       - server/internal/kanban/router_s7_switch_cas_test.go
       - server/internal/kanban/router_s8_finish_facts_test.go
+      - server/internal/kanban/task_store_template.go
+      - server/internal/kanban/test_store_lifecycle_test.go
+      - server/internal/kanban/service_test.go
+      - server/internal/kanban/service_recover_direct_reply_test.go
+      - server/internal/kanban/router_event_sources_test.go
+      - server/internal/kanban/project_cutover_execution_fixture_test.go
+      - server/internal/kanban/router_workflow_publish_apply_test.go
+      - server/internal/kanban/s12_orphan_recovery_test.go
+      - server/internal/kanban/workflow_completion_test.go
+      - server/internal/kanban/workflow_comments_test.go
+      - server/internal/kanban/workflow_executor_test.go
+      - server/internal/api/http_router_test.go
+      - server/internal/api/project_delivery_review_sdk_test.go
+      - server/app/lifecycle_cross_node_fixture_test.go
+      - server/internal/api/project_tool_progress_persistent_test.go
+      - web/vitest.config.ts
+      - web/tests/session-bottom-bar.test.mjs
+      - docs/agent/rules/frontend/testing.md
     tests:
+      - server/internal/api/project_tool_progress_persistent_test.go
+      - server/internal/kanban/test_store_lifecycle_test.go
+      - server/internal/kanban/project_legacy_binary_test.go
+      - server/internal/testutil/kanbantemplate_test.go
+      - web/tests/session-bottom-bar.test.mjs
+      - web/tests/frontend-split.test.mjs
+      - web/tests/mirror-publish.test.mjs
+      - web/tests/quick-switch.test.mjs
+      - web/tests/login-entry-split.test.ts
       - server/internal/testutil/tiering_test.go
       - server/internal/api/http_activities_test.go
       - server/internal/kanban/service_test.go
@@ -23927,6 +23954,12 @@ groups:
       - server/internal/api/kanban_template_test.go
       - server/app/kanban_template_test.go
     anchors:
+      - 'server/internal/kanban/task_store_template.go:func RegisterMigratedTestDB('
+      - 'server/internal/kanban/task_store_migrate.go:fresh, err = seedTaskDBFromTemplate(path, tpl)'
+      - 'server/internal/kanban/service_test.go:func cleanupTestService('
+      - 'web/vitest.config.ts:pool: "vmThreads"'
+      - 'server/internal/api/project_tool_progress_persistent_test.go:WITH RECURSIVE later(i)'
+      - 'web/vitest.config.ts:poolMatchGlobs:'
       - Makefile:test-fast
       - Makefile:test-kanban
       - "Makefile:test-changed:"

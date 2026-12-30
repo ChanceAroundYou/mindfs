@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +23,7 @@ func (p coldToolRoot) GetRoot(id string) (fs.RootInfo, error) {
 
 func TestProjectToolPersistentHistory(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"} {
 		t.Setenv(key, dir)
 	}
@@ -83,14 +83,35 @@ func TestProjectToolPersistentHistory(t *testing.T) {
 	if len(final) != 2 || final[0].Status != "failed" || final[1].Status != "failed" {
 		t.Fatalf("final: %#v", final)
 	}
-	for i := 0; i < 513; i++ {
-		id, err := svc.StartProjectTool(context.Background(), binding, account, fmt.Sprintf("later-%d", i), "inspect")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = svc.FinishProjectTool(context.Background(), binding, account, fmt.Sprintf("later-%d", i), id, "complete"); err != nil {
-			t.Fatal(err)
-		}
+	store, err := svc.TaskStoreForRoot(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	// The calls above exercise live writes. Fill the next page in one transaction
+	// without turning the pagination check into 513 timed start/finish pairs.
+	result, err := isolatedTaskDB(t).Exec(`WITH RECURSIVE later(i) AS (
+		VALUES(0) UNION ALL SELECT i+1 FROM later WHERE i < 511
+	) INSERT INTO project_tool_history
+		(node_id,root_id,ref_root_id,ref_project_id,root_instance,revision,project_id,owner_id,session_key,account,message_id,name,status)
+	SELECT node_id,root_id,ref_root_id,ref_project_id,root_instance,revision,project_id,owner_id,session_key,account,'later-' || i,name,'complete'
+	FROM project_tool_history CROSS JOIN later WHERE id = ?`, live[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 512 {
+		t.Fatalf("history fixture: inserted %d rows, err=%v", n, err)
+	}
+	ctx := context.Background()
+	id, err := svc.StartProjectTool(ctx, binding, account, "later-512", "inspect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.FinishProjectTool(ctx, binding, account, "later-512", id, "complete"); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := svc.ProjectToolHistory(ctx, binding, account, []string{"later-0", "later-511", "later-512"}, nil); err != nil || len(rows) != 3 || rows[2].ID != id || rows[2].Status != "complete" {
+		t.Fatalf("later records: %#v, err=%v", rows, err)
 	}
 	old := restarted.snapshot(binding, messages, svc)["m"]
 	if len(old) != 2 || old[0].ID != live[0].ID {

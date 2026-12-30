@@ -29,7 +29,7 @@ func newOrphanReplyFixture(t *testing.T, taskID, mainSessionKey string) *orphanR
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	t.Cleanup(func() { _ = store.Close() })
+	cleanupTestService(t, svc)
 	if _, err := store.CreateTask(context.Background(), Task{
 		ID: taskID, RootID: root.ID, Status: StatusRunning, MainSessionKey: mainSessionKey,
 	}, TaskEvent{ID: taskID + "-created", TaskID: taskID, Type: "created"}); err != nil {

@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -138,17 +139,7 @@ func newTestService(t *testing.T, runner *fakeRunner) (*Service, fs.RootInfo) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
 	svc := NewService(testRoots{root: root})
-	// 异步对话回合与 workflow driver 会在 TempDir 拆掉后继续写任务库（见
-	// WaitActivityTurnsIdle 的注释），每个测试收尾统一先排空它们，避免 RemoveAll
-	// 与建库目录竞争。driver 必须显式取消：它只认自己的 ctx，任务进入终态也可能
-	// 被收尾回调再次唤醒。
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := svc.waitAsyncWorkQuiet(ctx); err != nil {
-			t.Errorf("wait async work quiet: %v", err)
-		}
-	})
+	cleanupTestService(t, svc)
 	// 写节点在缺 gate 时按设计 fail closed；测试组合不注入就会把「没有共享 gate」
 	// 当成被测行为，掩盖真正的执行逻辑。
 	svc.SetWriterGate(NewWriterGate())
@@ -244,11 +235,15 @@ func setupTestDBTemplateAt(tmpRoot string) (func() error, error) {
 	sweepStaleTestFixtureDirs(tmpRoot, staleTestFixtureMaxAge)
 	prevDir, hadDir := os.LookupEnv(TestTaskDBDirEnv)
 	prevTpl, hadTpl := os.LookupEnv(TestDBTemplateEnv)
+	var unregister func()
 	dir, err := os.MkdirTemp(tmpRoot, "mindfs-kanban-template-")
 	if err != nil {
 		return nil, fmt.Errorf("kanban test template dir: %w", err)
 	}
 	cleanup := func() error {
+		if unregister != nil {
+			unregister()
+		}
 		// 先删目录再恢复环境变量：退出窗口里若有晚到写入，仍被限制在临时
 		// 目录内由重试清掉，不会落到真实配置目录。
 		// 每个用例的任务库都落在模板目录下；大套件退出时可能有几百上千个
@@ -292,6 +287,10 @@ func setupTestDBTemplateAt(tmpRoot string) (func() error, error) {
 	tpl, err := taskDBPath(root)
 	if err != nil {
 		return nil, abort(fmt.Errorf("kanban test template path: %w", err))
+	}
+	unregister, err = RegisterMigratedTestDB(tpl)
+	if err != nil {
+		return nil, abort(err)
 	}
 	if err := os.Setenv(TestDBTemplateEnv, tpl); err != nil {
 		return nil, abort(fmt.Errorf("kanban test template env: %w", err))
@@ -355,11 +354,44 @@ func (s *Service) cancelWorkflowDrives() []*workflowDrive {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	drives := make([]*workflowDrive, 0, len(s.workflowDrives))
-	for _, d := range s.workflowDrives {
+	for key, d := range s.workflowDrives {
+		// Repair tests reserve a slot with only a done channel. These entries
+		// have no goroutine to cancel or join, unlike real workflow drivers.
+		if d.cancel == nil {
+			delete(s.workflowDrives, key)
+			continue
+		}
 		d.cancel()
 		drives = append(drives, d)
 	}
 	return drives
+}
+
+// 排空活动回合和 workflow driver 后，先关闭定时扫描，再关闭任务库。
+// 重启类用例在重新打开同一个路径前也要走相同顺序。
+func cleanupTestService(t *testing.T, svc *Service) {
+	t.Helper()
+	t.Cleanup(func() { closeTestService(t, svc) })
+}
+
+func closeTestService(t *testing.T, svc *Service) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := svc.waitAsyncWorkQuiet(ctx); err != nil {
+		t.Errorf("wait async work quiet: %v", err)
+	}
+	svc.mu.Lock()
+	routers, stores := maps.Clone(svc.routers), maps.Clone(svc.stores)
+	svc.mu.Unlock()
+	for _, rs := range routers {
+		rs.Close()
+	}
+	for _, store := range stores {
+		if err := store.Close(); err != nil {
+			t.Errorf("close task store: %v", err)
+		}
+	}
 }
 
 // ── worktree 目录消失后的行为 ─────────────────────────────────────

@@ -23,6 +23,16 @@ export default defineConfig({
   plugins: [movedSourceModules],
   test: {
     environment: "node",
+    // Keep a separate VM context per file while reusing workers and external
+    // modules. Bound the lifetime of workers with large ESM/TypeScript caches.
+    pool: "vmThreads",
+    poolOptions: { vmThreads: { memoryLimit: "450MB" } },
+    poolMatchGlobs: [
+      // The Tailwind plugin registers a Node loader. The other three compare
+      // Node-native values with strict prototype checks across realm boundaries.
+      ["**/login-entry-split.test.ts", "forks"],
+      ["**/{frontend-split,mirror-publish,quick-switch}.test.mjs", "forks"],
+    ],
     include: ["tests/**/*.test.ts", "tests/**/*.test.mjs"],
     clearMocks: false,
   },

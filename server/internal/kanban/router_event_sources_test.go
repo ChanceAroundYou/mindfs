@@ -107,7 +107,7 @@ func newRouterEventFixture(t *testing.T) *routerEventFixture {
 	svc := NewService(testRoots{root: root})
 	store, err := svc.taskStore(root.ID)
 	must(t, err, "taskStore")
-	t.Cleanup(func() { _ = store.Close() })
+	cleanupTestService(t, svc)
 	f := &routerEventFixture{svc: svc, store: store, root: root, events: NewRouterStore(store.db)}
 	f.addTask(t, "task-1")
 	return f

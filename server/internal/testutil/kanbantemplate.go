@@ -93,13 +93,19 @@ func enableKanbanTemplateDBAt(tmpRoot string) (func() error, error) {
 	if err := checkpointIntoMain(tpl); err != nil {
 		return abort(err)
 	}
+	unregister, err := kanban.RegisterMigratedTestDB(tpl)
+	if err != nil {
+		return abort(err)
+	}
 	if err := os.Setenv(kanban.TestDBTemplateEnv, tpl); err != nil {
+		unregister()
 		return abort(err)
 	}
 	var once sync.Once
 	var cleanupErr error
 	return func() error {
 		once.Do(func() {
+			unregister()
 			// 先删目录再恢复环境变量：退出窗口里若有晚到写入，仍被限制在临时
 			// 目录内由重试清掉，不会落到真实配置目录。大套件退出时几百上千个
 			// 小库、个别用例的后台 goroutine 可能在 m.Run 返回后短暂继续落盘，

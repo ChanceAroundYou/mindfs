@@ -36,7 +36,7 @@ func newCompletionFixtureAt(t *testing.T, rootPath string, contract *CompletionC
 	svc := NewService(testRoots{root: root})
 	store, err := svc.taskStore(root.ID)
 	must(t, err, "taskStore")
-	t.Cleanup(func() { _ = store.Close() })
+	cleanupTestService(t, svc)
 	task := Task{ID: "task-c", RootID: root.ID, Status: StatusPending}
 	if _, err := store.CreateTask(ctx, task, TaskEvent{ID: "ev-c", TaskID: task.ID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -303,7 +303,7 @@ func newDirectCompletionFixture(t *testing.T) *completionFixture {
 	svc := NewService(testRoots{root: root})
 	store, err := svc.taskStore(root.ID)
 	must(t, err, "taskStore")
-	t.Cleanup(func() { _ = store.Close() })
+	cleanupTestService(t, svc)
 	task := Task{ID: "task-d", RootID: root.ID, Status: StatusPending}
 	if _, err := store.CreateTask(ctx, task, TaskEvent{ID: "ev-d", TaskID: task.ID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)

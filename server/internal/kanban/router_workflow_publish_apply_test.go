@@ -40,6 +40,7 @@ func TestApplySaveWorkflowRejectsDynamicGraphOnLegacyTask(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	svc := NewService(testRoots{root: root})
+	cleanupTestService(t, svc)
 	svc.stores = map[string]*TaskStore{root.ID: store}
 	svc.Workflows = NewWorkflowStoreAt(t.TempDir())
 	activity, err := svc.ActivityServiceForRoot(root.ID)

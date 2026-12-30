@@ -19,9 +19,7 @@ go test ./server/internal/api/...  # 单包
 
 ## 分层运行：快反馈 / 影响面触发 / 全量门禁
 
-`server/internal/kanban` 是单包内 245 个测试文件、1220 个用例的重灾区：每个用例原本都要
-建临时任务库、跑整套 schema 迁移与清理夹具，包内没有 `t.Parallel`，只能串行。它占
-`go test ./...` 的绝大部分，是「每次测试都等很久」的主因。因此分三档：
+看板包有两千多个测试，覆盖独立任务库、迁移、工作树和真实子进程。按改动选择开发期反馈范围，发布仍跑全量。
 
 | 档位 | 命令 | 何时跑 | 覆盖 |
 |---|---|---|---|
@@ -39,15 +37,12 @@ go test ./server/internal/api/...  # 单包
   连带跑调用方）；`go.mod/go.sum` 或根目录 Go 文件变化、依赖图不可得、或影响面超过仓库一半时
   退回全量。发布前以 `make test` 为准。
 - 慢包清单用 `MINDFS_TEST_SLOW_PKGS` 可调（逗号分隔正则），默认 `internal/kanban`。
-- kanban 夹具复用模板库：测试进程启动时用真实迁移生成一份空任务库，之后每个
-  `NewTaskStore` 在目标库不存在时直接复制它（checkpoint 后只拷主文件），跳过逐例重跑整套
-  DDL 的 fsync；目标库已存在时一律不覆盖，迁移语义不变。迁移语义专测（`schema_test.go`、
-  `*_migration_test.go`）显式退回真实迁移。api/app 测试进程同样启用。实测 kanban
-  367s→82s、api 40s→16s（`-count=1`，同机对照）。
-- 曾有把 `TMPDIR` 指到 tmpfs 让 kanban 快 6-7 倍的思路（实测 390s→~52s），但会**确定性地**
-  触发 kanban 里对时序敏感的用例（如 crash-replay 的 `model calls = 1, want 0`，以及后台
-  goroutine 的 `readonly database (DBMOVED)`）：这些是先于本改动存在的时序脆弱点，被提速
-  暴露出来。在修掉这些时序假设前，不把 tmpfs 设为默认。
+### 任务库夹具
+
+- kanban、api 和 app 的 TestMain 用真实迁移建空库，在 WAL 合并并关闭后注册只读镜像。仅在同一进程、模板专属目录和新建库三项都满足时，才直接复用迁移结果。每个库仍有独立文件和连接。
+- 首次打开这个临时副本使用 WAL 和 `synchronous=NORMAL`，省去每次提交时的断电持久化开销。重开已有库、指定旧模板和真实迁移仍用默认同步级别。涉及持久化或升级的用例用 `realMigrate(t)`，显式覆盖真实建库路径。
+- 用例拥有 Service 时，注册 `cleanupTestService(t, svc)`，由它排空写入、关闭 Router 和数据库连接。需要模拟重启时，在打开新库之前调用 `closeTestService(t, svc)`。
+- 保留系统临时目录，避免全局改用 tmpfs 改变工作树与恢复测试的时序。
 
 ## 验证测试守得住：变异必须因正确原因变红
 

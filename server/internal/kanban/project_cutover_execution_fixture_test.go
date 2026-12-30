@@ -44,14 +44,7 @@ func lcNewExecEnv(t *testing.T) *lcExecEnv {
 	}
 	lcCutoverSeedBinding(t, e.store, binding)
 	lcCutoverSeedBinding(t, e.store, main)
-	t.Cleanup(func() {
-		waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = e.svc.waitAsyncWorkQuiet(waitCtx)
-		if e.store != nil {
-			_ = e.store.Close()
-		}
-	})
+	t.Cleanup(func() { closeTestService(t, e.svc) })
 	return e
 }
 
@@ -70,12 +63,7 @@ func (e *lcExecEnv) open() {
 
 func (e *lcExecEnv) reopen() {
 	e.t.Helper()
-	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	_ = e.svc.waitAsyncWorkQuiet(waitCtx)
-	cancel()
-	if err := e.store.Close(); err != nil {
-		e.t.Fatalf("close store: %v", err)
-	}
+	closeTestService(e.t, e.svc)
 	e.open()
 }
 

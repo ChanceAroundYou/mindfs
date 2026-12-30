@@ -112,6 +112,7 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 		t.Fatal(err)
 	}
 	defer store.Close()
+	defer func() { svc.RouterServiceForRoot(rootID).Close() }()
 	ctx := context.Background()
 	task := kanban.Task{ID: "sdk-review-task", RootID: rootID, Name: "SDK review", Status: kanban.StatusPending}
 	if _, err = store.CreateTask(ctx, task, kanban.TaskEvent{ID: "sdk-created", TaskID: task.ID, Type: "task_created", Payload: `{"input":"Check result.txt"}`}); err != nil {
