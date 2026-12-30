@@ -289,6 +289,11 @@ func (s *Service) verifyProjectSessionReviewEventReceipt(ctx context.Context, ms
 // number processed. The same request number is never dispatched twice.
 func confirmProjectSessionReviewProcessed(ctx context.Context, store *TaskStore, binding ProjectContext,
 	msg ProjectDialogMessage, out ProjectContextRunResult) error {
+	return retryDialogReceipt(ctx, func() error { return confirmProjectSessionReviewProcessedOnce(ctx, store, binding, msg, out) })
+}
+
+func confirmProjectSessionReviewProcessedOnce(ctx context.Context, store *TaskStore, binding ProjectContext,
+	msg ProjectDialogMessage, out ProjectContextRunResult) error {
 	requestID, ok := projectSessionReviewEventRequestID(msg)
 	if !ok {
 		return fmt.Errorf("%w: message is not an explicit internal review event", ErrProjectInboxTargetMismatch)

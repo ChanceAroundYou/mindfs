@@ -48,7 +48,8 @@ test('project Agent uses the composer next to attachments, without a panel borde
   const viewer = read('../src/components/session/SessionViewer.tsx');
   expect(css.match(/\.pr-panel:not\(\[hidden\]\) \{[^}]*\}/)?.[0]).not.toMatch(/border|radius/);
   expect(controls).toMatch(/<AgentSelector[\s\S]*?projectAgent\.select[\s\S]*?attachmentInputRef\.current\?\.click/);
-  expect(viewer).toContain('(!externalHistory || externalHistory.status) && <SessionViewerStatusBar');
+  expect(viewer).toContain('(!externalHistory || externalHistory.status || externalHistory.statusNotice) && <SessionViewerStatusBar');
+  expect(viewer).toContain('statusNotice={externalHistory?.statusNotice}');
 });
 
 test('project composer shares global Ask and scopes usage to the project session', () => {

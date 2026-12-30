@@ -356,12 +356,18 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 			item = `{"type":"function_call","name":"router_view_image","id":"fc_1","arguments":"{\"order\":1}","call_id":"call_a"}`
 			evidence = `"type":"input_image"`
 		}
-		if requests.Add(1) > 1 {
+		attempt := requests.Add(1)
+		if attempt > 1 {
 			if vision && (!strings.Contains(string(body.Input), `"image_url":"data:image/`) || !strings.Contains(string(body.Input), `"type":"function_call_output"`)) {
 				t.Error("no native image returned from dynamic tool")
 			}
 			if !strings.Contains(string(body.Input), evidence) {
 				t.Error("read result missing from next request")
+			}
+			// A write has already completed. Only the provider request may repeat.
+			if intake && !query && !vision && attempt == 2 {
+				w.WriteHeader(http.StatusBadGateway)
+				return
 			}
 			item = `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"received"}]}`
 		}
@@ -459,7 +465,11 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 	if intake && !query && !vision && called.Load() != 1 {
 		t.Fatal("intake not executed exactly once")
 	}
-	if result.Result.FinalText != "received" || requests.Load() != 2 || result.Session.Agent != "codex" {
+	wantRequests := int32(2)
+	if intake && !query && !vision {
+		wantRequests++
+	}
+	if result.Result.FinalText != "received" || requests.Load() != wantRequests || result.Session.Agent != "codex" {
 		t.Fatalf("result=%+v requests=%d", result, requests.Load())
 	}
 	if !intake {

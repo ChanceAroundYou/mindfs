@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { fetchWorkspace, updateWorkspace, type Workspace } from "../src/services/task/projectWorkspace";
-import { awaitingReply, mergeExchanges, projectCounts, readChatWindow } from "../src/components/task/useProjectWorkspace";
+import { awaitingReply, latestReplyNotice, mergeExchanges, projectCounts, readChatWindow } from "../src/components/task/useProjectWorkspace";
 vi.mock("../src/services/net/api", () => ({ protectedFetch: (...a: Parameters<typeof fetch>) => fetch(...a) }));
 vi.mock("../src/services/net/nodeRegistry", () => ({
   getNodeById: (id: string) => id === "edge" ? {id,relayUrl:"/relay/edge"} : null,
@@ -180,4 +180,15 @@ it("does not treat old unknown, failed or answered turns as awaiting a reply", (
   expect(awaitingReply({ ...turn, phase: "unknown" })).toBe(false);
   expect(awaitingReply({ ...turn, phase: "failed" })).toBe(false);
   expect(awaitingReply({ ...turn, answer: "done" })).toBe(false);
+});
+
+it("shows only the latest unresolved user message outcome and suppresses it during a newer turn", () => {
+  const old = { id: "old", seq: 2, body: "older", state: "consumed", phase: "unknown" as const, failure_code: "provider_unavailable" };
+  const latest = { id: "new", seq: 3, body: "latest", state: "consumed", phase: "unknown" as const, failure_code: "provider_unavailable" };
+  expect(latestReplyNotice([old, latest])).toBe("provider_unavailable");
+  expect(latestReplyNotice([{ ...latest, failure_code: undefined }])).toBe("unknown");
+  expect(latestReplyNotice([{ ...latest, state: "failed", phase: "failed" }])).toBe("failed");
+  expect(latestReplyNotice([latest, { id: "newer", seq: 4, body: "next", state: "consumed", phase: "thinking" }])).toBeUndefined();
+  expect(latestReplyNotice([latest], true)).toBeUndefined();
+  expect(latestReplyNotice([{ ...latest, answer: "done" }])).toBeUndefined();
 });

@@ -252,16 +252,16 @@ def verify(browser, root, width, height):
     expect(entries).to_have_count(3)
     rows = managed.locator("li")
     for i, (number, title, status) in enumerate([
+        ("#298", "迁移测试", "已完成"),
         ("#300", "确认基线", "待答复"),
         ("#304", "核对附件", "运行中"),
-        ("#298", "迁移测试", "已完成"),
     ]):
         entry = entries.nth(i)
         expect(entry).to_have_attribute("title", title)
         expect(rows.nth(i).locator("[data-status]")).to_have_text(status)
         expect(entry).to_contain_text(number)
     expect(rows.nth(0).locator("button")).to_have_count(1)
-    expect(rows.nth(0).locator(".pr-managed-state")).to_have_text("待答复")
+    expect(rows.nth(1).locator(".pr-managed-state")).to_have_text("待答复")
     expect(managed).not_to_contain_text("worktree")
     assert rows.evaluate_all("""items => items.every(item =>
         item.offsetHeight <= 44 && item.scrollWidth <= item.clientWidth + 1)""")
@@ -271,11 +271,11 @@ def verify(browser, root, width, height):
     assert rows.first.evaluate("e=>e.offsetHeight <= 46 && e.scrollWidth <= e.clientWidth + 1")
     assert name.evaluate("e=>e.clientHeight <= 2 * parseFloat(getComputedStyle(e).lineHeight) + 1")
     expect(page.locator(".pr-managed-row")).to_have_count(3)
-    entries.nth(1).locator(".pr-managed-state").click()
+    entries.nth(2).locator(".pr-managed-state").click()
     expect(page.locator("body")).to_have_attribute("data-opened", "a")
     assert page.evaluate("openCount") == 1
     assert page.evaluate("writes.length") == 0
-    entries.nth(2).focus()
+    entries.nth(0).focus()
     page.keyboard.press("Enter")
     expect(page.locator("body")).to_have_attribute("data-opened", "c")
     assert page.evaluate("openCount") == 2
@@ -449,13 +449,23 @@ def verify(browser, root, width, height):
     expect(status).to_have_count(0)
     expect(page.get_by_test_id("session-status-bar")).to_have_count(1)
     expect(page.get_by_test_id("status-context")).to_contain_text("258K")
-    for state, phase, code in [("consumed", "unknown", ""), ("failed", "failed", "empty_reply")]:
+    for state, phase, code in [("consumed", "unknown", ""), ("consumed", "unknown", "provider_unavailable"), ("failed", "failed", "empty_reply")]:
         page.evaluate("""([state, phase, failure_code]) => {
             Object.assign(snapshot, {stop_message_id:state==='consumed'?'m8':'',reply_pending:false,activity:'tool'});
             snapshot.messages = [{id:"m8",seq:8,state,phase,failure_code,body:"核对历史 "+phase}];
             document.dispatchEvent(new Event("visibilitychange"));
         }""", [state, phase, code])
         expect(page.get_by_text("核对历史 " + phase, exact=True)).to_be_visible()
+        warning = page.get_by_test_id("status-uncertain")
+        expect(warning).to_be_visible()
+        if code == "provider_unavailable":
+            expect(warning).to_have_attribute("title", "网关重试后仍不可用。上轮结果未确认，继续前请先核对原任务的执行记录。")
+            warning.tap() if width < 600 else warning.click()
+            panel = page.locator("[popover]:popover-open")
+            expect(panel).to_contain_text("网关重试后仍不可用")
+            assert panel.bounding_box()["width"] <= width
+            page.keyboard.press("Escape")
+            expect(panel).to_have_count(0)
         expect(page.locator(".pr-head [role=status], .pr-head [role=alert]")).to_have_count(0)
         expect(page.get_by_text("结束等待")).to_have_count(0)
         expect(page.get_by_role("button", name="停止本轮回复")).to_have_count(0)
@@ -465,6 +475,7 @@ def verify(browser, root, width, height):
         document.dispatchEvent(new Event("visibilitychange"));
     }""")
     expect(status).to_have_text("后台有活动")
+    expect(page.get_by_test_id("status-uncertain")).to_have_count(0)
     expect(page.get_by_role("button", name="停止本轮回复")).to_have_count(0)
     expect(page.locator(".pr-head [role=status]")).to_have_count(0)
     page.evaluate("""() => {snapshot.internal_turn=false; document.dispatchEvent(new Event("visibilitychange"))}""")

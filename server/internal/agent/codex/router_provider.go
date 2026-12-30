@@ -92,26 +92,53 @@ func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request)
 		body, usage, finish = s.compact.FoldRouterResponses(s.compactToken, s.archive, body)
 		defer func() { finish(forwardErr) }()
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.endpoint, bytes.NewReader(body))
-	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		return errors.New("invalid router provider URL")
-	}
-	req.Header.Set("Authorization", "Bearer "+s.key)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	types.CountProjectRequest(r.Context())
-	resp, err := client.Do(req)
-	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		return errors.New("router provider connection failed")
+	retry := types.HasProjectMetrics(r.Context()) && types.RouterOutputSchemaFromContext(r.Context()) == nil
+	var resp *http.Response
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.endpoint, bytes.NewReader(body))
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return errors.New("invalid router provider URL")
+		}
+		req.Header.Set("Authorization", "Bearer "+s.key)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "text/event-stream")
+		types.CountProjectRequest(r.Context())
+		resp, err = client.Do(req)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return errors.New("router provider connection failed")
+		}
+		transient := resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504
+		if !retry || !transient || attempt == 2 {
+			if resp.StatusCode != http.StatusOK {
+				err := fmt.Errorf("router provider returned HTTP %d", resp.StatusCode)
+				if retry && transient && attempt == 2 {
+					err = projectProviderUnavailable{err}
+					// Record before exposing the response: the SDK can finish immediately.
+					s.mu.Lock()
+					if s.providerErr == nil {
+						s.providerErr = err
+					}
+					s.mu.Unlock()
+				}
+				resp.Body.Close()
+				w.WriteHeader(resp.StatusCode)
+				return err
+			}
+			break
+		}
+		resp.Body.Close()
+		timer := time.NewTimer(time.Duration(100<<attempt) * time.Millisecond)
+		select {
+		case <-r.Context().Done():
+			timer.Stop()
+			return r.Context().Err()
+		case <-timer.C:
+		}
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		w.WriteHeader(resp.StatusCode)
-		return fmt.Errorf("router provider returned HTTP %d", resp.StatusCode)
-	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	var events io.Reader = resp.Body
 	if usage != nil {
@@ -130,6 +157,10 @@ func (s *routerSession) forwardResponses(w http.ResponseWriter, r *http.Request)
 	}
 	return nil
 }
+
+type projectProviderUnavailable struct{ error }
+
+func (e projectProviderUnavailable) Unwrap() error { return types.ErrProjectProviderUnavailable }
 
 func writeRouterProfile(home, address string) error {
 	config := fmt.Sprintf(`model_provider="router"

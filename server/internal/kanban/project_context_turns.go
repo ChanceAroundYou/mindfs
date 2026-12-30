@@ -80,7 +80,6 @@ type ProjectContextTurn struct {
 	laneKey             string
 	background          bool
 	userSequence        int64
-	deferredEvents      []string
 	metrics             *types.ProjectMetrics
 	lastActivity        time.Time
 	reply               replyActivity
@@ -290,11 +289,9 @@ func (rs *RouterService) RunProjectContextTurn(ctx context.Context, in ProjectCo
 	if runErr != nil {
 		status, errText = RouterSessionFailed, runErr.Error()
 	}
-	if runErr == nil && len(turn.deferredEvents) > 0 {
-		for _, id := range turn.deferredEvents {
-			if _, e := rs.taskStore().db.ExecContext(persistCtx, `UPDATE project_dialog_messages SET state='handed_off' WHERE id=? AND root_id=? AND project_id=? AND context_key=? AND owner_id=? AND origin=? AND state='deferred_by_input'`, id, c.RootID, c.ProjectID, c.ContextKey, c.OwnerID, ProjectDialogOriginEvent); e != nil {
-				log.Printf("[router] project event handoff failed: %v", e)
-			}
+	if errors.Is(runErr, types.ErrProjectProviderUnavailable) && in.dialog != nil && workspaceTaskRequest(*in.dialog) && turn.projectSendStarted() {
+		if err := recordDialogProviderFailure(persistCtx, rs.taskStore(), c, *in.dialog); err != nil {
+			log.Printf("[router] provider failure receipt message=%s: %v", in.dialog.ID, err)
 		}
 	}
 	recordProjectUsage(persistCtx, rs.taskStore(), turn, config, result.Meta, status, started, calls.Load())

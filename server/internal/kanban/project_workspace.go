@@ -268,7 +268,10 @@ func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, befor
 			}
 			item.setDispatchPhase(out, active, phase)
 			if item.Phase == "unknown" {
-				item.FailureCode = previousAdmissionHint(ctx, tx, c, item.ID)
+				item.FailureCode = out.failureCode
+				if item.FailureCode == "" {
+					item.FailureCode = previousAdmissionHint(ctx, tx, c, item.ID)
+				}
 			}
 			// Look ahead by one eligible turn. Revoked or stale bindings
 			// cannot truncate a page or strand the cursor.

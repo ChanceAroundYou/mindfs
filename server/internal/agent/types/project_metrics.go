@@ -2,11 +2,20 @@ package types
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 )
 
+// ErrProjectProviderUnavailable identifies exhausted transient project provider responses.
+var ErrProjectProviderUnavailable = errors.New("project provider unavailable")
+
 type projectMetricsKey struct{}
+
+func HasProjectMetrics(ctx context.Context) bool {
+	m, _ := ctx.Value(projectMetricsKey{}).(*ProjectMetrics)
+	return m != nil
+}
 
 // Per-turn counters only. No session identifiers, request data or tokens.
 type ProjectMetrics struct {

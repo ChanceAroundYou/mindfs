@@ -110,6 +110,15 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 		}
 		msg, err := scanNextProjectDialog(ctx, store, binding, background != nil)
 		if errors.Is(err, sql.ErrNoRows) {
+			if background == nil {
+				queued, deferredErr := rs.enqueueDeferredProjectEvent(ctx, store, binding)
+				if deferredErr != nil {
+					return deferredErr
+				}
+				if queued {
+					continue
+				}
+			}
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
@@ -143,6 +152,7 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 			if background != nil && ctx.Err() == nil && !errors.Is(err, ErrProjectInboxTargetMismatch) {
 				receipt, readErr := store.ProjectInbox().GetReceipt(ctx, projectDialogInboxRequestID(msg.ID))
 				if readErr == nil && (receipt.State == ProjectInboxConsumed || receipt.State == ProjectInboxRevoked || receipt.State == ProjectInboxProcessed) {
+					reconcile() // Recover verified effects even when the background lane stays live.
 					log.Printf("[router] user turn failed during event root=%s project=%s message=%s state=%s", binding.RootID, binding.ProjectID, msg.ID, receipt.State)
 					continue
 				}
@@ -154,6 +164,21 @@ func (rs *RouterService) ServeProjectDialog(ctx context.Context, binding Project
 
 func (rs *RouterService) dispatchProjectDialog(ctx context.Context, store *TaskStore, binding ProjectContext, msg ProjectDialogMessage) error {
 	out, runErr := rs.runBoundDialogTurn(ctx, binding, msg, 0)
+	request, isEvent := projectTaskEventRequestID(msg)
+	_, rechecking := projectDeferredSource(request)
+	// A fresh input can supersede a reconciliation even when the model
+	// fails before its first tool call. Preserve the original failure.
+	if isEvent && out.Turn != nil && (runErr == nil || rechecking) {
+		gate := store.dialogWriteGate(binding.ProjectID)
+		if err := gate.acquire(ctx, rs.closed); err != nil {
+			return errors.Join(runErr, err)
+		}
+		err := out.Turn.checkEventInput(ctx, store, "")
+		gate.release()
+		if err != nil && !errors.Is(err, ErrProjectContextAuthVersionStale) {
+			return errors.Join(runErr, err)
+		}
+	}
 	if runErr != nil {
 		if errors.Is(runErr, errDialogEmptyReply) {
 			log.Printf("[router] project dialog root=%s project=%s message=%s code=empty_reply", binding.RootID, binding.ProjectID, msg.ID)
@@ -167,7 +192,7 @@ func (rs *RouterService) dispatchProjectDialog(ctx context.Context, store *TaskS
 	if out.SkippedTaskEvent {
 		return nil
 	}
-	if _, isEvent := projectTaskEventRequestID(msg); isEvent {
+	if isEvent {
 		if err := confirmProjectTaskEventProcessed(ctx, store, binding, msg, out); err != nil {
 			return fmt.Errorf("project dialog: confirm task event %s: %w", msg.ID, err)
 		}

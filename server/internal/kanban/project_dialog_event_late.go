@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 func projectTaskEventSkippedEvidence(messageID string) string {
@@ -145,7 +146,18 @@ func (rs *RouterService) prepareLateProjectTaskEvent(ctx context.Context, c Proj
 	if err != nil {
 		return false, err
 	}
-	events, err := projectTaskEventProjection(ctx, tx, c.RootID, payload.Events)
+	var events []projectTaskEventPayloadEvent
+	if strings.HasPrefix(request, projectDeferredRequestPrefix) {
+		valid, checkErr := checkDeferredEvent(ctx, tx, c, msg, request, payload.Events)
+		if checkErr != nil {
+			return false, checkErr
+		}
+		if valid {
+			events = payload.Events
+		}
+	} else {
+		events, err = projectTaskEventProjection(ctx, tx, c.RootID, payload.Events)
+	}
 	if err != nil {
 		return false, err
 	}

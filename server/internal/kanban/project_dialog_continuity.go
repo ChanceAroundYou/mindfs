@@ -42,7 +42,8 @@ ORDER BY p.seq DESC LIMIT 4`, projectDialogScopeKey(msg.ProjectID, contextKey), 
 	}
 	defer rows.Close()
 	var out []RouterPromptBackground
-	var watermark int64
+	var watermark, firstPending int64
+	seenSource := make(map[string]bool)
 	for rows.Next() {
 		var id, source, timeline, body, answer, state string
 		var seq int64
@@ -58,12 +59,22 @@ ORDER BY p.seq DESC LIMIT 4`, projectDialogScopeKey(msg.ProjectID, contextKey), 
 			text += "\n实际答复：" + projectDialogContinuityExcerpt(answer)
 		}
 		out = append(out, RouterPromptBackground{Source: source, Origin: ProjectDialogOriginSourceBackground, Timeline: timeline, Ref: "continuity:" + id, Order: seq, Body: text})
-		if seq > watermark {
+		key := source + "\x00" + timeline
+		if state == "pending" && !seenSource[key] && (firstPending == 0 || seq < firstPending) {
+			firstPending = seq
+		}
+		seenSource[key] = true
+		if state != "pending" && seq > watermark {
 			watermark = seq
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
+	}
+	// An unresolved input included in the snapshot must remain newer than
+	// the watermark even if its receipt is processed during inference.
+	if firstPending > 0 && watermark >= firstPending {
+		watermark = firstPending - 1
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]

@@ -246,6 +246,10 @@ func projectTaskEventReceiptMatches(row projectInboxRow, msg ProjectDialogMessag
 // 按 batch.RequestID 幂等落为项目主对话事件消息，并与 received 收据同事务提交。
 // 事件不写用户待答；只有显式内部来源的事件会被 dispatcher 认领和消费。
 func (s *Service) PostProjectTaskEvent(ctx context.Context, binding ProjectContext, batch TaskWakeBatch) (ProjectDialogMessage, bool, error) {
+	return s.postProjectTaskEvent(ctx, binding, batch, nil)
+}
+
+func (s *Service) postProjectTaskEvent(ctx context.Context, binding ProjectContext, batch TaskWakeBatch, check func(*sql.Tx) error) (ProjectDialogMessage, bool, error) {
 	if s == nil {
 		return ProjectDialogMessage{}, false, errors.New("kanban service not initialized")
 	}
@@ -287,6 +291,11 @@ func (s *Service) PostProjectTaskEvent(ctx context.Context, binding ProjectConte
 	}
 	if !ok || current != binding {
 		return ProjectDialogMessage{}, false, ErrProjectInboxTargetMismatch
+	}
+	if check != nil {
+		if err := check(tx); err != nil {
+			return ProjectDialogMessage{}, false, err
+		}
 	}
 	_, created, err := inbox.WithTx(tx).Receive(ctx, ProjectInboxRequest{
 		RequestID: normalized.RequestID,
@@ -421,6 +430,11 @@ func validateProjectTaskEventTurn(binding ProjectContext, msg ProjectDialogMessa
 // confirmProjectTaskEventProcessed 只在 dispatcher 拿到真实返回结果后调用：同一
 // 事务内重新核实权威绑定、回合身份、收据目标与事件载荷，再把原请求号记 processed。
 func confirmProjectTaskEventProcessed(ctx context.Context, store *TaskStore, binding ProjectContext,
+	msg ProjectDialogMessage, out ProjectContextRunResult) error {
+	return retryDialogReceipt(ctx, func() error { return confirmProjectTaskEventProcessedOnce(ctx, store, binding, msg, out) })
+}
+
+func confirmProjectTaskEventProcessedOnce(ctx context.Context, store *TaskStore, binding ProjectContext,
 	msg ProjectDialogMessage, out ProjectContextRunResult) error {
 	requestID, ok := projectTaskEventRequestID(msg)
 	if !ok {

@@ -41,6 +41,9 @@ func projectMessageReceipt(ctx context.Context, svc *Service, s *TaskStore, b Pr
 			return err
 		}
 		out["receipt_state"], out["reply_recorded"] = result.State, result.ReplyID != "" && result.Body != ""
+		if result.failureCode != "" {
+			out["failure_code"] = result.failureCode
+		}
 		if result.ReplyID != "" {
 			out["reply_id"], out["answered_at"] = result.ReplyID, result.answeredAt
 			text, _ := redactRouterReadContent(result.Body)

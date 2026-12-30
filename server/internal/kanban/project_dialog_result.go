@@ -153,6 +153,9 @@ func readProjectAnswerLedger(ctx context.Context, tx *sql.Tx, target ProjectCont
 	case ProjectInboxReceived:
 		return nil
 	case ProjectInboxConsumed:
+		if msg.State == dialogProviderUnavailable && r.TurnID == requestID && workspaceTaskRequest(msg) {
+			out.failureCode = msg.State
+		}
 		if !includeActions {
 			return nil
 		}

@@ -56,11 +56,6 @@ func (rs *RouterService) prepareProjectDialogTurn(ctx context.Context, turn *Pro
 		return false, err
 	}
 	turn.userSequence = userSequence
-	for _, bg := range env.Backgrounds {
-		if id, ok := strings.CutPrefix(bg.Ref, "deferred:"); ok {
-			turn.deferredEvents = append(turn.deferredEvents, id)
-		}
-	}
 	in.dialogPlan = planBefore
 	if msg.Origin == ProjectDialogOriginUser {
 		requestID := projectDialogInboxRequestID(msg.ID)
@@ -171,7 +166,7 @@ func (s *Service) consumeProjectDialogReceipt(ctx context.Context, c ProjectCont
 		return err
 	}
 	inbox := store.ProjectInbox()
-	return inbox.runTx(ctx, func(tx *sql.Tx) error {
+	return writeDialogReceipt(ctx, inbox, func(tx *sql.Tx) error {
 		receipt, changed, err := inbox.WithTx(tx).Consume(ctx, ProjectInboxConsume{
 			RequestID: requestID,
 			TurnID:    turnID,

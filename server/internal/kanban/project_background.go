@@ -2,7 +2,9 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -72,9 +74,15 @@ func (t *ProjectContextTurn) guardBackgroundWrites(tools []RouterToolSpec) []Rou
 			}
 			var args struct {
 				TaskID string `json:"task_id"`
+				Task   string `json:"task"`
+			}
+			// Resolve the same selector accepted by the underlying action tools.
+			decodeErr := json.Unmarshal(raw, &args)
+			if decodeErr == nil && args.TaskID == "" && args.Task != "" {
+				args.TaskID, _ = resolveProjectSelector(ctx, store, t, args.Task)
 			}
 			// Narrow the guard only for a canonical, bound action target.
-			if json.Unmarshal(raw, &args) != nil || t.dialogTargets[args.TaskID] == nil {
+			if decodeErr != nil || t.dialogTargets[args.TaskID] == nil {
 				args.TaskID = ""
 			}
 			if err := t.checkEventInput(ctx, store, args.TaskID); err != nil {
@@ -89,8 +97,40 @@ func (t *ProjectContextTurn) guardBackgroundWrites(tools []RouterToolSpec) []Rou
 // Compare the latest non-revoked receipt for each source. A newer answer
 // on another card cannot settle an unknown result on this one.
 func (t *ProjectContextTurn) checkEventInput(ctx context.Context, store *TaskStore, taskID string) error {
+	// A reconciliation is valid only against the same user input snapshot and
+	// original task event for its entire lifetime.
+	msg, err := scanProjectDialogMessage(store.db.QueryRowContext(ctx, projectDialogSelect+` WHERE id=?`, strings.TrimPrefix(t.TurnID, "dialog:")))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if request, ok := projectTaskEventRequestID(msg); ok && strings.HasPrefix(request, projectDeferredRequestPrefix) {
+		tx, err := store.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		row, err := loadProjectInboxRow(ctx, tx, request)
+		if err != nil {
+			return err
+		}
+		payload, err := parseProjectTaskEventPayload(row.payloadJSON)
+		if err != nil {
+			return err
+		}
+		valid, err := checkDeferredEvent(ctx, tx, projectDialogMainBinding(t), msg, request, payload.Events)
+		if err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		if !valid || taskID == "" || taskID != payload.Events[0].TaskID {
+			return fmt.Errorf("%w: reconciliation snapshot changed", ErrProjectContextAuthVersionStale)
+		}
+		return nil
+	}
 	var pending bool
-	err := store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM (
+	err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM (
  SELECT m.seq,i.state,ROW_NUMBER() OVER(PARTITION BY m.source,m.timeline ORDER BY m.seq DESC) AS ord
  FROM project_dialog_messages m JOIN project_inbox_messages i ON i.request_id='dialog:'||m.id
  WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=? AND m.origin=?
@@ -110,21 +150,21 @@ func (t *ProjectContextTurn) checkEventInput(ctx context.Context, store *TaskSto
 // either boundary must leave a reference for the next turn.
 func (t *ProjectContextTurn) deferEventWrite(ctx context.Context, store *TaskStore) error {
 	if _, err := store.db.ExecContext(ctx, `UPDATE project_dialog_messages SET state='deferred_by_input'
- WHERE root_id=? AND project_id=? AND context_key=? AND owner_id=? AND origin=? AND id=?`,
-		t.RootID, t.ProjectID, t.ContextKey, t.OwnerID, ProjectDialogOriginEvent, strings.TrimPrefix(t.TurnID, "dialog:")); err != nil {
+ WHERE root_id=? AND project_id=? AND context_key=? AND owner_id=? AND origin=? AND id=? AND client_message_id NOT LIKE ?`,
+		t.RootID, t.ProjectID, t.ContextKey, t.OwnerID, ProjectDialogOriginEvent, strings.TrimPrefix(t.TurnID, "dialog:"), projectTaskEventClientPrefix+projectDeferredRequestPrefix+"%"); err != nil {
 		return err
 	}
 	return fmt.Errorf("%w: user input has priority; inspect current decisions before continuing", ErrProjectContextAuthVersionStale)
 }
 
 // A deferred action is a prompt to reconcile receipts, never an instruction
-// to reissue anything. Do not replay event bodies or create a new model turn.
+// to reissue anything. Never include the old action or Worker instructions.
 func projectDeferredEvents(ctx context.Context, store *TaskStore, b ProjectContext, msg ProjectDialogMessage) ([]RouterPromptBackground, error) {
 	rows, err := store.db.QueryContext(ctx, `SELECT m.id,m.seq,m.source,m.timeline,i.payload_json FROM project_dialog_messages m
  JOIN project_inbox_messages i ON i.turn_id='dialog:'||m.id AND i.root_id=m.root_id AND i.project_id=m.project_id
  WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=? AND m.origin=? AND m.state='deferred_by_input'
  AND m.id<>? AND i.session_key=? AND i.binding_version=? AND i.task_id='' AND i.state IN ('consumed','processed')
- ORDER BY m.seq LIMIT 4`, b.RootID, b.ProjectID, b.ContextKey, b.OwnerID, ProjectDialogOriginEvent, msg.ID, b.SessionKey, b.Revision)
+ ORDER BY m.seq DESC LIMIT 4`, b.RootID, b.ProjectID, b.ContextKey, b.OwnerID, ProjectDialogOriginEvent, msg.ID, b.SessionKey, b.Revision)
 	if err != nil {
 		return nil, err
 	}

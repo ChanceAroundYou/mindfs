@@ -68,6 +68,7 @@ export type SessionViewerProps = {
     backgroundActive?: boolean;
     sending?: boolean;
     inputLabel?: string;
+    statusNotice?: string;
   };
   /** 委托态：自己闲、后代在跑 → 空心「子代理运行中」（列表/头部/底部三处一致） */
   presence?: "running" | "awaiting" | "delegating" | "idle";

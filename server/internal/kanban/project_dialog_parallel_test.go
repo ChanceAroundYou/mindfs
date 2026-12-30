@@ -242,6 +242,9 @@ func TestProjectBackgroundUnresolvedAndTaskInstruction(t *testing.T) {
 	}
 	_, err = f.svc.RunProjectDialogTurn(ctx, next, 0)
 	must(t, err, "resume")
+	// The old event snapshot cannot gain authority merely because the
+	// user request was answered while the event was running.
+	check("task_a", true)
 	refresh()
 	check("task_a", false)
 	instruction := post("change", "task:task_a", "task-instruction", "保留当前版本")

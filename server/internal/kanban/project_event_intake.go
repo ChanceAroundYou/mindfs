@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 // An event can resume an existing decomposition. Its text, including any
@@ -12,7 +13,7 @@ import (
 func (rs *RouterService) eventIntakeOrigin(ctx context.Context, main ProjectContext, msg ProjectDialogMessage, active bool) (ProjectDialogMessage, bool) {
 	var none ProjectDialogMessage
 	id, ok := projectTaskEventRequestID(msg)
-	if !ok || !authoritativeMainContext(main, msg.RootID) {
+	if !ok || strings.HasPrefix(id, projectDeferredRequestPrefix) || !authoritativeMainContext(main, msg.RootID) {
 		return none, false
 	}
 	store := rs.taskStore()

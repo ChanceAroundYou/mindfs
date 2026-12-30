@@ -15,7 +15,7 @@ export function requireProjectNode(node?: string): string {
 
 export type ProjectCall = { id: number; name: string; status: string };
 export type ExchangePhase = "queued" | "preparing" | "waiting" | "thinking" | "generating" | "tool" | "awaiting" | "unknown" | "failed";
-export type ExchangeFailureCode = "tool_binding" | "prepare_failed" | "send_rejected" | "empty_reply";
+export type ExchangeFailureCode = "tool_binding" | "prepare_failed" | "send_rejected" | "empty_reply" | "provider_unavailable";
 export type Exchange = {
   tools?: ProjectCall[]; id: string; seq: number; body: string; answer?: string; state: string;
   at?: string; answered_at?: string; phase?: ExchangePhase; started_at?: string; failure_code?: ExchangeFailureCode;

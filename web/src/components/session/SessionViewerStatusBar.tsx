@@ -60,6 +60,7 @@ export type SessionViewerStatusBarProps = {
   agents?: AgentStatus[];
   themeColor: string;
   fallbackInput?: string;
+  statusNotice?: string;
 };
 
 /**
@@ -81,7 +82,9 @@ export function SessionViewerStatusBar({
   agents,
   themeColor,
   fallbackInput,
+  statusNotice,
 }: SessionViewerStatusBarProps) {
+  const noticeId = React.useId();
   const status = selectSessionStatus(exchanges, session);
   // 旧记录可能含供应商返回的真实模型名。状态栏只展示用户选择的配置档。
   const modelLabel = formatModelMeta({ ...status.model, modelDisplayName: undefined }, agents) || status.agent || "";
@@ -124,7 +127,7 @@ export function SessionViewerStatusBar({
     const measure = () => {
       const rowWidth = row?.clientWidth || element.clientWidth;
       const leftWidth = left?.getBoundingClientRect().width || 0;
-      const available = Math.max(0, rowWidth - leftWidth - STATUS_GAP);
+      const available = Math.max(0, rowWidth - leftWidth - STATUS_GAP - (statusNotice ? 24 + STATUS_GAP : 0));
       const model = 12 + (modelLabel ? STATUS_GAP + measureText(modelLabel) : 0);
       const contextFull = status.contextWindow
         ? measureText(formatContextWindowLabel(status.contextWindow, true) || "", 4)
@@ -153,7 +156,7 @@ export function SessionViewerStatusBar({
     if (row) observer.observe(row);
     if (left) observer.observe(left);
     return () => observer.disconnect();
-  }, [modelLabel, status.contextWindow, status.tokenUsage, fallbackInput]);
+  }, [modelLabel, status.contextWindow, status.tokenUsage, fallbackInput, statusNotice]);
 
   const showContext = (!!status.contextWindow || !!fallbackInput) && tier < 3;
   const showCache = cacheHitPercent(status.tokenUsage) !== null && tier < 4;
@@ -212,6 +215,22 @@ export function SessionViewerStatusBar({
         <span data-testid="status-context" style={{ display: "inline-flex", minWidth: 0 }}>
           {status.contextWindow ? <ContextWindowBadge contextWindow={status.contextWindow} showDetail={tier < 1} /> : <span style={{ whiteSpace: "nowrap" }}>{fallbackInput}</span>}
         </span>
+      ) : null}
+      {statusNotice ? (
+        <>
+          <button type="button" data-testid="status-uncertain" aria-label={statusNotice} title={statusNotice}
+            popoverTarget={noticeId}
+            style={{ display: "grid", placeItems: "center", width: 24, height: 24, padding: 0, border: 0,
+              background: "transparent", flexShrink: 0, cursor: "pointer" }}>
+            <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: "50%", background: "var(--status-warn)" }} />
+          </button>
+          <div id={noticeId} popover="auto" role="status"
+            style={{ width: "min(300px, 85vw)", padding: "12px 16px", borderRadius: 10, border: "1px solid var(--border-color)",
+              background: "var(--menu-solid-bg, var(--menu-bg))", color: "var(--text-primary)", lineHeight: 1.6,
+              fontSize: 14, whiteSpace: "normal", overflowWrap: "anywhere" }}>
+            {statusNotice}
+          </div>
+        </>
       ) : null}
       {showCache ? <CacheHitBadge usage={status.tokenUsage} showPercent={tier < 2} /> : null}
     </div>

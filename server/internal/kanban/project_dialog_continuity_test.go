@@ -27,8 +27,8 @@ func TestProjectDialogContinuityReceiptsAndWatermark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if watermark != pending.Sequence {
-		t.Fatalf("watermark=%d want %d", watermark, pending.Sequence)
+	if watermark != user.Sequence {
+		t.Fatalf("watermark=%d want %d", watermark, user.Sequence)
 	}
 	joined := ""
 	for _, b := range env.Backgrounds {

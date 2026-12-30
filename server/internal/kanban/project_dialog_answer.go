@@ -18,7 +18,9 @@ func commitProjectDialogAnswerWithPlan(ctx context.Context, store *TaskStore, ms
 		return errors.New("project dialog: user message and nonblank answer required")
 	}
 	inbox := store.ProjectInbox()
-	err := inbox.runTx(ctx, func(tx *sql.Tx) error {
+	original := text
+	err := writeDialogReceipt(ctx, inbox, func(tx *sql.Tx) error {
+		text = original // commitDialogReplyTx strips the plan tail before commit.
 		return commitDialogReplyTx(ctx, tx, inbox, msg, &text, c, base)
 	})
 	if err == nil && output != nil {

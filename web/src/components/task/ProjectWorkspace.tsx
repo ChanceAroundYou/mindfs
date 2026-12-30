@@ -9,7 +9,7 @@ import { SessionViewer } from "../session/SessionViewer";
 import { ActionBar } from "../action/ActionBar";
 import { ProjectPlanRow } from "./ProjectPlanRow";
 import { ManagedTaskList } from "./ManagedTaskList";
-import { useProjectWorkspace } from "./useProjectWorkspace";
+import { latestReplyNotice, useProjectWorkspace } from "./useProjectWorkspace";
 import { useReportError } from "../../hooks/useReportError";
 import "./projectWorkspace.css";
 
@@ -74,6 +74,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
   const sending = w.sending?.state === "sending";
   const activity = !sending && w.error !== "load" && w.stopId && w.replyPending ? view?.activity : undefined;
   const awaiting = activity === "awaiting";
+  const replyNotice = latestReplyNotice(w.history, sending || w.busy || !!view?.internal_turn || !!activity || w.replyPending);
   const session = useMemo(() => ({
     key, name, agent, model: view?.model.split(" ").slice(1).join(" "), _nodeId: node, exchanges, pending: w.awaiting && !awaiting,
   }), [key, name, agent, view?.model, node, exchanges, w.awaiting, awaiting]);
@@ -137,6 +138,7 @@ function NodeWorkspace({ root, node, name, mobile, counts, children, tasks, task
               status: view?.session_status,
               backgroundActive: !!view?.internal_turn,
               sending,
+              statusNotice: replyNotice ? t(`session.projectReply.${replyNotice}`) : undefined,
               activity: activity && activity !== "awaiting" ? { kind: activity } : undefined,
               inputLabel: input ? t("pr.turnInput", { count: input }) : undefined,
               before: w.nextBefore ? (

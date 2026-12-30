@@ -204,3 +204,19 @@ test("项目上轮输入和已知上下文共用状态行，已知上下文优�
   assert.doesNotMatch(actual, /上轮输入/);
   assert.match(actual, /17\/258K/);
 });
+
+test("drawer 项目消息结果显示在常驻状态条，移动端可点开说明", async () => {
+  const React = (await import("react")).default;
+  const { renderToString } = await import("react-dom/server");
+  const { SessionViewerStatusBar } = await import("../src/components/session/SessionViewerStatusBar.tsx");
+  const notice = "Request outcome unconfirmed. Check before continuing.";
+  const html = renderToString(React.createElement(SessionViewerStatusBar, {
+    exchanges: [], themeColor: "#000", statusNotice: notice,
+  }));
+  assert.match(html, /data-testid="status-uncertain"/);
+  const target = html.match(/popovertarget="([^"]+)"/i)?.[1];
+  assert.ok(target && html.includes('id="' + target + '"'));
+  assert.match(html, /popover="auto"/);
+  assert.match(html, /title="Request outcome unconfirmed\. Check before continuing\."/);
+  assert.match(html, /var\(--status-warn\)/);
+});

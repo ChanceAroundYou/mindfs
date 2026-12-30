@@ -137,7 +137,7 @@ func (s *routerSession) SendMessage(parent context.Context, content string) erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil && s.providerErr != nil {
-		return fmt.Errorf("%w: %v", err, s.providerErr)
+		return fmt.Errorf("%w: %w", err, s.providerErr)
 	}
 	return err
 }

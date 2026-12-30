@@ -58,6 +58,18 @@ export function awaitingReply(item: Exchange) {
   return !item.answer && item.phase !== "unknown" && item.phase !== "failed" && (item.state === "received" || item.state === "consumed");
 }
 
+export type LatestReplyNotice = "provider_unavailable" | "unknown" | "failed";
+
+/** Classify only the newest user message; old paged rows must not keep a warning alive. */
+export function latestReplyNotice(history: Exchange[], running = false): LatestReplyNotice | undefined {
+  if (running || !history.length) return undefined;
+  const latest = history.reduce((current, item) => item.seq > current.seq ? item : current);
+  if (latest.answer) return undefined;
+  if (latest.phase === "failed" || latest.state === "failed") return "failed";
+  if (latest.phase !== "unknown") return undefined;
+  return latest.failure_code === "provider_unavailable" ? "provider_unavailable" : "unknown";
+}
+
 export async function readChatWindow(
   read: (before?: number) => Promise<Workspace>, project: string | undefined, loaded: Exchange[], before?: number, stoppedId?: string,
 ) {

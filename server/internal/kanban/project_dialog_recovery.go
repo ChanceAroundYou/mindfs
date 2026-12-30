@@ -115,6 +115,9 @@ func (s *Service) recoverDialogReplies(ctx context.Context, store *TaskStore, c 
 				}
 			}
 			text, err := verifiedDialogReply(ctx, tx, c, msg, out.Actions)
+			if err == nil && text == "" && len(out.Actions) == 0 {
+				text, err = verifiedDialogRepair(ctx, tx, c, msg)
+			}
 			if err != nil || text == "" {
 				return err
 			}

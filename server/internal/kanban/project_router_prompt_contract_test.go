@@ -12,6 +12,7 @@ func TestProjectRouterPromptContract(t *testing.T) {
 	}
 	for _, want := range []string{
 		"project_tasks(progress=true)",
+		"可立即推进的原卡", "project_schedule_check", "不得把查询、承诺或后台活动当成进展",
 		`project_tasks(task="#319")`,
 		"验收、返修和下一步",
 		"router_start_runflow",
