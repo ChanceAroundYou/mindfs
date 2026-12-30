@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -65,6 +66,9 @@ type taskWakeRow struct {
 	target                               TaskWakeTarget
 	waitID, cursor, wakeID, request, due string
 	attempts                             int
+	legacyVersion                        string
+	observedAttempt                      *string // Non-nil even for the first (unversioned) attempt.
+	executionStarted                     time.Time
 	project                              *projectTaskWakeTarget
 	projectTarget                        []byte
 }
@@ -255,7 +259,23 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 		evidence += receipt
 	}
 	keepPending = r.Reason == "stalled_turn" || r.Reason == "stalled_no_progress"
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(r.RunID+"\x00"+r.Reason+"\x00"+evidence))), false, nil
+	legacy := fmt.Sprintf("%x", sha256.Sum256([]byte(r.RunID+"\x00"+r.Reason+"\x00"+evidence)))
+	if r.RunID != "" && (r.Reason == "review" || r.Reason == "run_failed" || r.Reason == "success" || r.Reason == "recovery_required") {
+		if runNodes == nil {
+			runNodes, err = store.ListRunflowNodes(ctx, r.RunID)
+			if err != nil {
+				return "", false, err
+			}
+		}
+		attempt, started := taskWakeExecutionIdentity(runNodes)
+		r.observedAttempt = &attempt
+		if attempt != "" {
+			r.Attempt, r.legacyVersion, r.executionStarted = attempt, legacy, started
+			r.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(legacy+"\x00"+attempt)))
+			return r.Version, false, nil
+		}
+	}
+	return legacy, false, nil
 }
 
 // TaskWakeSubscription 只回读本会话的活动订阅。已结束、未登记或无法确认
@@ -286,4 +306,26 @@ func (s *Service) TaskWakeSubscription(ctx context.Context, root, task string, t
 		return "", nil
 	}
 	return state, err
+}
+
+// taskWakeExecutionIdentity describes the whole node generation vector; a maximum
+// alone would miss a retry of a different node already below that maximum.
+func taskWakeExecutionIdentity(nodes []RunflowNode) (string, time.Time) {
+	var parts []string
+	var started time.Time
+	changed := false
+	for _, n := range nodes {
+		parts = append(parts, fmt.Sprintf("%q:%d", n.ID, n.ExecutionGen))
+		if n.ExecutionGen > 0 {
+			changed = true
+			if n.StartedAt.After(started) {
+				started = n.StartedAt
+			}
+		}
+	}
+	if !changed {
+		return "", time.Time{}
+	}
+	sort.Strings(parts)
+	return fmt.Sprintf("gen:%x", sha256.Sum256([]byte(strings.Join(parts, ",")))), started
 }

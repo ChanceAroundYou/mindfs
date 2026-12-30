@@ -42,6 +42,18 @@ FROM project_wait_wakeups q WHERE wakeup_id = ?
 // 证据完整时结清原认领并把原唤醒行收口为已送达。证据缺失或未处理时原样保留。
 func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	r *taskWakeRow, now time.Time) (bool, error) {
+	return s.drainProjectTaskWake(ctx, store, r, now, false, false)
+}
+
+// A changed fact cannot replace an in-flight project request. Recover that
+// original request first, then rearm so the next sweep observes the new fact.
+func (s *Service) drainChangedProjectTaskWake(ctx context.Context, store *TaskStore,
+	r *taskWakeRow, now time.Time, rearm bool) (bool, error) {
+	return s.drainProjectTaskWake(ctx, store, r, now, true, rearm)
+}
+
+func (s *Service) drainProjectTaskWake(ctx context.Context, store *TaskStore,
+	r *taskWakeRow, now time.Time, changed, rearm bool) (bool, error) {
 	if r == nil || r.wakeID == "" || r.request == "" || r.TaskID == "" {
 		return false, nil
 	}
@@ -82,14 +94,20 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	generation := rec.generation
 	if rec.phase == ProjectCutoverPhaseFrozen {
 		generation--
-	} else if rec.phase != ProjectCutoverPhaseActive || !wakeup.archived {
+	} else if rec.phase != ProjectCutoverPhaseActive || (!wakeup.archived && !changed) {
 		return false, nil
 	}
 	claim, found, err := loadCutoverClaimTx(ctx, tx, rootID, r.TaskID, request)
 	if err != nil {
 		return false, err
 	}
-	if !found || rec.owner != claim.Side ||
+	if wakeup.archived || rec.phase == ProjectCutoverPhaseFrozen {
+		rearm = false
+	}
+	if !found {
+		return closeUnpostedWake(ctx, store, tx, r, now, rearm, false)
+	}
+	if rec.owner != claim.Side ||
 		claim.State != ProjectCutoverClaimClaimed && claim.State != ProjectCutoverClaimUnknown &&
 			claim.State != ProjectCutoverClaimResolved {
 		return false, nil
@@ -97,18 +115,21 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	if claim.Generation != generation || claim.RunID != "" && claim.RunID != wakeup.runID ||
 		claim.BindingRevision != rec.binding.Revision ||
 		claim.BindingHash != projectCutoverBindingDigest(rec.binding) {
-		return false, nil
+		return changed, nil
 	}
 
 	if p := r.project; p != nil && (p.Kind != "project_task_wake" ||
 		p.ProjectID != rec.binding.ProjectID || wakeup.projectID != p.ProjectID ||
 		p.Generation != claim.Generation || p.Revision != claim.BindingRevision) {
-		return false, nil
+		return changed, nil
 	}
 
 	inbox, err := loadProjectInboxRow(ctx, tx, request)
 	if errors.Is(err, ErrProjectInboxNotFound) {
-		return false, nil
+		if claim.State == ProjectCutoverClaimClaimed {
+			return closeUnpostedWake(ctx, store, tx, r, now, rearm, true)
+		}
+		return changed, nil
 	}
 	if err != nil {
 		return false, err
@@ -116,13 +137,20 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	receipt := inbox.receipt
 	if receipt.RequestID != request || receipt.RootID != rootID ||
 		receipt.ProjectID != rec.binding.ProjectID ||
-		receipt.BindingVersion != rec.binding.Revision ||
-		receipt.State != ProjectInboxProcessed {
-		return false, nil
+		receipt.BindingVersion != rec.binding.Revision {
+		return changed, nil
 	}
-	valid, err := matchesTaskWakeConfirmation(ctx, tx, inbox)
-	if err != nil || !valid {
-		return false, err
+	if receipt.State == ProjectInboxReceived || receipt.State == ProjectInboxConsumed {
+		return changed, nil
+	}
+	if receipt.State != ProjectInboxProcessed && !(changed && receipt.State == ProjectInboxRevoked) {
+		return changed, nil
+	}
+	if receipt.State == ProjectInboxProcessed {
+		valid, err := matchesTaskWakeConfirmation(ctx, tx, inbox)
+		if err != nil || !valid {
+			return changed, err
+		}
 	}
 	payload, err := parseProjectTaskEventPayload(inbox.payloadJSON)
 	if err != nil || payload.RootID != rootID ||
@@ -134,7 +162,7 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 		payload.ContextKey != ProjectMainContextKey ||
 		payload.Target.UserID != r.target.UserID ||
 		payload.Target.SessionKey != r.target.SessionKey {
-		return false, nil
+		return changed, nil
 	}
 	var matched *projectTaskEventPayloadEvent
 	for i := range payload.Events {
@@ -142,13 +170,13 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 			continue
 		}
 		if matched != nil {
-			return false, nil
+			return changed, nil
 		}
 		matched = &payload.Events[i]
 	}
 	if matched == nil || matched.Reason != wakeup.reason || matched.RunID != wakeup.runID ||
 		matched.Version != "" && matched.Version != wakeup.changeVersion {
-		return false, nil
+		return changed, nil
 	}
 	if wakeup.archived {
 		var bound bool
@@ -158,7 +186,7 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
  WHERE t.root_id=? AND t.id=? AND t.task_number=? AND t.archived_at<>''`,
 			wakeup.runID, wakeup.runID, wakeup.runID, rootID, r.TaskID, matched.Number).Scan(&bound)
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
+			return changed, nil
 		}
 		if err != nil || !bound {
 			return false, err
@@ -170,18 +198,18 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 	state, err := store.ProjectCutover().ResolveTask(ctx, rootID, r.TaskID)
 	if err != nil {
 		if taskWakeCutoverHold(err) {
-			return false, nil
+			return changed, nil
 		}
 		return false, err
 	}
 	if state.Phase != rec.phase || state.Owner != claim.Side ||
 		state.Generation != rec.generation || state.Binding != rec.binding {
-		return false, nil
+		return changed, nil
 	}
 	main, err := store.ProjectCutover().ResolveMain(ctx, state.Binding)
 	if err != nil {
 		if taskWakeCutoverHold(err) {
-			return false, nil
+			return changed, nil
 		}
 		return false, err
 	}
@@ -190,18 +218,25 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 		main.NodeID != payload.NodeID || main.RootInstance != payload.RootInstance ||
 		main.Revision != payload.Revision || main.SessionKey != payload.SessionKey ||
 		receipt.SessionKey != main.SessionKey || r.project != nil && r.target.SessionKey != main.SessionKey {
-		return false, nil
+		return changed, nil
 	}
 
+	if wakeup.archived && receipt.State == ProjectInboxRevoked {
+		return changed, nil
+	}
+	result := TaskWakeDelivered
+	if receipt.State == ProjectInboxRevoked {
+		result = TaskWakeClosed
+	}
 	if claim.State == ProjectCutoverClaimResolved {
-		expected, err := taskWakeClaimEvidenceJSON(claim.Side, request, TaskWakeDelivered, &receipt)
+		expected, err := taskWakeClaimEvidenceJSON(claim.Side, request, result, &receipt)
 		if err != nil || claim.EvidenceJSON != expected {
 			return false, err
 		}
 	} else if err := settleTaskWakeClaims(ctx, store, []taskWakeClaimRef{{
 		taskID: r.TaskID, effectID: request, side: claim.Side,
 		state: claim.State, evidence: claim.EvidenceJSON,
-	}}, TaskWakeDelivered, &receipt); err != nil {
+	}}, result, &receipt); err != nil {
 		return false, err
 	}
 
@@ -216,7 +251,7 @@ func (s *Service) drainFrozenTaskWake(ctx context.Context, store *TaskStore,
 		return finishArchivedTaskWake(ctx, store, settled, now)
 	}
 	if err := store.settleTaskWakes(ctx, []taskWakeRow{settled}, request, now,
-		TaskWakeDelivered, false, ""); err != nil {
+		result, rearm, ""); err != nil {
 		return false, err
 	}
 	return true, nil

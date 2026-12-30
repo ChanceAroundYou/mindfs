@@ -186,8 +186,10 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 					}
 				}
 				params = append(params, user)
-				query = `SELECT a.id approval_id,a.task_id,a.runflow_id run_id,a.node_id,a.kind,a.action_kind,a.status,a.decision_id,a.decided_by,a.created_at,a.decided_at,a.executed_at,a.execution_unknown_at,
- CASE WHEN a.action_kind LIKE 'project.%' AND json_valid(a.execution_result_json) THEN json_extract(a.execution_result_json,'$.action_id') END action_id,
+				query = `SELECT a.id approval_id,a.task_id,a.runflow_id run_id,a.node_id,a.kind,a.action_kind,a.status,a.decision_id,a.decided_by,a.created_at,a.decided_at,a.execution_claimed_at,a.executed_at,a.execution_unknown_at,
+ CASE WHEN a.action_kind LIKE 'project.%' THEN coalesce(
+ CASE WHEN json_valid(a.execution_result_json) THEN nullif(json_extract(a.execution_result_json,'$.action_id'),'') END,
+ CASE WHEN json_valid(a.action_payload_json) THEN json_extract(a.action_payload_json,'$.action_id') END) END action_id,
  CASE WHEN a.action_kind LIKE 'project.%' AND json_valid(a.execution_result_json) THEN json_extract(a.execution_result_json,'$.run_id') END result_run_id FROM pending_asks a JOIN tasks t ON t.id=a.task_id AND t.root_id=a.root_id WHERE t.root_id=? AND (?='' OR t.id=?) AND a.user_id=?`
 				if a.View == "pending" {
 					query += ` AND a.status IN ('pending','answering','approved','executing','execution_unknown')`
@@ -212,6 +214,11 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				// Use only the inbox of this exact main binding. Do not read other chat subscribers.
 				params = []any{turn.RootID, turn.ProjectID, projectDialogMainBinding(turn).SessionKey, turn.Ref.Revision, turn.Ref.RootInstance, turn.OwnerID, taskID, taskID}
 				query = `SELECT i.request_id,i.turn_id,i.state receipt_state,i.received_at,i.consumed_at,i.processed_at,
+ json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.event_id') event_id,
+ json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.node_run_id') node_run_id,
+ json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.attempt') attempt,
+ json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.version') version,
+ json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.at') at,
  json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.task_id') task_id,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.run_id') run_id,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.reason') reason,json_extract(CASE WHEN ev.type='object' THEN ev.value ELSE '{}' END,'$.ask_id') ask_id
  FROM (SELECT *,CASE WHEN json_valid(payload_json) THEN payload_json ELSE '{}' END payload FROM project_inbox_messages) i,json_each(i.payload,'$.events') ev
  WHERE i.root_id=? AND i.project_id=? AND i.session_key=? AND i.binding_version=? AND i.task_id=''
@@ -281,8 +288,62 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			if rows.Err() != nil {
 				return "", errors.New("PROJECT_LEDGER_UNAVAILABLE")
 			}
+			if a.View == "pending" || a.View == "approvals" {
+				if err := rows.Close(); err != nil {
+					return "", errors.New("PROJECT_LEDGER_UNAVAILABLE")
+				}
+				projectControlDetails(ctx, store, turn, items)
+			}
 			out["items"] = items
 			out["truncated"] = out["next_offset"] != nil || out["worker_questions_next_offset"] != nil
 			return marshalRouterToolJSON(out)
 		}}
+}
+
+// Enrich only visible control records. Older stores may not have a decision
+// snapshot. Never return the actual instruction, answers or claim token.
+func projectControlDetails(ctx context.Context, store *TaskStore, turn *ProjectContextTurn, items []map[string]string) {
+	for _, item := range items {
+		if item["action_kind"] != "project.control_node" && item["action_kind"] != "project.control_run" {
+			continue
+		}
+		action := item["action_id"]
+		if action == "" || item["decision_id"] != ProjectActionIntentRequestID(action) {
+			continue
+		}
+		var snap projectActionSnapshot
+		var hash, claimed string
+		err := store.db.QueryRowContext(ctx, `SELECT s.decision_id,s.expected_version,s.payload_json,json_extract(a.action_precondition_json,'$.snapshot_hash'),coalesce(c.created_at,'')
+ FROM pending_asks a JOIN project_action_snapshots s ON s.request_id=a.decision_id
+ LEFT JOIN project_task_cutover_claims c ON c.root_id=a.root_id AND c.task_id=a.task_id AND c.effect_id=?
+ WHERE a.id=? AND a.decision_id=? AND a.root_id=? AND a.task_id=? AND a.user_id=? AND json_extract(a.action_payload_json,'$.action_id')=?`,
+			action, item["approval_id"], item["decision_id"], turn.RootID, item["task_id"], turn.holder.service.ApprovalUser(), action).Scan(&snap.DecisionID, &snap.ExpectedVersion, &snap.Payload, &hash, &claimed)
+		var p projectCloseoutProposal
+		if err != nil || hash != projectPayloadHash(snap.Payload) || json.Unmarshal([]byte(snap.Payload), &p) != nil ||
+			p.Ref.RootID != turn.RootID || p.Ref.ProjectID != turn.ProjectID || p.Args.TaskID != item["task_id"] ||
+			p.Version != snap.ExpectedVersion || p.Decision != snap.DecisionID || p.Args.ActionSeq == nil || p.actionID() != action ||
+			"project."+p.Kind != item["action_kind"] || p.Args.RunID == "" || item["run_id"] != "" && item["run_id"] != p.Args.RunID {
+			continue
+		}
+		if p.Kind == "control_node" {
+			switch p.Args.Operation {
+			case "send", "resume", "reconcile", "interrupt":
+			default:
+				continue
+			}
+			item["operation"] = p.Args.Operation
+			item["node_run_id"] = p.Args.NodeRunID
+		} else if c := p.Args.Control; c != nil {
+			switch c.Mode {
+			case "edit", "pause", "resume", "answer":
+			default:
+				continue
+			}
+			item["mode"] = c.Mode
+		}
+		item["run_id"] = p.Args.RunID
+		if claimed != "" {
+			item["claim_created_at"] = claimed
+		}
+	}
 }

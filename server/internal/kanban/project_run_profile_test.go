@@ -114,7 +114,7 @@ func TestProjectRunProfileBlockedRepairUsesNewSession(t *testing.T) {
 	svc.workflowDrives = map[string]*workflowDrive{workflowDriveKey(root.ID, run.TaskID): {done: make(chan struct{})}}
 	got, err := svc.requestProjectRepair(ctx, root.ID, run.TaskID, run.ID, row.ID, "dependency resolved")
 	must(t, err, "repair")
-	if got.Agent != "codex" || got.Model != model || got.SessionKey != "" || got.Input[workflowNodeSessionModeKey] != RouterSessionModeNew || got.Input["user_answer"] != "dependency resolved" {
+	if got.Agent != "codex" || got.Model != model || got.SessionKey != "" || got.Input[workflowNodeSessionModeKey] != RouterSessionModeNew || got.Input["project_correction"] != "dependency resolved" {
 		t.Fatalf("wrong repair: %+v", got)
 	}
 }

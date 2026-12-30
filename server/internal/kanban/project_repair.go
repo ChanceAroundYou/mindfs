@@ -150,15 +150,14 @@ func (s *Service) requestProjectRepair(ctx context.Context, rootID, taskID, runI
 	if row.Input == nil {
 		row.Input = map[string]any{}
 	}
-	delete(row.Input, "answered_question")
 	delete(row.Input, "prev_attempt_progress")
 	if progress := s.prevAttemptProgress(ctx, rootID, row); progress != "" {
 		row.Input["prev_attempt_progress"] = progress
 	}
-	// This is a project instruction, not a user answer or a Router decision.
-	// The existing prompt renderer uses this marker to avoid attributing it to a user.
-	row.Input["user_answer"] = instruction
-	row.Input["user_answer_activity_id"] = routerNodeAnswerPrefix + "project-repair"
+	// Keep any real user answer intact. A repair is a separate manager
+	// instruction, bound to the generation that this resume creates.
+	row.Input["project_correction"] = instruction
+	row.Input["project_correction_gen"] = fmt.Sprint(row.ExecutionGen + 1)
 	row.NotBefore = ""
 	repairGate := &projectRepairGateState{}
 	repairCtx := context.WithValue(context.WithValue(ctx, projectRepairGuardKey{}, true), projectRepairGateStateKey{}, repairGate)

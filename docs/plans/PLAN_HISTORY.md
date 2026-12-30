@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-31 项目接续、执行指令与验收基线（Scope: G-WVL）
+
+- [隔离回归与现场判据](../archive/plans/2026-12-31-router-followthrough.md) — 同回合返修与预约、分代唤醒、未知控制例外审计、验收提交与同值换档。
+
 ## 2026-12-31 项目任务接续与原动作核对（Scope: G-WVK）
 
 - [实现与隔离验收](../archive/plans/2026-12-30-project-reliability.md) — 恢复未派发指令、按原动作核对控制回执、单卡解释接续条件。

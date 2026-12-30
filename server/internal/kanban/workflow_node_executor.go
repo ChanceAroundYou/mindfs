@@ -332,9 +332,14 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	}
 	prompt = withUserAnswerPrompt(ctx, store, runflowNode, prompt)
 	prompt = withPrevAttemptPrompt(ctx, store, runflowNode, prompt)
-	prompt = withProjectCorrection(runflowNode, prompt)
 	// 节点间上下文由运行时隐式注入：默认直接上游摘要，context_in 可选结构化字段。
 	prompt = withWorkflowNodeContext(ctx, store, run, node, runflowNode, prompt)
+	// The manager's current-generation instruction comes last so stale workflow
+	// plans and prior progress cannot be mistaken for the current directive.
+	prompt, err = withProjectCorrectionForExecution(ctx, store, runflowNode, prompt)
+	if err != nil {
+		return WorkflowNodeExecution{}, err
+	}
 	rootPath := strings.TrimSpace(runtimeRoot)
 	if rootPath == "" {
 		rootPath = strings.TrimSpace(task.WorktreePath)
@@ -407,6 +412,11 @@ func withUserAnswerPrompt(ctx context.Context, store *TaskStore, runflowNode Run
 	answer, _ := runflowNode.Input["user_answer"].(string)
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
+		return prompt
+	}
+	// Legacy repairs are handled by withProjectCorrectionForExecution, which
+	// validates their durable generation receipt. They are never user answers.
+	if runflowNode.Input["user_answer_activity_id"] == routerNodeAnswerPrefix+"project-repair" {
 		return prompt
 	}
 	var b strings.Builder

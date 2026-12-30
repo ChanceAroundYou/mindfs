@@ -142,9 +142,45 @@ func (s *Service) observeTaskWake(ctx context.Context, store *TaskStore, r *task
 	}
 	p := store.ProjectWait()
 	p.now = func() time.Time { return now }
+	// Legacy cursors did not record generations. Only redeliver when the
+	// current execution demonstrably started after the old observation.
+	if r.legacyVersion != "" && r.cursor == r.legacyVersion && version != r.cursor {
+		var observed string
+		err := store.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(created_at),'') FROM project_wait_wakeups
+ WHERE root_id=? AND owner_ref=(SELECT owner_ref FROM project_waits WHERE wait_id=?)
+ AND session_key=? AND source_kind=? AND source_id=? AND change_version=? AND status IN ('done','pending','claimed')`,
+			store.root.ID, r.waitID, r.target.SessionKey, taskWakeSource, r.TaskID, r.cursor).Scan(&observed)
+		if err != nil {
+			return false, err
+		}
+		oldTime := parseProjectWaitTime(observed)
+		if oldTime.IsZero() || r.executionStarted.IsZero() || !r.executionStarted.After(oldTime) {
+			if r.wakeID != "" {
+				// Replay the exact pre-upgrade payload for an already submitted claim.
+				version, r.Version, r.Attempt = r.cursor, "", ""
+			} else {
+				res, err := store.db.ExecContext(ctx, "UPDATE project_waits SET cursor=? WHERE wait_id=? AND status='waiting' AND cursor=?", version, r.waitID, r.cursor)
+				if err != nil {
+					return false, err
+				}
+				n, err := res.RowsAffected()
+				if err != nil {
+					return false, err
+				}
+				if n == 0 {
+					return false, nil
+				}
+				r.cursor = version
+			}
+		}
+	}
 	if r.wakeID != "" {
 		// 旧 Run、已解决的提问和过期错误不再投递。重新登记后下一拍以最新事实结算。
 		if closed || version != r.cursor {
+			handled, err := s.drainChangedProjectTaskWake(ctx, store, r, now, !closed)
+			if err != nil || handled {
+				return false, err
+			}
 			hold, err := taskWakeFrozenClaimHold(ctx, store, r)
 			if err != nil {
 				return false, err
@@ -204,6 +240,14 @@ func (store *TaskStore) settleTaskWakes(ctx context.Context, rows []taskWakeRow,
 		return err
 	}
 	defer tx.Rollback()
+	if err = store.settleTaskWakesTx(ctx, tx, rows, request, now, result, rearm, failure); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (store *TaskStore) settleTaskWakesTx(ctx context.Context, tx *sql.Tx, rows []taskWakeRow, request string, now time.Time, result TaskWakeResult, rearm bool, failure string) error {
+	var err error
 	stamp := formatProjectWaitTime(now)
 	for _, r := range rows {
 		switch result {
@@ -238,5 +282,5 @@ func (store *TaskStore) settleTaskWakes(ctx context.Context, rows []taskWakeRow,
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

@@ -15,6 +15,7 @@ import (
 type projectManagement struct {
 	Op         string           `json:"op"`
 	ApprovalID string           `json:"approval_id,omitempty"`
+	Baseline   string           `json:"baseline,omitempty"`
 	Check      string           `json:"check,omitempty"`
 	Edit       *projectTaskEdit `json:"edit,omitempty"`
 	EventID    string           `json:"event_id,omitempty"`
@@ -27,6 +28,7 @@ func projectManagementSchema() map[string]any {
 	return objectSchema(map[string]any{
 		"approval_id": map[string]any{"type": "string", "description": "仅 reconcile_action，原审批记录的 approval_id"},
 		"op":          map[string]any{"type": "string", "enum": []string{"reconcile_action", "verify", "merge", "reclaim", "update", "cancel_check", "reschedule", "decision", "risk", "milestone"}},
+		"baseline":    map[string]any{"type": "string", "description": "仅 verify。task（默认）、main、本机 MindFS 干净构建对应源码 deployed、或项目内完整提交 ID。隔离快照检查不代表线上实测。"},
 		"check":       map[string]any{"type": "string", "enum": []string{"git-diff-check", "go-test", "browser", "main-git-diff-check", "main-go-test"}},
 		"edit":        projectTaskEditSchema(), "version": map[string]any{"type": "integer", "minimum": 0},
 		"entry":    map[string]any{"type": "string", "maxLength": 1024},
@@ -34,7 +36,7 @@ func projectManagementSchema() map[string]any {
 	}, []string{"op"})
 }
 func (m projectManagement) validate() error {
-	if m.ApprovalID != "" || (m.Op == "update") != (m.Edit != nil) || (m.Op == "verify") != (m.Check != "") || (m.Op == "reschedule" || m.Op == "cancel_check") != (m.EventID != "") || (m.Op == "reschedule") != (m.At != "") {
+	if m.Op != "verify" && m.Baseline != "" || m.ApprovalID != "" || (m.Op == "update") != (m.Edit != nil) || (m.Op == "verify") != (m.Check != "") || (m.Op == "reschedule" || m.Op == "cancel_check") != (m.EventID != "") || (m.Op == "reschedule") != (m.At != "") {
 		return ErrProjectActionSubmitInvalid
 	}
 	plan := m.Op == "risk" || m.Op == "decision" || m.Op == "milestone"
@@ -61,6 +63,9 @@ func (m projectManagement) validate() error {
 			}
 		}
 	case "verify":
+		if _, err := m.verifyBaseline(); err != nil {
+			return err
+		}
 		switch m.Check {
 		case "git-diff-check", "go-test", "browser", "main-git-diff-check", "main-go-test":
 		default:
@@ -97,7 +102,7 @@ func managementStamp(ctx context.Context, svc *Service, s *TaskStore, t Task, ru
 		}
 		return projectTaskEditStamp(ctx, s, t, run, *m.Edit)
 	case "verify":
-		return projectVerifyStamp(ctx, s, t, run, m.Check)
+		return projectVerifyStamp(ctx, s, t, run, m.Check, m.Baseline)
 	case "merge", "reclaim":
 		return projectIntegrationStamp(ctx, svc, s, t, run, m.Op)
 	case "risk", "decision", "milestone":
@@ -133,11 +138,11 @@ func (r *projectActionResume) applyManagement(ctx context.Context, p projectClos
 		_, err = applyProjectTaskEdit(ctx, r.store, t, run, *m.Edit, p.Stamp)
 		return err
 	case "verify":
-		result, err = runProjectVerification(ctx, r.store, t, run, m.Check, p.Stamp)
+		result, err = runProjectVerification(ctx, r.store, t, run, m.Check, m.Baseline, p.Stamp)
 		// A failed isolated process is a settled attempt, not an unknown write.
 		if err != nil {
 			safe, _ := projectVerifyRedactOutput(err.Error(), r.store.root.RootPath, t.WorktreePath)
-			result = map[string]any{"state": "error", "error": safe, "check": m.Check, "stamp": p.Stamp}
+			result = map[string]any{"state": "error", "error": safe, "check": m.Check, "baseline": m.Baseline, "stamp": p.Stamp}
 		}
 	case "merge", "reclaim":
 		result, err = applyLockedIntegration(ctx, r.svc, r.store, t, run, m.Op, p.Stamp)

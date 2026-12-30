@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -29,10 +30,10 @@ func TestProjectRepairReopensSameNodeWithInstruction(t *testing.T) {
 			if got.ID != row.ID || got.RunID != run.ID || got.ExecutionGen != row.ExecutionGen+1 || got.SessionKey != "bound" {
 				t.Fatalf("reopened row = %+v", got)
 			}
-			if got.Input["user_answer"] != "修正结果" || !isRouterNodeAnswer(got.Input) {
+			if got.Input["project_correction"] != "修正结果" || got.Input["project_correction_gen"] != fmt.Sprint(got.ExecutionGen) {
 				t.Fatalf("instruction = %+v", got.Input)
 			}
-			if p := withUserAnswerPrompt(ctx, store, got, "prompt"); !strings.Contains(p, "修正结果") || !strings.Contains(p, "非用户授权") {
+			if p, err := withProjectCorrectionForExecution(ctx, store, got, "prompt"); err != nil || !strings.Contains(p, "修正结果") || !strings.Contains(p, "本代执行指令") {
 				t.Fatalf("prompt = %q", p)
 			}
 			if _, err := svc.requestProjectRepair(ctx, root.ID, run.TaskID, run.ID, row.ID, "修正结果"); !errors.Is(err, ErrRunflowNodeNotActionable) {
@@ -156,7 +157,7 @@ func TestProjectRepairBlockedDependency(t *testing.T) {
 				return
 			}
 			must(t, err, "resume blocked worker")
-			if got.SessionKey != "bound" || got.ID != row.ID || got.ExecutionGen != row.ExecutionGen+1 || got.Input["user_answer"] != "verified baseline" || !isRouterNodeAnswer(got.Input) {
+			if got.SessionKey != "bound" || got.ID != row.ID || got.ExecutionGen != row.ExecutionGen+1 || got.Input["project_correction"] != "verified baseline" || got.Input["project_correction_gen"] != fmt.Sprint(got.ExecutionGen) {
 				t.Fatalf("wrong resumed worker: %+v", got)
 			}
 			if _, err := svc.requestProjectRepair(ctx, root.ID, run.TaskID, run.ID, row.ID, "verified baseline"); !errors.Is(err, ErrRunflowNodeNotActionable) {

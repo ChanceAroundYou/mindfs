@@ -146,33 +146,6 @@ func normalizeProjectTaskEventBatch(batch TaskWakeBatch, rootID string) (normali
 	return out, nil
 }
 
-func projectTaskEventBody(events []projectTaskEventPayloadEvent) string {
-	var b strings.Builder
-	b.WriteString("项目任务事件")
-	for _, ev := range events {
-		fmt.Fprintf(&b, "\n- task_id=%s reason=%s number=%d", ev.TaskID, ev.Reason, ev.Number)
-		if ev.RunID != "" {
-			fmt.Fprintf(&b, " run_id=%s", ev.RunID)
-		}
-		if ev.AskID != "" {
-			fmt.Fprintf(&b, " ask_id=%s", ev.AskID)
-		}
-		if ev.EventID != "" {
-			fmt.Fprintf(&b, " event_id=%s", ev.EventID)
-		}
-		if ev.NodeRunID != "" {
-			fmt.Fprintf(&b, " node_run_id=%s", ev.NodeRunID)
-		}
-		if ev.Summary != "" {
-			fmt.Fprintf(&b, " evidence=%s", ev.Summary)
-		}
-		if ev.Phase != "" {
-			fmt.Fprintf(&b, " phase=%s attempt=%s at=%s", ev.Phase, ev.Attempt, ev.At)
-		}
-	}
-	return b.String()
-}
-
 func buildProjectTaskEventPayload(binding ProjectContext, batch normalizedProjectTaskEventBatch) (string, string, error) {
 	payload := projectTaskEventPayload{
 		Kind: projectTaskEventKind, RootID: binding.RootID, ProjectID: binding.ProjectID,

@@ -43,8 +43,8 @@ func applyCloseoutDefaults(ctx context.Context, svc *Service, store *TaskStore, 
 		return err
 	}
 	if a.RunID == "" {
-		if turn, ok := ProjectContextTurnFromContext(ctx); !ok || !turn.matchesObservedRun(a.TaskID, run) {
-			return ErrProjectCutoverTargetMismatch
+		if turn, ok := ProjectContextTurnFromContext(ctx); !ok || !turn.matchesObservedRun(kind, a.TaskID, run) {
+			return fmt.Errorf("%w: 请用 project_tasks 重新核对当前 Run 和 revision", ErrProjectCutoverTargetMismatch)
 		}
 		a.RunID = runIDOf(run)
 	}

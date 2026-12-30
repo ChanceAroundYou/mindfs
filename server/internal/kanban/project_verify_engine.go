@@ -20,9 +20,10 @@ import (
 type projectVerifyIdentity struct {
 	Task, Run, Node, Worktree, Path, Branch, Commit, Check string
 	Revision                                               int
+	Source                                                 string `json:",omitempty"`
 }
 
-func projectVerifyResolve(ctx context.Context, store *TaskStore, task Task, run *Runflow, check string) (projectVerifyIdentity, error) {
+func projectVerifyResolve(ctx context.Context, store *TaskStore, task Task, run *Runflow, check, baseline string) (projectVerifyIdentity, error) {
 	var id projectVerifyIdentity
 	if store == nil || run == nil || run.TaskID != task.ID || task.RootID != store.root.ID {
 		return id, errors.New("invalid verification task/run")
@@ -51,10 +52,22 @@ func projectVerifyResolve(ctx context.Context, store *TaskStore, task Task, run 
 		if branchName == "" || (expectedBranch != "" && branchName != expectedBranch) {
 			return id, errors.New("verification branch changed")
 		}
-		return projectVerifyIdentity{task.ID, run.ID, node, wt, p, branchName, base.Commit, check, run.Revision}, nil
+		return projectVerifyIdentity{Task: task.ID, Run: run.ID, Node: node, Worktree: wt, Path: p, Branch: branchName, Commit: base.Commit, Check: check, Revision: run.Revision}, nil
 	}
-	if strings.HasPrefix(check, "main-") {
-		return resolvePath(store.root.RootPath, "", "project-root", "")
+	source, err := (projectManagement{Check: check, Baseline: baseline}).verifyBaseline()
+	if err != nil {
+		return id, err
+	}
+	if source != "task" {
+		commit, err := resolveProjectVerifyCommit(ctx, store.root.RootPath, source)
+		if err != nil {
+			return id, err
+		}
+		id = projectVerifyIdentity{Task: task.ID, Run: run.ID, Worktree: "project-root", Path: store.root.RootPath, Commit: commit, Check: check, Revision: run.Revision, Source: source}
+		if source == "main" {
+			id.Branch = "main"
+		}
+		return id, nil
 	}
 	nodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
@@ -109,14 +122,22 @@ func projectVerifyResolve(ctx context.Context, store *TaskStore, task Task, run 
 	}
 	return matched[0], nil
 }
-func projectVerifyStamp(ctx context.Context, store *TaskStore, task Task, run *Runflow, check string) (string, error) {
-	id, err := projectVerifyResolve(ctx, store, task, run, check)
-	if err != nil {
-		return "", err
+func (id projectVerifyIdentity) stamp() string {
+	// main-* already names the source. Preserve stamps approved on the actual
+	// main branch before source selection was added.
+	if strings.HasPrefix(id.Check, "main-") && id.Source == "main" {
+		id.Source = ""
 	}
 	b, _ := json.Marshal(id)
 	hash := sha256.Sum256(b)
-	return id.Commit + ":" + hex.EncodeToString(hash[:]), nil
+	return id.Commit + ":" + hex.EncodeToString(hash[:])
+}
+func projectVerifyStamp(ctx context.Context, store *TaskStore, task Task, run *Runflow, check, baseline string) (string, error) {
+	id, err := projectVerifyResolve(ctx, store, task, run, check, baseline)
+	if err != nil {
+		return "", err
+	}
+	return id.stamp(), nil
 }
 
 type verifyOutput struct {
@@ -134,14 +155,12 @@ func (w *verifyOutput) Write(p []byte) (int, error) {
 	}
 	return n, nil
 }
-func runProjectVerification(ctx context.Context, store *TaskStore, task Task, run *Runflow, check, stamp string) (map[string]any, error) {
-	id, err := projectVerifyResolve(ctx, store, task, run, check)
+func runProjectVerification(ctx context.Context, store *TaskStore, task Task, run *Runflow, check, baseline, stamp string) (map[string]any, error) {
+	id, err := projectVerifyResolve(ctx, store, task, run, check, baseline)
 	if err != nil {
 		return nil, err
 	}
-	b, _ := json.Marshal(id)
-	hash := sha256.Sum256(b)
-	if stamp == "" || stamp != id.Commit+":"+hex.EncodeToString(hash[:]) {
+	if stamp == "" || stamp != id.stamp() {
 		return nil, errors.New("verification stamp changed")
 	}
 	started := time.Now().UTC()
@@ -159,9 +178,12 @@ func runProjectVerification(ctx context.Context, store *TaskStore, task Task, ru
 	if err = projectVerifySnapshot(ctx, id.Path, id.Commit, src); err != nil {
 		return nil, err
 	}
-	current, err := projectVerifyStamp(ctx, store, task, run, check)
+	current, err := projectVerifyStamp(ctx, store, task, run, check, baseline)
 	if err != nil || current != stamp {
 		return nil, errors.New("verification source changed")
+	}
+	if id.Source == "" {
+		id.Source = "task"
 	}
 	if check == "browser" {
 		result, e := runProjectBrowser(ctx, src)
@@ -171,6 +193,7 @@ func runProjectVerification(ctx context.Context, store *TaskStore, task Task, ru
 		} else {
 			result["scope"] = "rendered offline DOM only; no business assertions"
 		}
+		result["baseline"] = id.Source
 		result["check"] = check
 		result["commit"] = id.Commit
 		result["branch"] = id.Branch
@@ -205,16 +228,16 @@ func runProjectVerification(ctx context.Context, store *TaskStore, task Task, ru
 		args = append(args, "--ro-bind", root, "/goroot", "--setenv", "GOROOT", "/goroot")
 		command = []string{"/goroot/bin/go", "test", "./..."}
 	} else {
-		parent, e := projectBaselineGit(ctx, id.Path, "rev-parse", "--verify", id.Commit+"^1")
+		parent, e := verifyGitValue(ctx, id.Path, "rev-parse", "--verify", id.Commit+"^1")
 		if e != nil {
 			return nil, errors.New("git-diff-check requires a parent commit")
 		}
-		parentCommit = strings.TrimSpace(string(parent))
+		parentCommit = parent
 		previous := filepath.Join(temp, "previous")
 		if e = os.Mkdir(previous, 0700); e != nil {
 			return nil, e
 		}
-		if e = projectVerifySnapshot(ctx, id.Path, strings.TrimSpace(string(parent)), previous); e != nil {
+		if e = projectVerifySnapshot(ctx, id.Path, parent, previous); e != nil {
 			return nil, e
 		}
 		args = append(args, "--ro-bind", previous, "/previous")
@@ -255,7 +278,7 @@ func runProjectVerification(ctx context.Context, store *TaskStore, task Task, ru
 		}
 	}
 	clean, redacted := projectVerifyRedactOutput(raw, temp, id.Path)
-	result := map[string]any{"check": check, "commit": id.Commit, "branch": id.Branch, "worktree": id.Worktree, "started_at": started.Format(time.RFC3339Nano), "finished_at": time.Now().UTC().Format(time.RFC3339Nano), "output": clean, "truncated": output.truncated, "redacted": redacted, "passed": err == nil}
+	result := map[string]any{"baseline": id.Source, "check": check, "commit": id.Commit, "branch": id.Branch, "worktree": id.Worktree, "started_at": started.Format(time.RFC3339Nano), "finished_at": time.Now().UTC().Format(time.RFC3339Nano), "output": clean, "truncated": output.truncated, "redacted": redacted, "passed": err == nil}
 	if timedOut {
 		result["timed_out"] = true
 	}

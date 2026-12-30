@@ -20,6 +20,7 @@ type cancelledTargetControl struct {
 	Node       string           `json:"node_run_id"`
 	Generation int64            `json:"execution_gen"`
 	CancelSeq  int64            `json:"cancel_seq"`
+	Basis      string           `json:"basis"`
 }
 
 func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, user string) ([]cancelledTargetControl, error) {
@@ -102,8 +103,64 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
 			return nil, err
 		}
 		cancelled, err := time.Parse(time.RFC3339Nano, created)
-		if err != nil || seq < 1 || claim.CreatedAt.IsZero() || !cancelled.After(*a.ExecutionClaimedAt) || !cancelled.After(claim.CreatedAt) {
+		if err != nil || seq < 1 || claim.CreatedAt.IsZero() {
 			return nil, blocked("cancellation_order")
+		}
+		basis := "cancellation_after_claims"
+		if !cancelled.After(*a.ExecutionClaimedAt) || !cancelled.After(claim.CreatedAt) {
+			if !cancelled.Before(*a.ExecutionClaimedAt) || !cancelled.Before(claim.CreatedAt) ||
+				a.ExecutionUnknownAt.Before(*a.ExecutionClaimedAt) || a.ExecutionUnknownAt.Before(claim.CreatedAt) ||
+				(p.Args.Operation != "resume" && p.Args.Operation != "reconcile") {
+				return nil, blocked("cancellation_order")
+			}
+			var decisionMatches, deliveryExists bool
+			err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_decisions WHERE project_id=? AND decision_id=? AND kind=? AND request_id=? AND payload_json=?)`, p.Ref.ProjectID, p.Decision, "project_"+p.Kind, p.Decision+":decision", snap.Payload).Scan(&decisionMatches)
+			if err != nil {
+				return nil, err
+			}
+			if !decisionMatches {
+				return nil, blocked("decision_mismatch")
+			}
+			present, err := projectExecTablePresent(ctx, q, "project_interrupt_actions")
+			if err != nil {
+				return nil, err
+			}
+			if present {
+				err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_interrupt_actions WHERE root_id=? AND task_id=? AND decision_id=?)`, t.RootID, t.ID, action).Scan(&deliveryExists)
+				if err != nil {
+					return nil, err
+				}
+				if deliveryExists {
+					return nil, blocked("unexpected_delivery_ledger")
+				}
+			}
+			row, err := scanRunflowNode(q.QueryRowContext(ctx, "SELECT "+runflowNodeColumns+" FROM runflow_nodes WHERE id=? AND run_id=?", p.Args.NodeRunID, run.ID))
+			if err != nil {
+				return nil, blocked("target_changed")
+			}
+			stamp, err := projectControlTargetStamp(run, *row)
+			if err != nil {
+				return nil, err
+			}
+			if stamp != p.Stamp {
+				return nil, blocked("target_changed")
+			}
+			nodes, err := listRunflowNodes(ctx, q, run.ID)
+			if err != nil {
+				return nil, err
+			}
+			if workflowLatestTopLevelRunflowNodes(nodes)[row.NodeID].ID != row.ID {
+				return nil, blocked("target_replaced")
+			}
+			var later bool
+			err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_events WHERE run_id=? AND node_id=? AND (seq>? OR (node_run_id=? AND type=? AND seq<?)))`, run.ID, row.NodeID, seq, row.ID, WorkflowEventNodeCancelled, seq).Scan(&later)
+			if err != nil {
+				return nil, err
+			}
+			if later {
+				return nil, blocked("target_events_after_cancellation")
+			}
+			basis = "cancellation_before_claims"
 		}
 		switch p.Args.Operation {
 		case "interrupt", "send":
@@ -131,7 +188,7 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
 		default:
 			return nil, blocked("unsupported_control")
 		}
-		audit = append(audit, cancelledTargetControl{Approval: a.ID, Action: action, Operation: p.Args.Operation, Status: a.Status, Run: run.ID, Node: p.Args.NodeRunID, Generation: gen, CancelSeq: seq})
+		audit = append(audit, cancelledTargetControl{Approval: a.ID, Action: action, Operation: p.Args.Operation, Status: a.Status, Run: run.ID, Node: p.Args.NodeRunID, Generation: gen, CancelSeq: seq, Basis: basis})
 	}
 	return audit, nil
 }

@@ -90,7 +90,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "control_run" {
 			properties["control"] = projectRunControlSchema()
 			required = append(required, "control", "run_id")
-			description = "按当前 run_id 和 revision 操作。 pause 暂停、resume 恢复已暂停运行、edit 可传 node_id 和 profile（agent/model/effort 中需改的项）预设下一次配置，不打断、不启动。结构编辑提供完整 graph，两种写法互斥、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
+			description = "按当前 run_id 和 revision 操作。 pause 暂停、resume 恢复已暂停运行、edit 可传 node_id 和 profile（agent/model/effort 中需改的项）预设下一次配置，不打断、不启动。配置已相同返回 unchanged，无需重复提交。结构编辑提供完整 graph，两种写法互斥、answer 回答 Worker 问题（ask_id 和 answers）。不能回答审批。"
 		}
 		if kind == "review" {
 			properties["report_message_id"] = map[string]any{"type": "string", "description": "可选。当前 Run 的单卡工作台汇报原消息号。仅作答复已存档的辅助证据，不证明送达或批准。须先核对 message_receipt。"}
@@ -219,6 +219,9 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 		return "", err
 	}
 	_, currentRun, stamp, err := checkProjectCloseout(ctx, svc, store, turn.RootID, kind, args)
+	if errors.Is(err, errProjectProfileUnchanged) {
+		return marshalRouterToolJSON(map[string]any{"state": "unchanged", "started": false, "changed": false, "run_id": args.RunID, "revision": args.Control.Revision, "node_id": args.Control.NodeID})
+	}
 	if err != nil {
 		return "", err
 	}

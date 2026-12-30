@@ -220,6 +220,9 @@ func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID s
 	}
 	if instanceKey == "" {
 		instanceKey, err = RouterEventInstanceKey(kind, run.ID, "", wave, now)
+		if err == nil && kind == RouterEventRunSettled {
+			instanceKey, err = routerSettlementInstance(ctx, store, run, nil)
+		}
 		if err != nil {
 			return err
 		}

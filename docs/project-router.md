@@ -373,7 +373,7 @@ Codex 项目回合在尚未收到响应流且上游明确返回 502、503 或 50
 
 控制或返修出现 `execution_unknown` 时，在 `project_inspect(view=approvals,task)` 找到原审批号。当前项目负责人可以调用 `project_manage`，例如 `{"task":"#123","management":{"op":"reconcile_action","approval_id":"ask_abc"}}`。这只核对已有动作，不发起提案或重放操作。已处理仅证明原请求生效，发送入队或恢复调度都要另查 Worker 进度。只有与修改同事务写入回执的新版改图、节点投影校正和返修可以据回执缺失确认回滚。外部中断、回答、暂停或恢复缺少确证时保留未知，不能用当前空闲代替原结果。
 
-若旧节点控制的结果仍为 `execution_unknown`，负责人可在 `force_close.cancelled_target_controls` 核对已取消目标的原审批号、动作号、执行代次和取消事件序号。仅当原认领已标为未知，快照与当前项目、任务和 Run 相符，且原节点在认领之后有与结束时间一致的取消事件时，才允许带风险收口。发送和打断还要核对底层投递已停止、会话和代次一致。收口事务再次核对并把这些信息写入 `last_disposition.cancelled_target_controls`。原控制的结果仍为未知，不重发，不据此判定控制成功。其他未知动作仍会阻止收口。
+若旧节点控制的结果仍为 `execution_unknown`，负责人可在 `force_close.cancelled_target_controls` 核对已取消目标的原审批号、动作号、执行代次和取消事件序号。原认领须为未知，快照与当前项目、任务和 Run 相符，取消事件须与节点结束时间一致。通常取消发生在两次认领之后。若取消严格早于两次认领，仅对 resume 和 reconcile 核对原提案与当前取消状态的完整快照、最新尝试和事件历史。换代、换绑、同一节点有后续事件或取消顺序不明均阻止该例外。可在 approvals 查看原操作、节点与两次认领时间。逆序时原决策与审批快照必须相符，同一动作不能存在发送或打断记录。正序的发送和打断还要核对底层投递已停止、会话和代次一致。收口事务再次核对并把这些信息写入 `last_disposition.cancelled_target_controls`。原控制的结果仍为未知，不重发，不据此判定控制成功。其他未知动作仍会阻止收口。
 
 ### 项目管理与独立验证
 
@@ -382,12 +382,12 @@ Codex 项目回合在尚未收到响应流且上游明确返回 502、503 或 50
 | management.op | 需要的信息 | 处理边界 |
 |---|---|---|
 | update | edit 内选填 title、goal、acceptance、priority、depends_on | 仅未启动任务，保留原始用户要求。依赖使用任务 ID，拒绝成环。旧版本派发失效，项目派发等待依赖完成 |
-| verify | check | 当前 Run 的干净 Git 快照，离线沙箱执行固定项，不接受命令或网址 |
+| verify | check，可选 baseline | 核对当前 Run 后读取指定提交的 Git 快照，离线沙箱执行固定项，不接受命令或网址 |
 | merge、reclaim | 先查 integration | 双方分支、提交和验收依据必须匹配。回收还要求任务成功、已合并、无占用且没有未跟踪或忽略文件，保留分支 |
 | decision、risk、milestone | version 和 entry | 依据 plan 当前版本追加项目路线图，plan_history 可翻页回看 |
 | reschedule、cancel_check | event_id，改期另传 RFC3339 格式 at | schedules 中当前 Run 尚未投递的项目预约 |
 
-`git-diff-check` 检查相对于第一父提交新增的空白错误。`go-test` 在 Linux 的 bubblewrap 隔离环境运行 `go test ./...`，使用空的离线缓存，要求依赖已随源码提供。`main-git-diff-check` 和 `main-go-test` 明确选择项目主工作区。`browser` 用 Playwright 的 Chromium Headless Shell 离线渲染提交内的 web/dist/index.html、dist/index.html 或 index.html，返回 DOM 摘要。渲染结果只证明页面已加载，不能代替登录、业务交互或线上验收。
+`git-diff-check` 检查相对于第一父提交新增的空白错误。`go-test` 在 Linux 的 bubblewrap 隔离环境运行 `go test ./...`，使用空的离线缓存，要求依赖已随源码提供。`main-git-diff-check` 和 `main-go-test` 读取本地 `refs/heads/main`，项目目录切换分支不影响目标。`browser` 用 Playwright 的 Chromium Headless Shell 离线渲染提交内的 web/dist/index.html、dist/index.html 或 index.html，返回 DOM 摘要。渲染结果只证明页面已加载，不能代替登录、业务交互或线上验收。
 
 `project_inspect(view=resources)` 返回项目并发上限、当前占用、排队数、已登记的工作树冲突、任务和 Worker 占用及可用的 Token 数据。计量不完整时检查覆盖范围，未上报的金额保持未知。用 `project_tasks` 查看卡片规划和阻塞情况。跨卡协调沿用项目并发队列和原有工作流控制。
 
@@ -411,6 +411,10 @@ Codex 项目回合在尚未收到响应流且上游明确返回 502、503 或 50
 go test ./server/internal/kanban -count=1 -v -run '^Test(ProjectWorker|ProjectObservedWorker|ProjectControlNode|ProjectCloseoutHint|LCTaskWakeStall|LCInterruptRace|WorkflowComment)'
 ```
 
+接续时，Worker 在历史进度和上游信息之后收到本代负责人的指令。它可以调整原范围内的顺序，逐项核验并标明各自缺口。原目标、用户限制、生产及费用边界继续生效。指令不沿用到普通重试。
+
+用 `project_manage` 指定验收范围，例如 `{"task":"#42","management":{"op":"verify","check":"browser","baseline":"main"}}`。默认 `task` 沿用当前任务绑定，`main` 取本地主线，完整提交 ID 取本项目 Git 中已存在的提交。`deployed` 仅指运行这次检查的本机 MindFS 服务编译时记录的干净 Git 提交，缺少可靠构建信息或本仓库无对应提交时拒绝。审批绑定实际提交和来源，检查时重新核对。用 operations 查询回执。在线业务、其他项目和其他设备的部署情况须另行核实。
+
 ### 负责人如何从查询走到执行
 
 | 意图 | 调用 | 应如何使用结果 |
@@ -425,7 +429,7 @@ go test ./server/internal/kanban -count=1 -v -run '^Test(ProjectWorker|ProjectOb
 
 启动和九项任务管理工具可用 `task` 指定编号或完整 ID。旧参数 `task_id` 继续可用，二者只传一项。系统为同一回合分配动作序号，原样重试先查已冻结的请求和回执。启动同卡的不同工作流会冲突，不能通过换序号重复启动。跨回合或结果未知时仍要对账。建卡的拆分序号 `task_seq` 继续区分同一消息中的不同目标。
 
-管理动作可省略当前 `run_id`，但 `project_control_run` 必须显式指定 Run 和 revision。使用默认绑定时，若本轮查询后 Run 被替换或改版，先重新核对单卡。节点控制仍要指定 `node_run_id`。历史对话、审批、停止和跨项目边界沿用原规则。
+管理动作可省略当前 `run_id`，但 `project_control_run` 必须显式指定 Run 和 revision。使用默认绑定时，若本轮查询后 Run 被替换或改版，先重新核对单卡。单次预约跟随同一 Run，允许修订号向前变化。快速重试后按执行代次区分结算，wake 中的 attempt 标识节点代次组合，version 标识变化。升级前未区分代次的旧通知，仅在新执行开始时间明确晚于旧观察时补发。节点控制仍要指定 `node_run_id`。历史对话、审批、停止和跨项目边界沿用原规则。
 
 ### 项目任务的验收、返修和归档
 
@@ -450,7 +454,7 @@ go test ./server/internal/kanban -count=1 -v -run '^Test(ProjectWorker|ProjectOb
 {"task":"#42","run_id":"run-example","control":{"mode":"edit","revision":6,"reason":"下一轮核对实验结果","node_id":"implement","profile":{"effort":"high"}}}
 ```
 
-`profile` 可只提供变化的字段，也可同时提供 `agent`、`model`、`effort`。切换到另一适配器时选择兼容的模型，下一次用新会话执行。没有开始的节点按新配置启动，正在执行的尝试继续使用当前配置。等待答复、阻塞和失败的节点保留原记录，改档不会重新派发。成功节点保持冻结。改结构与换档分开提交，配置相同无需再改。
+`profile` 可只提供变化的字段，也可同时提供 `agent`、`model`、`effort`。切换到另一适配器时选择兼容的模型，下一次用新会话执行。没有开始的节点按新配置启动，正在执行的尝试继续使用当前配置。等待答复、阻塞和失败的节点保留原记录，改档不会重新派发。成功节点保持冻结。改结构与换档分开提交，配置相同返回 `unchanged`，不创建审批、不改版本。
 
 ### 接续原节点
 

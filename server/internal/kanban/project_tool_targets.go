@@ -92,9 +92,16 @@ func (t *ProjectContextTurn) observeProjectRun(task string, progress map[string]
 	t.observedRuns[task] = projectObservedRun{id, revision}
 }
 
-func (t *ProjectContextTurn) matchesObservedRun(task string, run *Runflow) bool {
+func (t *ProjectContextTurn) matchesObservedRun(kind, task string, run *Runflow) bool {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	r, ok := t.observedRuns[task]
-	return !ok || r.id == runIDOf(run) && (run == nil || r.revision == run.Revision)
+	if !ok {
+		return true
+	}
+	if r.id != runIDOf(run) {
+		return false
+	}
+	// A scheduled check follows a Run, never a particular graph revision.
+	return run == nil || r.revision == run.Revision || kind == "schedule_check" && r.id != "" && run.Revision > r.revision
 }

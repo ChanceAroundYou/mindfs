@@ -42,14 +42,14 @@ func TestProjectVerificationGoAndStamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stamp, err := projectVerifyStamp(context.Background(), store, task, run, "go-test")
+	stamp, err := projectVerifyStamp(context.Background(), store, task, run, "go-test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(stamp, repo) {
 		t.Fatal("stamp exposes path")
 	}
-	result, err := runProjectVerification(context.Background(), store, task, run, "go-test", stamp)
+	result, err := runProjectVerification(context.Background(), store, task, run, "go-test", "", stamp)
 	if err != nil || result["passed"] != true || result["exit_code"] != 0 || result["dependency_mode"] != "offline_empty_cache" || result["timed_out"] == true {
 		t.Fatalf("go test: %v %v", result, err)
 	}
@@ -62,11 +62,11 @@ func TestProjectVerificationGoAndStamp(t *testing.T) {
 		t.Fatalf("missing receipt: %v", result)
 	}
 	if os.Getenv("MINDFS_TEST_PROJECT_BROWSER") == "1" {
-		bs, e := projectVerifyStamp(context.Background(), store, task, run, "browser")
+		bs, e := projectVerifyStamp(context.Background(), store, task, run, "browser", "")
 		if e != nil {
 			t.Fatal(e)
 		}
-		br, e := runProjectVerification(context.Background(), store, task, run, "browser", bs)
+		br, e := runProjectVerification(context.Background(), store, task, run, "browser", "", bs)
 		if e != nil || br["branch"] != branch || br["commit"] != result["commit"] || br["worktree"] != "project-root" || br["finished_at"] == "" {
 			t.Fatalf("browser receipt: %v %v", br, e)
 		}
@@ -85,14 +85,14 @@ func TestProjectVerificationGoAndStamp(t *testing.T) {
 	}
 	verifyGit(t, repo, "add", "-f", "hello.go", "hello_test.go", "subok/sub_test.go")
 	verifyGit(t, repo, "commit", "-qm", "fail")
-	if _, err = runProjectVerification(context.Background(), store, task, run, "go-test", stamp); err == nil || err.Error() != "verification stamp changed" {
+	if _, err = runProjectVerification(context.Background(), store, task, run, "go-test", "", stamp); err == nil || err.Error() != "verification stamp changed" {
 		t.Fatalf("old stamp error = %v", err)
 	}
-	stamp, err = projectVerifyStamp(context.Background(), store, task, run, "go-test")
+	stamp, err = projectVerifyStamp(context.Background(), store, task, run, "go-test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err = runProjectVerification(context.Background(), store, task, run, "go-test", stamp)
+	result, err = runProjectVerification(context.Background(), store, task, run, "go-test", "", stamp)
 	exitCode, hasExitCode := result["exit_code"].(int)
 	if err != nil || result["passed"] != false || !hasExitCode || exitCode <= 0 || result["dependency_mode"] != "offline_empty_cache" || result["timed_out"] == true {
 		t.Fatalf("failed go test: %v %v", result, err)
@@ -106,11 +106,11 @@ func TestProjectVerificationGoAndStamp(t *testing.T) {
 		!verifyOutputHasLinePrefix(failedOutput, "---", "FAIL:", "TestBad") {
 		t.Fatalf("missing expected package and test failure output: %v", result)
 	}
-	diffStamp, e := projectVerifyStamp(context.Background(), store, task, run, "git-diff-check")
+	diffStamp, e := projectVerifyStamp(context.Background(), store, task, run, "git-diff-check", "")
 	if e != nil {
 		t.Fatal(e)
 	}
-	diff, e := runProjectVerification(context.Background(), store, task, run, "git-diff-check", diffStamp)
+	diff, e := runProjectVerification(context.Background(), store, task, run, "git-diff-check", "", diffStamp)
 	if e != nil || diff["passed"] != true || diff["base_commit"] == "" || diff["scope"] == "" {
 		t.Fatalf("diff receipt: %v %v", diff, e)
 	}

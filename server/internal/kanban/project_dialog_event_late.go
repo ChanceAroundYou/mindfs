@@ -9,8 +9,46 @@ import (
 	"strings"
 )
 
+func projectTaskEventBody(events []projectTaskEventPayloadEvent) string {
+	var b strings.Builder
+	b.WriteString("项目任务事件")
+	for _, ev := range events {
+		fmt.Fprintf(&b, "\n- task_id=%s reason=%s number=%d", ev.TaskID, ev.Reason, ev.Number)
+		if ev.RunID != "" {
+			fmt.Fprintf(&b, " run_id=%s", ev.RunID)
+		}
+		if ev.AskID != "" {
+			fmt.Fprintf(&b, " ask_id=%s", ev.AskID)
+		}
+		if ev.EventID != "" {
+			fmt.Fprintf(&b, " event_id=%s", ev.EventID)
+		}
+		if ev.NodeRunID != "" {
+			fmt.Fprintf(&b, " node_run_id=%s", ev.NodeRunID)
+		}
+		if ev.Summary != "" {
+			fmt.Fprintf(&b, " evidence=%s", ev.Summary)
+		}
+		if ev.Phase != "" {
+			fmt.Fprintf(&b, " phase=%s attempt=%s at=%s", ev.Phase, ev.Attempt, ev.At)
+		} else if ev.Attempt != "" {
+			attempt := ev.Attempt
+			if len(attempt) > 16 {
+				attempt = attempt[:16]
+			}
+			fmt.Fprintf(&b, " attempt=%s", attempt)
+		}
+	}
+	return b.String()
+}
+
 func projectTaskEventSkippedEvidence(messageID string) string {
 	return "event:terminal-no-action:" + messageID
+}
+
+func projectEventRunMatches(ctx context.Context, q queryRower, taskID, runID string) (bool, error) {
+	engine, err := taskEngineOf(ctx, q, taskID)
+	return engine.Engine == EngineWorkflow && runID != "" && engine.RunflowID == runID, err
 }
 
 // projectTaskEventProjection preserves unrecognized and exceptional events. A missing
@@ -24,6 +62,15 @@ func projectTaskEventProjection(ctx context.Context, q messageQueueExecer, root 
 		default:
 			out = append(out, ev)
 			continue
+		}
+		if ev.Reason == "router_event:scheduled_check" {
+			current, err := projectEventRunMatches(ctx, q, ev.TaskID, ev.RunID)
+			if err != nil {
+				return nil, err
+			}
+			if !current {
+				continue
+			}
 		}
 		var status, archived string
 		err := q.QueryRowContext(ctx, `SELECT status, archived_at FROM tasks WHERE root_id=? AND id=?`, root, ev.TaskID).Scan(&status, &archived)

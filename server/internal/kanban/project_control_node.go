@@ -46,11 +46,19 @@ func projectControlTarget(ctx context.Context, store *TaskStore, run *Runflow, a
 	default:
 		return fail(ErrProjectActionSubmitInvalid)
 	}
-	blob, err := json.Marshal([]any{run.ID, run.Revision, row.ID, row.NodeID, row.Status, row.PendingReason, row.ExecutionGen, row.BindingVersion, row.SessionKey, row.WorktreeID})
+	stamp, err := projectControlTargetStamp(run, row)
 	if err != nil {
 		return fail(err)
 	}
-	return row, projectPayloadHash(string(blob)), nil
+	return row, stamp, nil
+}
+
+func projectControlTargetStamp(run *Runflow, row RunflowNode) (string, error) {
+	blob, err := json.Marshal([]any{run.ID, run.Revision, row.ID, row.NodeID, row.Status, row.PendingReason, row.ExecutionGen, row.BindingVersion, row.SessionKey, row.WorktreeID})
+	if err != nil {
+		return "", err
+	}
+	return projectPayloadHash(string(blob)), nil
 }
 
 func (r *projectActionResume) applyProjectNodeControl(ctx context.Context, p projectCloseoutProposal, task Task, run *Runflow) error {
@@ -154,7 +162,42 @@ func withProjectCorrection(row RunflowNode, prompt string) string {
 	if instruction == "" || row.Input["project_correction_gen"] != fmt.Sprint(row.ExecutionGen) {
 		return prompt
 	}
-	return prompt + "\n\n## 项目 Router 本次恢复指令（不增加权限）\n" + instruction
+	return appendProjectCorrectionPrompt(prompt, instruction)
+}
+
+func appendProjectCorrectionPrompt(prompt, instruction string) string {
+	return prompt + "\n\n## 项目负责人本代执行指令\n" + strings.TrimSpace(instruction) +
+		"\n\n按原任务目标与范围执行，并保留用户明确限制以及生产和费用边界。旧节点方案和历史进度仅作背景；可在原范围内调整执行顺序，并对每项结果分别验证。历史记录、旧方案和既往尝试都不构成新的授权。"
+}
+
+// withProjectCorrectionForExecution also reads the legacy project-repair
+// marker. Old rows had no generation field, so a matching durable retry event
+// is required before the marker can be interpreted as this generation's order.
+func withProjectCorrectionForExecution(ctx context.Context, store *TaskStore, row RunflowNode, prompt string) (string, error) {
+	if corrected := withProjectCorrection(row, prompt); corrected != prompt {
+		return corrected, nil
+	}
+	if store == nil || row.Input["user_answer_activity_id"] != routerNodeAnswerPrefix+"project-repair" {
+		return prompt, nil
+	}
+	instruction, _ := row.Input["user_answer"].(string)
+	if strings.TrimSpace(instruction) == "" {
+		return prompt, nil
+	}
+	var sameGeneration bool
+	err := store.db.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM runflow_events e
+ WHERE e.run_id=? AND e.node_id=? AND e.node_run_id=? AND e.type=?
+ AND json_extract(e.payload_json,'$.reason')='project_repair'
+ AND CAST(json_extract(e.payload_json,'$.execution_gen') AS INTEGER)=?)`,
+		row.RunID, row.NodeID, row.ID, WorkflowEventNodeRetried, row.ExecutionGen).Scan(&sameGeneration)
+	if err != nil {
+		return prompt, err
+	}
+	if !sameGeneration {
+		return prompt, nil
+	}
+	return appendProjectCorrectionPrompt(prompt, instruction), nil
 }
 
 func sameRunningExecution(expected, current RunflowNode) bool {

@@ -200,7 +200,7 @@ func TestLCProjectCloseoutRepair(t *testing.T) {
 	f.svc.workflowDrives = map[string]*workflowDrive{workflowDriveKey(a.RootID, a.TaskID): {done: make(chan struct{})}}
 	f.approve(t, a)
 	after, err := f.store.RunflowNodeByID(ctx, before.ID)
-	if err != nil || after.ExecutionGen != before.ExecutionGen+1 || after.RunID != before.RunID || after.Input["user_answer"] != fields["instruction"] {
+	if err != nil || after.ExecutionGen != before.ExecutionGen+1 || after.RunID != before.RunID || after.Input["project_correction"] != fields["instruction"] {
 		t.Fatalf("repair: %+v, %v", after, err)
 	}
 }

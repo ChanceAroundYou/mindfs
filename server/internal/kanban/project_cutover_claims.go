@@ -61,6 +61,10 @@ func sameCutoverClaimIdentity(claim ProjectCutoverClaim, side ProjectCutoverSide
 // 执行认领 API：同一任务同一 effect_id 只能由当前归属方领取一次。冻结期间
 // 两侧一律拒绝，含重放；已解析的 claim 仍保留，跨切换不能复用同一效果号。
 func (c *ProjectCutoverStore) ClaimExecution(ctx context.Context, req ProjectCutoverClaimRequest) (ProjectCutoverClaim, error) {
+	return c.claimExecution(ctx, req, "")
+}
+
+func (c *ProjectCutoverStore) claimExecution(ctx context.Context, req ProjectCutoverClaimRequest, wakeID string) (ProjectCutoverClaim, error) {
 	if err := c.requireStore(); err != nil {
 		return ProjectCutoverClaim{}, err
 	}
@@ -81,6 +85,11 @@ func (c *ProjectCutoverStore) ClaimExecution(ctx context.Context, req ProjectCut
 		return ProjectCutoverClaim{}, err
 	}
 	defer tx.Rollback()
+	if wakeID != "" {
+		if err := checkProjectWakeClaim(ctx, tx, taskID, wakeID, effectID); err != nil {
+			return ProjectCutoverClaim{}, err
+		}
+	}
 	if _, err := verifyCutoverTaskBindingTx(ctx, tx, rootID, taskID, binding); err != nil {
 		return ProjectCutoverClaim{}, err
 	}

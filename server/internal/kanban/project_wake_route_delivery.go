@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,10 +48,14 @@ func claimTaskWakeGroup(ctx context.Context, store *TaskStore, items []routedTas
 			continue
 		}
 		seen[key] = true
-		claim, err := store.ProjectCutover().ClaimExecution(ctx, ProjectCutoverClaimRequest{
+		var wakeID string
+		if side == ProjectCutoverSideProject {
+			wakeID = item.row.wakeID
+		}
+		claim, err := store.ProjectCutover().claimExecution(ctx, ProjectCutoverClaimRequest{
 			RootID: store.root.ID, TaskID: item.row.TaskID, Binding: state.Binding,
 			ExpectedGeneration: state.Generation, Side: side, EffectID: request,
-		})
+		}, wakeID)
 		if err != nil {
 			if taskWakeCutoverHold(err) {
 				return nil, 0, false, true, nil
@@ -191,7 +196,9 @@ func (s *Service) deliverProjectWakeGroup(ctx context.Context, store *TaskStore,
 		return errors.Join(err, store.settleTaskWakes(
 			ctx, rows, batch.RequestID, now, TaskWakeSubmitted, false, "delivery unavailable"))
 	}
-	if _, _, err := s.PostProjectTaskEvent(ctx, main, batch); err != nil {
+	if _, _, err := s.postProjectTaskEvent(ctx, main, batch, func(tx *sql.Tx) error {
+		return checkProjectWakeDelivery(ctx, tx, rows, batch.RequestID)
+	}); err != nil {
 		if taskWakeProjectPostHold(err) {
 			return store.settleTaskWakes(ctx, rows, batch.RequestID, now,
 				TaskWakeSubmitted, false, "delivery held")

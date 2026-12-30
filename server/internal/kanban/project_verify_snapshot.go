@@ -29,7 +29,7 @@ type verifyTreeFile struct{ name, object, mode string }
 // projectVerifySnapshot copies raw blobs from the immutable Git tree. It never
 // reads the worktree or applies Git attributes, filters, links, or submodules.
 func projectVerifySnapshot(ctx context.Context, repo, commit, dest string) error {
-	env := []string{"PATH=/usr/bin:/bin", "HOME=/nonexistent", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1", "LC_ALL=C"}
+	env := verifyGitEnv()
 	tree := exec.CommandContext(ctx, "/usr/bin/git", "-C", repo, "ls-tree", "-r", "-z", "--full-tree", commit)
 	tree.Env = env
 	out := &verifyTreeOutput{}

@@ -130,7 +130,7 @@ func assertApprovedReviewRepair(t *testing.T, f *lcCloseoutFixture, src projectR
 	f.approve(t, repair)
 	after, err := f.store.RunflowNodeByID(ctx, before.ID)
 	must(t, err, "after approval")
-	if after.ExecutionGen != before.ExecutionGen+1 || after.RunID != before.RunID || after.Input["user_answer"] != fields["instruction"] {
+	if after.ExecutionGen != before.ExecutionGen+1 || after.RunID != before.RunID || after.Input["project_correction"] != fields["instruction"] {
 		t.Fatalf("repair: %+v", after)
 	}
 	checkBlockedReview(t, inspectRepairReview(t, f.svc, f.store, id), "consumed")

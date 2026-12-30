@@ -227,6 +227,9 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 			return nil, nil, err
 		}
 		instanceKey, err := RouterEventInstanceKey(kind, run.ID, "", wave, now)
+		if err == nil && kind == RouterEventRunSettled {
+			instanceKey, err = routerSettlementInstance(ctx, store, run, runflowNodes)
+		}
 		if err != nil {
 			return nil, nil, err
 		}

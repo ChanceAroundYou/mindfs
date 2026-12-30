@@ -112,7 +112,7 @@ func (rs *RouterService) coordinateEventCutoverGate(ctx context.Context, rootID 
 			return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "project task registration is not eligible"}
 		}
 		if event.Kind == RouterEventRunSettled {
-			ok, err := projectSettlementReceived(ctx, store, state, main, event.RunID)
+			ok, err := projectSettlementReceived(ctx, store, state, main, event)
 			if err != nil {
 				return coordinateCutoverDecision{action: coordinateCutoverHold, reason: "verify run receipt: " + err.Error()}
 			}
@@ -247,9 +247,25 @@ ORDER BY created_at ASC, id ASC LIMIT ?`,
 
 // 项目主对话存在不代表本次 Run 已有接收方。只有同一代的投递认领与
 // 可恢复的项目收件记录都存在，才能退出旧结算路径。处理完成仍由唤醒端核对。
-func projectSettlementReceived(ctx context.Context, store *TaskStore, state ProjectCutoverState, main ProjectContext, runID string) (bool, error) {
+func projectSettlementReceived(ctx context.Context, store *TaskStore, state ProjectCutoverState, main ProjectContext, event RouterEvent) (bool, error) {
+	runID := event.RunID
 	if runID == "" {
 		return false, nil
+	}
+	attempt := routerSettlementAttempt(event)
+	// An unversioned event produced before upgrade may still be awaiting its
+	// receipt. Bind it to the current generation only when the timestamps prove
+	// that generation had already begun when the event was recorded.
+	legacyAttempt := ""
+	if attempt == "" && !event.CreatedAt.IsZero() {
+		nodes, err := store.ListRunflowNodes(ctx, runID)
+		if err != nil {
+			return false, err
+		}
+		current, started := taskWakeExecutionIdentity(nodes)
+		if !started.IsZero() && !started.After(event.CreatedAt) {
+			legacyAttempt = current
+		}
 	}
 	if err := store.ProjectInbox().ensureSchema(); err != nil {
 		return false, err
@@ -277,11 +293,11 @@ AND i.project_id=? AND i.session_key=? AND i.binding_version=? AND i.task_id='' 
 			continue
 		}
 		for _, ev := range b.Events {
-			if ev.TaskID != state.TaskID || ev.RunID != runID {
+			if ev.TaskID != state.TaskID || ev.RunID != runID || (ev.Attempt != attempt && (legacyAttempt == "" || ev.Attempt != legacyAttempt)) {
 				continue
 			}
 			switch ev.Reason {
-			case "review", "success", "run_failed", "task_failed", "task_error", "recovery_required":
+			case "review", "success":
 				return true, nil
 			}
 		}
@@ -313,6 +329,17 @@ func (rs *RouterService) prepareScheduledCutoverEvent(ctx context.Context, event
 	if task.RootID != event.RootID || task.ArchivedAt != "" || isTerminalStatus(task.Status) {
 		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "scheduled task no longer active")
 		return false
+	}
+	if strings.HasPrefix(event.InstanceKey, "project-check:") {
+		current, err := projectEventRunMatches(ctx, rs.taskStore().db, event.TaskID, event.RunID)
+		if err != nil {
+			rs.holdCoordinateEventForCutover(ctx, event.ID, "scheduled run lookup failed")
+			return false
+		}
+		if !current {
+			rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "scheduled run no longer current")
+			return false
+		}
 	}
 	return true
 }

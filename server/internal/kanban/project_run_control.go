@@ -38,8 +38,14 @@ func projectRunControlSchema() map[string]any {
 		"profile":  objectSchema(map[string]any{"agent": map[string]any{"type": "string"}, "model": map[string]any{"type": "string"}, "effort": map[string]any{"type": "string"}}, nil),
 	}, []string{"mode", "revision", "reason"})
 }
+
+var errProjectProfileUnchanged = errors.New("project run profile unchanged")
+
 func projectRunControlStamp(ctx context.Context, store *TaskStore, task Task, run *Runflow, c *projectRunControl, user string) (string, error) {
-	if c == nil || c.Revision != run.Revision || strings.TrimSpace(c.Reason) == "" || len(c.Reason) > 1500 || c.Mode != "edit" && (c.Graph != nil || c.Profile != nil || c.NodeID != "") || c.Mode != "answer" && (c.AskID != "" || c.Answers != nil) {
+	if c != nil && c.Revision != run.Revision {
+		return "", fmt.Errorf("%w: current revision %d, refresh project_tasks", ErrProjectActionSubmitInvalid, run.Revision)
+	}
+	if c == nil || strings.TrimSpace(c.Reason) == "" || len(c.Reason) > 1500 || c.Mode != "edit" && (c.Graph != nil || c.Profile != nil || c.NodeID != "") || c.Mode != "answer" && (c.AskID != "" || c.Answers != nil) {
 		return "", ErrProjectActionSubmitInvalid
 	}
 	rows, err := store.ListRunflowNodes(ctx, run.ID)
@@ -81,6 +87,13 @@ func projectRunControlStamp(ctx context.Context, store *TaskStore, task Task, ru
 		graph, err := projectRunControlGraph(run, c)
 		if err != nil {
 			return "", err
+		}
+		if c.Profile != nil {
+			before, _ := run.Graph.node(c.NodeID)
+			after, _ := graph.node(c.NodeID)
+			if run.Graph.AgentProfileFor(before) == graph.AgentProfileFor(after) {
+				return "", errProjectProfileUnchanged
+			}
 		}
 		if err := projectValidateRunEdit(run, graph, rows); err != nil {
 			return "", err
