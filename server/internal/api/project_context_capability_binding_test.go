@@ -109,7 +109,7 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 					for _, spec := range req.Tools {
 						names[spec.Name] = true
 					}
-					if names["router_readonly_shell"] != owner || !names["project_session_review_status"] || names["project_session_review"] != writable {
+					if names["router_start_runflow"] != owner || names["router_readonly_shell"] != owner || !names["project_session_review_status"] || names["project_session_review"] != writable {
 						t.Errorf("unexpected bound tools: %v", names)
 					}
 					cfg, work, err := app.projectContextDirs(turn.ProjectID, turn.ContextKey)

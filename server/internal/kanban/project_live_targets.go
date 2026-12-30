@@ -56,3 +56,23 @@ func (t *ProjectContextTurn) projectTargets(ctx context.Context) map[string]*Pro
 	}
 	return targets
 }
+
+// LiveProjectOwner checks the original account and the current project grant.
+// It does not grant access to delegated, task-only or unbound turns.
+func (t *ProjectContextTurn) LiveProjectOwner(ctx context.Context) bool {
+	if t == nil || ctx.Err() != nil || t.ContextKey != ProjectMainContextKey || t.TaskID != "" {
+		return false
+	}
+	t.mu.RLock()
+	check, done := t.ownerCheck, t.done
+	t.mu.RUnlock()
+	if check == nil || done == nil {
+		return false
+	}
+	select {
+	case <-done:
+		return false
+	default:
+		return check() == nil
+	}
+}

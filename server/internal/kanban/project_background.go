@@ -82,7 +82,7 @@ func (t *ProjectContextTurn) guardBackgroundWrites(tools []RouterToolSpec) []Rou
 				args.TaskID, _ = resolveProjectSelector(ctx, store, t, args.Task)
 			}
 			// Narrow the guard only for a canonical, bound action target.
-			if decodeErr != nil || t.dialogTargets[args.TaskID] == nil {
+			if decodeErr != nil || t.projectTarget(ctx, args.TaskID) == nil {
 				args.TaskID = ""
 			}
 			if err := t.checkEventInput(ctx, store, args.TaskID); err != nil {
@@ -124,12 +124,26 @@ func (t *ProjectContextTurn) checkEventInput(ctx context.Context, store *TaskSto
 		if err = tx.Commit(); err != nil {
 			return err
 		}
-		if !valid || taskID == "" || taskID != payload.Events[0].TaskID {
+		if !valid || !t.liveProjectTargets && (taskID == "" || taskID != payload.Events[0].TaskID) {
 			return fmt.Errorf("%w: reconciliation snapshot changed", ErrProjectContextAuthVersionStale)
 		}
 		return nil
 	}
 	var pending bool
+	if t.liveProjectTargets {
+		// Only new user input can supersede a live owner event. Generated
+		// fallback proposals and unrelated foreground work are not stops.
+		err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_dialog_messages m
+          JOIN project_inbox_messages i ON i.request_id='dialog:'||m.id
+          WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=?
+          AND m.origin=? AND m.source<>'pilot' AND m.seq>? AND i.session_key=? AND i.binding_version=?
+          AND i.state<>'revoked' AND (?='' OR m.timeline<>'task-instruction' OR m.source='task:'||?))`,
+			t.RootID, t.ProjectID, t.ContextKey, t.OwnerID, ProjectDialogOriginUser, max(msg.Sequence, t.userSequence), t.SessionKey, t.Ref.Revision, taskID, taskID).Scan(&pending)
+		if err != nil || !pending {
+			return err
+		}
+		return t.deferEventWrite(ctx, store)
+	}
 	err = store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM (
  SELECT m.seq,i.state,ROW_NUMBER() OVER(PARTITION BY m.source,m.timeline ORDER BY m.seq DESC) AS ord
  FROM project_dialog_messages m JOIN project_inbox_messages i ON i.request_id='dialog:'||m.id

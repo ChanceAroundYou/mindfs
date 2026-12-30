@@ -91,7 +91,7 @@ func TestProjectPeerWritesBoundToUserTurn(t *testing.T) {
 		if node != "worker" || root != "dst" || w.Action() == "" {
 			t.Error("invalid destination")
 		}
-		if w.Name != "" && (w.Input != msg.Body || w.RequestID != msg.ID || w.Sequence != 1) {
+		if w.Name != "" && (w.Input != msg.Body || w.RequestID != msg.ID || w.Sequence != 1 || !w.Worktree) {
 			t.Error("original request not preserved")
 		}
 		calls++
@@ -106,7 +106,7 @@ func TestProjectPeerWritesBoundToUserTurn(t *testing.T) {
 				if _, err := tool.Handler(ctx, []byte(`{"node":"worker","root":"dst","task_seq":1,"name":"title","input":"forged"}`)); err == nil {
 					t.Error("allowed caller-supplied request")
 				}
-				_, err := tool.Handler(ctx, []byte(`{"node":"worker","root":"dst","task_seq":1,"name":"title"}`))
+				_, err := tool.Handler(ctx, []byte(`{"node":"worker","root":"dst","task_seq":1,"name":"title","create_worktree":true}`))
 				must(t, err, "create")
 			case "project_peer_select":
 				_, err := tool.Handler(ctx, []byte(`{"node":"worker","root":"dst","agent":"codex","model":"test"}`))

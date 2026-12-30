@@ -380,6 +380,22 @@ func TestLCProjectOwnership(t *testing.T) {
 			t.Fatalf("ProjectDecisionVersion = %d err=%v, want 2", v, err)
 		}
 
+		// Owner history appends at the transaction's current head, while exact
+		// request replay retains its original immutable decision.
+		ownerReq := ProjectDecisionWrite{RequestID: "owner-append", DecisionID: "owner-d", ExpectedVersion: 0, Kind: "owner", PayloadJSON: `{"goal":"original"}`}
+		appended, err := primary.appendProjectDecision(ctx, ref, ownerReq)
+		if err != nil || appended.Version != 3 {
+			t.Fatalf("owner append = %+v err=%v, want version 3", appended, err)
+		}
+		replayed, err := primary.appendProjectDecision(ctx, ref, ownerReq)
+		if err != nil || replayed.Version != appended.Version {
+			t.Fatalf("owner replay = %+v err=%v", replayed, err)
+		}
+		ownerReq.PayloadJSON = `{"goal":"changed"}`
+		if _, err := primary.appendProjectDecision(ctx, ref, ownerReq); !errors.Is(err, ErrProjectRequestConflict) {
+			t.Fatalf("changed replay must conflict: %v", err)
+		}
+
 		// 本地写入与待转发引用同事务：观察先占了请求号，再拿同号写留言应失败，
 		// 且不得留下半条留言或第二条待转发引用。
 		own := NewProjectOwnership(workerStore, "node-a", nil)

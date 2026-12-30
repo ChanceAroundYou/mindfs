@@ -29,6 +29,10 @@ func TestProjectTaskIntakePersistentIdentity(t *testing.T) {
 	if _, _, _, err = f.svc.CreateProjectTaskOnce(ctx, changed); !errors.Is(err, ErrProjectTaskIntakeConflict) {
 		t.Fatal("changed body reused key")
 	}
+	tree := WithProjectTaskSplit(ctx, ProjectTaskSplit{MessageID: "message-1", Sequence: 1, Goal: "one goal", CreateWorktree: true})
+	if _, _, _, err = f.svc.CreateProjectTaskOnce(tree, input); !errors.Is(err, ErrProjectTaskIntakeConflict) {
+		t.Fatalf("changed worktree reused key: %v", err)
+	}
 	changedGoal := context.WithValue(ctx, projectTaskSplitKey{}, ProjectTaskSplit{MessageID: "message-1", Sequence: 1, Goal: "different"})
 	if _, _, _, err = f.svc.CreateProjectTaskOnce(changedGoal, input); err == nil {
 		t.Fatal("changed goal reused key")

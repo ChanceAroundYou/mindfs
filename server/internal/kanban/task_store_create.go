@@ -113,7 +113,10 @@ func newProjectIntakeIdentity(root string, split ProjectTaskSplit, name, body st
 			Root, Message string
 			Sequence      int
 		}{root, split.MessageID, split.Sequence}),
-		payload:   projectIntakeDigest(struct{ Name, Goal, Body string }{strings.TrimSpace(name), strings.TrimSpace(split.Goal), body}),
+		payload: projectIntakeDigest(struct {
+			Name, Goal, Body string
+			Tree             bool `json:"tree,omitempty"`
+		}{strings.TrimSpace(name), strings.TrimSpace(split.Goal), body, split.CreateWorktree}),
 		messageID: split.MessageID, sequence: split.Sequence,
 	}
 }

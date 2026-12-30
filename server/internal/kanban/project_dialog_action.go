@@ -172,7 +172,7 @@ func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main Pr
 		return nil
 	}
 	var scope map[string]bool
-	var siblingOrigin string
+
 	if msg.Source == "pilot" {
 		id, ok := strings.CutPrefix(msg.Timeline, "task-")
 		if !ok || !projectHintID(id) || msg.Origin != ProjectDialogOriginUser {
@@ -199,21 +199,12 @@ func (rs *RouterService) projectDialogActionOptions(ctx context.Context, main Pr
 		for _, event := range payload.Events {
 			scope[event.TaskID] = true
 		}
-		if original, ok := rs.eventIntakeOrigin(ctx, main, msg, false); ok {
-			siblingOrigin = original.ID
-		}
 	}
 	opts := &ProjectActionTurnOptions{pilots: map[string]*ProjectDialogActionPilot{}}
 	for _, id := range rs.service.pilotTasks(ctx, main.RootID) {
 		p := rs.service.taskPilot(main.RootID, id)
 		if scope != nil && !scope[id] {
-			if siblingOrigin == "" || p == nil || p.injected || p.ownerRevision <= 0 || !p.ExpiresAt.IsZero() {
-				continue
-			}
-			original, err := splitOrigin(ctx, rs.taskStore(), main, id)
-			if err != nil || original.ID != siblingOrigin {
-				continue
-			}
+			continue
 		}
 		if p == nil {
 			continue

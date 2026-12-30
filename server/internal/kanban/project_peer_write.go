@@ -61,7 +61,7 @@ func (e *routerToolEnv) projectPeerWrites(turn *ProjectContextTurn, msg ProjectD
 		props := map[string]any{"node": text, "root": text}
 		required := []string{"node", "root"}
 		if create {
-			name, desc = "project_peer_create_task", "按用户本轮原文在已连接节点的目标项目建卡。独立任务使用不同的 task_seq，重试沿用原值。"
+			name, desc = "project_peer_create_task", "在已连接节点的目标项目建卡。明确填写本卡标题与 goal；goal 为空时标题作为卡片输入。独立任务使用不同的 task_seq，重试保留所有参数。"
 			props["name"], props["goal"], props["task_seq"], props["create_worktree"] = text, text, map[string]any{"type": "integer", "minimum": 0}, map[string]any{"type": "boolean"}
 			required = append(required, "name", "task_seq")
 		} else {
@@ -91,7 +91,7 @@ func (e *routerToolEnv) projectPeerWrites(turn *ProjectContextTurn, msg ProjectD
 					return "", ErrProjectActionSubmitInvalid
 				}
 			}
-			if strings.TrimSpace(in.Node) == "" || strings.TrimSpace(in.Root) == "" || !workspaceTaskRequest(msg) || !turn.CanCreateProjectTask() || turn.TurnID != "dialog:"+msg.ID {
+			if strings.TrimSpace(in.Node) == "" || strings.TrimSpace(in.Root) == "" || !(turn.LiveProjectOwner(ctx) || workspaceTaskRequest(msg) && turn.CanCreateProjectTask()) || turn.TurnID != "dialog:"+msg.ID {
 				return "", ErrProjectActionSubmitInvalid
 			}
 			if create {
@@ -99,7 +99,14 @@ func (e *routerToolEnv) projectPeerWrites(turn *ProjectContextTurn, msg ProjectD
 					return "", ErrProjectActionSubmitInvalid
 				}
 				in.RequestID = msg.ID
-				in.Input = msg.Body
+				if workspaceTaskRequest(msg) {
+					in.Input = msg.Body
+				} else {
+					in.Input = strings.TrimSpace(in.Goal)
+					if in.Input == "" {
+						in.Input = strings.TrimSpace(in.Name)
+					}
+				}
 			}
 			if in.Action() == "" {
 				return "", ErrProjectActionSubmitInvalid

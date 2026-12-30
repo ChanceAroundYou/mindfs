@@ -141,7 +141,7 @@ func projectActionSourceWorkflow(payload projectActionDecisionPayload) WorkflowV
 }
 
 func verifyProjectTurnBinding(ctx context.Context, store *TaskStore, turn *ProjectContextTurn) error {
-	return verifyProjectTurnBindingForReplay(ctx, store, turn, false)
+	return verifyProjectTurnBindingForReplay(ctx, store, turn, turn.liveProjectTargets && turn.LiveProjectOwner(ctx))
 }
 
 func verifyProjectTurnBindingForReplay(ctx context.Context, store *TaskStore, turn *ProjectContextTurn, allowStaleVersion bool) error {

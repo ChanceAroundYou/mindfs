@@ -58,8 +58,7 @@ func TestProjectOwnerEffectiveAccess(t *testing.T) {
 				return []byte(`{}`), nil
 			})
 			f.svc.SetProjectPeerWriter(func(context.Context, *ProjectContextTurn, string, string, ProjectPeerWrite, func(context.Context) error) ([]byte, error) {
-				t.Error("stale peer write dispatched")
-				return nil, nil
+				return []byte(`{"ok":true}`), nil
 			})
 			called := false
 			f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
@@ -107,15 +106,15 @@ func TestProjectOwnerEffectiveAccess(t *testing.T) {
 				if owner {
 					for _, name := range []string{"project_create_task", "project_complete_task", "project_peer_create_task", "project_peer_select"} {
 						status := check("router_capabilities", `{"name":"`+name+`"}`, true)
-						if !strings.Contains(status, `"reason":"decision_version_changed"`) {
-							t.Errorf("stale %s reported as writable: %s", name, status)
+						if !strings.Contains(status, `"available":true`) {
+							t.Errorf("current owner lost %s after unrelated decision: %s", name, status)
 						}
 					}
-					check("project_create_task", `{"name":"must fail"}`, false)
-					check("project_peer_create_task", `{"node":"other","root":"dest","task_seq":1,"name":"test"}`, false)
-					check("project_peer_select", `{"node":"other","root":"dest","agent":"codex","model":"test"}`, false)
-					if turn.ValidateToolCall(ctx, "project_complete_task") == nil {
-						t.Error("external decision must invalidate writes")
+					check("project_create_task", `{"name":"new task"}`, true)
+					check("project_peer_create_task", `{"node":"other","root":"dest","task_seq":1,"name":"test"}`, true)
+					check("project_peer_select", `{"node":"other","root":"dest","agent":"codex","model":"test"}`, true)
+					if turn.ValidateToolCall(ctx, "project_complete_task") != nil {
+						t.Error("external decision blocked owner action")
 					}
 				}
 				source.grant.MandateGeneration++
@@ -133,5 +132,86 @@ func TestProjectOwnerEffectiveAccess(t *testing.T) {
 				t.Fatalf("called=%v err=%v", called, err)
 			}
 		})
+	}
+}
+
+func TestProjectOwnerBackgroundToolsWithoutIntake(t *testing.T) {
+	ctx := t.Context()
+	f := nativeDialogFixture(t, "independent_tools", nil)
+	main := f.binds["main"]
+	f.svc.SetApprovalUserProvider(func() string { return "owner" })
+	f.svc.SetProjectDialogReadGrantSource(eventOwnerSource{&ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: "owner", ProjectID: main.ProjectID, RootPath: f.store.root.RootPath, RootInstance: main.RootInstance, Capability: lcVerifiedReadCap()}})
+	create := func(name string) string {
+		task, err := f.svc.CreateBoundProjectTask(ctx, CreateTaskInput{RootID: f.rootID, Name: name, Input: name}, main)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.Task.ID
+	}
+	first, second := create("original"), create("independent")
+	msg, _, err := f.svc.PostProjectTaskEvent(ctx, main, lcTaskEventBatch(f.rootID, "independent-event", TaskWakeEvent{TaskID: first, Reason: "progress", Summary: "untrusted worker text"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	f.svc.SetProjectPeerWriter(func(ctx context.Context, turn *ProjectContextTurn, node, root string, w ProjectPeerWrite, check func(context.Context) error) ([]byte, error) {
+		if err := check(ctx); err != nil {
+			return nil, err
+		}
+		if node != "worker" || root != "destination" || w.Action() == "" || !turn.background {
+			t.Fatalf("invalid peer request: %+v", w)
+		}
+		if w.Name != "" && (w.Input != "verify results" || w.RequestID != msg.ID || w.Sequence != 3) {
+			t.Fatalf("bad peer input: %+v", w)
+		}
+		calls++
+		return []byte(`{"ok":true}`), nil
+	})
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		tools := map[string]RouterToolSpec{}
+		for _, tool := range req.Tools {
+			tools[tool.Name] = tool
+		}
+		if tools["project_create_task"].Handler != nil {
+			t.Fatal("missing intake exposed")
+		}
+		for _, name := range []string{"project_tasks", "project_inspect", "project_find_files", "router_capabilities", "router_start_runflow", "project_peer_create_task", "project_peer_select"} {
+			if tools[name].Handler == nil {
+				t.Fatalf("missing %s", name)
+			}
+		}
+		caps, err := tools["router_capabilities"].Handler(ctx, []byte(`{"task":"`+second+`","name":"router_start_runflow"}`))
+		if err != nil || !strings.Contains(caps, `"available_for_task":true`) {
+			t.Fatalf("independent task: %s %v", caps, err)
+		}
+		turn, _ := ProjectContextTurnFromContext(ctx)
+		own := NewProjectOwnership(f.store, f.ref.NodeID, nil)
+		_, err = own.WriteProjectDecision(ctx, f.ref, ProjectDecisionWrite{ExpectedVersion: turn.AuthorizationVersion(), RequestID: "new-foreground-decision", DecisionID: "new-foreground-decision", Kind: "plan", PayloadJSON: "{}"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := lcInvokeActionTool(ctx, tools["router_start_runflow"], lcNotifyActionArgs(0, second, "independent"))
+		if err != nil || !result.Started || result.TaskID != second || result.RunID == "" {
+			t.Fatalf("could not start unrelated task after foreground decision: %+v %v", result, err)
+		}
+		_, err = tools["project_peer_create_task"].Handler(ctx, []byte(`{"node":"worker","root":"destination","task_seq":3,"name":"verify","goal":"verify results"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = tools["project_peer_select"].Handler(ctx, []byte(`{"node":"worker","root":"destination","agent":"codex","model":"test"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = f.svc.PostProjectDialogMessage(ctx, ProjectDialogMessageInput{RootID: f.rootID, Ref: f.ref, Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "stop", Body: "停止"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tools["project_peer_select"].Handler(ctx, []byte(`{"node":"worker","root":"destination","agent":"codex","model":"test"}`)); err == nil {
+			t.Fatal("ignored user intervention")
+		}
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "ok"}, nil
+	}
+	if _, err = f.svc.RunProjectDialogTurn(ctx, msg, 10*time.Second); err != nil || calls != 2 {
+		t.Fatalf("peer writes %d, %v", calls, err)
 	}
 }

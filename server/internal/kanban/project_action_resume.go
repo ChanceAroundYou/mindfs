@@ -276,12 +276,14 @@ func (r *projectActionResume) checkDecision(ctx context.Context) error {
 	if dec.RequestID != r.snap.DecisionID+":decision" || dec.PayloadJSON != r.snap.Payload {
 		return ErrProjectActionSubmitConflict
 	}
-	version, err := NewProjectOwnership(r.store, r.payload.Ref.NodeID, nil).ProjectDecisionVersion(ctx, r.payload.ProjectID)
-	if err != nil {
-		return err
-	}
-	if version != dec.Version {
-		return ErrProjectDecisionVersionConflict
+	if r.intent.PilotExpiresNS >= 0 {
+		version, err := NewProjectOwnership(r.store, r.payload.Ref.NodeID, nil).ProjectDecisionVersion(ctx, r.payload.ProjectID)
+		if err != nil {
+			return err
+		}
+		if version != dec.Version {
+			return ErrProjectDecisionVersionConflict
+		}
 	}
 	return nil
 }
@@ -295,14 +297,22 @@ func (r *projectActionResume) freeze(ctx context.Context, exec ProjectActionExec
 		return fmt.Errorf("%w: %w", ErrProjectActionSubmitDependency, err)
 	}
 	snap := r.snap
-	version, err := own.ProjectDecisionVersion(ctx, r.payload.ProjectID)
-	if err != nil {
-		return err
+	req := ProjectDecisionWrite{DecisionID: snap.DecisionID, RequestID: snap.DecisionID + ":decision", ExpectedVersion: snap.ExpectedVersion, Kind: projectActionDecisionKind, PayloadJSON: snap.Payload}
+	var dec ProjectDecision
+	var err error
+	if r.intent.PilotExpiresNS < 0 {
+		dec, err = own.appendProjectDecision(ctx, r.payload.Ref, req)
+	} else {
+		version, e := own.ProjectDecisionVersion(ctx, r.payload.ProjectID)
+		if e != nil {
+			return e
+		}
+		if snap.ExpectedVersion != version && !own.OnlyApprovedTaskActions(ctx, r.payload.Ref, r.payload.OwnerID, r.payload.TaskID, snap.ExpectedVersion, version) {
+			return ErrProjectDecisionVersionConflict
+		}
+		req.ExpectedVersion = version
+		dec, err = own.WriteProjectDecision(ctx, r.payload.Ref, req)
 	}
-	if snap.ExpectedVersion != version && !own.OnlyApprovedTaskActions(ctx, r.payload.Ref, r.payload.OwnerID, r.payload.TaskID, snap.ExpectedVersion, version) {
-		return ErrProjectDecisionVersionConflict
-	}
-	dec, err := own.WriteProjectDecision(ctx, r.payload.Ref, ProjectDecisionWrite{DecisionID: snap.DecisionID, RequestID: snap.DecisionID + ":decision", ExpectedVersion: version, Kind: projectActionDecisionKind, PayloadJSON: snap.Payload})
 	if err != nil {
 		return err
 	}

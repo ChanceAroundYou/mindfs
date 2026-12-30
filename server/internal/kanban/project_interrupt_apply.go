@@ -292,7 +292,14 @@ func (s *ActivityService) verifyProjectInterruptVersions(
 	if err != nil {
 		return err
 	}
-	if projectVersion != rec.ProjectDecisionVersion {
+	turn, hasTurn := ProjectContextTurnFromContext(ctx)
+	owner := false
+	if hasTurn && turn.RootID == rec.RootID && turn.liveProjectTargets && turn.LiveProjectOwner(ctx) {
+		var projectID, nodeID string
+		err := s.tasks.db.QueryRowContext(ctx, `SELECT project_id, node_id FROM project_contexts WHERE root_id=? AND task_id=? ORDER BY updated_at DESC LIMIT 1`, rec.RootID, rec.TaskID).Scan(&projectID, &nodeID)
+		owner = err == nil && projectID == turn.ProjectID && nodeID == turn.Ref.NodeID && verifyProjectTurnBindingForReplay(ctx, s.tasks, turn, true) == nil
+	}
+	if projectVersion != rec.ProjectDecisionVersion && !owner {
 		return s.markProjectInterruptStale(ctx, s.tasks.ProjectInterrupts(), rec, "stale_version",
 			fmt.Sprintf("project decision version %d, expected %d", projectVersion, rec.ProjectDecisionVersion))
 	}

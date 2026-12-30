@@ -57,20 +57,8 @@ func (h *HTTPHandler) handleProjectPeerReceipt(w http.ResponseWriter, r *http.Re
 	if !decodeProjectCommand(w, r, &cmd) {
 		return
 	}
-	receipt := cmd.Receipt
-	cmd.Receipt = ""
-	data, err := json.Marshal(cmd)
-	if err != nil || receipt == "" || h.AppContext == nil || cmd.Account != h.AppContext.RuntimeUserID() || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account {
-		respondError(w, http.StatusForbidden, errInvalidRequest("invalid project receipt"))
-		return
-	}
-	projectReceipts.Lock()
-	entry, found := projectReceipts.entries[receipt]
-	if found {
-		delete(projectReceipts.entries, receipt)
-	}
-	projectReceipts.Unlock()
-	if !found || entry.handler != h || entry.command != string(data) || !entry.expires.After(time.Now()) {
+	entry, ok := h.consumeProjectPeerReceipt(cmd)
+	if !ok || h.AppContext == nil || cmd.Account != h.AppContext.RuntimeUserID() || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account {
 		respondError(w, http.StatusForbidden, errInvalidRequest("invalid project receipt"))
 		return
 	}
@@ -114,4 +102,21 @@ func (h *HTTPHandler) handleProjectPeerReceipt(w http.ResponseWriter, r *http.Re
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *HTTPHandler) consumeProjectPeerReceipt(cmd projectPeerCommand) (projectReceiptEntry, bool) {
+	key := cmd.Receipt
+	cmd.Receipt = ""
+	data, err := json.Marshal(cmd)
+	if err != nil || key == "" {
+		return projectReceiptEntry{}, false
+	}
+	projectReceipts.Lock()
+	defer projectReceipts.Unlock()
+	entry, ok := projectReceipts.entries[key]
+	if !ok || entry.handler != h || entry.command != string(data) || !entry.expires.After(time.Now()) {
+		return projectReceiptEntry{}, false
+	}
+	delete(projectReceipts.entries, key)
+	return entry, true
 }

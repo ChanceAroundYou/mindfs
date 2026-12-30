@@ -83,6 +83,34 @@ func (h *fakeHub) Acquire(_ context.Context, id string) (net.Conn, error) {
 }
 func (h *fakeHub) Online(string) bool { return h.online }
 
+type individuallyAuthenticatedHub struct {
+	*fakeHub
+	individual string
+}
+
+func (h *individuallyAuthenticatedHub) AcquireIndividuallyAuthenticated(_ context.Context, id string) (net.Conn, error) {
+	h.individual = id
+	return nil, errors.New("stop after authenticated acquisition")
+}
+
+func TestRelayProjectForwardIsNotReachable(t *testing.T) {
+	h := &fakeHub{edge: controlsync.EdgeInfo{InstanceID: "hasee"}, online: true}
+	rec := httptest.NewRecorder()
+	NewRelayHandler(h).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/relay/hasee/api/project-command/forward", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusNotFound || h.gotName != "" {
+		t.Fatalf("relay forward: code=%d edge lookup=%q", rec.Code, h.gotName)
+	}
+}
+
+func TestRelayProjectSourceCheckRequiresIndividualAuthentication(t *testing.T) {
+	h := &individuallyAuthenticatedHub{fakeHub: &fakeHub{edge: controlsync.EdgeInfo{InstanceID: "hasee"}, online: true}}
+	rec := httptest.NewRecorder()
+	NewRelayHandler(h).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/relay/hasee/api/project-command/source-check", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusBadGateway || h.individual != "hasee" || h.acquired != "" {
+		t.Fatalf("source-check relay: code=%d individual=%q shared=%q", rec.Code, h.individual, h.acquired)
+	}
+}
+
 // 名字拼错 → 404（重试没意义，调用方该去改地址）。
 func TestRelayHandlerUnknownEdgeIs404(t *testing.T) {
 	h := &fakeHub{edgeErr: errors.New("nope")}

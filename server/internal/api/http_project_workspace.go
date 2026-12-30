@@ -372,7 +372,8 @@ func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) kanban.Proj
 		if err = recheck(); err != nil {
 			return "", err
 		}
-		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body, CreateWorktree: tree}
+		split, _ := kanban.ProjectTaskSplitFromContext(ctx)
+		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body, CreateWorktree: tree || split.CreateWorktree}
 		detail, replay, complete, err := svc.CreateBoundProjectTaskOnce(ctx, in, main)
 		if err != nil {
 			if detail.Task.ID != "" {

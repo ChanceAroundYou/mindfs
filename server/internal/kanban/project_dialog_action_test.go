@@ -493,7 +493,7 @@ func checkReadHidesPilotWrite(t *testing.T, adapter string) {
 	if _, err := fx.svc.RunProjectDialogTurn(t.Context(), msg, 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if len(exposed) != 3 || slices.Contains(exposed, projectActionToolName) || !slices.Contains(exposed, "router_read_file") {
+	if len(exposed) != 15 || !slices.Contains(exposed, "project_tasks") || slices.Contains(exposed, projectActionToolName) || !slices.Contains(exposed, "router_read_file") {
 		t.Fatalf("unexpected tool exposure: %v", exposed)
 	}
 }

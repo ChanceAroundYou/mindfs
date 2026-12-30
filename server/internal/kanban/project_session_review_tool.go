@@ -84,7 +84,7 @@ func (e *routerToolEnv) projectSessionReview(turn *ProjectContextTurn, msg Proje
 			}
 			if strings.TrimSpace(in.Node) == "" || strings.TrimSpace(in.Root) == "" ||
 				strings.TrimSpace(in.Session) == "" || strings.TrimSpace(in.Input) == "" ||
-				!workspaceTaskRequest(msg) || turn.TurnID != "dialog:"+msg.ID {
+				(!workspaceTaskRequest(msg) && !turn.LiveProjectOwner(ctx)) || turn.TurnID != "dialog:"+msg.ID {
 				return "", ErrProjectActionSubmitInvalid
 			}
 			service := turn.holder.service

@@ -228,10 +228,10 @@ func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectC
 			continue
 		}
 		if tool.Name == "project_session_review" || tool.Name == "project_create_task" || tool.Name == "project_peer_create_task" || tool.Name == "project_peer_select" {
-			if !turn.CanCreateProjectTask() {
+			if !turn.CanCreateProjectTask() && !turn.LiveProjectOwner(ctx) {
 				return errors.New("project task creation unavailable")
 			}
-		} else if !turn.HasPilotApprovalChannel(ctx) {
+		} else if !turn.LiveProjectOwner(ctx) && !turn.HasPilotApprovalChannel(ctx) {
 			return errors.New("project action requires a current pilot approval channel")
 		}
 	}

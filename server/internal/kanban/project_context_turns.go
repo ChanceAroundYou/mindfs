@@ -74,7 +74,7 @@ type ProjectContextTurn struct {
 	observedRuns        map[string]projectObservedRun // protected by mu
 	authVersion         int64
 	archive             *fold.TurnArchive
-	ownerReadCheck      func(string) (bool, error)
+	ownerCheck          func() error
 	gateHeld, canCreate bool
 	holder              *RouterService
 	laneKey             string
@@ -433,15 +433,11 @@ func (t *ProjectContextTurn) ValidateToolCall(ctx context.Context, toolName stri
 		return err
 	}
 	t.mu.RLock()
-	captured, readCheck := t.authVersion, t.ownerReadCheck
+	captured := t.authVersion
 	t.mu.RUnlock()
 	if current != captured {
-		if current > captured && readCheck != nil {
-			if read, err := readCheck(toolName); err != nil {
-				return err
-			} else if read {
-				return verifyProjectTurnBindingForReplay(ctx, store, t, true)
-			}
+		if current > captured && t.liveProjectTargets && t.LiveProjectOwner(ctx) {
+			return verifyProjectTurnBindingForReplay(ctx, store, t, true)
 		}
 		if _, write := types.ProjectToolClass(toolName); t.background && write && current > captured {
 			return t.deferEventWrite(ctx, store)
@@ -478,12 +474,21 @@ func (rs *RouterService) CommitProjectContextAction(ctx context.Context, turn *P
 	if store == nil {
 		return ProjectDecision{}, errors.New("project context: task store unavailable")
 	}
-	decision, err := NewProjectOwnership(store, turn.Ref.NodeID, nil).WriteProjectDecision(ctx, turn.Ref, req)
+	own := NewProjectOwnership(store, turn.Ref.NodeID, nil)
+	var decision ProjectDecision
+	var err error
+	if turn.liveProjectTargets && turn.LiveProjectOwner(ctx) {
+		decision, err = own.appendProjectDecision(ctx, turn.Ref, req)
+	} else {
+		decision, err = own.WriteProjectDecision(ctx, turn.Ref, req)
+	}
 	if err != nil {
 		return decision, err
 	}
 	turn.mu.Lock()
-	turn.authVersion = decision.Version
+	if decision.Version > turn.authVersion {
+		turn.authVersion = decision.Version
+	}
 	turn.mu.Unlock()
 	return decision, nil
 }

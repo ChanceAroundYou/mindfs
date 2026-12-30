@@ -330,14 +330,15 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 				t.Errorf("unexpected task schema: %+v", tool)
 			}
 		}
-		expected := 3
+		expected := 15
 		if intake {
 			expected = 16
 			if !names["router_browser_inspect"] || !names["router_view_image"] || !names["router_read_attachment"] || !names["router_list_attachments"] || !names["router_read_resource"] || !names["project_create_task"] || !names["project_tasks"] || !names["project_find_files"] {
 				t.Errorf("missing workspace tools: %v", names)
 			}
 		}
-		if len(names) != expected || !names["router_read_file"] || !names["router_read_log"] || !names["router_read_git_diff"] {
+		if !names["project_tasks"] || !names["project_inspect"] || !names["router_capabilities"] || names["project_create_task"] != intake ||
+			len(names) != expected || !names["router_read_file"] || !names["router_read_log"] || !names["router_read_git_diff"] {
 			t.Errorf("unexpected tools: %v", names)
 			w.WriteHeader(400)
 			return

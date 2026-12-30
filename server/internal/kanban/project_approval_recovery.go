@@ -58,13 +58,15 @@ func (s *Service) ValidateApprovedProjectAction(ctx context.Context, ask Pending
 		} else if stamp != p.Stamp {
 			return ErrProjectActionSubmitConflict
 		}
-		own := NewProjectOwnership(store, p.Ref.NodeID, nil)
-		version, err := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
-		if err != nil {
-			return err
-		}
-		if version != p.Version && !own.OnlyApprovedTaskActions(ctx, p.Ref, p.Owner, p.Args.TaskID, p.Version, version) {
-			return ErrProjectDecisionVersionConflict
+		if r.intent.PilotExpiresNS >= 0 {
+			own := NewProjectOwnership(store, p.Ref.NodeID, nil)
+			version, err := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
+			if err != nil {
+				return err
+			}
+			if version != p.Version && !own.OnlyApprovedTaskActions(ctx, p.Ref, p.Owner, p.Args.TaskID, p.Version, version) {
+				return ErrProjectDecisionVersionConflict
+			}
 		}
 		return nil
 	}
@@ -91,13 +93,15 @@ func (s *Service) ValidateApprovedProjectAction(ctx context.Context, ask Pending
 	if err = checkFrozenActionDependencies(ctx, store, executor, r.action, r.payload.DependsOn); err != nil {
 		return err
 	}
-	own := NewProjectOwnership(store, r.payload.Ref.NodeID, nil)
-	version, err := own.ProjectDecisionVersion(ctx, r.payload.ProjectID)
-	if err != nil {
-		return err
-	}
-	if version != r.snap.ExpectedVersion && !own.OnlyApprovedTaskActions(ctx, r.payload.Ref, r.payload.OwnerID, r.payload.TaskID, r.snap.ExpectedVersion, version) {
-		return ErrProjectDecisionVersionConflict
+	if r.intent.PilotExpiresNS >= 0 {
+		own := NewProjectOwnership(store, r.payload.Ref.NodeID, nil)
+		version, err := own.ProjectDecisionVersion(ctx, r.payload.ProjectID)
+		if err != nil {
+			return err
+		}
+		if version != r.snap.ExpectedVersion && !own.OnlyApprovedTaskActions(ctx, r.payload.Ref, r.payload.OwnerID, r.payload.TaskID, r.snap.ExpectedVersion, version) {
+			return ErrProjectDecisionVersionConflict
+		}
 	}
 	return nil
 }

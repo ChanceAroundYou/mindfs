@@ -167,15 +167,6 @@ func (r *projectDialogReadGrantSource) resolveProjectAccess(ctx context.Context,
 		return kanban.ProjectDialogReadGrant{},
 			projectDialogGrantDenied("local project owner is missing or does not match binding")
 	}
-	currentVersion, err := local.ProjectDecisionVersion(ctx, req.ProjectID)
-	if err != nil {
-		return kanban.ProjectDialogReadGrant{},
-			projectDialogGrantDenied("project decision version unavailable: %v", err)
-	}
-	if owner.DecisionVersion != currentVersion {
-		return kanban.ProjectDialogReadGrant{},
-			projectDialogGrantDenied("local project owner decision version is stale")
-	}
 	role := string(actionclass.RoleRouter)
 	mandate, ok, err := r.owners.WorkMandate(req.ProjectID, ownerID, role, "", "")
 	if err != nil {
@@ -189,7 +180,16 @@ func (r *projectDialogReadGrantSource) resolveProjectAccess(ctx context.Context,
 		if ok && mandate.Revoked {
 			return kanban.ProjectDialogReadGrant{}, projectDialogGrantDenied("project owner access revoked")
 		}
-		return kanban.ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: ownerID, DecisionVersion: currentVersion}, nil
+		return kanban.ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: ownerID, DecisionVersion: owner.DecisionVersion}, nil
+	}
+	currentVersion, err := local.ProjectDecisionVersion(ctx, req.ProjectID)
+	if err != nil {
+		return kanban.ProjectDialogReadGrant{},
+			projectDialogGrantDenied("project decision version unavailable: %v", err)
+	}
+	if owner.DecisionVersion != currentVersion {
+		return kanban.ProjectDialogReadGrant{},
+			projectDialogGrantDenied("local project owner decision version is stale")
 	}
 	// A local registration can never fall back to an imported-project record.
 	if strings.HasPrefix(req.Ref.RootInstance, pilotRootPrefix) || !ok {

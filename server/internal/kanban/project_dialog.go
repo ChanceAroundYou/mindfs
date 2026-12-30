@@ -242,7 +242,9 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 		return ProjectDialogMessage{}, false, fmt.Errorf("project dialog: marshal attachments: %w", err)
 	}
 
-	if origin == ProjectDialogOriginUser && contextKey == ProjectMainContextKey {
+	// Generated proposals are part of intake, which may already hold the
+	// background write gate. Only actual user input interrupts a writer.
+	if origin == ProjectDialogOriginUser && contextKey == ProjectMainContextKey && source != "pilot" {
 		gate := store.dialogWriteGate(ref.ProjectID)
 		if err := gate.acquire(ctx, nil); err != nil {
 			return ProjectDialogMessage{}, false, err

@@ -180,6 +180,8 @@ func (h *HTTPHandler) Routes() http.Handler {
 	// 完成证据清单（只读投影：报告条目 + 补做预算 + 复核结论）。
 	r.Get("/api/tasks/{id}/completion", h.handleTaskCompletionGet)
 	r.Post("/api/project-command", h.handleProjectPeerCommand)
+	r.Post("/api/project-command/source-check", h.handleProjectSourceCheck)
+	r.Post("/api/project-command/forward", h.handleProjectViaController)
 	r.Post("/api/project-command/verify", h.handleProjectPeerReceipt)
 	r.Get("/api/project-workspace", h.handleProjectWorkspace)
 	r.Post("/api/project-workspace", h.handleProjectWorkspace)

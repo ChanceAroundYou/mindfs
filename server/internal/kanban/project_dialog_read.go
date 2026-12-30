@@ -266,10 +266,18 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 		return nil, err
 	}
 	owner := source != nil && initial.WorkspaceOwner && initial.ExpiresAt.IsZero() && turn.ContextKey == ProjectMainContextKey && turn.TaskID == ""
-	turn.liveProjectTargets = owner && workspaceTaskRequest(msg)
+	if owner {
+		turn.mu.Lock()
+		turn.liveProjectTargets = true
+		turn.ownerCheck = func() error {
+			_, err := check()
+			return err
+		}
+		turn.mu.Unlock()
+	}
 	env := &routerToolEnv{projectReadTarget: check}
 	tools := env.projectDialogReadTools()
-	if s.ProjectTaskIntake != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
+	if turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
 		input.observationCheck = check
 		tools = append(tools, env.projectFindFiles(), env.projectSearchCode(), env.projectGitInspect())
 		for i := range tools {
@@ -295,49 +303,26 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 				tools = append(tools, env.projectNodeSession(turn, bound))
 			}
 		}
-		origin := msg
-		if owner && msg.Origin == ProjectDialogOriginEvent {
-			origin, _ = turn.holder.eventIntakeOrigin(ctx, projectDialogMainBinding(turn), msg, false)
-		}
-		if workspaceTaskRequest(origin) && (owner || s.ApprovalCreator() != nil) && s.ApprovalUser() != "" {
+		if s.ProjectTaskIntake != nil && (owner || workspaceTaskRequest(msg) && s.ApprovalCreator() != nil) && s.ApprovalUser() != "" {
 			turn.canCreate = true
 			tools = append(tools, env.projectCreateTask(turn, msg))
 		}
 	}
 	if s.projectPeerReader() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
 		tools = append(tools, env.projectPeerStatus(turn))
-		if turn.CanCreateProjectTask() && workspaceTaskRequest(msg) && s.peerWriter() != nil {
-			tools = append(tools, env.projectPeerWrites(turn, msg)...)
-		}
+	}
+	if s.peerWriter() != nil && (owner || turn.CanCreateProjectTask() && workspaceTaskRequest(msg)) {
+		tools = append(tools, env.projectPeerWrites(turn, msg)...)
 	}
 	if s.projectSessionReviewWriterFn() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
 		tools = append(tools, env.projectSessionReviewStatus(turn))
 		// Local owners can collaborate even when task intake is offline.
 		// Preserve the narrower existing path for delegated projects.
-		if workspaceTaskRequest(msg) && (owner || turn.CanCreateProjectTask()) {
+		if owner || workspaceTaskRequest(msg) && turn.CanCreateProjectTask() {
 			tools = append(tools, env.projectSessionReview(turn, msg))
 		}
 	}
 	tools = turn.bindArchive(ctx, target.adapter, tools, check)
-	if owner {
-		// Only reads actually bound to this turn may survive an unrelated decision.
-		// The dynamic grant and context binding are checked again on every such call.
-		reads := map[string]bool{"router_capabilities": input.observationCheck != nil}
-		for _, tool := range tools {
-			if tool.Class == RouterToolRead && tool.Mutability == RouterToolReadOnly {
-				reads[tool.Name] = true
-			}
-		}
-		turn.mu.Lock()
-		turn.ownerReadCheck = func(name string) (bool, error) {
-			if !reads[name] {
-				return false, nil
-			}
-			_, err := check()
-			return true, err
-		}
-		turn.mu.Unlock()
-	}
 	for i := range tools {
 		handler, name := tools[i].Handler, tools[i].Name
 		if handler == nil {

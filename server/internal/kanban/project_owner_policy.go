@@ -155,12 +155,10 @@ func (s *Service) applyProjectOwnerPolicy(ctx context.Context, store *TaskStore,
 	return &projectOwnerResult{result, i.TaskID}
 }
 
-// A completed decision can advance only the issuing turn, by exactly one.
-// Never adopt a concurrent change. On a failed lookup the receipt remains
-// valid, and the next write will be rejected by the usual version check.
+// Advance only the issuing turn, using the immutable decision as evidence.
 func advanceOwnerTurn(ctx context.Context, store *TaskStore, i ProjectActionIntent, snap projectActionSnapshot) {
 	t, ok := ProjectContextTurnFromContext(ctx)
-	if !ok || t.ProjectID != i.ProjectID || t.RootID != i.RootID || t.Ref.NodeID != i.NodeID || t.Ref.RootInstance != i.RootInstance || t.Ref.Revision != i.Revision || t.AuthorizationVersion() != snap.ExpectedVersion {
+	if !ok || t.ProjectID != i.ProjectID || t.RootID != i.RootID || t.Ref.NodeID != i.NodeID || t.Ref.RootInstance != i.RootInstance || t.Ref.Revision != i.Revision {
 		return
 	}
 	suffix, kind := ":closeout:", "project_"+i.Scope
@@ -171,12 +169,15 @@ func advanceOwnerTurn(ctx context.Context, store *TaskStore, i ProjectActionInte
 		return
 	}
 	d, found, err := loadProjectDecisionByID(ctx, store, t.ProjectID, snap.DecisionID)
-	if err != nil || !found || d.RequestID != snap.DecisionID+":decision" || d.Kind != kind || d.PayloadJSON != snap.Payload || d.Version != snap.ExpectedVersion+1 {
+	if err != nil || !found || d.RequestID != snap.DecisionID+":decision" || d.Kind != kind || d.PayloadJSON != snap.Payload || d.Version <= snap.ExpectedVersion {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.authVersion == snap.ExpectedVersion {
+	if i.PilotExpiresNS >= 0 && (t.authVersion != snap.ExpectedVersion || d.Version != snap.ExpectedVersion+1) {
+		return
+	}
+	if d.Version > t.authVersion {
 		t.authVersion = d.Version
 	}
 }

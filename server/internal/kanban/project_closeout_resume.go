@@ -235,24 +235,32 @@ func (r *projectActionResume) resumeCloseout(ctx context.Context, releaseApprova
 		return zero, err
 	}
 	own := NewProjectOwnership(r.store, p.Ref.NodeID, nil)
-	base, err := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
+	req := ProjectDecisionWrite{DecisionID: p.Decision, RequestID: p.Decision + ":decision", ExpectedVersion: p.Version, Kind: "project_" + p.Kind, PayloadJSON: r.snap.Payload}
+	if r.intent.PilotExpiresNS < 0 {
+		_, err = own.appendProjectDecision(ctx, p.Ref, req)
+	} else {
+		base, e := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
+		if e != nil {
+			return zero, e
+		}
+		if base != p.Version && !own.OnlyApprovedTaskActions(ctx, p.Ref, p.Owner, p.Args.TaskID, p.Version, base) {
+			return zero, ErrProjectDecisionVersionConflict
+		}
+		req.ExpectedVersion = base
+		var dec ProjectDecision
+		dec, err = own.WriteProjectDecision(ctx, p.Ref, req)
+		if err == nil {
+			current, e := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
+			if e != nil {
+				return zero, e
+			}
+			if current != dec.Version || dec.Version != base+1 {
+				return zero, ErrProjectDecisionVersionConflict
+			}
+		}
+	}
 	if err != nil {
 		return zero, err
-	}
-	if base != p.Version && !own.OnlyApprovedTaskActions(ctx, p.Ref, p.Owner, p.Args.TaskID, p.Version, base) {
-		return zero, ErrProjectDecisionVersionConflict
-	}
-	dec, err := own.WriteProjectDecision(ctx, p.Ref, ProjectDecisionWrite{DecisionID: p.Decision, RequestID: p.Decision + ":decision",
-		ExpectedVersion: base, Kind: "project_" + p.Kind, PayloadJSON: r.snap.Payload})
-	if err != nil {
-		return zero, err
-	}
-	current, err := own.ProjectDecisionVersion(ctx, p.Ref.ProjectID)
-	if err != nil {
-		return zero, err
-	}
-	if current != dec.Version || dec.Version != base+1 {
-		return zero, ErrProjectDecisionVersionConflict
 	}
 	if err := own.RecordAuthorizedAction(ctx, p.Ref, ProjectAuthorizedAction{ActionID: result.ActionID, Scope: p.Kind}); err != nil {
 		return zero, err

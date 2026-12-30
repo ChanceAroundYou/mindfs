@@ -4,48 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 )
-
-// An event can resume an existing decomposition. Its text, including any
-// Worker output, is never used as a user instruction. Reuse the original
-// message ID and sequence namespace across every wake and process restart.
-func (rs *RouterService) eventIntakeOrigin(ctx context.Context, main ProjectContext, msg ProjectDialogMessage, active bool) (ProjectDialogMessage, bool) {
-	var none ProjectDialogMessage
-	id, ok := projectTaskEventRequestID(msg)
-	if !ok || strings.HasPrefix(id, projectDeferredRequestPrefix) || !authoritativeMainContext(main, msg.RootID) {
-		return none, false
-	}
-	store := rs.taskStore()
-	row, err := loadProjectInboxRow(ctx, store.db, id)
-	if err != nil || projectTaskEventBindingMatches(row, msg, main) != nil {
-		return none, false
-	}
-	if active {
-		if row.receipt.State != ProjectInboxConsumed || row.receipt.TurnID != "dialog:"+msg.ID {
-			return none, false
-		}
-	} else if row.receipt.State != ProjectInboxReceived {
-		return none, false
-	}
-	payload, err := parseProjectTaskEventPayload(row.payloadJSON)
-	if err != nil {
-		return none, false
-	}
-	var source ProjectDialogMessage
-	for _, ev := range payload.Events {
-		p := rs.service.taskPilot(main.RootID, ev.TaskID)
-		if p == nil || p.injected || p.ownerRevision <= 0 || !p.ExpiresAt.IsZero() || !rs.service.taskPilotStatus(ctx, main, ev.TaskID).Eligible {
-			return none, false
-		}
-		original, err := splitOrigin(ctx, store, main, ev.TaskID)
-		if err != nil || source.ID != "" && original.ID != source.ID {
-			return none, false
-		}
-		source = original
-	}
-	return source, source.ID != ""
-}
 
 func splitOrigin(ctx context.Context, store *TaskStore, main ProjectContext, task string) (ProjectDialogMessage, error) {
 	var original, body string

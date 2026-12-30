@@ -45,7 +45,7 @@ func (a *workspaceDispatchAgent) check(ctx context.Context, req kanban.RouterAge
 				return fmt.Errorf("missing %s", key)
 			}
 		}
-		if tools["project_create_task"].Handler != nil || !strings.Contains(req.Prompt, a.task) || !strings.Contains(req.Prompt, "implement from workspace") {
+		if tools["project_create_task"].Handler == nil || !strings.Contains(req.Prompt, a.task) || !strings.Contains(req.Prompt, "implement from workspace") {
 			return fmt.Errorf("invalid proposal turn: %s", req.Prompt)
 		}
 		body, err := tools["router_start_runflow"].Handler(ctx, []byte(fmt.Sprintf(`{"action_seq":0,"task_id":%q,"graph":{"nodes":[{"id":"notify","kind":"notify","params":{"message":"example"}}]}}`, a.task)))

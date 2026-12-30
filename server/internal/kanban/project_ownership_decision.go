@@ -17,6 +17,15 @@ import (
 
 func (o *ProjectOwnership) WriteProjectDecision(ctx context.Context, ref projectref.ProjectRef,
 	req ProjectDecisionWrite) (ProjectDecision, error) {
+	return o.writeProjectDecision(ctx, ref, req, false)
+}
+
+// appendProjectDecision assigns the next history version inside the write transaction.
+func (o *ProjectOwnership) appendProjectDecision(ctx context.Context, ref projectref.ProjectRef, req ProjectDecisionWrite) (ProjectDecision, error) {
+	return o.writeProjectDecision(ctx, ref, req, true)
+}
+
+func (o *ProjectOwnership) writeProjectDecision(ctx context.Context, ref projectref.ProjectRef, req ProjectDecisionWrite, appendHistory bool) (ProjectDecision, error) {
 	if err := validateProjectRef(ref); err != nil {
 		return ProjectDecision{}, err
 	}
@@ -61,7 +70,7 @@ func (o *ProjectOwnership) WriteProjectDecision(ctx context.Context, ref project
 		`SELECT COALESCE(MAX(version), 0) FROM project_decisions WHERE project_id = ?`, ref.ProjectID).Scan(&current); err != nil {
 		return ProjectDecision{}, fmt.Errorf("project ownership: load decision version: %w", err)
 	}
-	if req.ExpectedVersion != current {
+	if !appendHistory && req.ExpectedVersion != current {
 		return ProjectDecision{}, fmt.Errorf("%w: expected %d, current %d",
 			ErrProjectDecisionVersionConflict, req.ExpectedVersion, current)
 	}

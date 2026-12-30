@@ -122,7 +122,7 @@ func attachProjectCapabilities(in *ProjectContextRunInput, turn *ProjectContextT
 		}
 		reason := ""
 		if !turn.CanCreateProjectTask() {
-			reason = "workspace_user_turn_required"
+			reason = "task_intake_unavailable"
 		}
 		describe := func(key, reason string, approval bool) {
 			row := rows[key]

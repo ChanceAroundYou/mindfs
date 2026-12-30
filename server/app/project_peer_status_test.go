@@ -215,17 +215,7 @@ func TestProjectRouterPeerRechecksTargetWithoutExtraMandate(t *testing.T) {
 	if _, err := f.owners.AssignOwner(f.projects, ref, "remote-owner"); err != nil {
 		t.Fatal(err)
 	}
-	store, err := f.svc.TaskStoreForRoot(f.rootA.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	own := kanban.NewProjectOwnership(store, "worker", f.link)
-	if _, err := own.PutProjectOwner(f.ctx, ref, "remote-owner", 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := own.WriteProjectDecision(f.ctx, ref, kanban.ProjectDecisionWrite{RequestID: "router-peer-decision-request", DecisionID: "router-peer-decision", ExpectedVersion: 0, Kind: "project_policy", PayloadJSON: `{"version":1}`}); err != nil {
-		t.Fatal(err)
-	}
+	// The primary has the verified index, not a replica of the target task database.
 	req := actionclass.Request{Actor: actionclass.ManagedActor{UserID: "acct-1", Role: actionclass.RoleRouter, NodeID: "home", RootID: f.rootA.ID, SessionKey: "project-session", Source: actionclass.SourceManagedToken, Resolved: true}, Action: actionclass.ActionProjectRouterStatus, Target: actionclass.Target{ProjectRef: ref, NodeID: "worker", RootID: f.rootB.ID, State: actionclass.TargetActive}}
 	if f.handler.ProjectRouterPeerRecheck == nil {
 		t.Fatal("router peer recheck not wired")
@@ -239,6 +229,11 @@ func TestProjectRouterPeerRechecksTargetWithoutExtraMandate(t *testing.T) {
 			t.Fatalf("router write blocked: %v", err)
 		}
 	}
+	req.Actor.NodeID = "edge"
+	if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err != nil {
+		t.Fatalf("verified edge origin: %v", err)
+	}
+	req.Actor.NodeID = "home"
 	req.Action = actionclass.ActionProjectRouterTakeover
 	if err := f.handler.ProjectRouterPeerRecheck(f.ctx, req); err == nil {
 		t.Fatal("grant change accepted")

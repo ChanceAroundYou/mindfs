@@ -75,6 +75,12 @@ func NewRelayHandler(hub RelayHubService) http.Handler {
 			respondError(w, http.StatusNotFound, errRelayUnknown)
 			return
 		}
+		// Forward is a controller-only ingress and must never be reachable over
+		// a node relay. Source-check is the sole project path granted below.
+		if rest == "/api/project-command/forward" {
+			respondError(w, http.StatusNotFound, errRelayUnknown)
+			return
+		}
 		ctx := r.Context()
 		edge, err := hub.EdgeByRelayName(ctx, name)
 		if err != nil {
@@ -106,7 +112,7 @@ func NewRelayHandler(hub RelayHubService) http.Handler {
 				}
 				req.Header.Set("X-MindFS-Relay-Edge", edge.InstanceID)
 			},
-			Transport: &relayTransport{hub: hub, instanceID: edge.InstanceID, requireIndividual: rest == "/api/project-command"},
+			Transport: &relayTransport{hub: hub, instanceID: edge.InstanceID, requireIndividual: rest == "/api/project-command" || rest == "/api/project-command/source-check"},
 			// -1 = 每写一块就往下游刷。SSE 与 WS 靠它不被缓冲。
 			FlushInterval: -1,
 			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

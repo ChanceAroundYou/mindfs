@@ -180,8 +180,8 @@ func (h *HTTPHandler) ReadProjectPeerForTurn(ctx context.Context, turn *kanban.P
 }
 
 func (h *HTTPHandler) WriteProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, write kanban.ProjectPeerWrite, check func(context.Context) error) ([]byte, error) {
-	if turn == nil || !turn.CanCreateProjectTask() || write.Action() == "" {
-		return nil, errors.New("project write requires a current user request")
+	if turn == nil || (!turn.LiveProjectOwner(ctx) && !turn.CanCreateProjectTask()) || write.Action() == "" {
+		return nil, errors.New("project peer write unavailable for this identity")
 	}
 	if write.RequestID != "" {
 		write.RequestID = peerIntakeKey(turn.Ref.NodeID, turn.Ref.ProjectID, turn.Ref.RootInstance, turn.SessionKey, write.RequestID)
@@ -189,7 +189,7 @@ func (h *HTTPHandler) WriteProjectPeerForTurn(ctx context.Context, turn *kanban.
 	return h.runProjectPeerForTurn(ctx, turn, node, root, &write, check)
 }
 func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, write *kanban.ProjectPeerWrite, sourceReadCheck func(context.Context) error) ([]byte, error) {
-	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || h.LocalAgentAuthority == nil || h.ProjectRouterPeerRecheck == nil || sourceReadCheck == nil || h.ProjectRefs == nil || h.AgentRouter == nil || !h.NodeRole.IsController() || !h.DispatchRemoteEnabled || h.DispatchNodeToken == "" {
+	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || h.LocalAgentAuthority == nil || (h.NodeRole.IsController() && h.ProjectRouterPeerRecheck == nil) || sourceReadCheck == nil || h.ProjectRefs == nil || h.AgentRouter == nil || !h.DispatchRemoteEnabled || h.DispatchNodeToken == "" {
 		return nil, errors.New("project peer authority unavailable")
 	}
 	svc := h.AppContext.Kanban
@@ -214,6 +214,14 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.Pr
 	peer, ok := h.AgentRouter.SessionPeer(ctx, node)
 	if !ok || peer.ID == from {
 		return nil, errors.New("unknown project peer")
+	}
+	if !h.NodeRole.IsController() {
+		return h.forwardOwnerProject(ctx, projectPeerCommand{Target: peer.ID, Ref: turn.Ref, Root: root, Account: account, Action: agentgw.ActionKind(write.Action()), Write: write}, func(call context.Context) error {
+			if !turn.LiveProjectOwner(call) || svc.RecheckProjectPeerSource(call, turn) != nil || h.ProjectPeerStatusRecheck == nil || h.ProjectPeerStatusRecheck(call, turn.Ref) != nil {
+				return errors.New("project source changed")
+			}
+			return sourceReadCheck(call)
+		})
 	}
 	ref, err := h.ProjectRefs.ResolveProjectRef(peer.ID, root)
 	if err != nil || ref.ProjectID == "" || ref.RootInstance == "" || ref.Revision <= 0 {
