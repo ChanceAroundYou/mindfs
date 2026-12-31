@@ -1,25 +1,21 @@
-import { isTaskRequiringAttention, taskStatusFillColor } from "../../app/appTask";
 import type { KanbanTask } from "../../shared/taskTypes";
 import type React from "react";
 import { DEFAULT_NODE_COLOR } from "../../shared/nodePalette";
 import { hexToRgba } from "../../shared/hexToRgba";
 
-export function taskCardSurfaceStyle(task: KanbanTask, selected = false): React.CSSProperties {
-  const tone = task.status === "cancelled" && task.last_error ? "var(--status-bad)"
-    : isTaskRequiringAttention(task) ? "var(--status-warn)"
-    : taskStatusFillColor(task.status || "");
-  return workspaceCardSurfaceStyle(tone, selected);
+export function taskCardSurfaceStyle(_task: KanbanTask, selected = false): React.CSSProperties {
+  return workspaceCardSurfaceStyle(selected);
 }
 
-export function workspaceCardSurfaceStyle(tone: string, selected = false): React.CSSProperties {
+export function workspaceCardSurfaceStyle(selected = false): React.CSSProperties {
   return {
     position: "relative",
     minWidth: 0,
     padding: "8px 8px 6px",
-    border: `1px solid color-mix(in srgb, ${tone} 36%, var(--menu-bg))`,
+    border: "1px solid var(--border-color)",
     borderRadius: "8px",
     background: "var(--menu-solid-bg, var(--menu-bg))",
-    boxShadow: selected ? "0 0 0 2px var(--accent-color)" : "0 1px 2px rgba(15, 23, 42, 0.06)",
+    boxShadow: selected ? "0 0 0 2px var(--text-secondary)" : "0 1px 2px rgba(15, 23, 42, 0.06)",
     cursor: "pointer",
   };
 }

@@ -97,7 +97,7 @@ function WorkspaceSessionRow({ session, color, onOpenSession }: {
       title={session.sessionTitle}
       aria-label={[session.projectName, session.sessionTitle, status].filter(Boolean).join(" · ")}
       style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, padding: "8px",
-        cursor: "pointer", textAlign: "left", border: `1px solid color-mix(in srgb, ${color || "var(--text-secondary)"} 32%, transparent)`, borderRadius: 8, minHeight: 40,
+        cursor: "pointer", textAlign: "left", border: "1px solid var(--border-color)", borderRadius: 8, minHeight: 40,
         background: panel.background, color: "var(--text-color)" }}>
       <SessionCardIcon session={session.session} isSubagent={!!session.session.parent_session_key}
         isSearchResult={false} nodeColor={color || undefined} />
@@ -183,7 +183,10 @@ export function WorkspaceBoard({
   const picker = (
     <section style={{ ...panel, gridTemplateColumns: "minmax(0, 1fr)", maxHeight: isMobile ? "75dvh" : "80dvh",
       gridTemplateRows: "auto auto minmax(0, 1fr)", gap: 6, flex: 1, boxSizing: "border-box" }}>
-      <h2 style={heading}>{t("task.workspaceProjects")} · {chosen.length}/{groups.size}</h2>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <h2 style={heading}>{t("task.workspaceProjects")} · {chosen.length}/{groups.size}</h2>
+        {isMobile && selected && <ProjectChatBadge rootId={selected.rootId} nodeId={selected.nodeId} rootDisplayName={selectedOption?.name || selected.rootName} rootColor={selected.color} maxWidth="60%" />}
+      </div>
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
         <button type="button" style={workspaceFilterButtonStyle(selection === null)} onClick={() => setSelection(null)}>{t("task.workspaceSelectAll")}</button>
         <button type="button" style={workspaceFilterButtonStyle(false)} onClick={invert}>{t("task.workspaceInvert")}</button>
@@ -201,21 +204,37 @@ export function WorkspaceBoard({
   );
   return (
     <FloatingScroll scrollKey="workspace" style={workspaceRootStyle}>
-      <div style={workspaceToolbarActionsStyle}>
-        <WorkspaceQuickLaunch projects={selection === null ? quickLaunchProjects : chosen} onPick={onCreateTask} />
-        <button
-          type="button"
-          title={t("common.refresh")}
-          aria-label={t("common.refresh")}
-          onClick={() => { void spin.handleClick(); }}
-          onMouseDown={() => spin.setPressed(true)}
-          onMouseUp={() => spin.setPressed(false)}
-          onMouseLeave={() => spin.setPressed(false)}
-          style={{ height: "22px", width: "22px", borderRadius: "6px", border: "1px solid var(--border-color)", background: spin.pressed ? "var(--node-row-selected-bg)" : "transparent", color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
-        >
-          <SyncIcon style={{ animation: spin.refreshing ? "mindfs-update-spin 0.8s linear infinite" : undefined }} />
-        </button>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        {isMobile && (
+          <button type="button" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}
+            style={{ ...workspaceFilterButtonStyle(false), height: 32, minWidth: 0, border: 0, padding: 0, display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+              {selection === null ? t("task.workspaceAllProjects") : t("task.workspaceSelectedCount", { count: chosen.length })}
+            </span>
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+          </button>
+        )}
+        <div style={workspaceToolbarActionsStyle}>
+          <WorkspaceQuickLaunch projects={selection === null ? quickLaunchProjects : chosen} onPick={onCreateTask} />
+          <button
+            type="button"
+            title={t("common.refresh")}
+            aria-label={t("common.refresh")}
+            onClick={() => { void spin.handleClick(); }}
+            onMouseDown={() => spin.setPressed(true)}
+            onMouseUp={() => spin.setPressed(false)}
+            onMouseLeave={() => spin.setPressed(false)}
+            style={{ height: "22px", width: "22px", borderRadius: "6px", border: "1px solid var(--border-color)", background: spin.pressed ? "var(--node-row-selected-bg)" : "transparent", color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+          >
+            <SyncIcon style={{ animation: spin.refreshing ? "mindfs-update-spin 0.8s linear infinite" : undefined }} />
+          </button>
+        </div>
       </div>
+      {isMobile && (
+        <BottomSheet isOpen={sheet} onClose={close}>
+          <div role="dialog" aria-label={t("task.workspaceProjects")} style={{ display: "flex", width: "100%" }}>{picker}</div>
+        </BottomSheet>
+      )}
 
       {board.unreachableNodes.length > 0 ? (
         <div role="status" style={{ padding: "6px 8px", borderRadius: "6px", background: "var(--node-row-selected-bg)", color: "var(--text-secondary)", fontSize: "11px", lineHeight: 1.5 }}>
@@ -225,21 +244,6 @@ export function WorkspaceBoard({
 
       {board.loading && board.projects.length === 0 ? <div style={workspaceEmptyTextStyle}>{t("task.loading")}</div> : null}
 
-      {isMobile && (
-        <div style={{ ...panel, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 10px" }}>
-          <button type="button" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}
-            style={{ ...workspaceFilterButtonStyle(false), height: 36, minWidth: 0, border: 0, display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-              {selection === null ? t("task.workspaceAllProjects") : t("task.workspaceSelectedCount", { count: chosen.length })}
-            </span>
-            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
-          </button>
-          {selected && <ProjectChatBadge rootId={selected.rootId} nodeId={selected.nodeId} rootDisplayName={selectedOption?.name || selected.rootName} rootColor={selected.color} maxWidth="60%" />}
-          <BottomSheet isOpen={sheet} onClose={close}>
-            <div role="dialog" aria-label={t("task.workspaceProjects")} style={{ display: "flex", width: "100%" }}>{picker}</div>
-          </BottomSheet>
-        </div>
-      )}
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1fr) clamp(244px, 28%, 330px)", alignItems: "start", gap: 16 }}>
         <div style={{ display: "grid", minWidth: 0, gap: 16 }}>
           <SummarySection title={t("task.workspaceAttention")} items={attentionTasks} empty={t("task.workspaceNoAttention")} isMobile={isMobile} projectInfo={projectInfo} bindings={bindings}>
