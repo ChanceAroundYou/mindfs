@@ -6,20 +6,21 @@
 
 ## 12 月 31 日执行分支增量
 
-以下入口供更新后的项目主对话使用。按回合查询 `router_capabilities`，旧客户端沿用下文基线。普通会话的 CLI 和 MCP 保留原来的任务入口，不注册负责人写工具。
+以下入口更新至 1 月 1 日的本地候选，供更新后的项目主对话使用。按回合查询 `router_capabilities`，旧客户端沿用下文基线。普通会话的 CLI 和 MCP 保留原来的任务入口，不注册负责人写工具。
 
 | 需求 | 调用与后续核查 |
 |---|---|
 | 读项目进度 | `project_inspect(view="overview")` 按编号列出每页 20 张未归档卡及依赖。续页带回 `after_task_number` 和 `snapshot_task_number`。编号上界固定，状态随读取时刻变化，已归档项退出。全局资源、待批与 Worker 问题仅首屏读取。某一项不可用时单独复查。 |
-| 回看主对话 | `project_inspect(view="history",query="范围")` 按当前绑定查工作台用户原文与有收据的答复。续页用 `snapshot_seq` 和 `before_seq`。定位时传 `message_id`，`around` 取 0 到 4。长消息的正文与答复分别按返回的字符偏移传 `body_offset` 和 `answer_offset`，与按字节读取证据的接口分开。 |
+| 回看主对话 | `project_inspect(view="history",query="范围")` 按当前绑定查工作台用户原文与有收据的答复。续页用 `snapshot_seq` 和 `before_seq`。按 `task` 找原始拆卡消息与邻文，精确单卡的 `original_request` 提供引用。也可用 RFC3339 的 `after_time`（含）与 `before_time`（不含）筛选。失效快照或错误偏移需重读。按原文定位时传 `message_id`，`around` 取 0 到 4。长消息的正文与答复分别按返回的字符偏移传 `body_offset` 和 `answer_offset`，与按字节读取证据的接口分开。 |
 | 复核缺证 | 实物满足目标、仅缺验收凭据时，独审只在 `evidence_missing` 填缺口，返回 `uncertain`、`findings=[]`、`missing=[]`、`defect=null`。旧双列回执仍要求两列一致。负责人从 `project_inspect(view="review")` 读取实际的 `review_missing` 来源，核对原卡与版本后再补证。混合问题不能作为纯缺证自动补派。 |
 | 查后台交付 | 从工作台用户消息拆出的任务，经 `project_complete_task` 正常完成、后台提出的 `project_archive_task` 实际归档后，原主对话可见一条独立回复。历史中 `source=task_delivery`、`role=router`，工作台中 `kind=delivery`、正文在 `answer`。以完成动作去重，无须新增收件或唤醒。例外收口和无可核对原始请求的任务不发此回复。 |
 | 直接派发 | 负责人在工作台用户回合可用 `project_create_task(name="核实交付",task_seq=0,launch="ordinary")`。支持 agent、model、effort 和 create_worktree。请求重试保留序号及全部参数，核查实际执行记录。省略 launch 保持原有建卡语义。 |
 | 接续或对账 | 本轮精确 `project_tasks` 返回 `summary.single_worker` 时，`project_control_node` 可省执行行。目标变更先重读，多节点需显式指定。批量对账用 `project_manage(management={op:"reconcile_actions",actions:[{task:"#315",approval_id:"原审批号"}]})`，每批最多 10 项，逐项读 result.status。只核原动作，未知项不重发。 |
-| 直接改文档 | Linux 上负责人在工作台用户回合用 `router_read_file` 读取项目主树文档首段，拿到 version 后给 `project_edit_document` 传 path、version、old_text、new_text。限现有普通 md、txt、rst 文档，原文唯一，保留写入冲突和停用检查。重读并核对差异，未知结果先查原件。 |
-| 跨项目 | 同账户已登记项目使用 `project_peer_status`、`project_peer_create_task` 和按用户要求的 `project_peer_select`。工作台用户回合给 status 带 node、root 和 path，读取本机或已连接节点的普通文档，限 16384 字节。用 `project_peer_edit_document` 在同一目标传 path、version、old_text、new_text。原消息内以相同参数核对收据。断线或跨回合先重读，未知结果禁止重发。 |
+| 批量完成与归档 | `project_manage` 的 `management={op:"batch_write",writes:[{request_id:"finish-1",task:"#1",op:"complete_task",summary:"核验依据"},{request_id:"archive-1",task:"#1",op:"archive_task"}]}`。每批 1 至 10 项，逐项执行原有策略。先查每项 state，再查 result.state，只有 processed 表示已处理。跨回合以原号和原参数查结果，同号异参冲突。前序完成未决时阻止本批同卡归档，其余卡独立处理。未知动作不能换号重试。 |
+| 直接改文档 | Linux 上负责人在工作台用户回合用 `router_read_file` 读取项目主树文档首段，拿到 version 后给 `project_edit_document` 传 path、version、old_text、new_text。限普通 md、txt、rst 文档，原文唯一。新建传 `version="absent"`、`old_text=""`，不覆盖已存在的路径。重读并核对差异，结果未知用 `project_inspect(view="document_receipt",request_id=原号)`。没收到号则用原 message_id 与 path 查同回合记录，按 next_offset 续页并检查版本，不能据此重发。 |
+| 跨项目 | 同账户已登记项目使用 `project_peer_status`、`project_peer_create_task` 和按用户要求的 `project_peer_select`。工作台用户回合给 status 带 node、root 和 path，读取本机或已连接节点的普通文档，限 16384 字节。用 `project_peer_edit_document` 在同一目标传 path、version、old_text、new_text。新建规则与本项目相同。跨回合使用 `project_peer_status` 携原 node、root、path 及 `document_request_id`（原用户消息号）查询目标回执，核对 expected_version 与文件，未知结果禁止重发。 |
 | 审阅回信 | `project_session_review` 可指定本机普通会话或同项目当前 Worker 的精确会话号。由原接收会话用 `mindfs project review-reply --request <请求号> --reply <内容>` 回信。不可另选收件人。跨节点限显式映射到同一项目的活动 Worker。用 `project_session_review_status` 按原号查询，分清来源状态、远端 `peer_delivery`、回信和实际操作。 |
-| 资料申请 | Linux Claude 的受限文件执行模式可用 `worker_resource`。负责人收到事件后，用 `project_manage` 传 task 和 management 的 op（allow_resource、deny_resource 或 revoke_resource）、request_id 和理由 entry。仅限同机已登记、与工作区不重叠的资料目录中的现有普通文档。Worker 先 read 取 version，write 带完整内容与唯一 operation_id，未知用 status 核原号。published 只表示已发布，verified 表示读回一致。 |
+| 资料申请 | Linux Claude 的受限文件执行模式可用 `worker_resource`。负责人收到事件后，用 `project_manage` 传 task 和 management 的 op（allow_resource、deny_resource 或 revoke_resource）、request_id 和理由 entry。仅限同机已登记、与工作区不重叠的资料目录中的现有普通文档。Worker 先 read 取 version，write 带完整内容与唯一 operation_id，未知用 status 核原号。published 只表示已发布，verified 表示读回一致。带同一 request_id、path 和 version 用 action=check 校验。Linux bubblewrap 仅向子进程传递该文件快照，check 可用 `wc -c`、`wc -w`、`git hash-object` 或 `git diff --check`。后者核对全文空白，不包含其他文件。撤销或隔离失败时停止。 |
 
 ## 读工具时的规则
 

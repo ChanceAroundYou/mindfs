@@ -48,4 +48,4 @@ Omit `--node` and `--root`. The server selects the return path from the original
 
 ## Verification
 
-The two-process integration test uses an explicitly mapped pair of isolated roots, a scripted Worker and a test-triggered reply. Production mappings and real-device delivery require separate verification.
+The two-process integration test uses an explicitly mapped pair of isolated roots, a scripted Worker and a managed reply. The Worker reads the request ID from the injected SDK message. Its bound process sends the reply through the session IPC handler. The test also drops the delivery acknowledgement and checks that the reply wakes the origin only once. Production mappings and real-device delivery require separate verification.

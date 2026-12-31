@@ -31290,6 +31290,7 @@ groups:
       - server/internal/mindfs/project_dialog_continuity.go
       - server/internal/mindfs/project_dialog_continuity_test.go
       - server/internal/mindfs/project_peer_status_tool_test.go
+      - server/app/project_owner_document_sdk_test.go
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31373,6 +31374,7 @@ groups:
       - server/internal/mindfs/project_observation_policy_test.go
       - server/internal/mindfs/project_dialog_continuity_test.go
       - server/internal/mindfs/project_peer_status_tool_test.go
+      - server/app/project_owner_document_sdk_test.go
     anchors:
       - 'server/internal/mindfs/project_document.go:func publishProjectDocument('
       - 'server/internal/mindfs/project_document_test.go:func TestProjectDocumentStopAtPublish('
