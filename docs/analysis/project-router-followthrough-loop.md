@@ -30,6 +30,120 @@
 
 只扩展了原来允许例外核查的逆序 resume / reconcile。普通节点取消生产者只写原因。更早取消必须与前代见证、带 previous_status、previous_output、binding_version 和 previous_session_key 的原地排队、下一代重试、最终取消一致。前代绑定记录须与本行会话一致，最终取消原因须与节点结果一致。两次取消之间若有无法归属的操作、会话改变或重试乱序，仍拒绝。真实后续事件保留 `target_events_after_cancellation`。原动作快照、审批和认领冲突仍走原检查。只支持可证明的两次取消，更多取消须逐项查证。处置前和写事务共用检查，仅显式处置才记录 prior_cancel_seq 与 cancel_seq，不提升任何验收项。
 
+## 第四次独审回归（无 Run 卡的旧错误遮住计划变化）
+
+`8337b27277b2` 在 `taskWakeFact` 和 `projectPlanWakeFact` 两处排除了带错误的未启动卡。原 `task_error` 处理后，人工更新落地和前置成功仍返回同一个错误摘要，`observeTaskWake` 因而去重。反过来，先处理计划再出现错误，清除错误又会重发旧计划。
+
+`22083a686` 沿用同一条 `task_change` 订阅。单项沿用旧游标格式，两项共存时分别比较经核实的计划版本和错误摘要。新计划或新就绪优先，附带当前有错的标记。若只有错误新增或变更，单独提示 `task_error`。清除错误或前置重开只移除失效项。保留库中错误，通知正文和载荷不含错误原文。
+
+入箱和消费都在写事务内重验。订阅在观察时保存前一游标。若提醒在入箱前失效或消费时被过滤，就沿用前一游标。原认领继续按原版本核对回执，混合批次只推进实际保留项。已消费未知期间不替换认领，原回合确认后只处理最新有效事实。
+
+以下是任务树根执行的命令和原行节选。第一组只加测试，第二组已区分两种事实，尚未修复过期项误推进游标。第一组最后一项只收到 `task_error`，缺少就绪提醒。
+
+```text
+$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakePlanError(First|After|Cleared|Coalesced)$' -v
+    project_wake_plan_error_test.go:65: reason=task_error plan=false blocked=false calls=1 receipt=processed error_preserved=true runs=0
+    project_wake_plan_error_test.go:68: dependent wake count=1 want=2
+--- FAIL: TestProjectWakePlanErrorFirst (0.27s)
+    project_wake_plan_error_test.go:98: dependent wake count=2 want=3
+--- FAIL: TestProjectWakePlanErrorAfter (0.50s)
+    project_wake_plan_error_test.go:124: dependent wake count=3 want=2
+--- FAIL: TestProjectWakePlanErrorCleared (0.46s)
+    project_wake_plan_error_test.go:146: wrong or unredacted notice, expected dependencies_ready
+--- FAIL: TestProjectWakePlanErrorCoalesced (0.19s)
+FAIL	mindfs/server/internal/kanban	1.807s
+$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakePlanError(Stale|Unknown|Concurrent)$' -v
+    project_wake_plan_error_delivery_test.go:76: dependent wake count=1 want=2
+    project_wake_plan_error_delivery_test.go:76: dependent wake count=2 want=3
+--- FAIL: TestProjectWakePlanErrorStale (1.85s)
+    --- FAIL: TestProjectWakePlanErrorStale/cleared (0.29s)
+    --- FAIL: TestProjectWakePlanErrorStale/changed (0.33s)
+    --- FAIL: TestProjectWakePlanErrorStale/mixed (0.36s)
+    --- FAIL: TestProjectWakePlanErrorStale/old_error (0.40s)
+FAIL	mindfs/server/internal/kanban	3.356s
+```
+
+首轮全量发现独立错误的在途收尾回归。冻结或归档后，已入箱的独立 `task_error` 被当成过期计划，原回合无法取得应有的回执。首轮竞态还记录了一次成功投影的 `waitForCondition` 超时。保留原两秒等待和断言，在后续竞态中复跑。
+
+```text
+$ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
+--- FAIL: TestProjectRouterMultitaskArchiveReceipt (1.38s)
+--- FAIL: TestProjectRouterMultitaskInterruptionAndGeneration (0.59s)
+--- FAIL: TestNativeProjectWakeFrozenReceiptAfterRestart (0.30s)
+FAIL	mindfs/server/internal/kanban	317.046s
+packages_ok=55 no_test_files=11
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation|AcceptanceWakeWithoutPendingSweep)|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProjectWake(Route|Drain))$'
+--- FAIL: TestNativeProjectWakeFrozenReceiptAfterRestart (4.39s)
+--- FAIL: TestProjectWakeTaskProjectionLag (104.36s)
+    --- FAIL: TestProjectWakeTaskProjectionLag/success/processed (11.06s)
+        project_wake_recovery_test.go:237: waitForCondition: timeout
+FAIL	mindfs/server/internal/kanban	959.635s
+```
+
+`d9ffa17c7` 只在原请求、项目、任务、版本和代次匹配时允许在途独立错误完成冻结或归档收尾。含计划版本的提醒即使以 `task_error` 为主也不适用，其他请求不能借用。活动卡的错误若在消费前改变，或此时新计划已就绪，旧消息跳过，当前事实只处理一次。
+
+隔离 SQLite 测试执行人工批准的计划更新，经项目收件和 `dispatchProjectDialog` 进入回合，再用 `project_tasks` 读取单卡。主复现路径只保留依赖方的订阅。第一项前置成功不增发，最后一项成功后 `blocked` 从真变假。另测错误后到、变化、清除再出现、前置重开再成功、首扫已就绪、并发、重开库、入箱前中断、消费中过期和多卡过滤。审批未执行、执行未确认、认领或账号不符均不能证明计划。覆盖换绑、已启动、暂停、停止、归档、主动延迟和待答。
+
+```text
+$ GOMAXPROCS=2 go test ./server/internal/kanban -count=1 -run '^Test(Project(Wake(Plan(Error.*|ReopenBetweenSweeps|Unknown|ReopenUnknown|ReadConfirmation)|TaskProjectionLag|LateTurnToAction)|CancellationHistory|OwnerBlockLatestNode|RouterMultitask(ArchiveReceipt|InterruptionAndGeneration))|NativeProjectWakeFrozenReceiptAfterRestart)$' -v
+    project_cancellation_history_test.go:66: cancel seq17 (gen2) → queued/retried seq19/20 → cancel seq21 (gen3), approval=execution_unknown claim=unknown
+--- PASS: TestProjectRouterMultitaskArchiveReceipt (4.00s)
+--- PASS: TestProjectRouterMultitaskInterruptionAndGeneration (1.03s)
+--- PASS: TestProjectOwnerBlockLatestNode (1.07s)
+--- PASS: TestNativeProjectWakeFrozenReceiptAfterRestart (0.65s)
+    project_wake_fact_test.go:238: users=1, gen7 turn_settled processed → seq35 node_blocked → wakes=1, scheduled_check=1, turns=3
+--- PASS: TestProjectWakePlanErrorStale (7.26s)
+    project_wake_plan_error_delivery_test.go:110: planning.blocked=false reason="wake_consumed_unconfirmed" next=inspect_action wait_sources=0
+    project_wake_plan_error_delivery_test.go:129: original confirmed, latest revision=2 readiness + task_error calls=1, runs=0
+--- PASS: TestProjectWakePlanErrorUnknown (1.85s)
+--- PASS: TestProjectWakePlanErrorConcurrent (1.38s)
+--- PASS: TestProjectWakePlanErrorBeforePost (2.31s)
+--- PASS: TestProjectWakePlanErrorInFlight (2.89s)
+    project_wake_plan_error_test.go:65: reason=task_error plan=false blocked=false calls=1 receipt=processed error_preserved=true runs=0
+    project_wake_plan_error_test.go:69: reason=plan_updated plan=true blocked=true calls=1 receipt=processed error_preserved=true runs=0
+    project_wake_plan_error_test.go:76: reason=dependencies_ready plan=true blocked=false calls=1 receipt=processed error_preserved=true runs=0
+--- PASS: TestProjectWakePlanErrorFirst (1.20s)
+--- PASS: TestProjectWakePlanErrorAfter (1.59s)
+--- PASS: TestProjectWakePlanErrorCleared (1.81s)
+--- PASS: TestProjectWakePlanErrorCoalesced (0.77s)
+--- PASS: TestProjectWakePlanErrorGuards (3.80s)
+--- PASS: TestProjectWakePlanErrorApproval (3.28s)
+--- PASS: TestProjectWakeTaskProjectionLag (7.05s)
+ok  	mindfs/server/internal/kanban	49.185s
+$ GOMAXPROCS=3 go test ./server/internal/kanban -count=10 -run '^TestProjectWakePlanErrorConcurrent$'
+ok  	mindfs/server/internal/kanban	7.171s
+```
+
+修后 Go 全量通过。竞态扩大到 71 个顶层用例，含首次超时的投影用例和冻结、归档收尾。原等待和断言均未调整。三路并发补扫的用例连续十次通过。定制清单只检查已提交的差异，提交前三个新增文件未计入，提交后通过。只读合入预检没有冲突，列目标仅返回 `home`。
+
+```text
+$ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
+ok  	mindfs/server/internal/kanban	368.140s
+packages_ok=56 no_test_files=11
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=25m ./server/internal/kanban -run '^Test(Project(RouterMultitask(ArchiveReceipt|InterruptionAndGeneration)|Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation|AcceptanceWakeWithoutPendingSweep)|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProjectWake(Route|Drain))$'
+ok  	mindfs/server/internal/kanban	853.256s
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+--- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
+--- PASS: TestProjectRouterPromptContract (0.00s)
+--- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
+--- PASS: TestAllGoFilesStayBelowTheHardLine (0.15s)
+$ make check-upstream
+✓ 全部通过：5318 个 delta 文件被 685 组完整覆盖
+$ git rev-parse HEAD
+d9ffa17c762665e7bd74c365aa453e06a4d8816a
+$ git diff --check 8337b27277b2..HEAD
+$ git rev-parse main
+8e52a03fe2a322093353d7948e06f871bfa985f4
+$ git merge-base main HEAD
+043d67512e55f1a7d3dda8ed0ac7a6606bcd10a7
+$ git merge-tree --write-tree --name-only main HEAD
+a04006d60a259f53ea2bcf0378e47870edcc2132
+$ MINDFS_CLI_ONLY=1 bash scripts/deploy-all.sh --no-push --skip pc-wsl,hasee-wsl,fn,windows --list-targets
+home
+```
+
+本轮只改未启动在管卡的提示、去重及相应的收件处理。测试使用受控模型，未自动开工。错误按扫描时可见的值比较，两次观察间清除又恢复为完全相同的值没有可区分的事实。前置重开另有持久事件。历史收件没有本轮新增的前一游标证据，仍按原回执处理。未访问生产卡或验证线上服务，发布和中断恢复沿用文末预案。
+
 ## 第三次独审回归：无 Run 卡的原唤醒结果未确认
 
 在 `043d67512e55` 上，`plan_updated` 或 `dependencies_ready` 已消费但未确认时，三次补扫仍只保留原认领。前置全部成功后，`planning.blocked=false` 正确，单卡却因 `projectWaitHints` 遇到空 Run 直接返回，漏掉了接续停住的原因。
