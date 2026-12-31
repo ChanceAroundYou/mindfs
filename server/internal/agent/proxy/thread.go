@@ -63,6 +63,7 @@ func (s *Server) SignalCompact(threadID string) {
 	defer st.foldMu.Unlock()
 	s.mu.Lock()
 	if s.sessions[key] == st {
+		st.compactions++
 		st.generation = nextSessionGeneration()
 		st.live.compactionEpoch++
 		st.live.pendingColdFold = true

@@ -323,15 +323,12 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 				})
 			}
 		}
-		if update.Type == agenttypes.EventTypeCompact {
-			if compact, ok := update.Data.(agenttypes.CompactNotice); ok {
-				compactCopy := compact
-				auxBuffer = append(auxBuffer, session.ExchangeAux{
-					Line:   currentAssistantLine(responseText),
-					Offset: len(responseText), OffsetSet: true,
-					Compact: &compactCopy,
-				})
-			}
+		if compact, ok := completedCompactNotice(update); ok {
+			auxBuffer = append(auxBuffer, session.ExchangeAux{
+				Line:   currentAssistantLine(responseText),
+				Offset: len(responseText), OffsetSet: true,
+				Compact: &compact,
+			})
 		}
 		if update.Type == agenttypes.EventTypeMessageChunk {
 			if chunk, ok := update.Data.(agenttypes.MessageChunk); ok {

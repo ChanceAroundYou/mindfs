@@ -302,20 +302,17 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 					turnState.addAnchoredAux(session.ExchangeAux{Todo: &todoCopy})
 				}
 			}
-			if update.Type == agenttypes.EventTypeCompact {
-				if compact, ok := update.Data.(agenttypes.CompactNotice); ok {
-					compactCopy := compact
-					turnState.addAnchoredAux(session.ExchangeAux{Compact: &compactCopy})
-					compactPostTokens = compact.PostTokens
-					if compactPostTokens > 0 {
-						// Claude 从转录补到了 postTokens：这就是新的上下文大小。
-						lastContextWindow.TotalTokens = compactPostTokens
-						s.clearHygieneContextStale(in)
-					} else {
-						// Codex 的 compact item 没有 token 数；等 token_count，
-						// 在此之前不许拿旧值再触发一次自动压缩。
-						s.markHygieneContextStale(in)
-					}
+			if compact, ok := completedCompactNotice(update); ok {
+				turnState.addAnchoredAux(session.ExchangeAux{Compact: &compact})
+				compactPostTokens = compact.PostTokens
+				if compactPostTokens > 0 {
+					// Claude 从转录补到了 postTokens：这就是新的上下文大小。
+					lastContextWindow.TotalTokens = compactPostTokens
+					s.clearHygieneContextStale(in)
+				} else {
+					// Codex 的 compact item 没有 token 数；等 token_count，
+					// 在此之前不许拿旧值再触发一次自动压缩。
+					s.markHygieneContextStale(in)
 				}
 				// 任何一次压缩（harness 自己的或我们自动触发的）都清掉提示与计数。
 				compactSeen.Store(true)

@@ -110,6 +110,9 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 			}
 			logUnhandledEvent(s.sessionKey, "item.started", raw)
 		case *codexsdk.ItemUpdatedEvent:
+			if s.handleCompactItem(e.Item, false) {
+				continue
+			}
 			s.logRawToolItem(e.Item)
 			if s.emitThoughtStart(e.Item) {
 				continue
@@ -137,8 +140,6 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 				continue
 			}
 			if s.handleNonToolItem(e.Item, false) {
-				// completed 的 contextCompaction 就是 `/compact` 回合的终点
-				// （见 streamOutcome）。
 				if isContextCompactionItem(e.Item) {
 					outcome.CompactionCompleted = true
 				}
@@ -219,7 +220,7 @@ func (s *session) handleTurnEvents(ctx context.Context, events <-chan codexsdk.T
 }
 
 // isContextCompactionItem 判断条目是否是压缩条目。三种 wire 形态（compacted item、
-// unknown/typed contextCompaction）都在 handleNonToolItem 里落到同一个事件上。
+// unknown/typed contextCompaction）都由 handleCompactItem 按阶段处理。
 func isContextCompactionItem(item codexsdk.ThreadItem) bool {
 	if item == nil {
 		return false
@@ -234,11 +235,36 @@ func isContextCompactionItem(item codexsdk.ThreadItem) bool {
 // The three event shapes that carry one all go through here so none of them can
 // forget the hook; a session opened without it still emits its normal event.
 func (s *session) emitCompact(notice types.CompactNotice) {
+	s.mu.Lock()
+	s.contextWindow.TotalTokens = 0
+	s.mu.Unlock()
 	s.resetWindowObservation()
 	s.emit(types.Event{Type: types.EventTypeCompact, SessionID: s.SessionID(), Data: notice})
 	if s.onCompact != nil {
 		s.onCompact(s.SessionID())
 	}
+}
+
+// handleCompactItem uses the outer event phase as the completion authority.
+func (s *session) handleCompactItem(item codexsdk.ThreadItem, completed bool) bool {
+	if !isContextCompactionItem(item) {
+		return false
+	}
+	var notice types.CompactNotice
+	switch v := item.(type) {
+	case *codexsdk.CompactedItem:
+		notice = types.CompactNotice{ID: v.ID, Summary: v.Summary}
+	case *codextypes.UnknownItem:
+		notice = parseUnknownContextCompaction(v.Raw)
+	}
+	if completed {
+		notice.Status = "complete"
+		s.emitCompact(notice)
+	} else if notice.ID != "" {
+		notice.Status = "running"
+		s.emit(types.Event{Type: types.EventTypeCompact, SessionID: s.SessionID(), Data: notice})
+	}
+	return true
 }
 
 // emitThoughtStart 报告「推理已经开始」，让上层把思考块锚在真实位置。
@@ -263,6 +289,9 @@ func (s *session) emitThoughtStart(item codexsdk.ThreadItem) bool {
 }
 
 func (s *session) handleNonToolItem(item codexsdk.ThreadItem, started bool) bool {
+	if s.handleCompactItem(item, !started) {
+		return true
+	}
 	switch v := item.(type) {
 	case *codexsdk.ReasoningItem:
 		if started {
@@ -288,13 +317,6 @@ func (s *session) handleNonToolItem(item codexsdk.ThreadItem, started bool) bool
 		}
 		s.emit(types.Event{Type: types.EventTypeTodoUpdate, SessionID: s.SessionID(), Data: types.TodoUpdate{Items: items}})
 		return true
-	case *codexsdk.CompactedItem:
-		status := "complete"
-		if started {
-			status = "running"
-		}
-		s.emitCompact(types.CompactNotice{ID: v.ID, Status: status, Summary: v.Summary})
-		return true
 	case *codextypes.UnknownItem:
 		switch v.GetType() {
 		case "plan":
@@ -303,17 +325,11 @@ func (s *session) handleNonToolItem(item codexsdk.ThreadItem, started bool) bool
 				s.emit(types.Event{Type: types.EventTypePlanUpdate, SessionID: s.SessionID(), Data: plan})
 			}
 			return true
-		case "contextCompaction":
-			s.emitCompact(parseUnknownContextCompaction(v.Raw))
-			return true
 		}
 		return false
 	default:
 		switch item.GetType() {
 		case "plan":
-			return true
-		case "contextCompaction":
-			s.emitCompact(types.CompactNotice{Status: "complete"})
 			return true
 		}
 		return false

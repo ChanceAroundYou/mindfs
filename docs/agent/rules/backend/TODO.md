@@ -59,7 +59,6 @@
 - [ ] `server/cmd/mindfs-server/main.go`（538）
 - [ ] `server/internal/kanban/router_event_store.go`（533）
 - [ ] `server/internal/kanban/workflow_node_executor.go`（525）
-- [ ] `server/internal/api/usecase/session_send.go`（503）— 发送主路径，与同包 `session.go` 双向耦合，须同批拆（原先按软线登记，现已超硬线）。
 - [ ] `server/internal/update/service_test.go`（502）
 
 ### 2026-12-03 复核：改为棘轮基线（当前口径）
@@ -92,6 +91,9 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 不要求一次清完。判据是「超过软线就判断职责边界并记录拆分安排」，
 所以每项都附上**已看过的边界**，下次动这个文件时照着拆，不用重新想。
 
+- [ ] `server/internal/agent/codex/session_events.go`（337）— 下次修改压缩事件时把条目识别、阶段判断和完成回调移到同包文件，流循环保留顺序和中断处理。
+- [ ] `server/internal/api/usecase/session_send.go`（496）— 下次调整流事件时抽出发送回调与历史记录，保留回合收尾和重试顺序。
+- [ ] `server/internal/api/usecase/session_subagent_stream.go`（373）— 下次修改子会话流时将辅助时间线记录移出实时转发，沿用主会话的压缩完成判定。
 - [ ] `cli/cmd/autostart.go` — 启动/自引导一条线，可按平台（systemd / launchd / windows）拆。
 - [ ] `server/app/server.go`（377，过软线）— 两组边界：配置归一（`taskConfigFromOptions` / `routerConfigFromOptions`）与「HTTP 服务构造 + 关停等待 + `Start` 主体」（`newWaitAwareServer`）；`StartOptions` 的读取留在配置侧。
 - [ ] `server/app/workspace.go`（460，过软线）— 三组边界：装配与默认值（`sharedServices` + 各 `Set*` + `*Defaults`）、账户工作区（`Workspace` / `knownAccountDirExists` / `validAccountID` / `emptyWorkspace`）、HTTP handler 组装（`NewHTTPHandler`）。
