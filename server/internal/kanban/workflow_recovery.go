@@ -191,9 +191,9 @@ func workflowNodeUnsent(n RunflowNode) bool {
 // recoverRunflowsOnStartup applies D8/D9 to persisted RunflowNodes:
 //   - pending-not-sent is safe to resume;
 //   - running without a bound session cannot have sent a turn yet → safe;
-//   - running with a bound session resumes only when the adapter proves the
-//     session is reachable and resumable; otherwise park as recovery-required.
-func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, store *TaskStore, probe SessionStateProbe) (RecoveryPlan, error) {
+//   - a bound session can already have external effects. Session availability
+//     cannot prove that a new turn is safe, even when the workspace is unchanged.
+func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, store *TaskStore, _ SessionStateProbe) (RecoveryPlan, error) {
 	plan := RecoveryPlan{}
 	if err := ensureOrdinarySchema(ctx, store); err != nil {
 		return plan, err
@@ -276,21 +276,24 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			}
 			continue
 		}
-		// 本进程已经接管的任务仍由原 driver 收尾，不与启动对账争抢。
-		s.mu.Lock()
-		driving := s.workflowDrives[workflowDriveKey(rootID, b.taskID)] != nil
-		s.mu.Unlock()
-		if driving {
-			liveRuns[b.runID] = true
-			continue
-		}
 		open, err := store.ListOpenRunflowNodes(ctx, b.runID)
 		if err != nil {
 			return plan, err
 		}
+		// 已派发的执行由本进程原 driver 收尾。未绑定的启动行仍可在写入时核实未派发。
+		s.mu.Lock()
+		driving := s.workflowDrives[workflowDriveKey(rootID, b.taskID)] != nil
+		s.mu.Unlock()
+		if driving && len(open) == 0 {
+			liveRuns[b.runID] = true
+			continue
+		}
 		resumedBefore, unknownBefore := len(plan.ResumeRunflowNodeIDs), len(plan.UnknownTaskIDs)
 		wake := false
 		for _, nr := range open {
+			if driving && nr.Status == RunflowNodeRunning && nr.SessionKey != "" {
+				continue
+			}
 			// agent-done 证据优先于所有「副作用不明」判断：回合已经返回，重启
 			// 只许续 merge，不许把同一个回合再发一遍。
 			if nr.Status == RunflowNodeRunning && strings.TrimSpace(nr.WorktreeID) != "" {
@@ -363,19 +366,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 				if ok && live.Active || s.sessionRunning(nr.SessionKey) {
 					continue
 				}
-				if probe == nil {
-					break
-				}
-				if found, resumable := probe.Probe(nr.SessionKey); found && resumable {
-					reason = "startup_session_resumable"
-				} else {
-					// 会话不存在或无法证明已结束，但工作区自 StartedAt 后没被改过：
-					// 没有副作用可重放。扫描失败或拿不准时 known=false，保持
-					// recovery-required 现场。
-					if wrote, known := s.runflowNodeWorkspaceWritesSinceStart(ctx, store, b.taskID, nr); known && !wrote {
-						reason = "startup_no_write_evidence"
-					}
-				}
+				// 继续同一会话也会新发 prompt。没有原回调或持久结果时，按未知副作用停放。
 			}
 			if reason != "" {
 				changed, err := store.RequeueRunflowNode(ctx, nr, reason)
