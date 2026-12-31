@@ -117,9 +117,16 @@ func (s *TaskStore) transitionRunflowNode(ctx context.Context, n RunflowNode, fr
 		res, err = tx.ExecContext(ctx,
 			`UPDATE runflow_nodes SET status=?, pending_reason=?, execution_gen=execution_gen+1, started_at='', finished_at='', output_json=?, updated_at=?`+update+` WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`+guard, args...)
 	} else {
+		guard := ""
+		if legacyAutoRestored(n) && eventType == WorkflowEventNodeUnknown {
+			guard = unsentNodeGuard + " AND session_key=? AND json_extract(output_json,'$.reason')=?"
+		}
+		args := append([]any{to, pendingReason, stamp, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)
+		if guard != "" {
+			args = append(args, n.SessionKey, legacyAutoRestoreReason)
+		}
 		res, err = tx.ExecContext(ctx,
-			`UPDATE runflow_nodes SET status=?, pending_reason=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
-			append([]any{to, pendingReason, stamp, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)...)
+			`UPDATE runflow_nodes SET status=?, pending_reason=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`+guard, args...)
 	}
 	if err != nil {
 		return false, err
@@ -148,7 +155,6 @@ func sqlPlaceholders(n int) string {
 }
 
 var (
-	activeRunflowNodeStatuses      = []string{RunflowNodePending, RunflowNodeRunning}
 	cancellableRunflowNodeStatuses = []string{RunflowNodePending, RunflowNodeRunning}
 	restorableRunflowNodeStatuses  = []string{RunflowNodeCancelled}
 )
@@ -183,8 +189,14 @@ func (s *TaskStore) CancelRunflowNode(ctx context.Context, n RunflowNode, reason
 // recovery_required 诊断上：不再自动重放（副作用不可证明），由恢复对账按会话
 // 证据定论，或由 Router 显式 resume/定论。
 func (s *TaskStore) MarkRunflowNodeRecoveryPending(ctx context.Context, n RunflowNode, reason string) (bool, error) {
-	return s.transitionRunflowNode(ctx, n, activeRunflowNodeStatuses, RunflowNodePending, RunflowNodePendingReasonRecoveryRequired, WorkflowEventNodeUnknown,
-		parkRunflowOutput(map[string]any{"reason": reason}, "recovery_required"), false)
+	if n.Status != RunflowNodeRunning && n.Status != RunflowNodePending {
+		return false, nil
+	}
+	out := parkRunflowOutput(map[string]any{"reason": reason}, "recovery_required")
+	if n.Status == RunflowNodeRunning && reason == "startup_ambiguous_side_effect" {
+		out["startup_interrupted"] = true
+	}
+	return s.transitionRunflowNode(ctx, n, []string{n.Status}, RunflowNodePending, RunflowNodePendingReasonRecoveryRequired, WorkflowEventNodeUnknown, out, false)
 }
 
 // RestoreRunflowNode is for operator/Router correction: a node that the

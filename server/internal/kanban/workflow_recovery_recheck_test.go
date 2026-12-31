@@ -6,9 +6,8 @@ import (
 	"time"
 )
 
-// TestRecheckAutoRestoreActiveWorker 测试巡检自动恢复：worker 会话仍活时，
-// unknown/cancelled 节点被自动恢复到 queued。
-func TestRecheckAutoRestoreActiveWorker(t *testing.T) {
+// 活跃可能来自同会话的别轮，不能撤销取消决定。
+func TestRecheckPreservesCancelledActiveWorker(t *testing.T) {
 	svc, root, store, _, run := newRuntimeHarness(t, agentGraph("node-1"), "run-recheck-restore")
 	ctx := context.Background()
 
@@ -44,16 +43,16 @@ func TestRecheckAutoRestoreActiveWorker(t *testing.T) {
 		t.Fatalf("recheckRecoveredRunflows failed: %v", err)
 	}
 
-	// 验证节点被恢复到 queued
+	// 验证节点仍为 cancelled
 	fresh, err := store.RunflowNodeByID(ctx, cancelledNode.ID)
 	if err != nil {
 		t.Fatalf("RunflowNodeByID failed: %v", err)
 	}
-	if fresh.Status != RunflowNodePending {
-		t.Fatalf("expected status=queued, got %s", fresh.Status)
+	if fresh.Status != RunflowNodeCancelled {
+		t.Fatalf("expected status=cancelled, got %s", fresh.Status)
 	}
 
-	// 验证有恢复事件
+	// 验证没有恢复事件
 	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("ListRunflowEvents failed: %v", err)
@@ -65,8 +64,8 @@ func TestRecheckAutoRestoreActiveWorker(t *testing.T) {
 			break
 		}
 	}
-	if !found {
-		t.Fatal("expected node_restored event")
+	if found {
+		t.Fatal("unexpected node_restored event")
 	}
 }
 

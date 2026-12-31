@@ -215,13 +215,13 @@ func (s *TaskStore) beginRunflowNode(ctx context.Context, runflowNode RunflowNod
 	// 行只是历史，不会被重新派发。parked 行（pending_reason 非空、等待核实或
 	// 等待用户）由调用方先经事实判定，不会走到这里。
 	res, err := tx.ExecContext(ctx,
-		`UPDATE runflow_nodes SET status=?, started_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND agent=? AND model=? AND capability_basis=?`+unsentNodeGuard+` AND EXISTS (
+		`UPDATE runflow_nodes SET status=?, started_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND agent=? AND model=? AND capability_basis=?`+unsentNodeGuard+` AND json_extract(output_json,'$.reason') IS NOT ? AND EXISTS (
 			SELECT 1 FROM runflows wr JOIN tasks t ON t.id = wr.task_id
 			WHERE wr.id = runflow_nodes.run_id AND t.status NOT IN (?,?)
             AND (?='' OR wr.graph_hash='' OR wr.graph_hash=?)
 		)`,
 		RunflowNodeRunning, stamp, stamp, runflowNode.ID, RunflowNodePending, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen, runflowNode.Agent, runflowNode.Model, runflowNode.CapabilityBasis,
-		StatusSuccess, StatusCancelled, graphHash, graphHash)
+		legacyAutoRestoreReason, StatusSuccess, StatusCancelled, graphHash, graphHash)
 	if err != nil {
 		return err
 	}
@@ -396,8 +396,8 @@ func (s *TaskStore) LatestWorkflowNodeSessionKey(ctx context.Context, runID, nod
 // parked pending 行反查，是唯一不依赖「还有 open 行」的入口。
 func (s *TaskStore) ListRunflowIDsWithUnresolvedNodes(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT run_id FROM runflow_nodes WHERE status=? OR (status=? AND pending_reason <> '') ORDER BY run_id`,
-		RunflowNodeCancelled, RunflowNodePending)
+		`SELECT DISTINCT run_id FROM runflow_nodes WHERE status=? OR (status=? AND (pending_reason <> '' OR json_extract(output_json,'$.reason')=?)) ORDER BY run_id`,
+		RunflowNodeCancelled, RunflowNodePending, legacyAutoRestoreReason)
 	if err != nil {
 		return nil, err
 	}

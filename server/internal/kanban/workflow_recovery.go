@@ -135,10 +135,11 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 		releaseGate()
 		return false, err
 	}
-	if fresh.Status != RunflowNodeRunning {
+	if fresh.Status != RunflowNodeRunning || fresh.ExecutionGen != nr.ExecutionGen ||
+		fresh.BindingVersion != nr.BindingVersion || fresh.SessionKey != nr.SessionKey {
 		unlock()
 		releaseGate()
-		return true, nil
+		return false, nil
 	}
 	nr = fresh
 
@@ -183,7 +184,7 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 // Explicit continuation clears the previous result and timestamps, but may
 // keep the worker session. Older blocked/silent rows have no pending reason.
 func workflowNodeUnsent(n RunflowNode) bool {
-	return n.Status == RunflowNodePending && n.PendingReason == "" && n.StartedAt.IsZero() &&
+	return !legacyAutoRestored(n) && n.Status == RunflowNodePending && n.PendingReason == "" && n.StartedAt.IsZero() &&
 		n.FinishedAt.IsZero() && !workflowNodeParked(n.Output)
 }
 
@@ -275,6 +276,14 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			}
 			continue
 		}
+		// 本进程已经接管的任务仍由原 driver 收尾，不与启动对账争抢。
+		s.mu.Lock()
+		driving := s.workflowDrives[workflowDriveKey(rootID, b.taskID)] != nil
+		s.mu.Unlock()
+		if driving {
+			liveRuns[b.runID] = true
+			continue
+		}
 		open, err := store.ListOpenRunflowNodes(ctx, b.runID)
 		if err != nil {
 			return plan, err
@@ -299,12 +308,25 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 						// merge 收尾把 RunflowNode 推进到终态，但启动恢复里没有正在
 						// 自循环的 driver。不唤醒的话，下游节点会永远停在未开始。
 						wake = true
-						continue
 					}
+					continue
 				}
 			}
 			reason := ""
 			switch {
+			case legacyAutoRestored(nr):
+				run, err := store.RunflowByID(ctx, b.runID)
+				if err != nil {
+					return plan, err
+				}
+				changed, err := s.parkLegacyRestore(ctx, store, run, nr)
+				if err != nil {
+					return plan, err
+				}
+				if changed {
+					plan.NeedsUser = true
+				}
+				continue
 			case workflowNodeUnsent(nr):
 				// An unsent project instruction is already durable; requeueing would
 				// change its generation and invalidate the correction binding.
@@ -331,13 +353,18 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 					}
 				}
 				continue
+			case nr.Status == RunflowNodeRunning && nr.Output["startup_interrupted"] == true:
+				// 收尾权已接回但进程再次中断，没有持久结果时仍停住，不能重发。
+				break
 			case nr.Status == RunflowNodeRunning && strings.TrimSpace(nr.SessionKey) == "":
 				reason = "startup_started_without_session"
-			case nr.Status == RunflowNodeRunning && probe != nil:
-				// 会话此刻仍在回复时，既不能重排（会并行同一节点）也不能改写
-				// （巡检会按真实终态收口）。先看实时活跃位，再看静态探针。
-				if s.sessionRunning(nr.SessionKey) {
+			case nr.Status == RunflowNodeRunning:
+				live, ok := s.sessionLiveState(nr.SessionKey)
+				if ok && live.Active || s.sessionRunning(nr.SessionKey) {
 					continue
+				}
+				if probe == nil {
+					break
 				}
 				if found, resumable := probe.Probe(nr.SessionKey); found && resumable {
 					reason = "startup_session_resumable"
