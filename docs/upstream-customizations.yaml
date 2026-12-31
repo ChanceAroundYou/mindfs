@@ -30688,13 +30688,20 @@ groups:
       - web/src/components/session/DeferredSessionViewer.ts
       - web/src/app/AppRootView.tsx
       - web/src/app/useAppKanbanTaskPanel.tsx
+      - web/src/app/startupRoots.ts
+      - web/src/app/useAppInit.ts
+      - web/src/app/useRootReads.ts
       - web/src/components/common/deferredView.tsx
       - web/tests/login-entry-split.test.ts
+      - web/tests/startup-roots.test.ts
+      - web/tests/startup-read-order.test.ts
     tests:
       - web/tests/main-content-view-memory.test.mjs
       - web/tests/session-pane-split.test.mjs
       - web/tests/login-entry-split.test.ts
       - web/scripts/verify-startup.mjs
+      - web/tests/startup-roots.test.ts
+      - web/tests/startup-read-order.test.ts
     anchors:
       - 'web/src/components/session/DeferredSessionViewer.ts:export const SessionViewer = deferredView("SessionViewer"'
       - 'web/src/components/app/SessionPane.tsx:const shouldRenderSessionView = showSessionPane || sessionViewMounted'
@@ -30703,6 +30710,8 @@ groups:
       - 'web/src/app/AppRootView.tsx:drawer={isDrawerOpen && mainView === "files" ?'
       - 'web/src/app/useAppKanbanTaskPanel.tsx:const TaskBoardView = deferredView("TaskBoardView"'
       - 'web/scripts/verify-startup.mjs:const mobileWorkspace = new Set([...app, ...taskBoard])'
+      - 'web/src/app/useRootReads.ts:const targets = preferredNode'
+      - 'web/src/app/useAppInit.ts:const presentDefaultWorkspace ='
 
   - id: G-WVL
     title: "项目负责人按执行代次接续、复查和核验交付"

@@ -38,6 +38,12 @@ beforeEach(()=>{
   io.nodes=[{id:"a"},{id:"b"}];
   io.read.mockImplementation(async ({id})=>[root(id)]);
 });
+it("starts the persisted node before slower peers", async () => {
+  const reads = setup();
+  await reads.loadManagedRootPayloads({ preferredNode: "b" });
+  expect(io.read.mock.calls.map(([node]) => node.id)).toEqual(["b", "a"]);
+});
+
 it.each([true,false])("publishes peers before single-node reconciliation, early=%s",async early=>{
   const reads=setup();
   const slow=Promise.withResolvers<any[]>();

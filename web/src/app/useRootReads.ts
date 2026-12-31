@@ -41,7 +41,10 @@ export function useRootReads(params: UseManagedRootsParams) {
         // 冷启动时 getNodes() 首屏只有 local，需等待服务端节点同步后再取全量。
         await syncNodeTableHealth(opts?.force);
         const nodes = getNodes();
-        const targets = nodes;
+        const preferredNode = String(opts?.preferredNode || "").trim();
+        const targets = preferredNode
+          ? [...nodes].sort((a, b) => Number(b.id === preferredNode) - Number(a.id === preferredNode))
+          : nodes;
         if (!targets.length) {
           const dirs = await apiProtectedJSON<ManagedRootPayload[]>(appPath("/api/dirs"));
           return Array.isArray(dirs) ? dirs : [];

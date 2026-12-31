@@ -12,7 +12,7 @@ vi.mock("react", async importOriginal => ({
   useRef: (current: unknown) => ({ current }),
 }));
 
-async function startup() {
+async function startup(overrides: Record<string, unknown> = {}) {
   const progress = new RootProgress();
   const fast = { id: "docs", _nodeId: "fast" };
   const slow = { id: "docs", _nodeId: "slow" };
@@ -21,7 +21,8 @@ async function startup() {
   const select = vi.fn(async () => {});
   const publish = vi.fn();
   const loadGroups = vi.fn();
-  const url = { node: "fast", root: "docs", session: "one", pluginQuery: {} };
+  const showBound = vi.fn(async () => {});
+  const url = { node: "fast", root: "docs", session: "one", pluginQuery: {}, ...overrides };
   let cleanup!: () => void;
   const params = {
     didInitRef: { current: false }, bootstrapState: { phase: "ready" },
@@ -31,6 +32,7 @@ async function startup() {
       return all;
     },
     currentRootIdRef: { current: null }, currentRootNodeIdRef: { current: null },
+    loadLastRootId: () => null, loadLastRootNodeId: () => null,
     selectRootNode: vi.fn(), setCurrentRootId: vi.fn(), switchMainView: vi.fn(),
     handleSelectSessionRef: { current: select }, setPluginQuery: vi.fn(),
     readURLState: () => ({ ...url }), useEffect: (fn: () => () => void) => { cleanup = fn(); },
@@ -40,10 +42,11 @@ async function startup() {
     loadMultiProjectSessionGroups: loadGroups,
     indexManagedRoots: () => ({ byKey: { "fast::docs": fast, "slow::docs": slow }, byId: {} }),
     reportError: (code: string, message: string) => { throw new Error(message); },
+    showBoundSessionOrRootDir: showBound,
   };
   useAppInit(params as unknown as useAppInitParams);
   await Promise.resolve();
-  return { progress, fast, slow, finish, select, publish, loadGroups, url, cancel: () => cleanup() };
+  return { progress, fast, slow, finish, select, publish, loadGroups, showBound, url, cancel: () => cleanup() };
 }
 
 test("verified session opens before slow peer, with one final publication and no selection replay", async () => {
@@ -62,6 +65,18 @@ test("verified session opens before slow peer, with one final publication and no
   expect(run.publish).toHaveBeenCalledTimes(1);
   expect(run.loadGroups).toHaveBeenCalledTimes(1);
   expect(run.select).toHaveBeenCalledTimes(1);
+});
+
+test("default workspace presents the preferred node before a slow peer", async () => {
+  const run = await startup({ node: "fast", root: "docs", session: "" });
+  run.progress.report("fast", [run.fast]);
+  expect(run.showBound).toHaveBeenCalledWith("docs", { pluginQuery: {}, loadSessionsOnRestore: true });
+  expect(run.publish).toHaveBeenCalledTimes(1);
+  expect(run.url.session).toBe("");
+  run.finish([run.fast, run.slow]);
+  await Promise.resolve();
+  expect(run.showBound).toHaveBeenCalledTimes(1);
+  expect(run.loadGroups).toHaveBeenCalledTimes(1);
 });
 
 test("navigation or unmount prevents late selection", async () => {

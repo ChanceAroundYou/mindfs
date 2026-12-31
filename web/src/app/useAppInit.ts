@@ -114,8 +114,41 @@ export function useAppInit(params: useAppInitParams) {
         }
         if (cancelled) return;
         const initial = readURLState();
+        const startupNode = String(initial.node || loadLastRootNodeId() || "").trim();
+        const startupRoot = String(initial.root || loadLastRootId() || "").trim();
+        const earlyRoots = new Map<string, ManagedRootPayload[]>();
+        let earlyPresented = false;
+        const presentDefaultWorkspace = (node: string, roots: ManagedRootPayload[]) => {
+          if (cancelled || earlyPresented || initial.session || initial.file || initial.task || initial.router) return;
+          if (startupNode && node !== startupNode) return;
+          earlyRoots.set(node, roots);
+          const available = earlyRoots.get(node) || [];
+          const preferred = available.find((root) => root.id === startupRoot) || available[0];
+          if (!preferred) return;
+          earlyPresented = true;
+          const indexed = indexManagedRoots(available);
+          managedRootByKeyRef.current = indexed.byKey;
+          managedRootByIdRef.current = indexed.byId;
+          publishRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
+          managedRootIdsRef.current = new Set(available.map((root) => root.id));
+          setManagedRootIds(available.map((root) => root.id));
+          setRootEntries(mapManagedRootsToEntries(available));
+          params.currentRootIdRef.current = preferred.id;
+          params.currentRootNodeIdRef.current = node;
+          selectRootNode(preferred.id, node);
+          setCurrentRootId(preferred.id);
+          setPluginQuery(initial.pluginQuery);
+          void showBoundSessionOrRootDir(preferred.id, {
+            pluginQuery: initial.pluginQuery,
+            loadSessionsOnRestore: true,
+          }).catch((err) => {
+            if (!cancelled) reportError("app.init_failed", String(err));
+          });
+        };
         const dirs = await loadManagedRootPayloads({
+          preferredNode: startupNode || undefined,
           onNode(node, roots) {
+            presentDefaultWorkspace(node, roots);
             if (cancelled || restored.current || !handleSelectSessionRef.current) return;
             const target = verifiedSessionTarget(initial, readURLState(), node, roots);
             if (!target) return;
@@ -153,6 +186,10 @@ export function useAppInit(params: useAppInitParams) {
         managedRootIdsRef.current = new Set(ids);
         setManagedRootIds(ids);
         setRootEntries(mapManagedRootsToEntries(nextDirs));
+        if (earlyPresented) {
+          if (multiProjectSessionsEnabled) void loadMultiProjectSessionGroups();
+          return;
+        }
         const urlState = readURLState();
         if (restored.current || urlState.session !== initial.session ||
             urlState.root !== initial.root || urlState.node !== initial.node) {

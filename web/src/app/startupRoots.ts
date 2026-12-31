@@ -3,7 +3,7 @@ import type { URLState } from "./appPath";
 
 type Root = ManagedRootPayload & { _nodeId?: string; _nodeColor?: string; _nodeName?: string };
 type Listener = (node: string, roots: Root[]) => void;
-export type RootLoadOptions = { force?: boolean; onNode?: Listener };
+export type RootLoadOptions = { force?: boolean; preferredNode?: string; onNode?: Listener };
 
 // A /dirs request can already be running when bootstrap becomes ready.
 export class RootProgress {
