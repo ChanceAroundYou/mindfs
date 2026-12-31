@@ -235,22 +235,29 @@ func inspectReviewSource(ctx context.Context, svc *Service, store *TaskStore, ta
 // explicit continuation, preserving the review and the task-wide replay guard.
 func guardUnsourcedReviewRepairTx(ctx context.Context, tx *sql.Tx, run *Runflow, continuing bool) error {
 	present, err := projectExecTablePresent(ctx, tx, "project_delivery_reviews")
-	if err != nil || !present {
-		return err
-	}
-	var review, outcome string
-	err = tx.QueryRowContext(ctx, `SELECT
- COALESCE((SELECT status FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1),'passed'),
- COALESCE((SELECT json_extract(payload_json,'$.owner_outcome') FROM task_events
- WHERE task_id=? AND type='project_effect' AND json_extract(payload_json,'$.run_id')=?
- AND json_extract(payload_json,'$.owner_outcome') IS NOT NULL ORDER BY rowid DESC LIMIT 1),'')`, run.TaskID, run.ID, run.TaskID, run.ID).Scan(&review, &outcome)
 	if err != nil {
 		return err
+	}
+	// Owner decisions belong to task_events, even on installations where
+	// no independent review has initialized its optional table.
+	var outcome string
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT json_extract(payload_json,'$.owner_outcome') FROM task_events
+ WHERE task_id=? AND type='project_effect' AND json_extract(payload_json,'$.run_id')=?
+ AND json_extract(payload_json,'$.owner_outcome') IS NOT NULL ORDER BY rowid DESC LIMIT 1),'')`, run.TaskID, run.ID).Scan(&outcome)
+	if err != nil {
+		return err
+	}
+	review := "passed"
+	if present {
+		err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT status FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1),'passed')`, run.TaskID, run.ID).Scan(&review)
+		if err != nil {
+			return err
+		}
 	}
 	if continuing && review == "failed" && (outcome == "" || outcome == "supplement") {
 		return nil
 	}
-	if outcome == "repair" || review != "passed" {
+	if outcome == "block" || outcome == "repair" || review != "passed" {
 		return fmt.Errorf("%w: inspect project_inspect(view=review) for repair_source or repair_next", errProjectRepairNoNewFact)
 	}
 	return nil

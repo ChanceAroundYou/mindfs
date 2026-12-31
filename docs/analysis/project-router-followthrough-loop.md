@@ -1,0 +1,152 @@
+# 项目负责人怎样从一次指令接到下一步
+
+> Scope IDs: G-WVO / G-WVP（claimed 2026-12-31T00:52Z）
+
+## 基线与断点
+
+#321 的工程范围是合入前候选。两条历史时序来自任务目标，以下用脱敏夹具重建。开工时 main 和 task-321 均为 `17a559bc9`。本机用户服务进程编译自 `b7f9c61fe`，两版之间仅有 Web 和定制清单差异。两版都包含 `bf0c36c86` 的原指令、动作回执核对，以及 `4414d940b` 的执行代次、同 Run 预约、逆序取消检查和验收提交绑定。
+
+| 从指令到交付 | 基线证据和影响 | 工程方案 |
+| --- | --- | --- |
+| 当前用户输入 | `PostProjectDialogMessage` 写主对话，`ServeProjectDialog` 消费。事件作背景，用户插话由写入闸和 deferred reconciliation 接手 | 保留单一负责人和原输入优先级。后台先核实当前目标，再推进可做项 |
+| 回合与节点 | #304 p8 第 7 代，12 月 30 日 UTC 17:29:58 收到 turn_settled，17:30:34 processed，17:30:41 才出现 seq35 node_blocked。`forwardClaimedCoordinateProjectEvent` 只能证明回合已处理。`FinishRunflowNode` 另行落行和事件，`taskWakeFact` 缺无待答的停驻分支 | 从项目 task_change 订阅补扫本代最终事实，按任务、Run、节点、代次和证据去重，在入箱和消费时重验。无新事实不启动回合 |
+| 决策与执行 | 列表给 inspect_nodes，精确卡却由 `projectTaskAdvice` 提前返回 owner_block，跳过 `attachProjectContinuation`。旧结论遮住当前阻塞，已有返修后的新依据也不易找到 | 保留原裁决及验收门禁，列出当前节点、可用证据、动作、拒因和解锁条件。沿用返修预检及写事务防重 |
+| 接续与等待 | `sweepTaskWake` 已有启动、变化和 30 秒补扫，`project_review_notifications.go` 已有复核结果出箱，`project_schedule_check` 已有一次性预约。收件状态本身不能证明下一次回访 | 沿用原通道，核实当前绑定的等待、审批与执行结果。单卡故障不能中断其他卡补扫 |
+| 收尾 | #315 candidate::0 同行第 2 代 seq17 取消，经 seq19/20 重试到第 3 代，seq21 再取消，随后 reconcile 结果未知。`cancelledTargetControls` 的 OR 把早于最终取消的同行取消也归为后续活动 | 只接受可证明的换代链，保留后续活动、原决策、快照、认领、投递和空闲门禁。只供显式例外处置，原未知、审计和未验收项保留 |
+
+## 修复与证据边界
+
+### 用户发出指令后
+
+1. `project_dialog_consume.go` 将用户输入和事件分开认领。`service_turn_settled.go` 的会话答复、`workflow_executor.go` 的节点 CAS 和任务头投影可以分三次提交。#304 中第一个 processed 只能结清原请求。即使没有收到最后一次变化信号，`RunTaskWakes` 启动扫描和后续补扫仍能从同一个任务库发现节点结果。
+2. `project_wake_fact.go` 读取当前 Run 顶层节点。没有待答、已有结束时间且停驻的行产生 `node_parked`，包含节点号、代次和匹配的结果序号。找不到完整事件时序号为 0，不能用作返修凭据。节点输出正文留在原记录。成功待验收、失败、待恢复保留原分支。节点都已停下而任务头仍在运行时，给正常投影留 30 秒，再提示核实状态。未监听外部作业本身。
+3. 项目订阅沿用 `task_change`。任务、当前 Run、节点与执行代次、停驻集合及已结算的同图节点构成判断依据。直接依赖在被阻塞节点之后成功，可能解除占用或提供可引用结果。事件重发、巡检次数、普通更新时间、模型的答复均不构成新依据。显式人工审批已执行的项目动作按原快照、项目身份、控制代次、Run 和执行回执核对。控制器策略动作、预约登记、收到提案本身不递归触发下一轮。复核结果仍由原出箱生成幂等事件。
+4. 原观察游标、认领和项目收件索引共同防重。入箱事务检查 Run 和事实版本。消费前过滤过期项，生成提示后在认领事务内再比一次。变化则回滚，重读新子集。原回合已消费但结果未知时保留认领，不重发旧动作。已读回执不表示审批、发布、验收或用户已收到汇报。
+5. `project_tasks(progress=true)` 盘点在管任务。精确卡读取当前节点代次、`summary.continuations`、`continuation_blockers`、原审批和 `wait_sources`。旧 block 继续阻止完成，最新停驻可以单独检查。直接依赖的成功事件必须匹配执行代次、输出、完成时间和目标关系，建议使用与执行相同的证据检查。返修执行时再次核对。暂停、封板、占用、未答问题和无新事实均不能靠改写指令消除。用户插话保留原写闸和按用户版本限定的一次补查。
+6. `wait_sources` 区分活动订阅、当前 Run 尚未到期的原预约、活跃复核。订阅只会在事实改变时触发。没有核实到唤醒来源时，不能把 running 当成已安排接续。已知外部时间点才安排一次复查。负责人仍需判断是否行动，后台仅在有实质变化、需决定或交付时汇报结果、证据和下一步。程序不会替负责人批准、自动强关或保证任意模型一定选对工具。
+7. 批量查询不逐卡读取订阅，运行中的任务引导查看单卡。已登记验收证据的非 Git Run 在原完成预检通过且无需补登记时提示 `project_complete_task`，保留缺少独审记录的事实。代码交付的独审要求、显式审批、动作权限和实际完成门禁沿用原实现。
+
+### 取消历史
+
+只扩展了原来允许例外核查的逆序 resume / reconcile。普通节点取消生产者只写原因。更早取消必须与前代见证、带 previous_status、previous_output、binding_version 和 previous_session_key 的原地排队、下一代重试、最终取消一致。前代绑定记录须与本行会话一致，最终取消原因须与节点结果一致。两次取消之间若有无法归属的操作、会话改变或重试乱序，仍拒绝。真实后续事件保留 `target_events_after_cancellation`。原动作快照、审批和认领冲突仍走原检查。只支持可证明的两次取消，更多取消须逐项查证。处置前和写事务共用检查，仅显式处置才记录 prior_cancel_seq 与 cancel_seq，不提升任何验收项。
+
+## 可复核的命令和原行
+
+以下是本机只读检查和隔离测试的节选。时间与进程号属于本次检查，发布时重新取值。
+
+```text
+$ git rev-parse 17a559bc9
+17a559bc9e946f09a6062f33184dc5a09b8c6210
+$ git diff --name-only b7f9c61fe 17a559bc9
+docs/upstream-customizations.yaml
+web/src/app/startupRoots.ts
+web/src/app/useAppInit.ts
+web/src/app/useRootReads.ts
+web/tests/startup-read-order.test.ts
+web/tests/startup-roots.test.ts
+$ git log --format='%h %s' -1 bf0c36c86
+bf0c36c86 fix: 保留项目接续指令并按原动作核对控制回执
+$ git log --format='%h %s' -1 4414d940b
+4414d940b fix: 按执行代次接续项目任务并核对取消记录与验收提交
+$ mindfs status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["role"], d["version"])'
+controller v0.5.7-7000-42-gb7f9c61fe
+$ systemctl show mindfs -p ActiveState -p UnitFileState
+ActiveState=inactive
+UnitFileState=disabled
+$ systemctl --user show mindfs -p ActiveState -p MainPID
+ActiveState=active
+MainPID=788029
+$ ss -Hlnpt 'sport = :7331' | grep -F '127.0.0.1:7331 ' | grep -F 'pid=788029,'
+LISTEN 0      4096   127.0.0.1:7331 0.0.0.0:* users:(("mindfs",pid=788029,fd=45))
+$ grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' "$HOME/.local/share/mindfs/web/index.html" | head -1
+assets/index-B8fNqgBr.js
+$ readlink /proc/788029/exe
+/home/xiaokubao/.local/bin/mindfs
+$ go version -m /proc/788029/exe | grep -E 'vcs\.|^/'
+/proc/788029/exe: go1.26.5
+	build	vcs.revision=b7f9c61febf12aa67743630bfe4d6e8da908a6b8
+	build	vcs.time=2026-12-30T18:15:02Z
+	build	vcs.modified=false
+$ sha256sum /proc/788029/exe "$HOME/.local/bin/mindfs"
+d45bb10f0faaef990fce2363092533cc41ed9f4e0e90d7b412faa6f65f7d3013  /proc/788029/exe
+d45bb10f0faaef990fce2363092533cc41ed9f4e0e90d7b412faa6f65f7d3013  /home/xiaokubao/.local/bin/mindfs
+$ MINDFS_CLI_ONLY=1 bash scripts/deploy-all.sh --no-push --skip pc-wsl,hasee-wsl,fn,windows --list-targets
+home
+```
+
+先在原实现跑新增回归，确认失败路径。下列行号属于当时的测试版本。
+
+```text
+$ cd server/internal/kanban
+$ go test . -run '^TestProjectCancellationHistory$' -count=1 -v
+    project_cancellation_history_test.go:46: seq17→19/20→21: [] 当前任务还在执行中，请等这一轮结束后再发: unsettled_action (ask_7241e7eb8f1984c5): target_events_after_cancellation
+$ go test . -count=1 -run '^TestProjectWake(Parked|LateTurn)' -v
+    project_wake_fact_test.go:44: missing safe parked wake: []
+```
+
+修复后，以下用例使用临时磁盘任务库和受控 Router。用户输入、工具绑定、策略、返修、结算、认领、入箱、消费和预约都进入生产代码。`TestProjectWakeLateTurnToAction` 用一次既有卡指令触发真实返修，从第 6 代进入第 7 代。测试控制 Worker 返回顺序，显式驱动补扫，不等待真实的一个小时。三次回合分别处理用户、早到答复和晚到阻塞。已登记一条合法等待，不推断到期后的外部结果。
+
+```text
+$ cd server/internal/kanban
+$ GOMAXPROCS=3 go test . -count=1 -run '^TestProject(Followthrough.*|Observation|ReviewOutboxKeepsOtherDeliveries|WakeParkedUnknownAfterCrash|OwnerBlockLatestNode|WakeLateTurnToAction|CancellationHistory)$' -v
+    project_cancellation_history_test.go:66: cancel seq17 (gen2) → queued/retried seq19/20 → cancel seq21 (gen3), approval=execution_unknown claim=unknown
+--- PASS: TestProjectCancellationHistory (0.32s)
+--- PASS: TestProjectObservation (0.14s)
+--- PASS: TestProjectReviewOutboxKeepsOtherDeliveries (0.07s)
+--- PASS: TestProjectOwnerBlockLatestNode (0.57s)
+--- PASS: TestProjectFollowthroughPaused (0.08s)
+--- PASS: TestProjectFollowthroughApprovalReceipt (0.16s)
+--- PASS: TestProjectFollowthroughWaitProof (0.11s)
+--- PASS: TestProjectFollowthroughOwnerWithoutReviewTable (0.03s)
+    project_wake_fact_test.go:238: users=1, gen7 turn_settled processed → seq35 node_blocked → wakes=1, scheduled_check=1, turns=3
+--- PASS: TestProjectWakeLateTurnToAction (0.49s)
+--- PASS: TestProjectWakeParkedUnknownAfterCrash (0.40s)
+PASS
+ok  	mindfs/server/internal/kanban	2.681s
+```
+
+| 独立检查 | 覆盖与反例 |
+| --- | --- |
+| `TestProjectWakeParkedRestart`、`Duplicate`、`Concurrent` | 磁盘库重开补发，重复结算、连续补扫及并发扫描不增加派发，下一代可再触发 |
+| `TestProjectWakeParkedRevalidateBeforePost`、`DriftDuringPrompt`、`StaleAtConsumption` | 入箱中断、提示准备期间的换代、同代状态变化、换 Run、归档、暂停均不让旧项进入模型 |
+| `TestProjectWakeTaskProjectionLag`、`TestProjectWakeStopScope` | 任务头落后于成功、失败和阻塞时补扫。已封停的 Run 不唤醒 |
+| `TestProjectWakeParkedInterruptedBatch`、`TestProjectWakeNoCrossCardStarvation` | 混合批次中剔除暂停项。另一张卡登记失败时仍能处理有效卡 |
+| `TestProjectBackgroundDoesNotBlockWorkspace`、`TestDeferredBatchDoesNotBlockAnotherTask` | 用户插话先行，按原事件与新用户版本复核，其他卡独立推进 |
+| `TestProjectObservation`、`TestProjectFollowthroughWaitProof`、`TestProjectFollowthroughApprovalReceipt` | 无订阅、暂停订阅均不能建议等待。原验收审批的有效回执推进判断，错配快照不能触发 |
+| `TestProjectOwnerBlockLatestNode`、`TestProjectNodeActionAfterBlocked` | 旧裁决、无新事实、直接依赖完成、建议后换代和原写入门禁 |
+| `TestProjectReviewDeliveryAuditRepairsOutboxAndRecentMissingEvent`、`TestProjectReviewOutboxKeepsOtherDeliveries` | 复核通知遗漏时补送。坏回执不标为已投，另一条回执只投一次，实际进入项目收件箱 |
+| `TestProjectCancellationHistoryGuards`、`TestForceCloseReverseCancelledControl` | 缺代次、错误行、错序、换会话、投递冲突、失配快照、认领和真实后续事件均拒绝 |
+
+### Web 门禁的路径差异
+
+复用同一 package.json 和锁文件对应的现成依赖，单独复制到任务树的忽略目录，避免向主树写缓存。默认命令在此路径下有 4 个文件失败。用 Vitest 2.1.9 自带的 micromatch 对配置中的四个 glob 比较绝对路径，含 `.worktree` 时均未匹配，按字符串去掉这一隐藏段后均匹配。仓库的 `web/vitest.config.ts` 指定这四个文件用 forks。显式选用独立进程复跑全部文件，未修改 Web 配置或删减测试。
+
+```text
+$ cd web
+$ ./node_modules/.bin/tsc --noEmit -p tsconfig.json && echo 'tsc --noEmit -p tsconfig.json exit=0'
+tsc --noEmit -p tsconfig.json exit=0
+$ npm test
+ Test Files  4 failed | 442 passed | 5 skipped (451)
+      Tests  4 failed | 1804 passed | 6 skipped | 1 todo (1815)
+$ npm test -- --pool=forks --minWorkers=1 --maxWorkers=2 tests/{frontend-split.test.mjs,mirror-publish.test.mjs,quick-switch.test.mjs,login-entry-split.test.ts}
+ Test Files  4 passed (4)
+      Tests  19 passed (19)
+$ npm test -- --pool=forks --minWorkers=1 --maxWorkers=2
+ Test Files  446 passed | 5 skipped (451)
+      Tests  1818 passed | 6 skipped | 1 todo (1825)
+   Duration  247.06s (transform 15.35s, setup 0ms, collect 133.78s, tests 52.99s, environment 319ms, prepare 99.58s)
+```
+
+## 适用范围和未证项
+
+- 隔离测试使用临时磁盘 SQLite、真实读写和受控的模型答复。按 #304 和 #315 的事件顺序构造执行，没有读取或修改历史卡的生产数据。具体旧库若缺少代次、会话或输出证据，仍会返回对应拒因。上线后旧停驻事实第一次被识别时可能产生一次补查。
+- 验证覆盖订阅补扫、反复扫描、进程上下文和存储重开、异步投递、用户插话、未知结果保留。测试没有杀停真实服务，也未让一小时预约在生产环境到期。存储扫描要读取当前图及停驻节点的结果，未对大型项目做压力测试。
+- 工程测试基于任务独立树。开发期间 main 已前进，独审、代码验收、实际合入与合入后的发布验证分别由负责人在 #321 按原回执和必要授权接续。
+
+## 本机发布、恢复和回退预案
+
+- 候选独审和代码验收通过后，由负责人在 #321 核对实际合并提案、审批、落地提交和本地 main。记录干净的合入 SHA、旧版进程与安装文件校验值、静态资源版本、待核实认领和当前 Run。明确重启会中断托管会话，取得本次重启授权。若系统级服务仍在管、存在未核实写入者或无必要授权，暂停发布并报告具体缺口。
+- 在干净的合入版重新执行上面 `--list-targets` 预检，仅接受单行 `home`。正式发布另由负责人在获准后使用 `MINDFS_CLI_ONLY=1 bash scripts/deploy-all.sh --no-push --skip pc-wsl,hasee-wsl,fn,windows`，保留 Go、类型检查和 Web 全量门禁。只移除预检的 `--list-targets`，保留排除项和 `--no-push`。该命令会安装并重启，本次工程节点只运行列目标模式。
+- 脚本用独立用户单元 `mindfs-deploy-restart.service` 执行本机重启。会话中断后，在独立终端从 `journalctl --user -u mindfs-deploy-restart.service` 和 `systemctl --user show mindfs -p ActiveState -p MainPID` 恢复证据，核对时间窗口、新 PID、7331 监听归属、`readlink /proc/$pid/exe`、运行文件和安装文件的哈希。以 `go version -m /proc/$pid/exe` 的干净 revision 对照真实合入 SHA，用 `mindfs status --json` 核实本机 controller 和服务版本。另对照 `web/dist/index.html` 与安装目录的 bundle 文件名和文件哈希，CLI 模式只能核实安装文件。脚本回执缺失时先查这些证据，禁止盲重发。
+- 重新接入原卡后，按原消息、动作号、执行认领、唤醒和节点代次分别核对。已处理的请求沿用原回执，未收件的变化由原订阅补扫，已消费但未确认的请求保留未知，按原审批查 operations 或受支持的 reconcile_action。先继续其他独立项。审批、合入、服务生效和线上业务各依其自身回执判断。
+- 无新增表或迁移。若生效版本不符、服务异常或新行为有回归，保留现场，停止后续发布步骤。由负责人按回退审批在持久干净工作树用已核实的上个运行版及对应静态资源重走同一 home-only 脚本和验证，不改 main 历史、不还原业务库。旧版缺少新的停驻补扫能力，回退前后逐项核对未决收件，勿把旧版本解读的历史事件当成新授权。

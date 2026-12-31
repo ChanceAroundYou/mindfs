@@ -12,9 +12,10 @@ import (
 const projectCloseoutHintNodeLimit = 32
 
 type projectCloseoutHintNode struct {
-	NodeRunID string `json:"node_run_id"`
-	NodeID    string `json:"node_id"`
-	Status    string `json:"status"`
+	NodeRunID    string `json:"node_run_id"`
+	NodeID       string `json:"node_id"`
+	Status       string `json:"status"`
+	ExecutionGen int64  `json:"execution_gen"`
 }
 
 type projectCloseoutHintData struct {
@@ -85,7 +86,7 @@ func projectCloseoutRun(ctx context.Context, store *TaskStore, taskID string) *p
 		return nil
 	}
 	if data.RunID != "" {
-		rows, err := tx.QueryContext(ctx, `SELECT id, node_id, status FROM runflow_nodes WHERE run_id = ? ORDER BY created_at, node_id, loop_path, iteration LIMIT ?`, data.RunID, projectCloseoutHintNodeLimit+1)
+		rows, err := tx.QueryContext(ctx, `SELECT id, node_id, status, execution_gen FROM runflow_nodes WHERE run_id = ? ORDER BY created_at, node_id, loop_path, iteration LIMIT ?`, data.RunID, projectCloseoutHintNodeLimit+1)
 		if err != nil {
 			return nil
 		}
@@ -94,7 +95,7 @@ func projectCloseoutRun(ctx context.Context, store *TaskStore, taskID string) *p
 		for rows.Next() {
 			count++
 			var node projectCloseoutHintNode
-			if err := rows.Scan(&node.NodeRunID, &node.NodeID, &node.Status); err != nil {
+			if err := rows.Scan(&node.NodeRunID, &node.NodeID, &node.Status, &node.ExecutionGen); err != nil {
 				return nil
 			}
 			if count > projectCloseoutHintNodeLimit {

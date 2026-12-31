@@ -180,6 +180,9 @@ func (rs *RouterService) dispatchProjectDialog(ctx context.Context, store *TaskS
 		}
 	}
 	if runErr != nil {
+		if errors.Is(runErr, errProjectProjectionChanged) {
+			return nil
+		}
 		if errors.Is(runErr, errDialogEmptyReply) {
 			log.Printf("[router] project dialog root=%s project=%s message=%s code=empty_reply", binding.RootID, binding.ProjectID, msg.ID)
 			return nil

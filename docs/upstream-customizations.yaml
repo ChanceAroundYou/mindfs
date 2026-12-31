@@ -30812,3 +30812,56 @@ groups:
     anchors:
       - 'server/internal/kanban/project_cancellation_history.go:func projectCancellationHistory('
       - 'server/internal/kanban/project_force_close_control.go:prior, reason, err = projectCancellationHistory('
+  - id: G-WVP
+    title: "按最终节点事实接续项目并核对后续安排"
+    kind: fix
+    symptom: "回合先处理、停驻结果后写入时负责人不再收到事件。旧裁决和未证实的等待还会遮住本代动作。"
+    why: "在原项目订阅中按执行和结算证据补扫，按项目归属重验收件。保留暂停与原裁决，只有验证过的来源才能建议接续，单个异常不能拖住独立项。"
+    files:
+      - docs/project-router.md
+      - docs/analysis/project-router-followthrough-loop.md
+      - docs/upstream-customizations.yaml
+      - internal/agentskills/skills/mindfs-project-router.md
+      - server/internal/kanban/project_acceptance_recovery.go
+      - server/internal/kanban/project_closeout_context.go
+      - server/internal/kanban/project_dialog_consume.go
+      - server/internal/kanban/project_dialog_dispatch.go
+      - server/internal/kanban/project_dialog_event.go
+      - server/internal/kanban/project_dialog_event_late.go
+      - server/internal/kanban/project_dialog_event_payload.go
+      - server/internal/kanban/project_dialog_tasks.go
+      - server/internal/kanban/project_dialog_tasks_test.go
+      - server/internal/kanban/project_repair.go
+      - server/internal/kanban/project_review_notifications.go
+      - server/internal/kanban/project_review_notifications_test.go
+      - server/internal/kanban/project_review_refresh.go
+      - server/internal/kanban/project_router_prompt_contract_test.go
+      - server/internal/kanban/project_task_continuation.go
+      - server/internal/kanban/project_task_followthrough.go
+      - server/internal/kanban/project_task_followthrough_test.go
+      - server/internal/kanban/project_task_summary.go
+      - server/internal/kanban/project_wake_fact.go
+      - server/internal/kanban/project_wake_fact_test.go
+      - server/internal/kanban/project_wake_recovery_test.go
+      - server/internal/kanban/project_wake_unposted.go
+      - server/internal/kanban/task_wake.go
+      - server/internal/kanban/task_wake_dispatch.go
+      - server/internal/kanban/task_wake_rows.go
+    tests:
+      - server/internal/kanban/project_dialog_tasks_test.go
+      - server/internal/kanban/project_review_notifications_test.go
+      - server/internal/kanban/project_router_prompt_contract_test.go
+      - server/internal/kanban/project_task_followthrough_test.go
+      - server/internal/kanban/project_wake_fact_test.go
+      - server/internal/kanban/project_wake_recovery_test.go
+    anchors:
+      - 'server/internal/kanban/project_wake_fact.go:func projectRunWakeFact('
+      - 'server/internal/kanban/project_wake_unposted.go:fact.generation != r.ProjectGeneration'
+      - 'server/internal/kanban/project_dialog_consume.go:errProjectProjectionChanged'
+      - 'server/internal/kanban/project_task_followthrough.go:func projectWaitHints('
+      - 'server/internal/kanban/project_task_summary.go:func projectBatchAdvice('
+      - 'server/internal/kanban/project_task_continuation.go:func projectDependencySource('
+      - 'server/internal/kanban/project_review_notifications.go:return errors.Join(failures...)'
+      - 'server/internal/kanban/project_wake_fact_test.go:func TestProjectWakeLateTurnToAction('
+      - 'server/internal/kanban/project_wake_recovery_test.go:func TestProjectWakeParkedUnknownAfterCrash('
+      - 'server/internal/kanban/project_task_followthrough_test.go:func TestProjectOwnerBlockLatestNode('

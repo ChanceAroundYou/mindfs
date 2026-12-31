@@ -70,7 +70,7 @@ func (rs *RouterService) prepareProjectDialogTurn(ctx context.Context, turn *Pro
 		if turn != nil && strings.TrimSpace(turn.TurnID) != "" {
 			turnID = turn.TurnID
 		}
-		if err := rs.service.consumeProjectDialogReceipt(ctx, c, msg, requestID, turnID); err != nil {
+		if err := rs.service.consumeProjectedDialogReceipt(ctx, c, msg, requestID, turnID, in.dialogEventBody); err != nil {
 			return false, err
 		}
 	} else if requestID, ok := projectSessionReviewEventRequestID(msg); ok {
@@ -161,6 +161,12 @@ func projectDialogCallerMatchesStored(stored, caller ProjectDialogMessage) bool 
 // 实际回合 ID。已消费/已处理明确返回可识别错误且不重调。
 func (s *Service) consumeProjectDialogReceipt(ctx context.Context, c ProjectContext,
 	msg ProjectDialogMessage, requestID, turnID string) error {
+	return s.consumeProjectedDialogReceipt(ctx, c, msg, requestID, turnID, "")
+}
+
+var errProjectProjectionChanged = errors.New("project dialog: facts changed during prompt preparation")
+
+func (s *Service) consumeProjectedDialogReceipt(ctx context.Context, c ProjectContext, msg ProjectDialogMessage, requestID, turnID, body string) error {
 	store, err := s.taskStore(c.RootID)
 	if err != nil {
 		return err
@@ -186,6 +192,28 @@ func (s *Service) consumeProjectDialogReceipt(ctx context.Context, c ProjectCont
 		if receipt.State != ProjectInboxConsumed || receipt.TurnID != turnID || receipt.RequestID != requestID {
 			return fmt.Errorf("project dialog: unexpected receipt after consume: turn=%q state=%s",
 				receipt.TurnID, receipt.State)
+		}
+		// The prompt may take time to build. Roll back consumption if the
+		// eligible subset changed so the dispatcher can rebuild it from disk.
+		if body != "" && !strings.HasPrefix(requestID, projectDeferredRequestPrefix) {
+			row, err := loadProjectInboxRow(ctx, tx, requestID)
+			if err != nil {
+				return err
+			}
+			if err = projectTaskEventBindingMatches(row, msg, c); err != nil {
+				return err
+			}
+			p, err := parseProjectTaskEventPayload(row.payloadJSON)
+			if err != nil {
+				return err
+			}
+			current, err := projectTaskEventProjection(ctx, tx, c.RootID, p.Events)
+			if err != nil {
+				return err
+			}
+			if len(current) == 0 || projectTaskEventBody(current) != body {
+				return errProjectProjectionChanged
+			}
 		}
 		if msg.Origin == ProjectDialogOriginUser {
 			if err := trackDialogProcess(ctx, tx, c, requestID); err != nil {
