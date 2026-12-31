@@ -2,7 +2,6 @@ package codexsync
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -170,22 +169,15 @@ func exportSharedProfileAtLocked(paths Paths, name string, snapshot []byte) erro
 	if strings.EqualFold(strings.TrimSpace(name), "llmux") {
 		path = paths.SharedLLMux
 	}
-	repoPath, err := filepath.Rel(paths.AgentsRoot, path)
+	existing, err := readOptional(path)
 	if err != nil {
 		return err
 	}
-	repoPath = filepath.ToSlash(repoPath)
-	changed, err := worktreePaths(context.Background(), paths.AgentsRoot)
-	if err != nil {
-		return err
-	}
-	for _, dirty := range changed {
-		if dirty == repoPath {
-			return fmt.Errorf("shared profile %s already has local edits; export stopped to preserve them", name)
+	if existing != nil {
+		if bytes.Equal(existing, projected) {
+			return nil
 		}
-	}
-	if filesEqual(path, projected) {
-		return nil
+		return fmt.Errorf("shared profile %s already exists; export stopped to preserve it", name)
 	}
 	if err := saveRollbackCopy(paths.StateDir, path); err != nil {
 		return err

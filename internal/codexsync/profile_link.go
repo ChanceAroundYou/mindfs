@@ -120,15 +120,24 @@ func ensureLLMuxProfileWithFuncs(paths Paths, relative func(string, string) (str
 	if err := os.MkdirAll(paths.CodexHome, 0o700); err != nil {
 		return err
 	}
-	relativeTarget, relativeErr := relative(paths.CodexHome, paths.SharedLLMux)
+	_, _ = relative(paths.CodexHome, paths.SharedLLMux)
 	if info, statErr := os.Lstat(paths.RuntimeLLMux); statErr == nil {
 		if info.Mode()&os.ModeSymlink != 0 {
 			current, linkErr := os.Readlink(paths.RuntimeLLMux)
 			if linkErr != nil {
 				return linkErr
 			}
-			if relativeErr == nil && filepath.Clean(current) == filepath.Clean(relativeTarget) {
-				return removeProfileLinkState(paths)
+			home, homeErr := os.UserHomeDir()
+			resolved := current
+			if !filepath.IsAbs(resolved) {
+				resolved = filepath.Join(paths.CodexHome, resolved)
+			}
+			legacy := filepath.Join(home, ".agents", "codex", "profiles", "llmux.config.toml")
+			if homeErr == nil && filepath.Clean(resolved) == filepath.Clean(legacy) {
+				if err := atomicWriteFile(paths.RuntimeLLMux, shared, 0600); err != nil {
+					return err
+				}
+				return writeProfileLinkState(paths, shared)
 			}
 			return errors.New("local llmux profile path is a symlink to another target; preserved")
 		} else if !info.Mode().IsRegular() {
@@ -149,11 +158,7 @@ func ensureLLMuxProfileWithFuncs(paths Paths, relative func(string, string) (str
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return statErr
 	}
-	if relativeErr == nil && symlink != nil {
-		if err := symlink(relativeTarget, paths.RuntimeLLMux); err == nil {
-			return removeProfileLinkState(paths)
-		}
-	}
+	_ = symlink // Device copies must never link back to the managed source.
 	if err := atomicWriteFile(paths.RuntimeLLMux, shared, 0o600); err != nil {
 		return fmt.Errorf("materialize local llmux profile: %w", err)
 	}
@@ -192,16 +197,7 @@ func prepareLocalProfileEdit(paths Paths) error {
 		}
 		return errors.New("local and shared llmux profile conflict")
 	}
-	if err := ValidateSharedProfile("llmux", local); err != nil {
-		return fmt.Errorf("edited local llmux profile is invalid: %w", err)
-	}
-	if err := saveRollbackCopy(paths.StateDir, paths.SharedLLMux); err != nil {
-		return err
-	}
-	if err := atomicWriteFile(paths.SharedLLMux, local, 0o644); err != nil {
-		return err
-	}
-	return writeProfileLinkState(paths, local)
+	return errors.New("local llmux profile was edited; managed source preserved")
 }
 
 func writeProfileLinkState(paths Paths, shared []byte) error {
@@ -213,7 +209,11 @@ func writeProfileLinkState(paths Paths, shared []byte) error {
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(statePath, append(payload, '\n'), 0o600)
+	payload = append(payload, '\n')
+	if filesEqual(statePath, payload) {
+		return nil
+	}
+	return atomicWriteFile(statePath, payload, 0o600)
 }
 
 func readProfileLinkState(paths Paths) (*profileLinkState, error) {

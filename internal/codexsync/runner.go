@@ -167,14 +167,16 @@ func Disable() {
 }
 
 func StartRunner(ctx context.Context, interval time.Duration) {
+	StartRunnerWith(ctx, interval, func(ctx context.Context) (Result, error) { return Run(ctx, ModeSync) })
+}
+
+func StartRunnerWith(ctx context.Context, interval time.Duration, run func(context.Context) (Result, error)) {
 	processRunner.Lock()
 	if processRunner.disabled || processRunner.runner != nil {
 		processRunner.Unlock()
 		return
 	}
-	runner := NewRunner(func(runCtx context.Context) (Result, error) {
-		return Run(runCtx, ModeSync)
-	}, interval, defaultSyncTimeout)
+	runner := NewRunner(run, interval, 15*time.Minute)
 	processRunner.runner = runner
 	processRunner.Unlock()
 	runner.Start(ctx)

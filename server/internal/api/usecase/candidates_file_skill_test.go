@@ -63,7 +63,7 @@ func TestSkillCandidateProviderSearch(t *testing.T) {
 	for _, item := range items {
 		descriptionByName[item.Name] = item.Description
 	}
-	if got := descriptionByName["status"]; got != "Home status skill" {
+	if got := descriptionByName["status"]; got != "Root status skill" {
 		t.Fatalf("expected first scanned status skill to win, got %q", got)
 	}
 	if got := descriptionByName["review"]; got != "Shared review skill" {
@@ -233,5 +233,35 @@ func TestSkillScanDirsAntigravityUsesGeminiSkillPaths(t *testing.T) {
 		if dirs[i] != want[i] {
 			t.Fatalf("skillScanDirs(antigravity)[%d] = %q, want %q", i, dirs[i], want[i])
 		}
+	}
+}
+
+func TestSkillCandidatesHonorCustomHomesAndClaudePrecedence(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	codex := filepath.Join(home, "custom-codex")
+	claude := filepath.Join(home, "custom-claude")
+	t.Setenv("CODEX_HOME", codex)
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	root := rootfs.NewRootInfo("test", "test", t.TempDir())
+	mustWriteFile(t, filepath.Join(codex, "skills", "special", "SKILL.md"), "---\ndescription: custom codex\n---\n")
+	mustWriteFile(t, filepath.Join(claude, "skills", "review", "SKILL.md"), "---\ndescription: claude override\n---\n")
+	mustWriteFile(t, filepath.Join(home, ".agents", "skills", "review", "SKILL.md"), "---\ndescription: shared\n---\n")
+	mustWriteFile(t, filepath.Join(claude, "plugins", "marketplaces", "market", "skills", "plugin", "SKILL.md"), "---\ndescription: plugin\n---\n")
+	provider := NewSkillCandidateProvider()
+	items, err := provider.Search(context.Background(), root, "codex", "special")
+	if err != nil || len(items) != 1 || items[0].Description != "custom codex" {
+		t.Fatalf("codex: %#v %v", items, err)
+	}
+	items, err = provider.Search(context.Background(), root, "claude", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	for _, i := range items {
+		seen[i.Name] = i.Description
+	}
+	if seen["review"] != "claude override" || seen["plugin"] != "plugin" {
+		t.Fatalf("claude: %#v", items)
 	}
 }

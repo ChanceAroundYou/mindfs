@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
 
@@ -86,13 +88,28 @@ env_key = "LLMUX_API_KEY"
 func TestInitializeCodexProfileRendersRuntimeAtStartup(t *testing.T) {
 	home := t.TempDir()
 	testutil.IsolateUserDirs(t, home)
-	t.Setenv("AGENTS_ROOT", filepath.Join(home, ".agents"))
+	t.Setenv("AGENTS_ROOT", filepath.Join(home, ".config", "mindfs", "agents"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
+	t.Setenv("HERMES_HOME", filepath.Join(home, ".hermes"))
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	paths, err := codexsync.ResolvePaths()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Dir(paths.SharedDefault), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		filepath.Join(paths.AgentsRoot, "AGENTS.md"):          "Global instructions\n",
+		filepath.Join(paths.AgentsRoot, "codex", "AGENTS.md"): "{{@GLOBAL_AGENTS}}\n",
+		filepath.Join(paths.AgentsRoot, "codex", "env.yml"):   "HARNESS_NAME: Codex\n",
+	} {
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := codexsync.MarkManagedReady(paths); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(paths.SharedDefault, []byte(`model = "gpt-6-luna"
@@ -129,8 +146,22 @@ screen_reader_detection_done = true
 		t.Fatal(err)
 	}
 
-	if err := initializeCodexProfileSelection(prefs); err != nil {
-		t.Fatalf("initializeCodexProfileSelection: %v", err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	startManagedAgentRunner(ctx, StartOptions{}, &localAdmin{}, prefs)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		status := codexsync.CurrentStatus()
+		if status.State == "synced" {
+			break
+		}
+		if status.State == "conflict" || status.State == "invalid" || status.State == "unavailable" {
+			t.Fatalf("startup sync failed: %+v", status)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("startup sync timed out: %+v", status)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	rendered, err := os.ReadFile(paths.RuntimeConfig)
 	if err != nil {

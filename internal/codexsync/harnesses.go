@@ -9,7 +9,7 @@ import (
 
 // harnessAdapter 把「某个 harness 的共享配置」接入同一套同步引擎。
 //
-// 同步引擎本身（Git fetch/rebase/push、锁、状态机、定时 Runner）与 harness 无关；
+// 同步引擎本身（受管文件、锁、状态机、定时 Runner）与 harness 无关；
 // 每个 harness 只需要提供三件事：共享目录、共享内容的校验、以及把共享内容渲染到
 // 本机运行时文件。codex 的 render 仍由 RunAt 里既有的 renderRuntime 负责（它还要
 // 处理 active profile 与 llmux 链接），这里只在 adapter 中登记校验与可用性。
@@ -62,14 +62,40 @@ func HarnessStatuses() []HarnessInfo {
 }
 
 func HarnessStatusesAt(paths Paths) []HarnessInfo {
-	adapters := harnessAdapters(paths)
-	out := make([]HarnessInfo, 0, len(adapters))
-	for _, adapter := range adapters {
+	home, _ := os.UserHomeDir()
+	dsh := os.Getenv("DSH_HOME")
+	if dsh == "" {
+		dsh = filepath.Join(home, ".dsh")
+	}
+	hermes := os.Getenv("HERMES_HOME")
+	if hermes == "" {
+		hermes = filepath.Join(home, ".hermes")
+	}
+	installed := func(path string) bool { info, err := os.Stat(path); return err == nil && info.IsDir() }
+	out := make([]HarnessInfo, 0, 5)
+	for _, adapter := range harnessAdapters(paths) {
 		info := HarnessInfo{Name: adapter.name, SharedDir: adapter.sharedDir}
-		if available, reason := adapter.availability(paths); available {
-			info.Available = true
-		} else {
+		local := paths.CodexHome
+		if adapter.name == "claude" {
+			local = paths.ClaudeHome
+		}
+		if ok, reason := adapter.availability(paths); !ok {
 			info.Message = reason
+		} else if !installed(local) {
+			info.Message = "local harness is not installed"
+		} else {
+			info.Available = true
+		}
+		out = append(out, info)
+	}
+	for _, spec := range []struct{ name, dir, local string }{{"dsh", "dsh", dsh}, {"hermes", "hermes", hermes}, {"ekko", "hermes", filepath.Join(hermes, "hermes-web-ui", ".ekko")}} {
+		info := HarnessInfo{Name: spec.name, SharedDir: spec.dir}
+		if !installed(spec.local) {
+			info.Message = "local harness is not installed"
+		} else if !installed(filepath.Join(paths.AgentsRoot, spec.dir)) {
+			info.Message = "managed harness source is missing"
+		} else {
+			info.Available = true
 		}
 		out = append(out, info)
 	}
@@ -77,7 +103,7 @@ func HarnessStatusesAt(paths Paths) []HarnessInfo {
 }
 
 // validateAllSharedSources 校验全部可用 harness 的共享内容。任何一个失败都阻止
-// 仓库同步与运行时渲染：宁可不同步，也不把带凭据的配置推进 Git。
+// 本机渲染，避免把无效配置应用到运行环境。
 func validateAllSharedSources(paths Paths) error {
 	for _, adapter := range harnessAdapters(paths) {
 		if adapter.validate == nil {

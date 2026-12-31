@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"mindfs/internal/codexsync"
 	"mindfs/internal/deploy"
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agent/claude"
@@ -460,20 +459,10 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		server.Shutdown(context.Background())
 	}()
 
-	if err := initializeCodexProfileSelection(sharedPrefs); err != nil {
-		log.Printf("[codexsync] active_profile.init.error err=%v", err)
-	}
-	// 同步可以按节点关闭（config.json 的 agent_config_sync.enabled=false）：
-	// 关闭后不轮询、不提交、不推送，配置读取与备份不受影响。
-	if opts.AgentConfigSyncEnabled != nil && !*opts.AgentConfigSyncEnabled {
-		codexsync.Disable()
-	}
+	startManagedAgentRunner(ctx, opts, localAdmin, sharedPrefs)
 	if opts.UseTLS {
 		return server.ServeTLS(listener, opts.CertFile, opts.KeyFile)
 	}
-	// TLS 直连路径沿用改造前的行为（不启动后台同步），只在明文路径起轮询。
-	if opts.AgentConfigSyncEnabled == nil || *opts.AgentConfigSyncEnabled {
-		codexsync.StartRunner(ctx, 5*time.Minute)
-	}
+
 	return server.Serve(listener)
 }

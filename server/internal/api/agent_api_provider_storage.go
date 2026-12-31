@@ -13,7 +13,7 @@ import (
 	configpkg "mindfs/server/internal/config"
 )
 
-func readAgentAPIProviders() ([]agentAPIProvider, error) {
+func readAgentAPIProviderBase() ([]agentAPIProvider, error) {
 	paths, err := codexsync.ResolvePaths()
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func writeAgentAPIProviders(providers []agentAPIProvider) error {
 }
 
 func writeAgentAPIProvidersLocked(paths codexsync.Paths, providers []agentAPIProvider) error {
-	return writeAgentAPIProvidersLockedWith(paths, providers, codexsync.WriteProviderMetadata, codexsync.MarkProviderMigrationComplete)
+	return writeLocalAgentAPIProviders(paths, providers)
 }
 
 func writeAgentAPIProvidersLockedWith(

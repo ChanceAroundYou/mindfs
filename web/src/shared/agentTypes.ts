@@ -90,6 +90,9 @@ export type AgentConfigSyncResult = {
   harnesses?: AgentConfigHarnessInfo[];
 };
 
+export type ManagedAgentReceipt = { instance_id: string; state: string; at: string };
+export type ManagedAgentFiles = { files: string[]; receipts: ManagedAgentReceipt[]; ready: boolean; can_edit: boolean };
+
 export type AgentAPIProvider = {
   id: string;
   name: string;

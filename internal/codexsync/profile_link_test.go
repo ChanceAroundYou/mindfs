@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -19,30 +18,27 @@ wire_api = "responses"
 env_key = "LLMUX_API_KEY"
 `
 
-func TestEnsureLLMuxProfileUsesRelativeSymlink(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows symlink behavior is covered by the copy fallback test")
-	}
-	paths := testPaths(t)
-	if err := os.MkdirAll(filepath.Dir(paths.SharedLLMux), 0o755); err != nil {
+func TestEnsureLLMuxProfileUsesIndependentCopy(t *testing.T) {
+	p := testPaths(t)
+	if err := os.MkdirAll(filepath.Dir(p.SharedLLMux), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(paths.SharedLLMux, []byte(testLLMuxProfile), 0o644); err != nil {
+	if err := os.WriteFile(p.SharedLLMux, []byte(testLLMuxProfile), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureLLMuxProfile(paths); err != nil {
-		t.Fatalf("ensureLLMuxProfile: %v", err)
+	if err := ensureLLMuxProfile(p); err != nil {
+		t.Fatal(err)
 	}
-	link, err := os.Readlink(paths.RuntimeLLMux)
-	if err != nil {
-		t.Fatalf("llmux profile is not a symlink: %v", err)
+	info, err := os.Lstat(p.RuntimeLLMux)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("profile is not a local file: %v", err)
 	}
-	if filepath.IsAbs(link) {
-		t.Fatalf("symlink target is absolute: %q", link)
+	if err := os.WriteFile(p.RuntimeLLMux, []byte("local edit"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	resolved := filepath.Clean(filepath.Join(paths.CodexHome, link))
-	if resolved != filepath.Clean(paths.SharedLLMux) {
-		t.Fatalf("symlink resolves to %q, want %q", resolved, paths.SharedLLMux)
+	data, err := os.ReadFile(p.SharedLLMux)
+	if err != nil || string(data) != testLLMuxProfile {
+		t.Fatalf("shared changed: %v", err)
 	}
 }
 
@@ -85,15 +81,15 @@ func TestLocalProfileEditImportsWhenSharedSourceIsUnchanged(t *testing.T) {
 	if err := os.WriteFile(paths.RuntimeLLMux, []byte(localEdit), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepareLocalProfileEdit(paths); err != nil {
-		t.Fatalf("prepareLocalProfileEdit: %v", err)
+	if err := prepareLocalProfileEdit(paths); err == nil {
+		t.Fatal("local edit must be reported as conflict")
 	}
 	shared, err := os.ReadFile(paths.SharedLLMux)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(shared), "deepseek-v5") {
-		t.Fatalf("local edit was not imported: %s", shared)
+	if string(shared) != testLLMuxProfile {
+		t.Fatalf("managed source was modified: %s", shared)
 	}
 }
 

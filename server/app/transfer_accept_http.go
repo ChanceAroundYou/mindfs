@@ -261,6 +261,14 @@ func (a *localAdmin) fetchSnapshot(ctx context.Context, baseURL, id string, cred
 // relay token 签名 query（与 verifyRelaySignature 对齐），legacy control-sync token
 // 签名原始 body（与 VerifySyncRequest 对齐）。两者都不能把 token 写进日志。
 func (a *localAdmin) transferHTTP(ctx context.Context, method, baseURL, path string, cred transferCredential, body []byte, signQuery bool, maxBody int) ([]byte, error) {
+	client, err := transferHTTPClient(cred)
+	if err != nil {
+		return nil, err
+	}
+	return a.transferHTTPWithClient(ctx, method, baseURL, path, cred, body, signQuery, maxBody, client)
+}
+
+func (a *localAdmin) transferHTTPWithClient(ctx context.Context, method, baseURL, path string, cred transferCredential, body []byte, signQuery bool, maxBody int, client *http.Client) ([]byte, error) {
 	target, err := url.Parse(strings.TrimRight(baseURL, "/") + path)
 	if err != nil {
 		return nil, fmt.Errorf("transfer: bad url: %w", err)
@@ -281,10 +289,6 @@ func (a *localAdmin) transferHTTP(ctx context.Context, method, baseURL, path str
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if err := controlsync.SignSyncRequest(req, cred.token, cred.instance, payload, time.Now()); err != nil {
-		return nil, err
-	}
-	client, err := transferHTTPClient(cred)
-	if err != nil {
 		return nil, err
 	}
 	resp, err := client.Do(req)
@@ -323,7 +327,7 @@ func transferHTTPClient(cred transferCredential) (*http.Client, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
-	return &http.Client{Timeout: transferHTTPTimeout, Transport: transport}, nil
+	return &http.Client{Timeout: transferHTTPTimeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
 }
 
 func normalizeControllerURL(raw string) (string, error) {

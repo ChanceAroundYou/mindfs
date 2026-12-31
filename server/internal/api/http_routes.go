@@ -248,6 +248,10 @@ func (h *HTTPHandler) Routes() http.Handler {
 	// 的显式角色检查回 403。两端都注册，避免状态码在角色间不一致。
 	r.Get("/api/control-plane/bindings", h.handleControlPlaneBindingsList)
 	r.Post("/api/control-plane/bindings/claim", h.handleControlPlaneBindingsClaim)
+	// Agent shared-file editor is a loopback-only controller console.
+	r.Get("/api/control-plane/agents", h.handleManagedAgentFilesList)
+	r.Get("/api/control-plane/agents/file", h.handleManagedAgentFileGet)
+	r.Put("/api/control-plane/agents/file", h.handleManagedAgentFilePut)
 	// 主控交接：端点在所有角色上注册，worker 被根守卫挡掉，edge 由 handler 回 403。
 	r.Get("/api/control-plane/transfer", h.handleControlPlaneTransferList)
 	r.Post("/api/control-plane/transfer", h.handleControlPlaneTransferCreate)
@@ -258,6 +262,9 @@ func (h *HTTPHandler) Routes() http.Handler {
 	// 快照是显式鉴权的例外：即使没配 legacy control-sync token，继任者也能用
 	// 自己的 relay token + 仍处于 active 的 transfer 来拉快照。
 	r.Get("/api/control-sync/snapshot", h.handleControlSyncSnapshot)
+	r.Get("/api/control-sync/agent-files/manifest", h.handleAgentFilesManifest)
+	r.Get("/api/control-sync/agent-files/content", h.handleAgentFilesContent)
+	r.Post("/api/control-sync/agent-files/receipt", h.handleAgentFilesReceipt)
 	// worker → 主控的工作流发布/删除/目录：与 relay 隧道同一信任命名空间，
 	// handler 内用 verifyRelayRequest + role=worker。worker 角色被控制面前缀
 	// 守卫挡在 403，这里的写入路径只有主控可达。

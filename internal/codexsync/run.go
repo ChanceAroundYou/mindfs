@@ -11,6 +11,18 @@ import (
 )
 
 func RunAt(ctx context.Context, mode Mode, paths Paths) (Result, error) {
+	return runAt(ctx, mode, paths, false)
+}
+
+// RunInitialAt applies a complete explicitly imported or pulled tree before its ready marker is committed.
+func RunInitialAt(ctx context.Context, mode Mode, paths Paths) (Result, error) {
+	if mode != ModeApply && mode != ModeSync {
+		return Result{State: "invalid"}, errors.New("invalid initial managed mode")
+	}
+	return runAt(ctx, mode, paths, true)
+}
+
+func runAt(ctx context.Context, mode Mode, paths Paths, initial bool) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -28,81 +40,55 @@ func RunAt(ctx context.Context, mode Mode, paths Paths) (Result, error) {
 			return Result{State: "pending", LastAttemptAt: now, Message: "local Codex runtime config differs from the active shared profile"}, err
 		}
 		return Result{State: "synced", LastAttemptAt: now, Message: "local Codex runtime config matches the active shared profile"}, nil
-	case ModeRender:
+	case ModeRender, ModeApply, ModeSync:
+		if !initial && !ManagedReady(paths) {
+			return Result{State: "unavailable", LastAttemptAt: now, Message: "managed files have not been imported or pulled"}, errors.New("managed files not initialized")
+		}
 		release, err := acquireLock(paths.StateDir)
 		if err != nil {
-			return Result{State: "pending", LastAttemptAt: now, Message: "another Codex configuration sync is already running"}, err
+			return Result{State: "pending", LastAttemptAt: now, Message: "another configuration operation is running"}, err
 		}
 		defer release()
-		if err := renderRuntimeRequired(paths); err != nil {
-			return Result{State: "invalid", LastAttemptAt: now, Message: "local Codex config could not be rendered; the previous runtime file was preserved"}, err
-		}
-		return Result{State: "synced", LastAttemptAt: now, Message: "local Codex runtime config rendered from its active profile"}, nil
-	case ModeApply, ModeSync:
-		release, err := acquireLock(paths.StateDir)
+		failureState := "conflict"
+		err = WithManagedHome(paths, func() error {
+			if mode == ModeApply {
+				if e := prepareLocalProfileEdit(paths); e != nil {
+					return e
+				}
+				failureState = "invalid"
+				if e := migrate(paths); e != nil {
+					return e
+				}
+				failureState = "conflict"
+			}
+			failureState = "invalid"
+			if e := validateAllSharedSources(paths); e != nil {
+				return e
+			}
+			failureState = "conflict"
+			if e := ApplyManagedAdapters(paths); e != nil {
+				return e
+			}
+			failureState = "invalid"
+			if mode == ModeRender {
+				if e := renderRuntimeRequired(paths); e != nil {
+					return e
+				}
+			} else if e := renderRuntime(paths); e != nil {
+				return e
+			}
+			if e := renderSharedHarnessRuntimes(paths); e != nil {
+				return e
+			}
+			failureState = "conflict"
+			return ensureLLMuxProfile(paths)
+		})
 		if err != nil {
-			return Result{State: "pending", LastAttemptAt: now, Message: "another Codex configuration sync is already running"}, err
+			return Result{State: failureState, LastAttemptAt: now, Message: "local managed configuration could not be applied"}, err
 		}
-		defer release()
-		if err := ensureRepository(paths.AgentsRoot); err != nil {
-			return Result{State: "unavailable", LastAttemptAt: now, Message: ".agents Git checkout is unavailable"}, err
-		}
-		if mode == ModeApply {
-			if err := prepareLocalProfileEdit(paths); err != nil {
-				return Result{State: "conflict", LastAttemptAt: now, Message: "local and shared llmux profiles changed; both copies were preserved"}, err
-			}
-			if err := migrate(paths); err != nil {
-				state := "invalid"
-				if strings.Contains(err.Error(), "conflict") {
-					state = "conflict"
-				}
-				return Result{State: state, LastAttemptAt: now, Message: safeMigrationMessage(err)}, err
-			}
-			if err := renderRuntime(paths); err != nil {
-				return Result{State: "invalid", LastAttemptAt: now, Message: "local Codex config could not be rendered; the previous runtime file was preserved"}, err
-			}
-			if err := ensureLLMuxProfile(paths); err != nil {
-				state := "pending"
-				message := "shared llmux profile was prepared, but the local profile link could not be installed"
-				if strings.Contains(strings.ToLower(err.Error()), "conflict") {
-					state = "conflict"
-					message = "an existing local llmux profile differs from shared settings; both copies were preserved"
-				}
-				return Result{State: state, LastAttemptAt: now, Message: message}, err
-			}
-			return Result{State: "pending", LastAttemptAt: now, Message: "local migration applied; run sync to publish shared settings"}, nil
-		}
-		if err := prepareLocalProfileEdit(paths); err != nil {
-			return Result{State: "conflict", LastAttemptAt: now, Message: "local and shared llmux profiles changed; both copies were preserved"}, err
-		}
-		if err := validateAllSharedSources(paths); err != nil {
-			return Result{State: "invalid", LastAttemptAt: now, Message: "shared configuration failed validation; runtime files were not changed"}, err
-		}
-		result, syncErr := syncRepository(ctx, paths.AgentsRoot)
-		result.LastAttemptAt = now
-		if syncErr != nil {
-			return result, syncErr
-		}
-		if err := validateAllSharedSources(paths); err != nil {
-			return Result{State: "invalid", CommitIDs: result.CommitIDs, LastAttemptAt: now, Message: "received shared configuration failed validation; runtime files were not changed"}, err
-		}
-		if err := renderRuntime(paths); err != nil {
-			return Result{State: "invalid", CommitIDs: result.CommitIDs, LastAttemptAt: now, Message: "shared data synchronized, but local Codex config could not be rendered; previous runtime files were preserved"}, err
-		}
-		if err := renderSharedHarnessRuntimes(paths); err != nil {
-			return Result{State: "invalid", CommitIDs: result.CommitIDs, LastAttemptAt: now, Message: "shared data synchronized, but a local harness runtime config could not be rendered"}, err
-		}
-		if err := ensureLLMuxProfile(paths); err != nil {
-			state := "pending"
-			message := "shared data synchronized, but the local llmux profile could not be installed"
-			if strings.Contains(strings.ToLower(err.Error()), "conflict") {
-				state = "conflict"
-				message = "an existing local llmux profile differs from shared settings; both copies were preserved"
-			}
-			return Result{State: state, CommitIDs: result.CommitIDs, LastAttemptAt: now, Message: message}, err
-		}
-		result.LastSuccessAt = time.Now().UTC().Format(time.RFC3339)
-		return result, nil
+
+		return Result{State: "synced", LastAttemptAt: now, LastSuccessAt: time.Now().UTC().Format(time.RFC3339), Message: "managed configuration applied locally"}, nil
+
 	default:
 		return Result{State: "invalid", LastAttemptAt: now, Message: "mode must be check, apply, sync, render, or check-runtime"}, errors.New("unknown Codex sync mode")
 	}
@@ -125,42 +111,16 @@ func validatePaths(paths Paths) error {
 }
 
 func check(paths Paths) (Result, error) {
-	if err := ensureRepository(paths.AgentsRoot); err != nil {
-		return Result{State: "unavailable", Message: ".agents Git checkout is unavailable"}, err
+	if !ManagedReady(paths) {
+		return Result{State: "unavailable", Message: "managed files have not been imported or pulled"}, errors.New("managed files not initialized")
+	}
+	if _, err := ManagedFiles(paths); err != nil {
+		return Result{State: "invalid", Message: "managed files are invalid"}, err
 	}
 	if err := validateAllSharedSources(paths); err != nil {
 		return Result{State: "invalid", Message: "shared configuration failed validation"}, err
 	}
-	dirty, err := worktreePaths(context.Background(), paths.AgentsRoot)
-	if err != nil {
-		return Result{State: "pending", Message: "could not inspect .agents worktree"}, err
-	}
-	if err := ensureAllowedPaths(dirty); err != nil {
-		return Result{State: "pending", Message: "unrelated changes are present in the .agents worktree"}, err
-	}
-	remote, branch, err := configuredUpstream(context.Background(), paths.AgentsRoot)
-	if err != nil {
-		return Result{State: "unavailable", Message: "configure an upstream branch for this .agents checkout"}, err
-	}
-	trackingRef := "refs/remotes/" + remote + "/" + branch
-	if _, _, err := runGit(context.Background(), paths.AgentsRoot, "rev-parse", "--verify", trackingRef); err != nil {
-		return Result{State: "unavailable", Message: "configured upstream has not been fetched in this checkout"}, err
-	}
-	if err := ensureCommitsAllowed(context.Background(), paths.AgentsRoot, trackingRef); err != nil {
-		return Result{State: "pending", Message: "local commits include paths outside the shared-config allowlist"}, err
-	}
-	counts, _, err := runGit(context.Background(), paths.AgentsRoot, "rev-list", "--left-right", "--count", trackingRef+"...HEAD")
-	if err != nil {
-		return Result{State: "pending", Message: "could not compare local branch with configured upstream"}, err
-	}
-	parts := strings.Fields(counts)
-	if len(parts) != 2 {
-		return Result{State: "pending", Message: "could not compare local branch with configured upstream"}, errors.New("invalid upstream comparison")
-	}
-	if len(dirty) > 0 || parts[1] != "0" || parts[0] != "0" {
-		return Result{State: "pending", Message: fmt.Sprintf("shared worktree has %d changed paths; upstream commits behind/ahead: %s/%s", len(dirty), parts[0], parts[1])}, errors.New("shared configuration is not synchronized")
-	}
-	return Result{State: "synced", Message: "shared configuration is valid and the local branch matches its fetched upstream"}, nil
+	return Result{State: "synced", Message: "managed configuration is valid"}, nil
 }
 
 func validateSharedSources(paths Paths) error {
