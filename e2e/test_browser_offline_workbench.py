@@ -103,17 +103,24 @@ def test_offline_workbench(tmp_path):
                     page.screenshot(path=str(tmp_path / 'failure.png'))
                     raise AssertionError(page.locator('body').inner_text())
                 composer = page.locator('[contenteditable=true]').first
-                composer.fill('Browser isolation message 1231')
-                page.locator('[data-composer-send] + input[type=file]').set_input_files(str(attachment))
-                page.get_by_role('button', name='Remove attachment attachment.txt').wait_for()
-                page.locator('[data-composer-send]').click()
-                page.wait_for_function("!document.querySelector('[contenteditable=true]')?.textContent?.includes('Browser isolation message 1231')", timeout=30000)
-                row = page.locator('[data-user-message-index]').filter(has_text='Browser isolation message 1231')
-                row.wait_for(timeout=30000)
-                assert len(sent_messages) == 1 and '[file: ' in sent_messages[0]['body'] and 'attachment.txt]' in sent_messages[0]['body'], sent_messages
-                reference = next(line for line in sent_messages[0]['body'].splitlines() if line.startswith('[file: '))
-                attachment_path = reference[len('[file: '):-1]
-                assert row.get_by_title(attachment_path, exact=True).inner_text() == 'attachment.txt'
+                def send_and_check(message, file, count):
+                    composer.fill(message)
+                    page.locator('[data-composer-send] + input[type=file]').set_input_files(str(file))
+                    page.get_by_role('button', name=f'Remove attachment {file.name}').wait_for()
+                    page.locator('[data-composer-send]').click()
+                    page.wait_for_function("msg => !document.querySelector('[contenteditable=true]')?.textContent?.includes(msg)",
+                                           arg=message, timeout=30000)
+                    line = page.locator('[data-user-message-index]').filter(has_text=message)
+                    line.wait_for(timeout=30000)
+                    assert len(sent_messages) == count, sent_messages
+                    body = sent_messages[-1]['body']
+                    assert message in body and f'{file.name}]' in body, body
+                    reference = next(part for part in body.splitlines() if part.startswith('[file: '))
+                    path = reference[len('[file: '):-1]
+                    assert line.get_by_title(path, exact=True).inner_text() == file.name
+                    return line, path
+
+                row, attachment_path = send_and_check('Browser isolation message 1231', attachment, 1)
                 page.reload()
                 page.get_by_role('tab', name='Chat', exact=True).click()
                 page.get_by_role('button', name='Open project controller chat').click()
@@ -142,6 +149,16 @@ def test_offline_workbench(tmp_path):
                 page.get_by_role('button', name='Open project controller chat').click()
                 row.wait_for(timeout=30000)
                 assert row.get_by_title(attachment_path, exact=True).inner_text() == 'attachment.txt'
+                mobile = tmp_path / 'mobile.txt'
+                mobile.write_text('mobile only attachment\n')
+                mobile_row, mobile_path = send_and_check('Mobile workbench message 0101', mobile, 2)
+                page.reload()
+                page.get_by_role('tab', name='Chat', exact=True).click()
+                page.get_by_role('button', name='Open project controller chat').click()
+                mobile_row.wait_for(timeout=30000)
+                assert mobile_row.get_by_title(mobile_path, exact=True).inner_text() == mobile.name
+                assert row.get_by_title(attachment_path, exact=True).inner_text() == attachment.name
+                assert len(sent_messages) == 2, sent_messages
                 page.screenshot(path=str(tmp_path / 'mobile.png'))
                 assert requests, 'mobile viewport must exercise HTTP requests'
                 assert all(url.startswith(f'http://127.0.0.1:{port}/') for url in requests), requests
