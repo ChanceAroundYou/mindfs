@@ -1,3 +1,4 @@
+import type { SessionServiceEvent } from "../shared/sessionTypes";
 import { replayRootsOnConnect } from "./startupRoots";
 import { hasQueuedContinuation } from "./sessionQueueContinuation";
 import { useEffect, useMemo, useRef } from "react";
@@ -127,9 +128,11 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
     const reloadSessionForReplay = async (
       rootID: string,
       sessionKey: string,
+      reconnect?: SessionServiceEvent,
     ) => {
       if (!rootID || !sessionKey) return;
-      const restored = await restoreActiveSession(rootID, sessionKey);
+      const node = getNodeIdForRoot(rootID);
+      const restored = await restoreActiveSession(rootID, sessionKey, node, reconnect);
       if (cancelledRef.current) return;
       if (!restored) return;
       const cacheKey = rootSessionKey(rootID, sessionKey);
@@ -184,7 +187,7 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
       }
       return Array.from(keys);
     };
-    const replayTargetsForAllRoots = (onlyRootID?: string | null) => {
+    const replayTargetsForAllRoots = (onlyRootID?: string | null, reconnect?: SessionServiceEvent) => {
       const replayCacheKeys = new Set<string>();
       const active = currentRootIdRef.current;
       const roots = onlyRootID ? [onlyRootID] : replayRootsOnConnect(
@@ -196,7 +199,7 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
         const replayTargets = getReplayTargetsForRoot(rootID);
         for (const sessionKey of replayTargets) {
           replayCacheKeys.add(rootSessionKey(rootID, sessionKey));
-          void reloadSessionForReplay(rootID, sessionKey);
+          void reloadSessionForReplay(rootID, sessionKey, reconnect);
         }
       }
       // 只重连当前 root 时，其余 root 的缓存留给下一次真正切过去时再拉；

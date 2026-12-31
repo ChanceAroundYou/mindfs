@@ -249,6 +249,7 @@ def verify(browser, root, width, height):
     expect(page.locator(".pr-head [role=status], .pr-head [role=alert]")).to_have_count(0)
     expect(page.get_by_text("答复证据不完整")).to_have_count(0)
     expect(page.get_by_text("已核实启动 run-one", exact=False)).to_be_visible()
+    page.wait_for_function("(window.unchangedReads || 0) > 0")
     plan = page.locator(".pr-plan:not(.pr-managed)")
     plan.locator("summary").first.click()
     expect(plan.get_by_text("交付核验")).to_be_visible()

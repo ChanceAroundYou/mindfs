@@ -130,3 +130,23 @@ it("drops late responses for every participant and isolates manual refresh and p
   await fetchSessionWindow("race","s",{...opts,openReader:"viewer"});
   expect(mocks.request).toHaveBeenCalledTimes(5);
 });
+
+it("shares exactly one fresh read per reconnect with a later-mounted viewer", async () => {
+  const { beginWindowSelection } = await import("../src/services/session/sessionWindowFetch");
+  const opts = { nodeId: "a", latest: 8, reuseWithinMs: 2000 };
+  const reconnect = { type: "ws.reconnected" };
+  beginWindowSelection("reconnect", "s", "a");
+  mocks.request.mockResolvedValueOnce(response("before")).mockResolvedValueOnce(response("recovered"))
+    .mockResolvedValue(response("fresh"));
+  await fetchSessionWindow("reconnect", "s", { ...opts, openReader: "warm" });
+  const restored = await fetchSessionWindow("reconnect", "s", { ...opts, openReader: "restore", reconnect });
+  expect(restored?.session.key).toBe("recovered");
+  expect(await fetchSessionWindow("reconnect", "s", { ...opts, openReader: "viewer", reconnect })).toBe(restored);
+  expect(mocks.request).toHaveBeenCalledTimes(2);
+  const manual = await fetchSessionWindow("reconnect", "s", { ...opts, reuseWithinMs: 0 });
+  expect(await fetchSessionWindow("reconnect", "s", { ...opts, reconnect })).toBe(manual);
+  expect(mocks.request).toHaveBeenCalledTimes(3);
+  await fetchSessionWindow("reconnect", "s", { ...opts, reconnect: { type: "ws.reconnected" } });
+  await fetchSessionWindow("reconnect", "s", { ...opts, nodeId: "b", reconnect });
+  expect(mocks.request).toHaveBeenCalledTimes(5);
+});

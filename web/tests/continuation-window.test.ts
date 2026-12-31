@@ -36,7 +36,7 @@ it("coalesces commits during a slow read, defers while reading history, and canc
   useSessionTailRefresh({
     rootId: "r", sessionKey: "s", reading, tail: { current: null },
     isPrependingRef: { current: false }, shouldStickToBottomRef: follow,
-    setRefreshToken: refresh,
+    setRefreshToken: refresh, reconnectRead: { current: undefined }, reconnectReset: { current: undefined },
   });
   const notify = () => harness.handler({
     type: "session.tail.updated", sessionKey: "s",

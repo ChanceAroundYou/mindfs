@@ -1,6 +1,6 @@
 import { currentAccountKey } from "./useMultiProjectSessions";
 import { mergeRestoredSelection } from "./mergeRestoredSelection";
-import type { SessionWindow } from "../shared/sessionTypes";
+import type { SessionServiceEvent, SessionWindow } from "../shared/sessionTypes";
 import { sessionHistoryBlocks } from "./sessionHistoryBlocks";
 import { sessionActivity } from "../shared/streamActivity";
 /**
@@ -105,6 +105,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
       rootID: string | null | undefined,
       sessionKey: string | null | undefined,
       nodeID?: string | null,
+      reconnect?: SessionServiceEvent,
     ): Promise<Session | null> => {
       const account = currentAccountKey();
       const resolvedRoot = String(rootID || "");
@@ -122,7 +123,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
         && selection === windowSelection(resolvedRoot, resolvedKey, resolvedNodeId)
         && selection?.revision === revision;
       const inflight = loadingSessionRef.current[cacheKey] as unknown as Promise<Session | null> | undefined;
-      if (inflight && (inflight as any).selection === selection && (inflight as any).revision === revision) {
+      if (!reconnect && inflight && (inflight as any).selection === selection && (inflight as any).revision === revision) {
         const hit = await inflight;
         return hit;
       }
@@ -251,10 +252,11 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
           setWindowedView(resolvedKey, true);
           type Snapshot = SessionWindow | Awaited<ReturnType<typeof syncSession>> | null;
           let request: Promise<Snapshot> = getSessionWindow(resolvedRoot, resolvedKey, {
-            latest: SESSION_WINDOW_SIZE, openReader: "restore",
+            latest: SESSION_WINDOW_SIZE, openReader: "restore", reconnect,
             nodeId: resolvedNodeId,
             reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,
           });
+          if (reconnect) revision = selection?.revision;
           let fallback = false;
           let subscribed = false;
           // Check the generation in the same continuation that commits the snapshot.

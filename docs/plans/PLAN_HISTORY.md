@@ -5,6 +5,9 @@
 ## 2026-12-31 普通会话一次性定时唤醒（Scope: G-WVV）
 
 - [实现与验收](../archive/plans/2026-12-31-session-wake.md) — 原节点持久预约、空闲接续、查询与取消。隔离环境通过 60 秒自动接续测试，未部署。
+## 2026-12-31 前端请求去重与跨节点快照（Scope: G-WVS）
+
+- [实施记录](../archive/plans/2026-12-31-frontend-request-flow.md) — 全局待办、工作台、Project Router 增量和会话重连窗口。
 
 ## 2026-12-31 桌面端输入历史边界与文件拖放（Scope: G-WVR）
 

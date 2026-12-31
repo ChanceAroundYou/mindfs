@@ -66,7 +66,7 @@ it("selects a different project on a live socket without reconnect, dirs or a se
   vi.advanceTimersByTime(1000);
   Socket.sockets[1].open();
   expect(emit).toHaveBeenCalledWith("ws.reconnected");
-  expect(replay).toHaveBeenCalledWith("two");
+  expect(replay).toHaveBeenCalledWith("two", expect.objectContaining({ type: "ws.reconnected" }));
   expect(refreshManagedRoots).toHaveBeenCalledWith();
 });
 
@@ -77,6 +77,6 @@ it("refreshes the destination node and restores subscriptions on a real node cha
   expect(replay).not.toHaveBeenCalled();
   Socket.sockets[1].open();
   expect(emit).toHaveBeenCalledWith("ws.reconnected");
-  expect(replay).toHaveBeenCalledWith("one");
+  expect(replay).toHaveBeenCalledWith("one", expect.objectContaining({ type: "ws.reconnected", payload: { switchedNode: "pc" } }));
   expect(refreshManagedRoots).toHaveBeenCalledWith({ connectedNode: "pc" });
 });

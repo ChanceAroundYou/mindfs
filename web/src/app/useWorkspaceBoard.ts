@@ -117,6 +117,11 @@ export function useWorkspaceBoard(params: {
   const [items, setItems] = useState<WorkspaceTaskItem[]>(EMPTY_ITEMS);
   const [loading, setLoading] = useState(false);
   const [localToken, setLocalToken] = useState(0);
+  const [retryToken, setRetryToken] = useState(0);
+  const snapshots = useRef(new Map<string, WorkspaceTaskItem[]>());
+  const failures = useRef(new Set<string>());
+  const previous = useRef<{ account: string; refreshKey: string; retries: number } | undefined>(undefined);
+  const snapshotAccount = useRef("");
   // 本轮拉取失败的节点（B3）：远端断联时它们的任务会缺席，必须显式提示，
   // 否则「任务凭空消失」和「那边真的没任务」长得一模一样。
   const [unreachableNodes, setUnreachableNodes] = useState<Array<{ id: string; name: string }>>([]);
@@ -128,6 +133,8 @@ export function useWorkspaceBoard(params: {
 
   // enabled 从 false 翻到 true 的那一次渲染，本地节点可能还没进 getNodes()/managedRootIds。
   // 若 effect 只认依赖值、而那些值此时恰好没变化，切到工作台就会看到一台节点都不扇出。
+  const user = currentUser();
+  const account = JSON.stringify([user?.id, user?.username]);
   const initialRoots = useRef(managedRootIds);
   const batch = useRef(new OverviewBatch<TaskOverviewItem[]>());
   const fanoutKey = enabled
@@ -136,11 +143,17 @@ export function useWorkspaceBoard(params: {
   useEffect(() => {
     if (!enabled) {
       batch.current.clear();
+      nodeRetry.reset();
+      previous.current = undefined;
       return;
     }
-    const user = currentUser();
-    const request = batch.current.begin(JSON.stringify([user?.id, user?.username, refreshToken, localToken]));
+    const refreshKey = JSON.stringify([refreshToken, localToken, fanoutKey]);
+    const prior = previous.current;
+    const retryOnly = prior?.account === account && prior.refreshKey === refreshKey && prior.retries !== retryToken;
+    previous.current = { account, refreshKey, retries: retryToken };
+    const request = batch.current.begin(JSON.stringify([account, refreshToken, localToken, retryToken]));
     let cancelled = false;
+    nodeRetry.clear();
     setLoading(true);
     void (async () => {
       const cfg = cfgRef.current;
@@ -157,78 +170,65 @@ export function useWorkspaceBoard(params: {
       const targets = nodeIds.length > 0
         ? nodeIds
         : [String(cfg.fallbackNodeId || "").trim()].filter(Boolean);
-      if (targets.length === 0) {
-        if (!cancelled) {
-          batch.current.clear();
-          setItems(EMPTY_ITEMS);
-          setLoading(false);
-        }
-        return;
+      const active = new Set(targets);
+      if (snapshotAccount.current !== account) {
+        snapshotAccount.current = account;
+        snapshots.current.clear();
+        failures.current.clear();
       }
-      // 2) 扇出：一个节点失败返回空，不阻塞其余节点。
-      //    失败的节点要**记下来**（B3）：远端挂起时 tasks 拉空，用户看到的是
-      //    「pc 上的任务凭空消失了」，而这其实是拉取失败。区分开才能给提示。
-      //    挂起由 protectedJSON 的 10s deadline 兜底（见 services/api.ts），
-      //    不然 Promise.all 会被一个节点拖住，本机数据也提交不上去。
-      const failedNodeIds: string[] = [];
-      const partialResults: WorkspaceTaskItem[][] = Array.from({ length: targets.length }, () => []);
-      let settled = 0;
-      let hasSuccessfulNode = false;
+      for (const id of snapshots.current.keys()) {
+        if (!active.has(id)) snapshots.current.delete(id);
+      }
+      for (const id of failures.current) {
+        if (!active.has(id)) failures.current.delete(id);
+      }
+      const pending = retryOnly ? targets.filter(id => failures.current.has(id)) : targets;
       const publish = () => {
-        if (cancelled || (!hasSuccessfulNode && settled < targets.length)) return;
-        // 3) 去重：键里带 nodeId，同名项目在两台机器上各算一条
+        if (cancelled) return;
         const byKey = new Map<string, WorkspaceTaskItem>();
-        for (const item of partialResults.flat()) {
-          if (!item?.task?.id || !item.root_id) continue;
-          const key = `${item.nodeId}::${item.root_id}::${item.task.id}`;
-          const prev = byKey.get(key);
-          if (!prev || String(item.task.updated_at || "") > String(prev.task.updated_at || "")) byKey.set(key, item);
+        for (const rows of snapshots.current.values()) {
+          for (const item of rows) {
+            if (!item?.task?.id || !item.root_id) continue;
+            const key = `${item.nodeId}::${item.root_id}::${item.task.id}`;
+            const previous = byKey.get(key);
+            if (!previous || String(item.task.updated_at || "") > String(previous.task.updated_at || "")) byKey.set(key, item);
+          }
         }
         setItems(Array.from(byKey.values()));
-        setUnreachableNodes(
-          failedNodeIds
-            .map((nid) => getNodes().find((n: any) => String(n?.id || "") === nid))
-            .filter((n): n is any => !!n)
-            .map((n: any) => ({ id: String(n.id), name: String(n.name || n.id) })),
-        );
-        setLoading(false);
+        setUnreachableNodes(Array.from(failures.current, id => ({
+          id,
+          name: getNodes().find(node => node.id === id)?.name || id,
+        })));
       };
-      const results = await Promise.all(
-        targets.map(async (nid) => {
-          const index = targets.indexOf(nid);
-          try {
-            const list = await request(nid, () => fetchTasksOverview(nid || undefined));
-            // 每个节点完成后都发布当前快照，慢节点不会挡住已经返回的任务。
-            partialResults[index] = list.map((item) => ({
-              ...item,
-              nodeId: nid,
-              task: nid ? { ...item.task, _nodeId: (item.task as any)?._nodeId || nid } : item.task,
-            })) as WorkspaceTaskItem[];
-            hasSuccessfulNode = true;
-            settled += 1;
-            publish();
-            return partialResults[index];
-          } catch {
-            failedNodeIds.push(nid);
-            settled += 1;
-            publish();
-            return [] as WorkspaceTaskItem[];
-          }
-        }),
-      );
+      publish();
+      await Promise.all(pending.map(async (nid) => {
+        try {
+          const list = await request(nid, () => fetchTasksOverview(nid || undefined));
+          if (cancelled) return;
+          snapshots.current.set(nid, list.map(item => ({
+            ...item,
+            nodeId: nid,
+            task: { ...item.task, _nodeId: item.task._nodeId || nid },
+          })));
+          failures.current.delete(nid);
+          setLoading(false);
+        } catch {
+          if (cancelled) return;
+          failures.current.add(nid);
+        }
+        publish();
+      }));
       if (cancelled) return;
       batch.current.finish(!cfg.managedRootIds.length && cfg.managedRootIds === initialRoots.current);
-      // 所有节点完成后再发布一次，确保失败节点和最后一批任务都落入同一快照。
-      publish();
-      if (failedNodeIds.length > 0) {
-        nodeRetry.schedule(() => setLocalToken((n) => n + 1));
+      if (failures.current.size) {
+        nodeRetry.schedule(() => setRetryToken(n => n + 1));
       } else {
         nodeRetry.reset();
       }
       setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [enabled, refreshToken, localToken, fanoutKey]);
+  }, [enabled, refreshToken, localToken, retryToken, fanoutKey, account]);
 
   const refresh = useCallback(() => setLocalToken((n) => n + 1), []);
 
@@ -283,5 +283,7 @@ export function useWorkspaceBoard(params: {
       .filter((group) => group.tasks.length > 0);
   }, [items, managedRootIds, getNodeId, getRootDisplayName, getProjectLabel, getNodeColor, liveVersion, isTaskUnread]);
 
-  return { projects, loading, unreachableNodes, refresh };
+  return snapshotAccount.current === account
+    ? { projects, loading, unreachableNodes, refresh }
+    : { projects: [], loading: enabled, unreachableNodes: [], refresh };
 }

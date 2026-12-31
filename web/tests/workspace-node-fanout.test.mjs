@@ -15,24 +15,12 @@ const goService = ["service.go", "service_tasks.go"]
 // 1) 扇出走 Promise.all，一个节点失败不阻塞其余（与 loadMultiProjectSessionGroups 同一形状）
 //    catch 分支还必须**记下失败的节点**：断联时 tasks 拉空，用户看到的是「任务凭空消失」，
 //    和「那边真的没任务」长得一模一样（B3）。
-assert.match(
-  board,
-  /await Promise\.all\(\s*targets\.map\(async \(nid\) => \{[\s\S]*?try \{[\s\S]*?\} catch \{[\s\S]*?return \[\] as WorkspaceTaskItem\[\];/,
-  "the fan-out must use Promise.all and swallow a single node's failure",
-);
-assert.match(
-  board,
-  /\} catch \{\s*failedNodeIds\.push\(nid\);/,
-  "a failing node must be recorded, otherwise its tasks silently vanish with no explanation",
-);
-assert.match(
-  board,
-  /setUnreachableNodes\(/,
-  "unreachable nodes must be surfaced to the view layer",
-);
-assert.match(board, /const partialResults: WorkspaceTaskItem\[\]\[\] = Array\.from/, "each node response must have an incremental snapshot slot");
-assert.match(board, /partialResults\[index\] = list\.map/, "a completed node must publish its own result before peers finish");
-assert.match(board, /const publish = \(\) =>/, "incremental fan-out updates must share one deduplicating publisher");
+assert.match(board, /await Promise\.all\(pending\.map\(async/);
+assert.match(board, /retryOnly \? targets\.filter\(id => failures\.current\.has\(id\)\) : targets/);
+assert.match(board, /snapshots\.current\.set\(nid, list\.map/);
+assert.match(board, /\} catch \{[\s\S]*?failures\.current\.add\(nid\);/);
+assert.match(board, /setUnreachableNodes\(/);
+assert.match(board, /for \(const rows of snapshots\.current\.values\(\)\)/);
 
 // 2) 节点清单必须来自 getNodes()，并与 managedRootIds 解析出的节点取并集
 //    （getNodes() 初始化竞态下可能还是空；反过来本地当前节点也可能还没进 getNodes()）
@@ -98,7 +86,7 @@ assert.match(
 );
 assert.match(
   board,
-  /\}, \[enabled, refreshToken, localToken, fanoutKey\]\);/,
+  /\}, \[enabled, refreshToken, localToken, retryToken, fanoutKey, account\]\);/,
   "fanoutKey must be an effect dependency",
 );
 

@@ -7117,7 +7117,7 @@ groups:
       - 'web/src/components/session/useSessionWindowing.ts:if (el.scrollHeight !== lastHeight) {'
       - 'web/src/components/session/SessionViewerTimeline.tsx:data-timeline-key={String(row.key)}'
       - 'web/src/components/session/useSessionWindowing.ts:setWindowMeta({ total: 0, hasMore: false, minSeq: 0, maxSeq: 0 });'
-      - 'web/src/components/session/useSessionWindowing.ts:    // 窗口态按会话重建。'
+      - 'web/src/components/session/useSessionWindowing.ts:// Reset the pagination cursor when changing sessions.'
       - 'web/src/components/session/useSessionWindowing.ts:isPrependingRef.current ||'
       - 'web/src/components/session/useSessionWindowing.ts:!armedRef.current ||'
       - 'web/src/components/session/useSessionWindowing.ts:: el.scrollHeight - anchor - el.scrollTop;'
@@ -11401,7 +11401,7 @@ groups:
     anchors:
       - 'web/src/services/task/routing.ts:export function taskActionNodeId('
       - 'web/src/app/useTaskBoard.ts:const nodeId = taskActionNodeId(task, rootId, getNodeIdForRoot);'
-      - 'web/src/app/useWorkspaceBoard.ts:task: nid ? { ...item.task, _nodeId: (item.task as any)?._nodeId || nid } : item.task,'
+      - 'web/src/app/useWorkspaceBoard.ts:task: { ...item.task, _nodeId: item.task._nodeId || nid },'
       - 'web/src/app/useWorkspaceBoard.ts:task: nodeId ? { ...live, _nodeId: nodeId } : live'
       - 'web/src/app/useAppWorkspaceActions.ts:const targetNodeId = String(nodeId || "").trim() || getNodeIdForRoot(rootId) || undefined;'
       - 'web/src/components/task/TaskBoardView.tsx:onOpenProject={(rootId, nodeId) => { void openWorkspaceProject(rootId, nodeId); }}'
@@ -14661,7 +14661,7 @@ groups:
       - 'web/tests/node-health.test.mjs:test("分组：只标记连不上的那台，其它组不受影响", () => {'
       - 'web/src/services/net/nodeHealth.ts:export function markNodeUnreachable(nodeId: unknown, detail: unknown = "", at: number = Date.now()): void {'
       - 'web/src/services/net/nodeRetry.ts:export class NodeRetryTimer {'
-      - 'web/src/hooks/useNodeRetry.ts:export function useNodeRetry(): { schedule: (run: () => void) => void; reset: () => void } {'
+      - 'web/src/hooks/useNodeRetry.ts:export function useNodeRetry(): { schedule: (run: () => void) => void; reset: () => void; clear: () => void } {'
       - 'web/src/app/managedRootNodeHealth.ts:export function reportNodeLoadFailures('
       - 'web/tests/node-recovery-retry.test.mjs:test("失败后按退避节奏自动重试，上限 40s", () => {'
       - 'web/tests/node-unreachable-auto-retry.test.mjs:test("工作台扇出失败后自动重试，成功即清", () => {'
@@ -19870,7 +19870,7 @@ groups:
       - 'web/src/components/session/useSessionWindowing.ts:import { useSessionTailRefresh } from "./useSessionTailRefresh";'
       - 'web/src/components/session/useSessionWindowing.ts:useSessionTailRefresh({'
       - 'web/src/components/session/useSessionTailRefresh.ts:const tailRefreshTimerRef = useRef<number | null>(null);'
-      - 'web/src/components/session/useSessionTailRefresh.ts:if (!shouldStickToBottomRef.current || isPrependingRef.current) return;'
+      - 'web/src/components/session/useSessionTailRefresh.ts:if (!shouldStickToBottomRef.current || isPrependingRef.current) {'
       - 'web/src/components/session/useSessionTailRefresh.ts:const unsubscribe = sessionService.dispatcher.subscribeEvents((event) => {'
       - 'web/src/components/session/useSessionTailRefresh.ts:event.type === "ws.reconnected"'
       - 'web/src/components/session/useSessionTailRefresh.ts:window.addEventListener("focus", scheduleTailRefresh);'
@@ -23247,7 +23247,7 @@ groups:
       - 'web/src/services/session/sessionConnectionManager.ts:this.fastReconnectUntil = this.lastOpenAt + this.fastReconnectWindowMs;'
       - 'web/src/services/session/sessionConnectionManager.ts:if (!nodeIdChanged) return;'
       - 'web/src/app/realtimeWsHandlers.ts:"ws.reconnected": (event: any, payload: any) => {'
-      - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null) => {'
+      - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null, reconnect?: SessionServiceEvent) => {'
       - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: isRefresh ? 0 : OPEN_SESSION_WINDOW_REUSE_MS,'
       - 'server/internal/api/stream_hub_replay_send.go:if step.live {'
       - 'web/tests/session-project-switch.test.ts:it("selects a different project on a live socket without reconnect, dirs or a second window replay"'
@@ -30779,8 +30779,8 @@ groups:
       - 'web/scripts/verify-startup.mjs:const mobileWorkspace = new Set([...app, ...taskBoard])'
       - 'web/src/app/useRootReads.ts:const targets = preferredNode'
       - 'web/src/app/useAppInit.ts:const presentDefaultWorkspace ='
-      - 'web/src/app/useWorkspaceBoard.ts:const partialResults: WorkspaceTaskItem[][]'
-      - 'web/src/hooks/usePendingAsksStore.ts:fetchPendingAsksByNode(targets, (result) =>'
+      - 'web/src/app/useWorkspaceBoard.ts:snapshots.current.set(nid, list.map(item => ({'
+      - 'web/src/hooks/usePendingAsksStore.ts:const [result] = await fetchPendingAsksByNode([target]);'
       - 'web/src/services/pendingAsks.ts:onNode?: (result: PendingAskNodeFetch) => void'
 
   - id: G-WVL
@@ -31349,3 +31349,55 @@ groups:
       - 'cli/cmd/agent_cli_session.go:mindfs session wake --after'
       - 'server/internal/api/http_session_sdk_linux_test.go:func TestSessionWakeCodexCLI('
       - 'web/src/components/session/SessionHeaderMenu.tsx:<SessionWakeMenu'
+  - id: G-WVS
+    title: "前端重复请求与跨节点快照"
+    kind: fix
+    symptom: "慢节点下待办触发多轮全节点 GET 且闪动，工作台离线重试牵连健康节点，项目对话轮询重复传输长历史，重连重复读取会话窗口。"
+    why: "按账户与节点保留快照并收窄失效，保留真实变更时的尾随补读。项目对话依据消息与元数据版本增量传输。重连窗口只在同一事件及请求范围内共享，继续允许手动读取和补齐缺口。"
+    files:
+      - docs/archive/plans/2026-12-31-frontend-request-flow.md
+      - docs/plans/PLAN_HISTORY.md
+      - server/internal/api/http_project_workspace.go
+      - server/internal/api/http_project_workspace_delta.go
+      - server/internal/api/http_project_workspace_delta_test.go
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/useRealtimeEvents.ts
+      - web/src/app/useRealtimeEventsContext.ts
+      - web/src/app/useSessionLifecycle.ts
+      - web/src/app/useWorkspaceBoard.ts
+      - web/src/components/session/useSessionTailRefresh.ts
+      - web/src/components/session/useSessionWindowing.ts
+      - web/src/components/task/useProjectWorkspace.ts
+      - web/src/hooks/useNodeRetry.ts
+      - web/src/hooks/usePendingAsksStore.ts
+      - web/src/services/session/sessionWindowFetch.ts
+      - web/src/services/task/projectWorkspace.ts
+      - web/src/shared/sessionTypes.ts
+      - web/tests/continuation-window.test.ts
+      - web/tests/node-refresh-flow.test.ts
+      - web/tests/pending-ask-unified.test.mjs
+      - web/tests/project-router-browser.mjs
+      - web/tests/project-workspace.test.ts
+      - web/tests/project_router_browser.py
+      - web/tests/reconnect-flicker-regressions.test.mjs
+      - web/tests/session-project-switch.test.ts
+      - web/tests/session-window-cache-behavior.test.ts
+      - web/tests/workspace-node-fanout.test.mjs
+    tests:
+      - server/internal/api/http_project_workspace_delta_test.go
+      - web/tests/continuation-window.test.ts
+      - web/tests/node-refresh-flow.test.ts
+      - web/tests/pending-ask-unified.test.mjs
+      - web/tests/project-workspace.test.ts
+      - web/tests/project_router_browser.py
+      - web/tests/reconnect-flicker-regressions.test.mjs
+      - web/tests/session-project-switch.test.ts
+      - web/tests/session-window-cache-behavior.test.ts
+      - web/tests/workspace-node-fanout.test.mjs
+    anchors:
+      - 'web/src/hooks/usePendingAsksStore.ts:if (invalidated) existing.invalidated = true'
+      - 'web/src/app/useWorkspaceBoard.ts:const pending = retryOnly'
+      - 'web/src/services/session/sessionWindowFetch.ts:const reconnectWindows = new WeakMap'
+      - 'server/internal/api/http_project_workspace_delta.go:func writeWorkspaceDelta('
+      - 'web/src/services/task/projectWorkspace.ts:export function applyWorkspaceDelta'
+      - 'web/tests/node-refresh-flow.test.ts:merges a slow approval burst'

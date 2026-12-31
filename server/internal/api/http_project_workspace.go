@@ -127,6 +127,10 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 		}
 		v.Activity = svc.WorkspaceActivity(v.Main, v.StopMessageID)
 		v.Tools = h.AppContext.projectTools.snapshot(v.Main, v.Messages, svc)
+		if q.Has("since") && !q.Has("before") {
+			writeWorkspaceDelta(w, v, q.Get("since"))
+			return
+		}
 		respondJSON(w, 200, v)
 		return
 	}

@@ -211,8 +211,7 @@ test("global and session approval surfaces refresh per node and legacy approval 
   assert.match(hook, /const nodes = getNodes\(\);[\s\S]*collectPendingAskTargets\(nodes,/);
   assert.match(hook, /fetchPendingAsksByNode/);
   assert.match(hook, /void refresh\(\)/, "initial load must refresh");
-  assert.match(hook, /"pending_asks\.changed"/);
-  assert.match(hook, /"ws\.reconnected"/);
+  assert.match(hook, /isPendingAskRefreshEvent\(eventType\)/);
   assert.match(hook, /subscribeEvents/);
   assert.match(hook, /mergePendingAskBuckets/);
 
