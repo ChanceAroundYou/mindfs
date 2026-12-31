@@ -32,7 +32,7 @@ const workerScripts = [
   ["scripts/deploy-fn.sh", "fn", read("scripts/deploy-fn.sh")],
 ];
 
-assert.match(deploy, /cd web && npm test/, "deploy-all must call the unified Vitest test suite");
+assert.match(deploy, /make test-all/, "deploy-all must call the unified Vitest test suite");
 
 // 1) 装 web 资源时不得整目录删除。
 //    注意 uninstall 路径下的 `rm -rf "$share_dir"` 是合法的 —— 它删的是 share/mindfs，不是 web/，
