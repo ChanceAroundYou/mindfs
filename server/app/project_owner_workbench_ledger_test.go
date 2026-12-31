@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +24,12 @@ func assertOwnerWorkbenchLedger(t *testing.T, ctx context.Context, store *mindfs
 	}
 	if node.WorktreePath != "" && filepath.Clean(node.WorktreePath) != filepath.Clean(rootPath) {
 		t.Fatalf("worker node points outside verified execution root: %s", node.WorktreePath)
+	}
+	report, _ := node.Output["verification_report"].(string)
+	for _, fact := range []string{"git ls-tree --name-only HEAD -- notes.md", "git show HEAD:notes.md", "git status --porcelain --untracked-files=no", commit} {
+		if !strings.Contains(report, fact) {
+			t.Fatalf("worker verification report missing %q", fact)
+		}
 	}
 	events, err := store.ListEvents(ctx, taskID)
 	if err != nil {
@@ -102,7 +107,7 @@ func assertOwnerWorkbenchLedger(t *testing.T, ctx context.Context, store *mindfs
 	}
 	actionID := mindfs.DeriveProjectActionSubmitID(mindfs.ProjectActionSubmitRequest{RootID: main.RootID, ProjectID: main.ProjectID, ContextKey: mindfs.ProjectTaskContextKey(taskID), DecisionID: proposal.Decision, ActionSeq: *proposal.Args.ActionSeq})
 	if feedbackID != "delivery:"+actionID {
-		t.Fatal(fmt.Sprintf("feedback %s does not derive from completion action %s", feedbackID, actionID))
+		t.Fatalf("feedback %s does not derive from completion action %s", feedbackID, actionID)
 	}
 	if !strings.HasPrefix(review.ActionID, "pact-") {
 		t.Fatalf("invalid review action %q", review.ActionID)

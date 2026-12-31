@@ -63,10 +63,14 @@ func TestOwnerWorkbenchOutputCorrelation(t *testing.T) {
 		map[string]any{"type": "function_call", "call_id": "target", "arguments": "{}"},
 	}}
 	raw, _ := json.Marshal(request)
-	if _, ok := workbenchOutput(raw, "target"); ok { t.Fatal("accepted another call's output") }
+	if _, ok := workbenchOutput(raw, "target"); ok {
+		t.Fatal("accepted another call's output")
+	}
 	request["input"] = append(request["input"].([]any), map[string]any{"type": "function_call_output", "call_id": "target", "output": `{"verified_commit":"actual"}`})
 	raw, _ = json.Marshal(request)
-	if output, ok := workbenchOutput(raw, "target"); !ok || !strings.Contains(output, `"verified_commit":"actual"`) { t.Fatalf("matched output %q %t", output, ok) }
+	if output, ok := workbenchOutput(raw, "target"); !ok || !strings.Contains(output, `"verified_commit":"actual"`) {
+		t.Fatalf("matched output %q %t", output, ok)
+	}
 }
 func (s *ownerWorkbenchResponses) next(ctx context.Context, raw []byte, names map[string]bool) (string, error) {
 	s.mu.Lock()
