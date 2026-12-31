@@ -108,10 +108,11 @@ export function useWorkspaceBoard(params: {
    * 纯远端任务本机没有这张表，回退扇出原值，行为不变。
    */
   getLiveTask: (taskId: string) => KanbanTask | undefined;
+  isTaskUnread?: (item: WorkspaceTaskItem) => boolean;
 }): WorkspaceBoard {
   const {
     enabled, refreshToken, managedRootIds, getRootDisplayName,
-    getNodeColor, getProjectLabel, getNodeId, fallbackNodeId, getLiveTask,
+    getNodeColor, getProjectLabel, getNodeId, fallbackNodeId, getLiveTask, isTaskUnread,
   } = params;
   const [items, setItems] = useState<WorkspaceTaskItem[]>(EMPTY_ITEMS);
   const [loading, setLoading] = useState(false);
@@ -276,11 +277,11 @@ export function useWorkspaceBoard(params: {
           rootName: (getProjectLabel ? getProjectLabel(rootId, nodeId) : getRootDisplayName(rootId, nodeId)) || rootId,
           nodeId,
           color: getNodeColor(rootId, nodeId) || null,
-          tasks: bucket.filter(({ task }) => isWorkspaceTaskVisible(task)),
+          tasks: bucket.filter((item) => isWorkspaceTaskVisible(item.task) || !!isTaskUnread?.(item)),
         };
       })
       .filter((group) => group.tasks.length > 0);
-  }, [items, managedRootIds, getNodeId, getRootDisplayName, getProjectLabel, getNodeColor, liveVersion]);
+  }, [items, managedRootIds, getNodeId, getRootDisplayName, getProjectLabel, getNodeColor, liveVersion, isTaskUnread]);
 
   return { projects, loading, unreachableNodes, refresh };
 }

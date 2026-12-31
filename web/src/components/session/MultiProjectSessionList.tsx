@@ -9,6 +9,7 @@ import { ViewHeader } from "../../layout/ViewHeader";
 import { FloatingScroll } from "../common/FloatingScroll";
 import { PALETTE } from "../../shared/nodePalette";
 import { resolveGroupColor } from "../../shared/sessionGroupDisplay";
+import { unreadKey } from "../../shared/unreadCompleted";
 import { SESSION_ROW_GAP_PX, TOP_BADGE_LIFT_PX } from "./SessionCardTopBadges";
 import {
   ArchiveHeaderButton,
@@ -129,6 +130,16 @@ export function MultiProjectSessionList({
                       collapsed={!expanded}
                       onClick={() => handleProjectHeaderToggle(group)}
                       notice={groupUnreachable ? t("sessionList.nodeUnreachable") : undefined}
+                      completed={!!group.projectRouter?.sessionKey && unreadKeys.has(unreadKey(groupNodeId, group.rootId, group.projectRouter.sessionKey))}
+                      projectRouter={group.projectRouter}
+                      onOpenProjectRouter={group.projectRouter?.sessionKey ? () => onSelect?.({
+                        key: group.projectRouter!.sessionKey,
+                        session_key: group.projectRouter!.sessionKey,
+                        root_id: group.rootId,
+                        _nodeId: groupNodeId,
+                        name: "项目主控",
+                        type: "chat",
+                      }) : undefined}
                     />
                     <button
                       type="button"

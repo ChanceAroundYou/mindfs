@@ -107,6 +107,7 @@ export type ProjectSessionGroup = {
   latestSessionTime?: string;
   sessions: SessionItem[];
   totalCount: number;
+  projectRouter?: { sessionKey: string; running?: boolean; awaiting?: boolean; waiting?: boolean };
 };
 
 export type ProjectSessionListProps = {

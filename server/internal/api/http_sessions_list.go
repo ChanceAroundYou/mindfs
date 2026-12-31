@@ -111,9 +111,40 @@ func (h *HTTPHandler) handleMultiRootSessions(w http.ResponseWriter, r *http.Req
 			"pinned_items":        pinnedItems,
 			"pinned_keys":         pinnedKeys,
 			"total_count":         group.TotalCount,
+			"project_router":      h.projectRouterHeader(r, group.RootID),
 		})
 	}
 	respondJSONList(w, r, map[string]any{"groups": groups})
+}
+
+func (h *HTTPHandler) projectRouterHeader(r *http.Request, rootID string) map[string]any {
+	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
+		return nil
+	}
+	rows, err := h.AppContext.Kanban.ListProjectMainSessions(r.Context(), rootID)
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	row := rows[len(rows)-1]
+	result := map[string]any{"session_key": row.SessionKey}
+	if hub := h.AppContext.GetSessionStreamHub(); hub != nil {
+		for _, item := range hub.ListReplyingSessions() {
+			if item.RootID != rootID || item.SessionKey != row.SessionKey {
+				continue
+			}
+			if item.AwaitingAnswer {
+				result["awaiting"] = true
+				result["running"] = false
+			} else if item.Activity != nil && (item.Activity.Kind == "scheduled_wait" || item.Activity.Kind == "waiting") {
+				result["waiting"] = true
+				result["running"] = false
+			} else if item.Status == "replying" || item.Background {
+				result["running"] = true
+			}
+			break
+		}
+	}
+	return result
 }
 
 func (h *HTTPHandler) handleSessionChildren(w http.ResponseWriter, r *http.Request) {

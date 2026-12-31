@@ -35,6 +35,30 @@ FROM project_context_sessions WHERE root_id = ? ORDER BY project_id, context_key
 	return out, rows.Err()
 }
 
+// ListProjectMainSessions returns the durable project-main router rows for a root.
+// The API uses this small projection to decorate the project header. Hidden router
+// sessions must stay out of the ordinary session list.
+func (s *Service) ListProjectMainSessions(ctx context.Context, rootID string) ([]*RouterSessionRecord, error) {
+	if s == nil {
+		return nil, errors.New("kanban service not initialized")
+	}
+	store, err := s.taskStore(strings.TrimSpace(rootID))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := NewRouterStore(store.db).ListProjectContextSessions(ctx, rootID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*RouterSessionRecord, 0, len(rows))
+	for _, row := range rows {
+		if row != nil && row.ContextKey == ProjectMainContextKey {
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
 type projectContextSessionScanner interface {
 	Scan(dest ...any) error
 }

@@ -357,6 +357,12 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
           )
             .filter((item): item is SessionItem => !!item),
           totalCount: group.totalCount,
+            projectRouter: (group as any).project_router?.session_key ? {
+              sessionKey: String((group as any).project_router.session_key),
+              running: (group as any).project_router.running === true,
+              awaiting: (group as any).project_router.awaiting === true,
+              waiting: (group as any).project_router.waiting === true,
+            } : undefined,
         }});
         // C2: 按 nid::rootId 逐组合并（保留本次未返回节点的上次分组），消除整体替换造成的项目消失/穿插帧。
         // 换账户后必须清掉旧账户的分组：凡本轮**成功**拉取过的节点，其旧分组一律不得保留——

@@ -31,6 +31,8 @@ import {
 } from "./taskIcons";
 import { TaskWorktreeIcon, workspaceProjectColor } from "../workspace/WorkspaceTaskMeta";
 import { HumanGateNodeIcon } from "./WorkflowNodeIcons";
+import { useSessionActivity } from "../../shared/sessionActivity";
+import { scopeSessionKey } from "../../shared/scope";
 
 /**
  * 「· + 内容」合成一个 flex item。
@@ -174,6 +176,8 @@ export function TaskCardRows({
   const { t } = useI18n();
   const nodeColor = getNodeColor(String(task.root_id || "")) || "";
   const sessionPending = sessionKeys.some((key) => !!sessionByKey[key]?.pending);
+  const activity = useSessionActivity(scopeSessionKey(String((task as any)._nodeId || ""), String(task.root_id || ""), String(sessionKeys[0] || "")));
+  const parked = activity?.kind === "scheduled_wait" || activity?.kind === "waiting";
   const sessionErrorRaw = task.last_error || "";
   const sessionError = parseTaskSessionErrorMessage(sessionErrorRaw);
   const sessionErrorDetails = parseTaskSessionErrorDetails(sessionErrorRaw);
@@ -261,11 +265,13 @@ export function TaskCardRows({
       }}
       style={taskCardSurfaceStyle(task, selected)}
     >
-      {sessionPending && !workspace ? (
+      {(sessionPending || task.status === "running") ? (
         <span
           aria-label={t("task.replying")}
           title={t("task.replying")}
-          style={taskReplyPulseStyle(nodeColor || undefined)}
+          style={parked
+            ? { ...taskReplyPulseStyle(nodeColor || undefined), background: "transparent", animation: "mindfs-hollow-pulse 2.2s ease-in-out infinite" }
+            : taskReplyPulseStyle(nodeColor || undefined)}
         />
       ) : null}
       <TaskCardHeading task={task} taskName={taskName} projectName={projectName} workspaceColor={workspace ? nodeColor : undefined} statusText={showStatus ? statusText : undefined}>

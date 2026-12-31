@@ -6,6 +6,7 @@ import { useWorkspaceBoard } from "./useWorkspaceBoard";
 import { workspaceLiveTask } from "../services/task/indexProjection";
 import type { UseAppViewCompositionParams } from "./useAppViewCompositionTypes";
 import type { MultiProjectSessionGroup, SessionItem } from "./appSession";
+import { unreadCompletedSubscribe, unreadKey } from "../shared/unreadCompleted";
 import {
   normalizeWorkspaceRecentVisits,
   recordWorkspaceVisit as recordVisit,
@@ -48,7 +49,7 @@ export function resolveWorkspaceRecentSessions(
   });
 }
 
-export function resolveWorkspaceSessionSummaries(groups: MultiProjectSessionGroup[], getProjectLabel?: (rootId: string, nodeId: string) => string): WorkspaceSessionSummary[] {
+export function resolveWorkspaceSessionSummaries(groups: MultiProjectSessionGroup[], getProjectLabel?: (rootId: string, nodeId: string) => string, unread = new Set<string>()): WorkspaceSessionSummary[] {
   const result: WorkspaceSessionSummary[] = [];
   for (const group of groups) {
     const nodeId = String(group._nodeId || "").trim();
@@ -59,7 +60,8 @@ export function resolveWorkspaceSessionSummaries(groups: MultiProjectSessionGrou
       if (!sessionKey) continue;
       const awaiting = session.awaiting_answer === true || session.presence === "awaiting";
       const running = session.pending === true || session.presence === "running" || session.presence === "delegating";
-      const state = awaiting ? "awaiting" : running ? "running" : null;
+      const key = unreadKey(nodeId, group.rootId, sessionKey);
+      const state = awaiting ? "awaiting" : running ? "running" : unread.has(key) ? "unread" : null;
       if (!state) continue;
       result.push({
         rootId: group.rootId,
@@ -99,6 +101,7 @@ export function useAppWorkspaceBoardComposition({
   const [workspaceBoardToken, setWorkspaceBoardToken] = useState(0);
   const recentStorageKey = accountScopedKey(WORKSPACE_RECENT_VISITS_STORAGE_KEY);
   const [recentVisits, setRecentVisits] = useState<WorkspaceRecentVisit[]>(() => loadRecentVisits(recentStorageKey));
+  const [unreadCompleted, setUnreadCompleted] = useState<Set<string>>(() => new Set());
   const recentVisitsRef = useRef(recentVisits);
   const lastSelectedVisitRef = useRef("");
   useEffect(() => {
@@ -107,6 +110,7 @@ export function useAppWorkspaceBoardComposition({
     setRecentVisits(next);
     lastSelectedVisitRef.current = "";
   }, [recentStorageKey]);
+  useEffect(() => unreadCompletedSubscribe(setUnreadCompleted), []);
   const recordWorkspaceVisit = useCallback((rootId: string, nodeId: string, sessionKey: string) => {
     const next = recordVisit(recentVisitsRef.current, {
       rootId, nodeId, sessionKey, visitedAt: new Date().toISOString(),
@@ -119,7 +123,7 @@ export function useAppWorkspaceBoardComposition({
     () => resolveWorkspaceRecentSessions(recentVisits, groupsWithPresence, getProjectLabel),
     [recentVisits, groupsWithPresence, getProjectLabel],
   );
-  const activeSessions = useMemo(() => resolveWorkspaceSessionSummaries(groupsWithPresence, getProjectLabel), [groupsWithPresence, getProjectLabel]);
+  const activeSessions = useMemo(() => resolveWorkspaceSessionSummaries(groupsWithPresence, getProjectLabel, unreadCompleted), [groupsWithPresence, getProjectLabel, unreadCompleted]);
   useEffect(() => {
     const sessionKey = String(selectedSession?.key || selectedSession?.session_key || "").trim();
     if (!sessionKey) return;
@@ -162,6 +166,7 @@ export function useAppWorkspaceBoardComposition({
     getNodeColor: getDisplayNodeColor,
     getLiveTask,
     getNodeId: getNodeIdForRoot,
+    isTaskUnread: (item) => unreadCompleted.has(unreadKey(item.nodeId, item.root_id, `task:${item.task.id}`)),
     fallbackNodeId: getNodeIdForRoot(String(currentRootIdRef.current || "")) || String(getActiveNode()?.id || ""),
   });
   const quickLaunchProjects = useMemo<WorkspaceProjectTarget[]>(() => managedRootIds.flatMap((rootId) => {

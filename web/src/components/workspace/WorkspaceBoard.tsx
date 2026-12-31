@@ -14,6 +14,9 @@ import { ProjectChatBadge } from "../../layout/ProjectChatBadge";
 import { BottomSheet } from "../shell/BottomSheet";
 import { useBackLayer } from "../../hooks/useBackLayer";
 import { scopeKey } from "../../shared/scope";
+import { unreadCompletedSubscribe, unreadKey } from "../../shared/unreadCompleted";
+import { useSessionActivity } from "../../shared/sessionActivity";
+import { scopeSessionKey } from "../../shared/scope";
 import { WorkspaceProjectRow } from "./WorkspaceProjectRow";
 import { WorkspaceQuickLaunch } from "./WorkspaceQuickLaunch";
 import { workspaceProjectColor } from "./WorkspaceTaskMeta";
@@ -83,8 +86,10 @@ function WorkspaceSessionRow({ session, color, onOpenSession }: {
 }) {
   const { t, locale } = useI18n();
   const recent = "visitedAt" in session;
+  const activity = useSessionActivity(scopeSessionKey(session.nodeId, session.rootId, session.sessionKey));
+  const parked = activity?.kind === "scheduled_wait" || activity?.kind === "waiting";
   const time = recent ? session.visitedAt : session.session.updated_at || session.session.created_at || "";
-  const status = recent ? "" : t(session.state === "awaiting" ? "task.workspaceAwaitingAnswer" : "task.workspaceRunningSession");
+  const status = recent ? "" : t(session.state === "awaiting" ? "task.workspaceAwaitingAnswer" : session.state === "unread" ? "sessionList.unreadCompleted" : "task.workspaceRunningSession");
   const truncate: React.CSSProperties = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
   return (
     <button type="button" data-testid={recent ? "workspace-recent-session" : "workspace-session-summary"}
@@ -98,6 +103,9 @@ function WorkspaceSessionRow({ session, color, onOpenSession }: {
         isSearchResult={false} nodeColor={color || undefined} />
       <span style={{ ...truncate, maxWidth: "30%", fontSize: 12, fontWeight: 650, color: workspaceProjectColor(color) }}>{session.projectName}</span>
       <span style={{ ...truncate, flex: 1, fontSize: 13, fontWeight: 500 }}>{session.sessionTitle}</span>
+      {!recent && session.state !== "unread" ? (
+        <span aria-label={status} title={status} style={{ width: 8, height: 8, borderRadius: "999px", flexShrink: 0, border: `1.5px solid ${color || "var(--accent-color)"}`, background: session.state === "running" && !parked ? (color || "var(--accent-color)") : "transparent", animation: "mindfs-hollow-pulse 2.2s ease-in-out infinite" }} />
+      ) : null}
       <time dateTime={time} style={{ flexShrink: 0, fontSize: 11, color: "var(--text-secondary)" }}>{formatTime(time, locale, t("time.justNow"))}</time>
     </button>
   );
@@ -107,6 +115,8 @@ export function WorkspaceBoard({
   board, recentSessions, activeSessions, quickLaunchProjects, onOpenProject, onOpenTask, onOpenSession, onMove, sessionByKey, onCreateTask, onRefresh,
 }: WorkspaceBoardProps) {
   const { t } = useI18n();
+  const [unreadCompleted, setUnreadCompleted] = React.useState<Set<string>>(() => new Set());
+  React.useEffect(() => unreadCompletedSubscribe(setUnreadCompleted), []);
   const { isMobile } = useResponsive();
   const spin = useRefreshSpin(onRefresh);
   const navigation = React.useContext(ProjectNavigation);
@@ -143,8 +153,9 @@ export function WorkspaceBoard({
   const projectsByTask = new Map(board.projects.filter(matches).flatMap((project) =>
     project.tasks.map((item) => [item, project] as const)));
   const allTasks = [...projectsByTask.keys()];
-  const attentionTasks = allTasks.filter((item) => isTaskRequiringAttention(item.task));
-  const runningTasks = allTasks.filter((item) => item.task.status === "running" && !isTaskRequiringAttention(item.task));
+  const isUnreadTask = (item: WorkspaceTaskItem) => unreadCompleted.has(unreadKey(item.nodeId, item.root_id, `task:${item.task.id}`));
+  const attentionTasks = allTasks.filter((item) => isTaskRequiringAttention(item.task) || isUnreadTask(item));
+  const runningTasks = allTasks.filter((item) => item.task.status === "running" && !isTaskRequiringAttention(item.task) && !isUnreadTask(item));
   const sessionsByProject = new Map<string, number>();
   for (const session of activeSessions) {
     const key = scopeKey(session.nodeId, session.rootId);
@@ -152,7 +163,7 @@ export function WorkspaceBoard({
   }
   const visibleSessions = activeSessions.filter(matches);
   const recent = recentSessions.filter(matches);
-  const awaitingSessions = visibleSessions.filter((session) => session.state === "awaiting");
+  const awaitingSessions = visibleSessions.filter((session) => session.state === "awaiting" || session.state === "unread");
   const runningSessions = visibleSessions.filter((session) => session.state === "running");
   const bindings = { onOpenTask, onOpenSession, onMove, sessionByKey };
   const projectInfo = (item: WorkspaceTaskItem) => {

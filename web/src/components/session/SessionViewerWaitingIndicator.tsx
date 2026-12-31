@@ -66,7 +66,10 @@ export function SessionViewerWaitingIndicator({
   const delegating = !isAwaiting && !isStreaming && !!isDelegating;
   const awaitingAnswer = !isAwaiting && !isStreaming && !!isAwaitingAnswer;
   const background = !isAwaiting && !isStreaming && !delegating && !awaitingAnswer && !!isBackgroundActive;
-  const hollow = delegating || awaitingAnswer || background;
+  // Timer waits and generic waits mean the agent is parked until a wake/event,
+  // so they use the hollow state even while the session pending flag remains set.
+  const parked = activity?.kind === "scheduled_wait" || activity?.kind === "waiting";
+  const hollow = delegating || awaitingAnswer || background || parked;
   if (!isAwaiting && !isStreaming && !hollow) return null;
   const label = awaitingAnswer
     ? t("session.awaitingAnswer")

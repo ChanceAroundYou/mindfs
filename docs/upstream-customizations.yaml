@@ -31015,3 +31015,36 @@ groups:
       - 'web/src/components/action/AttachmentDropTarget.tsx:export function AttachmentDropTarget'
       - 'web/src/components/action/ActionBar.tsx:<AttachmentDropTarget'
       - 'web/tests/composer_desktop_browser.py:Desktop composer history and attachments passed'
+
+  - id: G-WVT
+    title: "项目主控状态与工作台完成态"
+    kind: fix
+    symptom: "右侧项目标题没有主控快捷入口，项目完成未读和执行状态无法与会话列表对齐，定时等待会被显示成实心执行灯，工作台也遗漏完成未读任务。"
+    why: "项目主控是隐藏会话，必须由服务端提供稳定会话键和实时状态，前端才能复用既有跳转与完成回执。等待状态和实际执行状态需要保持不同视觉语义，完成未读需要进入工作台待处理并在打开后清除。"
+    files:
+      - server/internal/api/http_sessions_list.go
+      - server/internal/kanban/project_context_sessions.go
+      - web/src/app/appSession.ts
+      - web/src/app/useMultiProjectSessions.ts
+      - web/src/components/account/NodeBadgeHeader.tsx
+      - web/src/components/session/MultiProjectSessionList.tsx
+      - web/src/components/session/SessionViewerWaitingIndicator.tsx
+      - web/src/components/task/TaskCardRows.tsx
+      - web/src/components/workspace/WorkspaceBoard.tsx
+      - web/src/app/useAppWorkspaceBoardComposition.ts
+      - web/src/app/useWorkspaceBoard.ts
+      - web/src/shared/workspaceBoardTypes.ts
+    tests:
+      - web/tests/workspace-board.test.mjs
+      - web/tests/workspace-dashboard.test.ts
+      - web/tests/completion-read-receipts.test.mjs
+      - web/tests/notification-sound-and-unread.test.mjs
+      - server/internal/api
+      - server/internal/kanban
+    anchors:
+      - 'server/internal/api/http_sessions_list.go:func (h *HTTPHandler) projectRouterHeader'
+      - 'server/internal/kanban/project_context_sessions.go:func (s *Service) ListProjectMainSessions'
+      - 'web/src/components/account/NodeBadgeHeader.tsx:projectRouter?.running'
+      - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:const parked ='
+      - 'web/src/components/task/TaskCardRows.tsx:const parked ='
+      - 'web/src/components/workspace/WorkspaceBoard.tsx:const isUnreadTask ='
