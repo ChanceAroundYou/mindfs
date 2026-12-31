@@ -23,9 +23,9 @@ const projectSessionReviewSenderRole = "project_review"
 // WriteProjectSessionReviewForTurn is wired by the controller into its own
 // Kanban service. The live turn, source binding, account and both project
 // bindings are server-owned; the tool supplies only node, root, the exact
-// session ID and the request text. This round delivers to the local node only:
-// a peer that resolves to another node is rejected, and an unresolved or
-// ambiguous alias is rejected distinctly — never treated as "this node".
+// session ID and the request text. Remote delivery uses a dedicated bridge
+// restricted to explicitly associated workers in the same project. An
+// unresolved or ambiguous alias is never treated as "this node".
 func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn *mindfs.ProjectContextTurn, write mindfs.ProjectSessionReviewWrite, messageID string, sourceReadCheck func(context.Context) error) ([]byte, error) {
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || sourceReadCheck == nil ||
 		h.ProjectRefs == nil || h.AgentRouter == nil || h.AppContext.Auth == nil ||
@@ -69,7 +69,7 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 		return nil, fmt.Errorf("project review peer %q unresolved or ambiguous", node)
 	}
 	if peer.ID != from {
-		return nil, fmt.Errorf("project review peer %q is remote; cross-node review delivery is not available this round", peer.Name)
+		return h.writeRemoteProjectSessionReview(ctx, turn, write, messageID, sourceReadCheck, peer)
 	}
 	root := strings.TrimSpace(write.Root)
 	ref, err := h.ProjectRefs.ResolveProjectRef(peer.ID, root)
@@ -404,6 +404,10 @@ func (h *HTTPHandler) handleProjectSessionReviewReply(w http.ResponseWriter, r *
 	if in.RequestID == "" || len(in.RequestID) > 128 || strings.TrimSpace(in.Reply) == "" ||
 		len(strings.TrimSpace(in.Reply)) > mindfs.ProjectSessionReviewMaxBody {
 		respondError(w, http.StatusBadRequest, errors.New("project session review: request number and bounded reply required"))
+		return
+	}
+	if existing, lookupErr := svc.GetProjectSessionReview(r.Context(), identity.RootID, in.RequestID); lookupErr == nil && existing.RemoteRoute != nil {
+		h.forwardRemoteProjectReviewReply(w, r, identity, existing, strings.TrimSpace(in.Reply))
 		return
 	}
 	row, created, err := svc.RecordProjectSessionReviewReply(r.Context(), identity.RootID, mindfs.ProjectSessionReviewReply{

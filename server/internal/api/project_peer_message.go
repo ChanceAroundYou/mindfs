@@ -21,6 +21,9 @@ type projectPeerMessage struct {
 }
 
 func (cmd projectPeerCommand) validAction() bool {
+	if cmd.Review != nil {
+		return cmd.Message == nil && cmd.Read == nil && cmd.Write == nil && cmd.DocumentPath == "" && cmd.Action == agentgw.ActionProjectRouterStatus && cmd.Review.valid()
+	}
 	if cmd.DocumentPath != "" {
 		return cmd.Message == nil && cmd.Read == nil && cmd.Write == nil && cmd.Action == agentgw.ActionProjectRouterStatus
 	}

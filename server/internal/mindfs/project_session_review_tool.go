@@ -55,7 +55,7 @@ func (s *Service) ValidateProjectSessionReviewSource(ctx context.Context, turn *
 func (e *routerToolEnv) projectSessionReview(turn *ProjectContextTurn, msg ProjectDialogMessage) RouterToolSpec {
 	return RouterToolSpec{Name: "project_session_review", Action: "project_session_review",
 		Class: RouterToolWrite, Object: RouterToolNode, Mutability: RouterToolMutable,
-		Description: "向本节点普通会话或本项目当前 Worker 发送审阅请求并返回回执。跨项目普通会话需精确目标权限。session 必须是精确会话 ID，不是显示名称；本轮不支持跨节点投递。重试沿用原请求号，不会重复投递。",
+		Description: "向本节点普通会话或当前项目的受管活动 Worker 发送审阅请求并返回回执。跨节点只允许已有显式同项目 ProjectRef 映射的受管活动 Worker。session 必须是精确会话 ID，不是显示名称；审阅回信沿用原号，收到回信不表示任务已执行。重试沿用原请求号，不会重复投递。",
 		InputSchema: objectSchema(map[string]any{
 			"node":    map[string]any{"type": "string", "minLength": 1},
 			"root":    map[string]any{"type": "string", "minLength": 1},
@@ -121,7 +121,7 @@ func (e *routerToolEnv) projectSessionReview(turn *ProjectContextTurn, msg Proje
 func (e *routerToolEnv) projectSessionReviewStatus(turn *ProjectContextTurn) RouterToolSpec {
 	return RouterToolSpec{Name: "project_session_review_status", Action: "project_session_review_status",
 		Class: RouterToolRead, Object: RouterToolNode, Mutability: RouterToolReadOnly,
-		Description: "按请求号查询审阅请求的登记、送达、回复与执行状态。执行没有证据时保持未知，回复不等于执行。",
+		Description: "按原请求号查登记、送达、回复与执行。远端请求另列目标和 peer_delivery，unavailable 表示无法核实，勿重发。执行没有证据时保持未知，回复不等于执行。",
 		InputSchema: objectSchema(map[string]any{"request_id": map[string]any{"type": "string", "minLength": 1}}, []string{"request_id"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var in struct {

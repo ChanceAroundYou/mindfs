@@ -28,6 +28,7 @@ func (s *AppContext) WorkerChannel(ctx context.Context, id agentgw.CallerIdentit
 		return id, nil
 	}
 	id.Role = agentgw.RoleWorker
+	id.WorkerBound, id.WorkerExecutionGen, id.WorkerBindingVersion = true, node.ExecutionGen, node.BindingVersion
 	id.TaskID, id.RunflowID, id.RunflowNodeID = run.TaskID, run.ID, node.ID
 	active := func() bool {
 		check, cancel := context.WithTimeout(ctx, 2*time.Second)

@@ -18,7 +18,7 @@
 | 接续或对账 | 本轮精确 `project_tasks` 返回 `summary.single_worker` 时，`project_control_node` 可省执行行。目标变更先重读，多节点需显式指定。批量对账用 `project_manage(management={op:"reconcile_actions",actions:[{task:"#315",approval_id:"原审批号"}]})`，每批最多 10 项，逐项读 result.status。只核原动作，未知项不重发。 |
 | 直接改文档 | Linux 上负责人在工作台用户回合用 `router_read_file` 读取项目主树文档首段，拿到 version 后给 `project_edit_document` 传 path、version、old_text、new_text。限现有普通 md、txt、rst 文档，原文唯一，保留写入冲突和停用检查。重读并核对差异，未知结果先查原件。 |
 | 跨项目 | 同账户已登记项目使用 `project_peer_status`、`project_peer_create_task` 和按用户要求的 `project_peer_select`。工作台用户回合给 status 带 node、root 和 path，读取本机或已连接节点的普通文档，限 16384 字节。用 `project_peer_edit_document` 在同一目标传 path、version、old_text、new_text。原消息内以相同参数核对收据。断线或跨回合先重读，未知结果禁止重发。 |
-| 审阅回信 | `project_session_review` 可指定本机普通会话或同项目当前 Worker 的精确会话号。由原接收会话用 `mindfs project review-reply --request <请求号> --reply <内容>` 回信。不可另选收件人。查看 `project_session_review_status`，分别核实投递、回复和实际操作。 |
+| 审阅回信 | `project_session_review` 可指定本机普通会话或同项目当前 Worker 的精确会话号。由原接收会话用 `mindfs project review-reply --request <请求号> --reply <内容>` 回信。不可另选收件人。跨节点限显式映射到同一项目的活动 Worker。用 `project_session_review_status` 按原号查询，分清来源状态、远端 `peer_delivery`、回信和实际操作。 |
 | 资料申请 | Linux Claude 的受限文件执行模式可用 `worker_resource`。负责人收到事件后，用 `project_manage` 传 task 和 management 的 op（allow_resource、deny_resource 或 revoke_resource）、request_id 和理由 entry。仅限同机已登记、与工作区不重叠的资料目录中的现有普通文档。Worker 先 read 取 version，write 带完整内容与唯一 operation_id，未知用 status 核原号。published 只表示已发布，verified 表示读回一致。 |
 
 ## 读工具时的规则

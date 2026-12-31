@@ -194,6 +194,7 @@ func sameCallerScope(existing, requested agentgw.CallerIdentity) bool {
 	if existing.UserID != requested.UserID || existing.RootID != requested.RootID ||
 		existing.SessionKey != requested.SessionKey || existing.TaskID != requested.TaskID ||
 		existing.RunflowID != requested.RunflowID || existing.RunflowNodeID != requested.RunflowNodeID ||
+		existing.WorkerBound != requested.WorkerBound || existing.WorkerExecutionGen != requested.WorkerExecutionGen || existing.WorkerBindingVersion != requested.WorkerBindingVersion ||
 		existing.Role != requested.Role || existing.ReportOnly != requested.ReportOnly {
 		return false
 	}

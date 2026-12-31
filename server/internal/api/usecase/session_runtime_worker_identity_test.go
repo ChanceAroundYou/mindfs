@@ -21,6 +21,7 @@ func (r *runtimeWorkerRegistry) WorkerChannel(_ context.Context, id agentgw.Call
 		return id, nil
 	}
 	id.Role = agentgw.RoleWorker
+	id.WorkerBound = true
 	id.TaskID = "task"
 	id.RunflowID = "run"
 	id.RunflowNodeID = "node"
@@ -84,12 +85,19 @@ func TestWorkerRuntimeScopeAcrossOpenAndRefresh(t *testing.T) {
 	if !s.HasLiveRuntimeToken(current.Key, "root", "", "claude") || s.needsRuntimeTokenRefresh(current, manager, true, false, "claude") {
 		t.Fatal("did not acknowledge the verified execution")
 	}
-	for _, field := range []string{"run", "node"} {
+	for _, field := range []string{"run", "node", "unbound", "generation", "binding"} {
 		old := id
-		if field == "run" {
+		switch field {
+		case "run":
 			old.RunflowID = "previous"
-		} else {
+		case "node":
 			old.RunflowNodeID = "previous"
+		case "unbound":
+			old.WorkerBound = false
+		case "generation":
+			old.WorkerExecutionGen++
+		case "binding":
+			old.WorkerBindingVersion++
 		}
 		if sameCallerScope(old, id) {
 			t.Errorf("reused previous %s", field)

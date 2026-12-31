@@ -463,6 +463,7 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	}
 	if handler.NodeRole.IsController() && svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
 		svc.SetProjectSessionReviewWriter(handler.WriteProjectSessionReviewForTurn)
+		svc.SetProjectReviewPeerDelivery(handler.ReadProjectReviewPeerDelivery)
 	}
 	if svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
 		svc.SetProjectPeerStatusReader(handler.ReadProjectPeerForTurn)
