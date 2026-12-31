@@ -29576,7 +29576,7 @@ groups:
       - 'web/tests/project_router_browser.py:def verify_headers('
       - 'web/src/components/workspace/WorkspaceProjectRow.tsx:<BoardIcon size={19}'
       - 'web/src/components/workspace/WorkspaceProjectRow.tsx:aria-pressed={selected}'
-      - 'web/src/app/useWorkspaceBoard.ts:tasks: bucket.filter(({ task }) => isWorkspaceTaskVisible(task)),'
+      - 'web/src/app/useWorkspaceBoard.ts:tasks: bucket.filter((item) => isWorkspaceTaskVisible(item.task) || !!isTaskUnread?.(item)),'
       - 'web/src/components/shell/MainViewSwitcher.tsx:<BoardIcon size={15}'
       - 'web/src/components/task/taskStyles.ts:enabled: taskIconColors.success'
       - 'web/src/components/workspace/WorkspaceTaskMeta.tsx:data-worktree={state}'
@@ -31022,6 +31022,7 @@ groups:
     symptom: "右侧项目标题没有主控快捷入口，项目完成未读和执行状态无法与会话列表对齐，定时等待会被显示成实心执行灯，工作台也遗漏完成未读任务。"
     why: "项目主控是隐藏会话，必须由服务端提供稳定会话键和实时状态，前端才能复用既有跳转与完成回执。等待状态和实际执行状态需要保持不同视觉语义，完成未读需要进入工作台待处理并在打开后清除。"
     files:
+      - docs/plans/2026-12-31-project-status.md
       - server/internal/api/http_sessions_list.go
       - server/internal/kanban/project_context_sessions.go
       - web/src/app/appSession.ts
