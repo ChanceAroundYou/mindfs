@@ -41,10 +41,15 @@ export function usePendingAsksStore(notifyApproval?: () => void): PendingAsksSto
     const seq = ++seqRef.current;
     const nodes = getNodes();
     const targets = collectPendingAskTargets(nodes, getActiveNodeId() || "");
-    const results = await fetchPendingAsksByNode(targets);
-    if (seq !== seqRef.current) return;
     const previous = bucketsRef.current;
-    const next = mergePendingAskBuckets(previous, results);
+    const results = await fetchPendingAsksByNode(targets, (result) => {
+      if (seq !== seqRef.current) return;
+      const next = mergePendingAskBuckets(bucketsRef.current, [result]);
+      bucketsRef.current = next;
+      setBuckets(next);
+    });
+    if (seq !== seqRef.current) return;
+    const next = mergePendingAskBuckets(bucketsRef.current, results);
     // Only notify when the node table identifies a self connection. `local` is a
     // compatibility fallback id, not proof that a particular result belongs here.
     const self = nodes.find(isSelfNodeConnection)?.id;

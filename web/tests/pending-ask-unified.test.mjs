@@ -59,10 +59,12 @@ test("pending ask per-node fanout tags each ask and isolates node failures", asy
     "./task/pendingAsk": taskPendingAsk,
   });
 
+  const updates = [];
   const results = await service.fetchPendingAsksByNode([
     { id: "node-a", name: "PC" },
     { id: "node-b", name: "FN" },
-  ]);
+  ], (result) => updates.push(result));
+  assert.equal(updates.length, 2, "each node result must be published before the fanout settles");
   assert.equal(results.length, 2);
   const a = results.find((r) => r.nodeId === "node-a");
   assert.equal(a.ok, true);

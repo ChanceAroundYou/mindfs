@@ -28,6 +28,7 @@ export async function listPendingAsks(nodeId?: string): Promise<PendingAskPayloa
 
 export async function fetchPendingAsksByNode(
   targets: PendingAskNodeTarget[],
+  onNode?: (result: PendingAskNodeFetch) => void,
 ): Promise<PendingAskNodeFetch[]> {
   return Promise.all(
     (targets || []).map(async (target) => {
@@ -40,15 +41,19 @@ export async function fetchPendingAsksByNode(
           ...(nodeId ? { _nodeId: nodeId } : {}),
           ...(nodeName ? { _nodeName: nodeName } : {}),
         }));
-        return { nodeId, ...(nodeName ? { nodeName } : {}), ok: true, asks };
+        const result = { nodeId, ...(nodeName ? { nodeName } : {}), ok: true, asks };
+        onNode?.(result);
+        return result;
       } catch (error) {
-        return {
+        const result = {
           nodeId,
           ...(nodeName ? { nodeName } : {}),
           ok: false,
           asks: [],
           error: error instanceof Error ? error.message : String(error),
         };
+        onNode?.(result);
+        return result;
       }
     }),
   );

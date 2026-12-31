@@ -30689,6 +30689,8 @@ groups:
       - web/src/app/AppRootView.tsx
       - web/src/app/useAppKanbanTaskPanel.tsx
       - web/src/app/useWorkspaceBoard.ts
+      - web/src/hooks/usePendingAsksStore.ts
+      - web/src/services/pendingAsks.ts
       - web/src/app/startupRoots.ts
       - web/src/app/useAppInit.ts
       - web/src/app/useRootReads.ts
@@ -30704,6 +30706,7 @@ groups:
       - web/tests/startup-roots.test.ts
       - web/tests/startup-read-order.test.ts
       - web/tests/workspace-node-fanout.test.mjs
+      - web/tests/pending-ask-unified.test.mjs
     anchors:
       - 'web/src/components/session/DeferredSessionViewer.ts:export const SessionViewer = deferredView("SessionViewer"'
       - 'web/src/components/app/SessionPane.tsx:const shouldRenderSessionView = showSessionPane || sessionViewMounted'
@@ -30715,6 +30718,8 @@ groups:
       - 'web/src/app/useRootReads.ts:const targets = preferredNode'
       - 'web/src/app/useAppInit.ts:const presentDefaultWorkspace ='
       - 'web/src/app/useWorkspaceBoard.ts:const partialResults: WorkspaceTaskItem[][]'
+      - 'web/src/hooks/usePendingAsksStore.ts:fetchPendingAsksByNode(targets, (result) =>'
+      - 'web/src/services/pendingAsks.ts:onNode?: (result: PendingAskNodeFetch) => void'
 
   - id: G-WVL
     title: "项目负责人按执行代次接续、复查和核验交付"
