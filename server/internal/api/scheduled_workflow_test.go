@@ -8,20 +8,20 @@ import (
 	"time"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // savedWorkflowFixture 发布两张不同的 Workflow，并把工作流执行器换成测试替身：
 // 调度适配器只能从已发布版本取图，不能自己造图，也不该启动真实 Agent。
-func savedWorkflowFixture(t *testing.T) (*AppContext, *kanban.Service, string) {
+func savedWorkflowFixture(t *testing.T) (*AppContext, *mindfs.Service, string) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStoreAt(t.TempDir())
 	svc.SetWorkflowNodeRunner(&fakeWorkflowRunner{sessionKey: "session-scheduled"})
 
-	var graph kanban.WorkflowDefinition
+	var graph mindfs.WorkflowDefinition
 	if err := json.Unmarshal([]byte(wfGraphJSON), &graph); err != nil {
 		t.Fatalf("decode workflow graph: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestRunSavedWorkflowRejectsVersionFromOtherWorkflow(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "belongs to workflow") {
 		t.Fatalf("foreign version error = %v, want ownership rejection", err)
 	}
-	tasks, err := svc.ListTasks(context.Background(), rootID, kanban.ListTasksOptions{})
+	tasks, err := svc.ListTasks(context.Background(), rootID, mindfs.ListTasksOptions{})
 	if err != nil {
 		t.Fatalf("ListTasks: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestRunSavedWorkflowRequiresExplicitVersion(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "workflow_version_id required") {
 		t.Fatalf("unpinned run error = %v, want explicit version rejection", err)
 	}
-	tasks, err := svc.ListTasks(context.Background(), rootID, kanban.ListTasksOptions{})
+	tasks, err := svc.ListTasks(context.Background(), rootID, mindfs.ListTasksOptions{})
 	if err != nil {
 		t.Fatalf("ListTasks: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestRunSavedRunflowsPublishedVersion(t *testing.T) {
 	if err := app.RunSavedWorkflow(ctx, rootID, "wf-a", "wf-a:v1"); err != nil {
 		t.Fatalf("RunSavedWorkflow: %v", err)
 	}
-	tasks, err := svc.ListTasks(ctx, rootID, kanban.ListTasksOptions{})
+	tasks, err := svc.ListTasks(ctx, rootID, mindfs.ListTasksOptions{})
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("tasks = %+v, err = %v, want one scheduled task", tasks, err)
 	}

@@ -457,12 +457,12 @@ git commit -m "feat(feishu): 卡片投递与点击状态机（Scope: G-NW）"
 ### Task 7: Kanban notification port and three creation points
 
 **Files:**
-- Create: `server/internal/kanban/card_notifier.go`
-- Modify: `server/internal/kanban/service.go` (add `cardNotifier` field)
-- Modify: `server/internal/kanban/workflow_driver.go` (`advanceWorkflowHumanGate`)
-- Modify: `server/internal/kanban/activity_route_apply.go` (`applyRouteAskUser`)
-- Modify: `server/internal/kanban/service_state_moves.go` (`setTaskStatus` terminal branch)
-- Test: `server/internal/kanban/card_notifier_test.go`
+- Create: `server/internal/mindfs/card_notifier.go`
+- Modify: `server/internal/mindfs/service.go` (add `cardNotifier` field)
+- Modify: `server/internal/mindfs/workflow_driver.go` (`advanceWorkflowHumanGate`)
+- Modify: `server/internal/mindfs/activity_route_apply.go` (`applyRouteAskUser`)
+- Modify: `server/internal/mindfs/service_state_moves.go` (`setTaskStatus` terminal branch)
+- Test: `server/internal/mindfs/card_notifier_test.go`
 
 **Interfaces:**
 - Consumes: existing `Service`, `ActivityService`, `TaskActivity`.
@@ -499,7 +499,7 @@ func TestTerminalTaskNotifiesNoticeButWaitingUserDoesNot(t *testing.T) {
 
 - [x] **Step 2: Run and verify failure**
 
-Run: `go test ./server/internal/kanban/ -run 'TestHumanGateWaitingNotifies|TestRouterAskUserNotifies|TestTerminalTaskNotifies' -v`
+Run: `go test ./server/internal/mindfs/ -run 'TestHumanGateWaitingNotifies|TestRouterAskUserNotifies|TestTerminalTaskNotifies' -v`
 Expected: FAIL because `CardNotifier`/`CardNotice` do not exist.
 
 - [x] **Step 3: Implement the port and call sites**
@@ -508,13 +508,13 @@ Expected: FAIL because `CardNotifier`/`CardNotice` do not exist.
 
 - [x] **Step 4: Run tests**
 
-Run: `go test ./server/internal/kanban/ -run 'TestHumanGateWaitingNotifies|TestRouterAskUserNotifies|TestTerminalTaskNotifies' -v`
+Run: `go test ./server/internal/mindfs/ -run 'TestHumanGateWaitingNotifies|TestRouterAskUserNotifies|TestTerminalTaskNotifies' -v`
 Expected: PASS.
 
 - [x] **Step 5: Commit**
 
 ```bash
-git add server/internal/kanban/card_notifier.go server/internal/kanban/service.go server/internal/kanban/workflow_driver.go server/internal/kanban/activity_route_apply.go server/internal/kanban/service_state_moves.go server/internal/kanban/card_notifier_test.go
+git add server/internal/mindfs/card_notifier.go server/internal/mindfs/service.go server/internal/mindfs/workflow_driver.go server/internal/mindfs/activity_route_apply.go server/internal/mindfs/service_state_moves.go server/internal/mindfs/card_notifier_test.go
 git commit -m "feat(kanban): 卡片通知端口与三个创建点（Scope: G-NW）"
 ```
 
@@ -523,9 +523,9 @@ git commit -m "feat(kanban): 卡片通知端口与三个创建点（Scope: G-NW�
 ### Task 8: Ask answer write-back
 
 **Files:**
-- Modify: `server/internal/kanban/activity_service.go` (new `CreateUserReply`)
-- Modify: `server/internal/kanban/activity_store.go` (question reply lookup)
-- Test: `server/internal/kanban/activity_service_reply_test.go`
+- Modify: `server/internal/mindfs/activity_service.go` (new `CreateUserReply`)
+- Modify: `server/internal/mindfs/activity_store.go` (question reply lookup)
+- Test: `server/internal/mindfs/activity_service_reply_test.go`
 
 **Interfaces:**
 - Consumes: `ActivityStore.Get`, `insertUserActivity`, `dispatchUserActivity`.
@@ -558,7 +558,7 @@ func TestCreateUserReplyIsIdempotentAndRejectsAnsweredQuestion(t *testing.T) {
 
 - [x] **Step 2: Run and verify failure**
 
-Run: `go test ./server/internal/kanban/ -run TestCreateUserReply -v`
+Run: `go test ./server/internal/mindfs/ -run TestCreateUserReply -v`
 Expected: FAIL with `CreateUserReply undefined`.
 
 - [x] **Step 3: Implement `CreateUserReply`**
@@ -567,13 +567,13 @@ Load the question with `activities.Get`; require `TaskID == taskID` and `Status 
 
 - [x] **Step 4: Run tests**
 
-Run: `go test ./server/internal/kanban/ -run TestCreateUserReply -v`
+Run: `go test ./server/internal/mindfs/ -run TestCreateUserReply -v`
 Expected: PASS.
 
 - [x] **Step 5: Commit**
 
 ```bash
-git add server/internal/kanban/activity_service.go server/internal/kanban/activity_store.go server/internal/kanban/activity_service_reply_test.go
+git add server/internal/mindfs/activity_service.go server/internal/mindfs/activity_store.go server/internal/mindfs/activity_service_reply_test.go
 git commit -m "feat(kanban): 卡片回答写回等待中的提问（Scope: G-NW）"
 ```
 
@@ -641,11 +641,11 @@ git commit -m "feat(feishu): 配置、应用装配与定时任务通知（Scope:
 ### Task 10: Terminal paths, integration test, registry, gates
 
 **Files:**
-- Modify: `server/internal/kanban/workflow_human_gate.go` (reject path notice)
-- Modify: `server/internal/kanban/workflow_runtime.go` (cancel path notice)
+- Modify: `server/internal/mindfs/workflow_human_gate.go` (reject path notice)
+- Modify: `server/internal/mindfs/workflow_runtime.go` (cancel path notice)
 - Create: `server/internal/channels/feishu/integration_test.go`
 - Modify: `docs/upstream-customizations.yaml` (new group G-NW)
-- Test: `server/internal/channels/feishu/integration_test.go`, `server/internal/kanban/card_notifier_test.go`
+- Test: `server/internal/channels/feishu/integration_test.go`, `server/internal/mindfs/card_notifier_test.go`
 
 **Interfaces:**
 - Consumes: all prior tasks.
@@ -674,7 +674,7 @@ func TestGateRejectAndWorkflowCancelNotifyNoticeOnce(t *testing.T) { ... }
 
 - [x] **Step 2: Run and verify failure**
 
-Run: `go test ./server/internal/channels/feishu/ -run TestFakeLarkEndToEnd -v && go test ./server/internal/kanban/ -run 'TestGateReject|TestWorkflowCancel' -v`
+Run: `go test ./server/internal/channels/feishu/ -run TestFakeLarkEndToEnd -v && go test ./server/internal/mindfs/ -run 'TestGateReject|TestWorkflowCancel' -v`
 Expected: FAIL (integration wiring or missing notice call).
 
 - [x] **Step 3: Implement direct terminal notices and registry**
@@ -686,18 +686,18 @@ In `workflow_human_gate.go`, after a successful reject writes `StatusCancelled`,
 Run:
 
 ```bash
-gofmt -w server/internal/channels/feishu server/internal/kanban/card_notifier.go server/internal/kanban/activity_service.go server/internal/api/appcontext_feishu.go server/app server/cli 2>/dev/null || true
-go test ./server/internal/channels/feishu/ ./server/internal/kanban/ ./server/internal/api/ ./server/app/ ./cli/cmd/ -count=1
+gofmt -w server/internal/channels/feishu server/internal/mindfs/card_notifier.go server/internal/mindfs/activity_service.go server/internal/api/appcontext_feishu.go server/app server/cli 2>/dev/null || true
+go test ./server/internal/channels/feishu/ ./server/internal/mindfs/ ./server/internal/api/ ./server/app/ ./cli/cmd/ -count=1
 go test ./... -count=1
 go build ./...
 ```
 
-Expected: all PASS. If `server/internal/kanban` is slow, run it alone and record the time; do not skip.
+Expected: all PASS. If `server/internal/mindfs` is slow, run it alone and record the time; do not skip.
 
 - [x] **Step 5: Commit and check upstream**
 
 ```bash
-git add server/internal/channels/feishu/integration_test.go server/internal/kanban/workflow_human_gate.go server/internal/kanban/workflow_runtime.go docs/upstream-customizations.yaml server/internal/kanban/card_notifier_test.go
+git add server/internal/channels/feishu/integration_test.go server/internal/mindfs/workflow_human_gate.go server/internal/mindfs/workflow_runtime.go docs/upstream-customizations.yaml server/internal/mindfs/card_notifier_test.go
 git commit -m "test(feishu): 假 CLI 端到端与终态路径收口（Scope: G-NW）"
 git worktree add --detach /tmp/mindfs-check-gnw HEAD
 cd /tmp/mindfs-check-gnw && make check-upstream

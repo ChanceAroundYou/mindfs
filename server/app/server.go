@@ -19,7 +19,7 @@ import (
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/config"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/notifyscript"
 	"mindfs/server/internal/preferences"
@@ -39,7 +39,7 @@ func taskConfigFromOptions(opts StartOptions) taskConfig {
 	if agent == "" {
 		agent = "claude"
 		if model == "" {
-			model = kanban.RoutineWorkerModel
+			model = mindfs.RoutineWorkerModel
 		}
 	}
 	return taskConfig{Agent: agent, Model: canonicalModelForAgent(agent, model)}
@@ -56,15 +56,15 @@ func canonicalModelForAgent(agent, model string) string {
 	return claude.CanonicalModel(model)
 }
 
-type RouterSelection = kanban.RouterSelection
-type RouterTuning = kanban.RouterTuning
+type RouterSelection = mindfs.RouterSelection
+type RouterTuning = mindfs.RouterTuning
 
-// routerConfigFromOptions 是 string -> kanban.RouterConfig 的唯一转换点。
+// routerConfigFromOptions 是 string -> mindfs.RouterConfig 的唯一转换点。
 // 空 mode 等于 off：未配置 Router 的机器不会创建任何 Router 会话/后台任务。
-func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
-	roots := make(map[string]kanban.RouterMode, len(opts.RouterRoots))
+func routerConfigFromOptions(opts StartOptions) mindfs.RouterConfig {
+	roots := make(map[string]mindfs.RouterMode, len(opts.RouterRoots))
 	for rootID, mode := range opts.RouterRoots {
-		roots[rootID] = kanban.RouterMode(mode)
+		roots[rootID] = mindfs.RouterMode(mode)
 	}
 	routerAgent := strings.TrimSpace(opts.RouterAgent)
 	if routerAgent == "" {
@@ -82,10 +82,10 @@ func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
 			return v, ok
 		}
 	}
-	return kanban.RouterConfig{
+	return mindfs.RouterConfig{
 		Task:          opts.TaskRouterSelection,
 		LiveTuning:    live,
-		Mode:          kanban.RouterMode(opts.RouterMode),
+		Mode:          mindfs.RouterMode(opts.RouterMode),
 		Agent:         routerAgent,
 		Model:         canonicalModelForAgent(routerAgent, opts.RouterModel),
 		LocalNodeID:   nodeID,
@@ -94,8 +94,8 @@ func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
 		TurnTimeout:   opts.RouterTurnTimeout,
 		IdleClose:     opts.RouterIdleClose,
 		RootModes:     roots,
-		Supervision: kanban.RouterSupervisionConfig{
-			Mode:              kanban.RouterSupervisionMode(opts.RouterSupervisionMode),
+		Supervision: mindfs.RouterSupervisionConfig{
+			Mode:              mindfs.RouterSupervisionMode(opts.RouterSupervisionMode),
 			MaxRetriesPerNode: opts.RouterSupervisionMaxRetriesPerNode,
 			MaxActionsPerRun:  opts.RouterSupervisionMaxActionsPerRun,
 			MaxActionsPerHour: opts.RouterSupervisionMaxActionsPerHour,
@@ -183,19 +183,19 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		// 第一件事就是确认它有没有中继地址。
 		log.Printf("[webpush] relay.enabled url=%s", strings.TrimSpace(opts.WebPushRelayURL))
 	}
-	sharedWorkflows, err := kanban.NewWorkflowStoreDefault()
+	sharedWorkflows, err := mindfs.NewWorkflowStoreDefault()
 	if err != nil {
 		return err
 	}
 	// Worker 本地工作区与只读镜像与控制面库同目录、不同文件。只有控制面库
 	// 进入 control-sync；这两个是数据面，永不导出/复制。
-	sharedLocalWorkflows := kanban.NewWorkflowStoreFile(configDir, "workflows.local.json")
-	sharedMirrorWorkflows := kanban.NewWorkflowStoreFile(configDir, "workflows.mirror.json")
+	sharedLocalWorkflows := mindfs.NewWorkflowStoreFile(configDir, "workflows.local.json")
+	sharedMirrorWorkflows := mindfs.NewWorkflowStoreFile(configDir, "workflows.mirror.json")
 	// worker 的发布/删除与目录拉取共用同一份 relay 客户端；拉取落点是只读镜像。
 	relayClients := workflowRelayClientsFor(opts)
-	var workflowRemote *kanban.WorkflowRemotePuller
+	var workflowRemote *mindfs.WorkflowRemotePuller
 	if relayClients.remote != nil {
-		workflowRemote = kanban.NewWorkflowRemotePuller(relayClients.remote, sharedMirrorWorkflows, sharedWorkflows, kanban.DefaultWorkflowCatalogTTL)
+		workflowRemote = mindfs.NewWorkflowRemotePuller(relayClients.remote, sharedMirrorWorkflows, sharedWorkflows, mindfs.DefaultWorkflowCatalogTTL)
 	}
 	// 控制面同步：默认关闭（opts.ControlSync == nil / Enabled=false）。
 	// 开启后 store 建不出来、配置不完整一律启动失败 —— 半份副本比没有副本更危险。
@@ -305,7 +305,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		mirrorWorkflows:     sharedMirrorWorkflows,
 		pool:                sharedPool,
 		prober:              sharedProber,
-		writerGate:          kanban.NewWriterGate(),
+		writerGate:          mindfs.NewWriterGate(),
 		routerConfig:        routerConfigFromOptions(opts),
 		taskConfig:          taskConfigFromOptions(opts),
 		hygiene:             sessionHygieneConfigFromOptions(opts.SessionHygiene),
@@ -364,7 +364,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	if err != nil {
 		return err
 	}
-	// 上游的 kanban.Start(ctx) 走并发调度器，本地已删（AGENTS.md 事实 13：无并发调度），
+	// 上游的 mindfs.Start(ctx) 走并发调度器，本地已删（AGENTS.md 事实 13：无并发调度），
 	// 看板实例由每账户 AppContext 惰性构建（app/workspace.go）。
 	localCLIToken, err := ensureEndpointChannel(addr, deploy.NormalizedPrefix(), nodeName, opts.UseTLS, terminalChannel(callers, authStore.PrimaryUserID(), nodeName))
 	if err != nil {

@@ -16,14 +16,14 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type workspaceOwnerGrant struct {
-	grant *kanban.ProjectDialogReadGrant
+	grant *mindfs.ProjectDialogReadGrant
 }
 
-func (g workspaceOwnerGrant) ResolveProjectDialogReadGrant(context.Context, kanban.ProjectDialogReadGrantRequest) (*kanban.ProjectDialogReadGrant, error) {
+func (g workspaceOwnerGrant) ResolveProjectDialogReadGrant(context.Context, mindfs.ProjectDialogReadGrantRequest) (*mindfs.ProjectDialogReadGrant, error) {
 	return g.grant, nil
 }
 
@@ -58,13 +58,13 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 				defer pool.CloseAll()
 				app := &AppContext{Dirs: dirs, AccountDir: dir, Agents: pool}
 				defer app.ReleaseRootResources(root.ID)
-				svc := kanban.NewService(singleRootProviderT{root: root})
+				svc := mindfs.NewService(singleRootProviderT{root: root})
 				app.Kanban = svc
-				svc.SetRouterConfig(kanban.RouterConfig{Agent: adapter, Mode: kanban.RouterModeRoute})
+				svc.SetRouterConfig(mindfs.RouterConfig{Agent: adapter, Mode: mindfs.RouterModeRoute})
 				defer svc.RouterServiceForRoot(root.ID).Close()
 				ref := projectref.ProjectRef{ProjectID: "project", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
-				grant := &kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: kanban.RouterReadCapability{Adapter: adapter, Verified: true, VerifiedAt: time.Now(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}}
-				setGrant := func(g *kanban.ProjectDialogReadGrant) {
+				grant := &mindfs.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: mindfs.RouterReadCapability{Adapter: adapter, Verified: true, VerifiedAt: time.Now(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}}
+				setGrant := func(g *mindfs.ProjectDialogReadGrant) {
 					if owner {
 						svc.SetProjectDialogReadGrantSource(workspaceOwnerGrant{g})
 					} else {
@@ -73,15 +73,15 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 				}
 				if owner {
 					grant.WorkspaceOwner = true
-					grant.ActorID = kanban.ProjectMainContextKey
+					grant.ActorID = mindfs.ProjectMainContextKey
 					grant.RootID, grant.Revision = root.ID, ref.Revision
 				}
 				setGrant(grant)
-				svc.SetProjectSessionReviewWriter(func(context.Context, *kanban.ProjectContextTurn, kanban.ProjectSessionReviewWrite, string, func(context.Context) error) ([]byte, error) {
+				svc.SetProjectSessionReviewWriter(func(context.Context, *mindfs.ProjectContextTurn, mindfs.ProjectSessionReviewWrite, string, func(context.Context) error) ([]byte, error) {
 					return []byte(`{}`), nil
 				})
 				if writable {
-					svc.ProjectTaskIntake = func(context.Context, kanban.ProjectContext, string, string, func() error) (string, error) {
+					svc.ProjectTaskIntake = func(context.Context, mindfs.ProjectContext, string, string, func() error) (string, error) {
 						return "", nil
 					}
 					svc.SetApprovalCreator(&recordingApprovalCreator{})
@@ -90,7 +90,7 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 				for _, review := range []struct{ id, project, node string }{
 					{"valid", ref.ProjectID, ref.NodeID}, {"other-project", "other", ref.NodeID}, {"other-node", ref.ProjectID, "other"},
 				} {
-					_, _, err := svc.RegisterProjectSessionReview(t.Context(), kanban.ProjectSessionReviewRequest{RequestID: review.id, AccountID: "account", NodeID: review.node, RootID: root.ID, ProjectID: review.project, SessionKey: "session", Input: "review"})
+					_, _, err := svc.RegisterProjectSessionReview(t.Context(), mindfs.ProjectSessionReviewRequest{RequestID: review.id, AccountID: "account", NodeID: review.node, RootID: root.ID, ProjectID: review.project, SessionKey: "session", Input: "review"})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -99,14 +99,14 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 					bindOptionalOwnerTools(svc)
 				}
 				called := false
-				svc.SetRouterAgent(fullProjectModel{projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+				svc.SetRouterAgent(fullProjectModel{projectApprovalModelFunc(func(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
 					called = true
 					if owner {
 						checkOwnerSurface(t, req)
 					}
-					turn, ok := kanban.ProjectContextTurnFromContext(ctx)
+					turn, ok := mindfs.ProjectContextTurnFromContext(ctx)
 					if !ok {
-						return kanban.RouterAgentResult{}, errors.New("missing turn")
+						return mindfs.RouterAgentResult{}, errors.New("missing turn")
 					}
 					if turn.HasPilotApprovalChannel(ctx) {
 						t.Error("unexpected pilot")
@@ -120,15 +120,15 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 					}
 					cfg, work, err := app.projectContextDirs(turn.ProjectID, turn.ContextKey)
 					if err != nil {
-						return kanban.RouterAgentResult{}, err
+						return mindfs.RouterAgentResult{}, err
 					}
 					in := usecase.SendMessageInput{Key: req.SessionKey, RootID: root.ID, Agent: adapter, TurnScopedTools: true, ConfigDir: cfg, RuntimeRootPath: work, Tools: routerAgentToolSpecs(req.Tools), ToolPolicy: routerAgentToolPolicy(req.ToolPolicy)}
 					if err := app.checkProjectSend(ctx, turn, req, &in); err != nil {
-						return kanban.RouterAgentResult{}, err
+						return mindfs.RouterAgentResult{}, err
 					}
 					for _, spec := range req.Tools {
 						if spec.Name == "router_readonly_shell" {
-							if spec.Class != kanban.RouterToolRead || spec.Mutability != kanban.RouterToolReadOnly {
+							if spec.Class != mindfs.RouterToolRead || spec.Mutability != mindfs.RouterToolReadOnly {
 								t.Fatal("shell must remain read-only")
 							}
 							if _, err := spec.Handler(ctx, json.RawMessage(`{"argv":["ls"]}`)); err != nil {
@@ -156,7 +156,7 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 						}
 					}
 					bad := req
-					bad.Tools = append([]kanban.RouterToolSpec(nil), req.Tools...)
+					bad.Tools = append([]mindfs.RouterToolSpec(nil), req.Tools...)
 					bad.Tools[0].Name = "unknown_project_tool"
 					badInput := in
 					badInput.Tools = routerAgentToolSpecs(bad.Tools)
@@ -165,19 +165,19 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 						t.Errorf("missing tool binding error: %v", err)
 					}
 					for _, mutation := range []string{"unknown", "class"} {
-						specs := append([]kanban.RouterToolSpec(nil), req.Tools...)
+						specs := append([]mindfs.RouterToolSpec(nil), req.Tools...)
 						if mutation == "unknown" {
 							specs[0].Name = "unknown_project_tool"
 						} else {
-							specs[0].Class = kanban.RouterToolWrite
+							specs[0].Class = mindfs.RouterToolWrite
 						}
 						if err := checkProjectTools(specs, routerAgentToolSpecs(specs)); err == nil {
 							t.Errorf("%s accepted", mutation)
 						}
 					}
-					return kanban.RouterAgentResult{FinalText: "ok"}, nil
+					return mindfs.RouterAgentResult{FinalText: "ok"}, nil
 				})})
-				input := kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "请派发任务", Origin: kanban.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "message"}
+				input := mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "请派发任务", Origin: mindfs.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "message"}
 				msg, queued, err := svc.PostProjectDialogMessage(t.Context(), input)
 				if err != nil || !queued {
 					t.Fatalf("post: %v %v", queued, err)
@@ -197,19 +197,19 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 func TestProjectReviewToolClassification(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		class kanban.RouterToolClass
-	}{{"project_disposition", kanban.RouterToolWrite}, {"router_readonly_shell", kanban.RouterToolRead}, {"project_session_review_status", kanban.RouterToolRead}, {"project_session_review", kanban.RouterToolWrite}} {
+		class mindfs.RouterToolClass
+	}{{"project_disposition", mindfs.RouterToolWrite}, {"router_readonly_shell", mindfs.RouterToolRead}, {"project_session_review_status", mindfs.RouterToolRead}, {"project_session_review", mindfs.RouterToolWrite}} {
 		t.Run(tc.name, func(t *testing.T) {
-			spec := kanban.RouterToolSpec{Name: tc.name, Class: tc.class, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}
-			if err := checkProjectTools([]kanban.RouterToolSpec{spec}, routerAgentToolSpecs([]kanban.RouterToolSpec{spec})); err != nil {
+			spec := mindfs.RouterToolSpec{Name: tc.name, Class: tc.class, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}
+			if err := checkProjectTools([]mindfs.RouterToolSpec{spec}, routerAgentToolSpecs([]mindfs.RouterToolSpec{spec})); err != nil {
 				t.Fatal(err)
 			}
-			if tc.class == kanban.RouterToolRead {
-				spec.Class = kanban.RouterToolWrite
+			if tc.class == mindfs.RouterToolRead {
+				spec.Class = mindfs.RouterToolWrite
 			} else {
-				spec.Class = kanban.RouterToolRead
+				spec.Class = mindfs.RouterToolRead
 			}
-			if err := checkProjectTools([]kanban.RouterToolSpec{spec}, routerAgentToolSpecs([]kanban.RouterToolSpec{spec})); err == nil || !strings.Contains(err.Error(), "class mismatch") {
+			if err := checkProjectTools([]mindfs.RouterToolSpec{spec}, routerAgentToolSpecs([]mindfs.RouterToolSpec{spec})); err == nil || !strings.Contains(err.Error(), "class mismatch") {
 				t.Fatalf("wrong class: %v", err)
 			}
 		})

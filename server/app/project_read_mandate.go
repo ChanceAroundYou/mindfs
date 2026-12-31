@@ -10,7 +10,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
 	projectref "mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // G-WTQ P2 项目只读委托控制节点窄入口。给已映射且已有主对话的单项目签发或
@@ -57,7 +57,7 @@ type ProjectReadMandateResult struct {
 func (m *workspaceManager) ApplyProjectReadMandate(ctx context.Context, ws *api.AppContext,
 	in ProjectReadMandateInput) (ProjectReadMandateResult, error) {
 	if m == nil || ws == nil || ws.Kanban == nil {
-		return ProjectReadMandateResult{}, projectReadMandateDenied("workspace or kanban service unavailable")
+		return ProjectReadMandateResult{}, projectReadMandateDenied("workspace or mindfs service unavailable")
 	}
 	if !m.Role().IsController() {
 		return ProjectReadMandateResult{}, projectReadMandateDenied(
@@ -113,7 +113,7 @@ func (m *workspaceManager) applyBoundProjectRead(ctx context.Context, ws *api.Ap
 		return ProjectReadMandateResult{}, projectReadMandateDenied("local task store unavailable: %v", err)
 	}
 	main, found, err := ws.Kanban.ResolveProjectContext(ctx, ref.RootID, ref.ProjectID,
-		kanban.ProjectMainContextKey)
+		mindfs.ProjectMainContextKey)
 	if err != nil {
 		return ProjectReadMandateResult{}, projectReadMandateDenied("project main context lookup failed: %v", err)
 	}
@@ -125,7 +125,7 @@ func (m *workspaceManager) applyBoundProjectRead(ctx context.Context, ws *api.Ap
 		return ProjectReadMandateResult{}, projectReadMandateDenied(
 			"project main context does not match binding or ref")
 	}
-	local := kanban.NewProjectOwnership(store, ref.NodeID, m.shared.projectPrimaryLink)
+	local := mindfs.NewProjectOwnership(store, ref.NodeID, m.shared.projectPrimaryLink)
 	decisionVersion, err := local.ProjectDecisionVersion(ctx, ref.ProjectID)
 	if err != nil {
 		return ProjectReadMandateResult{}, projectReadMandateDenied(

@@ -96,7 +96,7 @@ def _seed_messages(config_dir: Path, task_id: str, root_id: str, count: int = 6)
     QueuedMessageList 渲染（whiteSpace: pre-wrap），单条 LONG_BODY 就够撑高度。
     没有比这更省的路：真跑十几轮 agent 不值得，而本用例要验的是布局，不是执行。
     """
-    db = next(config_dir.rglob("task-kanban.db"))
+    db = next(config_dir.rglob("mindfs-tasks.db"))
     con = sqlite3.connect(db)
     try:
         base = datetime.datetime(2026, 12, 22, 10, 0, 0, tzinfo=datetime.timezone.utc)

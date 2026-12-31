@@ -7,19 +7,19 @@ import (
 	"testing"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
-func workflowStoresHandler(t *testing.T, role nodeinfo.Role) (http.Handler, *kanban.Service, string) {
+func workflowStoresHandler(t *testing.T, role nodeinfo.Role) (http.Handler, *mindfs.Service, string) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
 	dir := t.TempDir()
-	svc.Workflows = kanban.NewWorkflowStoreFile(dir, "workflows.json")
-	svc.LocalWorkflows = kanban.NewWorkflowStoreFile(dir, "workflows.local.json")
-	svc.MirrorWorkflows = kanban.NewWorkflowStoreFile(dir, "workflows.mirror.json")
+	svc.Workflows = mindfs.NewWorkflowStoreFile(dir, "workflows.json")
+	svc.LocalWorkflows = mindfs.NewWorkflowStoreFile(dir, "workflows.local.json")
+	svc.MirrorWorkflows = mindfs.NewWorkflowStoreFile(dir, "workflows.mirror.json")
 	h := &HTTPHandler{
 		AppContext: &AppContext{Kanban: svc},
 		NodeRole:   role,
@@ -28,10 +28,10 @@ func workflowStoresHandler(t *testing.T, role nodeinfo.Role) (http.Handler, *kan
 	return h.Routes(), svc, dir
 }
 
-func seedWorkflowDraft(t *testing.T, store *kanban.WorkflowStore, id string) {
+func seedWorkflowDraft(t *testing.T, store *mindfs.WorkflowStore, id string) {
 	t.Helper()
-	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-		ID: "seed", Name: "seed", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
+	graph := mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{
+		ID: "seed", Name: "seed", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 	}}}
 	if _, err := store.CreateDraft(context.Background(), id, "", "seed", graph); err != nil {
 		t.Fatalf("seed draft %s: %v", id, err)

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/auth"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodes"
 )
 
@@ -83,11 +83,11 @@ func TestControlPlaneIsolationNodeStores(t *testing.T) {
 }
 
 func TestControlPlaneIsolationWorkflowStores(t *testing.T) {
-	storeA := kanban.NewWorkflowStoreAt(t.TempDir())
+	storeA := mindfs.NewWorkflowStoreAt(t.TempDir())
 	ctx := context.Background()
-	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
+	graph := mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{
 		ID:     "notify",
-		Kind:   kanban.NodeKindNotify,
+		Kind:   mindfs.NodeKindNotify,
 		Params: map[string]any{"message": "done"},
 	}}}
 	if _, err := storeA.CreateDraft(ctx, "wf-isolation", "", "tester", graph); err != nil {
@@ -103,7 +103,7 @@ func TestControlPlaneIsolationWorkflowStores(t *testing.T) {
 	}
 
 	// 先写后建：共享目录时 B 能读到 wf-isolation。
-	storeB := kanban.NewWorkflowStoreAt(t.TempDir())
+	storeB := mindfs.NewWorkflowStoreAt(t.TempDir())
 	draftsB, err := storeB.ListDrafts(ctx)
 	if err != nil {
 		t.Fatalf("B.ListDrafts(): %v", err)

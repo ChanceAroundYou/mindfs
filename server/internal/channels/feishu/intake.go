@@ -64,8 +64,8 @@ type IntakeService struct {
 	targetFinder func(string, time.Time) (Card, bool)
 	appender     TaskAppender
 	tasks        TaskCatalog
-	// reviewClassifier maps a message to the kanban review categories it hits.
-	// Injected by the app layer so this package never imports kanban.
+	// reviewClassifier maps a message to the mindfs review categories it hits.
+	// Injected by the app layer so this package never imports mindfs.
 	reviewClassifier func(string) []string
 }
 

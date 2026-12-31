@@ -9,19 +9,19 @@
 # 新增证据时先写测试再登记；登记后必须跑 `make mutate` 看到 killed。
 
 # Task 1（配额挂起）：未来时刻的 NotBefore 必须继续挂起，否则排队行会被立刻推进。
-hold-ignores-future-not-before|server/internal/kanban/workflow_node_holds.go|if err != nil \p\p !at.After(time.Now().UTC()) {|if err != nil \p\p at.After(time.Now().UTC()) {|server/internal/kanban|^(TestAdvanceSkipsHeldNode|TestReleaseDueNodeHoldsWakesRun)$
+hold-ignores-future-not-before|server/internal/mindfs/workflow_node_holds.go|if err != nil \p\p !at.After(time.Now().UTC()) {|if err != nil \p\p at.After(time.Now().UTC()) {|server/internal/mindfs|^(TestAdvanceSkipsHeldNode|TestReleaseDueNodeHoldsWakesRun)$
 
 # Task 5（完成门拦截）：缺口未补齐时必须落 blocked，落成 completed 就是把没做完的任务标成做完了。
-block-records-completed|server/internal/kanban/service_completion.go|Status:          CompletionStatusBlocked,|Status:          CompletionStatusCompleted,|server/internal/kanban|^TestCompleteTaskBlocksWithNumberedGaps$
+block-records-completed|server/internal/mindfs/service_completion.go|Status:          CompletionStatusBlocked,|Status:          CompletionStatusCompleted,|server/internal/mindfs|^TestCompleteTaskBlocksWithNumberedGaps$
 
 # Task 6（事件去重键）：去重键必须随缺口身份变化，否则缺口收窄的那一轮会被当成旧事件吞掉。
-dedup-ignores-gap-identity|server/internal/kanban/service_completion_event.go|sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))|sum := sha256.Sum256(nil)|server/internal/kanban|^TestCompletionBlockedNewGapIsNewEvent$
+dedup-ignores-gap-identity|server/internal/mindfs/service_completion_event.go|sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))|sum := sha256.Sum256(nil)|server/internal/mindfs|^TestCompletionBlockedNewGapIsNewEvent$
 
 # Task 11（入站准入）：校验器遇错即返，渠道方就只会看到一条问题、改一轮再发现下一条。
-intake-returns-first-issue|server/internal/kanban/intake_policy.go|if req.Title == "" {|if len(issues) > 0 {\n\t\treturn issues\n\t}\n\tif req.Title == "" {|server/internal/kanban|^TestValidateIntakeReturnsAllProblemsAtOnce$
+intake-returns-first-issue|server/internal/mindfs/intake_policy.go|if req.Title == "" {|if len(issues) > 0 {\n\t\treturn issues\n\t}\n\tif req.Title == "" {|server/internal/mindfs|^TestValidateIntakeReturnsAllProblemsAtOnce$
 
 # Task 11（审核分类）：brief 里那行只带第一类，Router 就看不见后面六类「必须问人」的事。
-categories-hint-drops-list|server/internal/kanban/intake_policy.go|return "默认审核分类（命中先问用户）：" + strings.Join(ReviewCategories, " / ")|return "默认审核分类（命中先问用户）：" + ReviewCategories[0]|server/internal/kanban|^TestReviewCategoriesHintListsAll$
+categories-hint-drops-list|server/internal/mindfs/intake_policy.go|return "默认审核分类（命中先问用户）：" + strings.Join(ReviewCategories, " / ")|return "默认审核分类（命中先问用户）：" + ReviewCategories[0]|server/internal/mindfs|^TestReviewCategoriesHintListsAll$
 
 # Task 12（跨 harness 探针）：例外表被无视，Claude 独有的缓存遥测就会被当成 Codex 的缺陷。
 conformance-ignores-exceptions|server/internal/agent/conformance/conformance.go|for _, entry := range Exceptions[harness] {|for _, entry := range []string(nil) {|server/internal/agent/conformance|^TestCompareHonorsExceptionTable$
@@ -30,13 +30,13 @@ conformance-ignores-exceptions|server/internal/agent/conformance/conformance.go|
 conformance-create-failed-skips|server/internal/agent/conformance/probe.go|if !sawOutput {|if false {|server/internal/agent/conformance|^TestErrorFrameVerdict$
 
 # Task 13（回合用量差分）：「没有账本行」被写成 0，完成记录就会说这轮没花钱。
-completion-usage-zero-instead-of-nodata|server/internal/kanban/completion_usage.go|if usage.Samples == 0 {|if false {|server/internal/kanban|^TestCompletionUsageReportsNoDataInsteadOfZero$
+completion-usage-zero-instead-of-nodata|server/internal/mindfs/completion_usage.go|if usage.Samples == 0 {|if false {|server/internal/mindfs|^TestCompletionUsageReportsNoDataInsteadOfZero$
 # Task 13（回合用量差分）：usage_source=missing 的行被当成真实读数，没测到的回合会被算成 0 并挤掉真读数。
-completion-usage-ignores-missing|server/internal/kanban/completion_usage.go|if sample.Missing {|if false {|server/internal/kanban|^TestCompletionUsageSkipsMissingSamples$
+completion-usage-ignores-missing|server/internal/mindfs/completion_usage.go|if sample.Missing {|if false {|server/internal/mindfs|^TestCompletionUsageSkipsMissingSamples$
 # Task 13（回合用量差分）：窗口起点失效，Run 之前的回合会被算进这一轮。
-completion-usage-ignores-window-start|server/internal/kanban/completion_usage.go|if !start.IsZero() && sample.At.Before(start) {|if false {|server/internal/kanban|^TestCompletionUsageSumsRowsInsideRunWindow$
+completion-usage-ignores-window-start|server/internal/mindfs/completion_usage.go|if !start.IsZero() && sample.At.Before(start) {|if false {|server/internal/mindfs|^TestCompletionUsageSumsRowsInsideRunWindow$
 # Task 13（回合用量差分）：右界恒取 Run.UpdatedAt，运行中的 Run 会把刚花的钱全裁掉。
-completion-usage-window-end-ignores-open-run|server/internal/kanban/completion_usage.go|if rows, err := store.ListWorkflowNodeRuns(ctx, run.ID); err == nil && !workflowRunHasOpenNodes(run, rows) {|if rows, err := store.ListWorkflowNodeRuns(ctx, run.ID); err == nil && false {|server/internal/kanban|^TestCompletionUsageOpenRunCountsRowsUpToNow$
+completion-usage-window-end-ignores-open-run|server/internal/mindfs/completion_usage.go|if rows, err := store.ListWorkflowNodeRuns(ctx, run.ID); err == nil && !workflowRunHasOpenNodes(run, rows) {|if rows, err := store.ListWorkflowNodeRuns(ctx, run.ID); err == nil && false {|server/internal/mindfs|^TestCompletionUsageOpenRunCountsRowsUpToNow$
 # Task 13（回合用量差分）：账本不记 output_tokens，整轮只能按输入读数汇报。
 fold-ledger-drops-output-tokens|server/internal/agent/proxy/live_compact_ledger.go|UsageOutput:        usage.Output,|UsageOutput:        0,|server/internal/agent/proxy|^TestFoldLedgerRecordsThreeUsageCounters$
 # Task 13（回合用量差分）：行来源不问 usage_source，缺读数的行会被当成 0 参与求和。

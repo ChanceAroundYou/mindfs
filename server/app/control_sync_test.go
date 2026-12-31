@@ -13,7 +13,7 @@ import (
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/config"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/preferences"
@@ -41,7 +41,7 @@ func controlSyncFixture(t *testing.T) (string, controlSyncStores) {
 	if err != nil {
 		t.Fatalf("nodes.NewStore: %v", err)
 	}
-	workflows, err := kanban.NewWorkflowStoreDefault()
+	workflows, err := mindfs.NewWorkflowStoreDefault()
 	if err != nil {
 		t.Fatalf("NewWorkflowStoreDefault: %v", err)
 	}

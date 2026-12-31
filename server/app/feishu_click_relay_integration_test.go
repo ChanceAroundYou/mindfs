@@ -15,7 +15,7 @@ import (
 
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/channels/feishu"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodes"
 )
 
@@ -144,7 +144,7 @@ func TestFeishuRelayEndToEndCardAndAnswer(t *testing.T) {
 		Client: h.control.Client(),
 	}
 	cardID := "card-relay-1"
-	if err := notifier.NotifyCard(context.Background(), kanban.CardNotice{
+	if err := notifier.NotifyCard(context.Background(), mindfs.CardNotice{
 		ID: cardID, Kind: string(feishu.KindNotice), RootID: "root-docs",
 		TaskID: "task-1", TaskTitle: "处理说明",
 	}); err != nil {

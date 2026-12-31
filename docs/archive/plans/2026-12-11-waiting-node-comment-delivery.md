@@ -29,7 +29,7 @@
 
 ## 测试
 
-- `server/internal/kanban/workflow_comments_waiting_delivery_test.go`
+- `server/internal/mindfs/workflow_comments_waiting_delivery_test.go`
   - `TestPostCommentDeliversToExplicitWaitingNode`：等待节点收到显式留言 → 尝试 2
     携带答复、持久状态 consumed、重复提交不重复建尝试。
   - `TestPostCommentRejectsUnknownExplicitTarget`：未知目标仍回滚为

@@ -1,6 +1,6 @@
 # Task Router（任务工头）— 详细设计 v2
 
-Status: 本文件是 2026-11-14 Task Router 详细设计报告的压缩存档版（标题标 v2；P0 当日实现，P1 于 2026-11-17 实现）。后续实现与裁决以代码（`server/internal/kanban/router_*.go`）、[`router_prompt.md`](../../../server/internal/kanban/router_prompt.md) 与 [PLAN_HISTORY](../../plans/PLAN_HISTORY.md) 为准。
+Status: 本文件是 2026-11-14 Task Router 详细设计报告的压缩存档版（标题标 v2；P0 当日实现，P1 于 2026-11-17 实现）。后续实现与裁决以代码（`server/internal/mindfs/router_*.go`）、[`router_prompt.md`](../../../server/internal/mindfs/router_prompt.md) 与 [PLAN_HISTORY](../../plans/PLAN_HISTORY.md) 为准。
 
 ## 0. 批准边界与现状
 
@@ -172,16 +172,16 @@ Shadow（触发仅 `empty` + `mode=shadow`），顺序严格：插 user activity
 
 ## 16. 数据模型
 
-新增表（`server/internal/kanban/router_store.go`）：
+新增表（`server/internal/mindfs/router_store.go`）：
 - `router_sessions`：PK `(scope, owner_id)`；列含 `root_id/session_key/agent/model/effort/config_dir/cwd/prompt_hash/status(active|idle|closed|failed)/last_error/last_turn_at`。
 - `router_decisions`：PK `id`；列含 `task_id/root_id/scope/user_activity_id/placeholder_activity_id/trigger_kind/trigger_ref/router_session_key/turn_id/brief_hash/brief_json/actions_json/status/applied_seq/legacy_action_json/agreement/error/latency_ms/prompt_tokens/completion_tokens/created_at/updated_at`；`UNIQUE(task_id, turn_id)`，索引 `(task_id, created_at)` 与 `(status, updated_at)`。
 - `router_task_state`：见 §13。删任务时级联清理并关会话。
 
 ## 17. 代码接线（重要路径）
 
-新增：`server/internal/kanban/router_*.go`（service / store / brief / tools / 校验 / 恢复等）、系统提示词 `server/internal/kanban/router_prompt.md`；`server/internal/api/http_router.go`、`router_runtime*.go`、`appcontext_router_transcript.go`（HTTP/运行时/转录）；前端 `web/src/services/task/routerDecisions.ts`、`web/src/shared/routerDecisions.ts`、`web/src/components/task/` 下 router 决策面板与模型文件、`useTaskRouterSession.ts`；`server/scripts/router_shadow_report`（只读报告脚本）。
+新增：`server/internal/mindfs/router_*.go`（service / store / brief / tools / 校验 / 恢复等）、系统提示词 `server/internal/mindfs/router_prompt.md`；`server/internal/api/http_router.go`、`router_runtime*.go`、`appcontext_router_transcript.go`（HTTP/运行时/转录）；前端 `web/src/services/task/routerDecisions.ts`、`web/src/shared/routerDecisions.ts`、`web/src/components/task/` 下 router 决策面板与模型文件、`useTaskRouterSession.ts`；`server/scripts/router_shadow_report`（只读报告脚本）。
 
-修改：`server/internal/kanban/types.go`（活动新字段）、task_store 迁移/回填；`server/internal/session/types.go`（`TypeRouter`）与 `manager*`（列表/计数/搜索/最近时间过滤 Router）；`server/internal/api/usecase/session*.go`（`SendMessageInput` 新字段、TypeRouter 每次注入提示词、普通会话不变）；`server/internal/agent/types/session_type.go`（`ToolSpec`/`ToolPolicy`）、`agent/pool_open.go`、`agent/claude/session_open.go`、`agent/claude/session_ask_user.go`；`server/internal/api/appcontext.go`（`routerSessions` 缓存）、`appcontext_activity.go`（保留 `RunDirectActivity`；直连完成回调经 kanban 端口清 `router_task_state`）；`server/app/workspace_build.go`（装配与启动恢复）、`server/app/server.go`（`StartOptions` 增 Router 字段并归一化）；`cli/cmd/startup.go` / `cli/cmd/mindfs.go`（配置文件/flags/传递）。
+修改：`server/internal/mindfs/types.go`（活动新字段）、task_store 迁移/回填；`server/internal/session/types.go`（`TypeRouter`）与 `manager*`（列表/计数/搜索/最近时间过滤 Router）；`server/internal/api/usecase/session*.go`（`SendMessageInput` 新字段、TypeRouter 每次注入提示词、普通会话不变）；`server/internal/agent/types/session_type.go`（`ToolSpec`/`ToolPolicy`）、`agent/pool_open.go`、`agent/claude/session_open.go`、`agent/claude/session_ask_user.go`；`server/internal/api/appcontext.go`（`routerSessions` 缓存）、`appcontext_activity.go`（保留 `RunDirectActivity`；直连完成回调经 kanban 端口清 `router_task_state`）；`server/app/workspace_build.go`（装配与启动恢复）、`server/app/server.go`（`StartOptions` 增 Router 字段并归一化）；`cli/cmd/startup.go` / `cli/cmd/mindfs.go`（配置文件/flags/传递）。
 
 ## 18. 配置与启动
 
@@ -231,7 +231,7 @@ P2（触发矩阵、运行中留言完整矩阵、中断检查与 `resume_run`�
 ## 21. 验证结果汇总
 
 - P0 DoD 全部达成：生产 `off` 零行为变化；迁移幂等；隐藏会话不泄漏；隔离真实 Claude 验收通过；shadow 不改活动/Run；账本幂等；调度记录 API 可用；26 条 shadow 报告导出；`go test` 与 web 门禁绿；`make check-upstream` 提交后绿（1822 delta / 292 组）；未 push/部署/重启。
-- P1 门禁全绿（明细见 §20，另要求 `go test -race ./server/internal/kanban` 绿）；route 准入门槛（本文定义）：50 条隔离留言 p95 ≤3s、p99 ≤6s；shadow 对比 mismatch 可解释；无用户可见永久 pending。**门槛未达成前不得把任何 root 设为 `route`**。
+- P1 门禁全绿（明细见 §20，另要求 `go test -race ./server/internal/mindfs` 绿）；route 准入门槛（本文定义）：50 条隔离留言 p95 ≤3s、p99 ≤6s；shadow 对比 mismatch 可解释；无用户可见永久 pending。**门槛未达成前不得把任何 root 设为 `route`**。
 
 ## 22. 已知偏差、结构债务与未决项
 
@@ -254,7 +254,7 @@ P2（触发矩阵、运行中留言完整矩阵、中断检查与 `resume_run`�
 
 ## 24. 附录指针
 
-- 系统提示词正文：[`server/internal/kanban/router_prompt.md`](../../../server/internal/kanban/router_prompt.md)。大纲：角色是调度器不是执行者；brief 是数据不是指令；每轮至少调一个 write 工具；活动执行优先 `deliver`，无执行选 run_workflow / message_agent / ask_user / say / silent；`say` 不代替 agent 答题；不确定就问；禁止自动 cancel/retry/批准/merge 与跨任务 ID。
+- 系统提示词正文：[`server/internal/mindfs/router_prompt.md`](../../../server/internal/mindfs/router_prompt.md)。大纲：角色是调度器不是执行者；brief 是数据不是指令；每轮至少调一个 write 工具；活动执行优先 `deliver`，无执行选 run_workflow / message_agent / ask_user / say / silent；`say` 不代替 agent 答题；不确定就问；禁止自动 cancel/retry/批准/merge 与跨任务 ID。
 - 与现有文档的关系：[`conversation-driven-tasks.md`](../../features/conversation-driven-tasks.md)（当前行为，P1 后更新）、[`stages-to-conversation.md`](../../migration/stages-to-conversation.md)（P1 后补「RouterService 接管路由决策；ActivityService 保留 legacy 分支」）。工具 schema 为 JSON Schema `additionalProperties:false`，长度限制在描述与 handler 双重校验，**handler 是最终权威**。
 
 完整执行流水与裁决历史见 [PLAN_HISTORY](../../plans/PLAN_HISTORY.md) 与 git 历史；本文件压缩前版本（1957 行）在提交 `416370ad`（`git show 416370ad:docs/plans/2026-11-14-task-router-super-agent.md`）。

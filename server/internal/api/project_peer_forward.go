@@ -9,7 +9,7 @@ import (
 
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // A worker binds the exact operation to its live owner turn. Only the
@@ -105,7 +105,7 @@ func (h *HTTPHandler) handleProjectViaController(w http.ResponseWriter, r *http.
 		deny()
 		return
 	}
-	req := actionclass.Request{Actor: actionclass.ManagedActor{UserID: src.Account, Role: actionclass.RoleRouter, NodeID: source.ID, RootID: src.Ref.RootID, SessionKey: kanban.RouterSessionKeyForProjectContext(src.Ref.ProjectID, kanban.ProjectMainContextKey), Source: actionclass.SourceManagedToken, Resolved: true}, Action: actionclass.Action(src.Action), Target: actionclass.Target{ProjectRef: target, NodeID: target.NodeID, RootID: target.RootID, State: actionclass.TargetActive}}
+	req := actionclass.Request{Actor: actionclass.ManagedActor{UserID: src.Account, Role: actionclass.RoleRouter, NodeID: source.ID, RootID: src.Ref.RootID, SessionKey: mindfs.RouterSessionKeyForProjectContext(src.Ref.ProjectID, mindfs.ProjectMainContextKey), Source: actionclass.SourceManagedToken, Resolved: true}, Action: actionclass.Action(src.Action), Target: actionclass.Target{ProjectRef: target, NodeID: target.NodeID, RootID: target.RootID, State: actionclass.TargetActive}}
 	check := func(ctx context.Context) error {
 		current, err := h.ProjectRefs.ResolveProjectRef(src.Ref.NodeID, src.Ref.RootID)
 		if err != nil || current != src.Ref || !h.activePeerAccount(src.Account) {

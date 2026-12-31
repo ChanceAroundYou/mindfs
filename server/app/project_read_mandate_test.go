@@ -12,7 +12,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
 	projectref "mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
@@ -27,13 +27,13 @@ func prmBuildWorkspace(t *testing.T, ctx context.Context, shared sharedServices)
 
 func prmBuildWorkspaceRole(t *testing.T, ctx context.Context, shared sharedServices, role nodeinfo.Role) (*workspaceManager, *api.AppContext) {
 	t.Helper()
-	shared.routerConfig = kanban.RouterConfig{
-		Mode: kanban.RouterModeRoute, Agent: "claude", Effort: "low",
+	shared.routerConfig = mindfs.RouterConfig{
+		Mode: mindfs.RouterModeRoute, Agent: "claude", Effort: "low",
 		TurnTimeout: 20 * time.Second, IdleClose: time.Hour,
 	}
 	prev := workspaceBuildTestSeam
 	workspaceBuildTestSeam = workspaceBuildSeam{
-		routerAgent: func(*api.AppContext) kanban.RouterAgent { return newLCSupervisorAgent() },
+		routerAgent: func(*api.AppContext) mindfs.RouterAgent { return newLCSupervisorAgent() },
 	}
 	defer func() { workspaceBuildTestSeam = prev }()
 	mgr := newWorkspaceManager(ctx, shared)
@@ -76,7 +76,7 @@ func prmIssue(t *testing.T, mgr *workspaceManager, ws *api.AppContext, ctx conte
 	t.Helper()
 	res, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
 		Action: ProjectReadMandateIssue, Ref: ref,
-		ActorID: kanban.ProjectMainContextKey, ExpectedGeneration: gen,
+		ActorID: mindfs.ProjectMainContextKey, ExpectedGeneration: gen,
 		ExpiresAt: time.Now().Add(ttl),
 	})
 	if err != nil {
@@ -102,7 +102,7 @@ func TestLCProjectReadMandate(t *testing.T) {
 			len(m.Scopes) != 1 {
 			t.Fatalf("issued mandate role/scopes=%q/%v", m.Role, m.Scopes)
 		}
-		if m.ActorID != kanban.ProjectMainContextKey || m.DecisionVersion != res.DecisionVersion {
+		if m.ActorID != mindfs.ProjectMainContextKey || m.DecisionVersion != res.DecisionVersion {
 			t.Fatalf("issued mandate actor/version=%+v result=%+v", m, res)
 		}
 		if !m.ExpiresAt.After(time.Now().UTC()) {
@@ -111,12 +111,12 @@ func TestLCProjectReadMandate(t *testing.T) {
 		// 生产解析链（当前映射 + 负责人绑定 + 有效委托 + 决定版本 + 能力）必须接受它。
 		// 解析器与工作区装配时一样捕获假 Agent 能力，再恢复测试注入点。
 		prev := workspaceBuildTestSeam
-		workspaceBuildTestSeam.routerAgent = func(*api.AppContext) kanban.RouterAgent { return newLCSupervisorAgent() }
+		workspaceBuildTestSeam.routerAgent = func(*api.AppContext) mindfs.RouterAgent { return newLCSupervisorAgent() }
 		src := newProjectDialogReadGrantSource(mgr, ws.Kanban)
 		workspaceBuildTestSeam = prev
-		req := kanban.ProjectDialogReadGrantRequest{
-			ProjectID: ref.ProjectID, ContextKey: kanban.ProjectMainContextKey,
-			OwnerID: kanban.ProjectMainContextKey, RootID: ref.RootID,
+		req := mindfs.ProjectDialogReadGrantRequest{
+			ProjectID: ref.ProjectID, ContextKey: mindfs.ProjectMainContextKey,
+			OwnerID: mindfs.ProjectMainContextKey, RootID: ref.RootID,
 			// RootPath 在本层只要求非空，不做磁盘核对；给确定性占位即可。
 			RootPath: filepath.Join(os.TempDir(), ref.RootID), Ref: ref, Adapter: "claude",
 		}
@@ -127,7 +127,7 @@ func TestLCProjectReadMandate(t *testing.T) {
 		if grant.WorkspaceOwner {
 			t.Fatal("legacy delegated grant marked workspace owner")
 		}
-		if grant.MandateGeneration != 1 || grant.ActorID != kanban.ProjectMainContextKey ||
+		if grant.MandateGeneration != 1 || grant.ActorID != mindfs.ProjectMainContextKey ||
 			grant.ProjectID != ref.ProjectID || grant.RootID != ref.RootID {
 			t.Fatalf("resolved grant=%+v", grant)
 		}
@@ -139,7 +139,7 @@ func TestLCProjectReadMandate(t *testing.T) {
 		}
 		if _, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
 			Action: ProjectReadMandateRevoke, Ref: ref,
-			ActorID: kanban.ProjectMainContextKey, ExpectedGeneration: 1,
+			ActorID: mindfs.ProjectMainContextKey, ExpectedGeneration: 1,
 		}); err != nil {
 			t.Fatalf("revoke: %v", err)
 		}
@@ -166,7 +166,7 @@ func TestLCProjectReadMandate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reopen owner index: %v", err)
 		}
-		if stored, ok, _ := reopened.WorkMandate(ref.ProjectID, kanban.ProjectMainContextKey,
+		if stored, ok, _ := reopened.WorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey,
 			string(actionclass.RoleRouter), "", ""); !ok || stored.Revoked || stored.Generation != 1 {
 			t.Fatalf("persisted mandate=%+v ok=%v", stored, ok)
 		}
@@ -177,34 +177,34 @@ func TestLCProjectReadMandate(t *testing.T) {
 
 		// 同代重放被拒，委托不被复活。
 		if _, err := mgr2.ApplyProjectReadMandate(ctx2, ws2, ProjectReadMandateInput{
-			Action: ProjectReadMandateIssue, Ref: ref, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateIssue, Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 1, ExpiresAt: time.Now().Add(2 * time.Hour),
 		}); !errors.Is(err, ErrProjectReadMandateDenied) {
 			t.Fatalf("replayed issue err=%v", err)
 		}
-		if stored, ok, _ := reopened.WorkMandate(ref.ProjectID, kanban.ProjectMainContextKey,
+		if stored, ok, _ := reopened.WorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey,
 			string(actionclass.RoleRouter), "", ""); !ok || stored.Revoked || stored.Generation != 1 {
 			t.Fatalf("mandate revived by replay=%+v ok=%v", stored, ok)
 		}
 		// 代次 1 的迟到撤销不得误伤代次 2。
 		prmIssue(t, mgr2, ws2, ctx2, ref, 2, 2*time.Hour)
 		if _, err := mgr2.ApplyProjectReadMandate(ctx2, ws2, ProjectReadMandateInput{
-			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 1,
 		}); !errors.Is(err, controlsync.ErrProjectReadMandateGenerationStale) {
 			t.Fatalf("stale revoke after restart err=%v", err)
 		}
-		if stored, ok, _ := reopened.WorkMandate(ref.ProjectID, kanban.ProjectMainContextKey,
+		if stored, ok, _ := reopened.WorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey,
 			string(actionclass.RoleRouter), "", ""); !ok || stored.Revoked || stored.Generation != 2 {
 			t.Fatalf("mandate after stale revoke=%+v ok=%v", stored, ok)
 		}
 		if _, err := mgr2.ApplyProjectReadMandate(ctx2, ws2, ProjectReadMandateInput{
-			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 2,
 		}); err != nil {
 			t.Fatalf("revoke gen 2 after restart: %v", err)
 		}
-		if stored, ok, _ := reopened.WorkMandate(ref.ProjectID, kanban.ProjectMainContextKey,
+		if stored, ok, _ := reopened.WorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey,
 			string(actionclass.RoleRouter), "", ""); !ok || !stored.Revoked {
 			t.Fatalf("mandate after revoke=%+v ok=%v", stored, ok)
 		}
@@ -219,7 +219,7 @@ func TestLCProjectReadMandate(t *testing.T) {
 
 		res, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
 			Action: ProjectReadMandateRevoke, Ref: ref,
-			ActorID: kanban.ProjectMainContextKey, ExpectedGeneration: 1,
+			ActorID: mindfs.ProjectMainContextKey, ExpectedGeneration: 1,
 		})
 		if err != nil {
 			t.Fatalf("revoke: %v", err)
@@ -227,7 +227,7 @@ func TestLCProjectReadMandate(t *testing.T) {
 		if !res.Mandate.Revoked || res.Mandate.Generation != 1 {
 			t.Fatalf("revoked mandate=%+v", res.Mandate)
 		}
-		stored, ok, err := f.owners.WorkMandate(ref.ProjectID, kanban.ProjectMainContextKey,
+		stored, ok, err := f.owners.WorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey,
 			string(actionclass.RoleRouter), "", "")
 		if err != nil || !ok || !stored.Revoked {
 			t.Fatalf("stored mandate=%+v ok=%v err=%v", stored, ok, err)
@@ -235,7 +235,7 @@ func TestLCProjectReadMandate(t *testing.T) {
 		// 幂等重放：已撤销时不再改写，也不复活。
 		again, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
 			Action: ProjectReadMandateRevoke, Ref: ref,
-			ActorID: kanban.ProjectMainContextKey, ExpectedGeneration: 1,
+			ActorID: mindfs.ProjectMainContextKey, ExpectedGeneration: 1,
 		})
 		if err != nil || !again.Mandate.Revoked {
 			t.Fatalf("idempotent revoke=%+v err=%v", again, err)
@@ -251,7 +251,7 @@ func TestLCProjectReadMandate(t *testing.T) {
 
 		// 同代重签被拒（不能重放复活）。
 		if _, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
-			Action: ProjectReadMandateIssue, Ref: ref, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateIssue, Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 1, ExpiresAt: time.Now().Add(2 * time.Hour),
 		}); !errors.Is(err, ErrProjectReadMandateDenied) {
 			t.Fatalf("replay issue err=%v", err)
@@ -259,20 +259,20 @@ func TestLCProjectReadMandate(t *testing.T) {
 		// 提升到代次 2 后，代次 1 的迟到撤销不得误伤新代次。
 		prmIssue(t, mgr, ws, ctx, ref, 2, 2*time.Hour)
 		if _, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
-			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 1,
 		}); !errors.Is(err, ErrProjectReadMandateDenied) ||
 			!errors.Is(err, controlsync.ErrProjectReadMandateGenerationStale) {
 			t.Fatalf("stale revoke err=%v", err)
 		}
-		stored, ok, _ := f.owners.WorkMandate(ref.ProjectID, kanban.ProjectMainContextKey,
+		stored, ok, _ := f.owners.WorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey,
 			string(actionclass.RoleRouter), "", "")
 		if !ok || stored.Revoked || stored.Generation != 2 {
 			t.Fatalf("mandate after stale revoke=%+v ok=%v", stored, ok)
 		}
 		// 期望代次正确时撤销落到新代次。
 		if _, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
-			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 2,
 		}); err != nil {
 			t.Fatalf("revoke gen 2: %v", err)
@@ -294,7 +294,7 @@ func TestLCProjectReadMandate(t *testing.T) {
 			string(actionclass.RoleRouter), "", ""); ok {
 			t.Fatal("mandate written for wrong actor")
 		}
-		if _, ok, _ := f.owners.WorkMandate(ref.ProjectID, kanban.ProjectMainContextKey,
+		if _, ok, _ := f.owners.WorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey,
 			string(actionclass.RoleRouter), "", ""); ok {
 			t.Fatal("mandate written for correct actor despite wrong-actor request")
 		}
@@ -310,12 +310,12 @@ func TestLCProjectReadMandate(t *testing.T) {
 		workerMgr.SetNodeIdentity(lcGrantNodeID, lcGrantNodeID)
 		workerMgr.SetRole("worker")
 		if _, err := workerMgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
-			Action: ProjectReadMandateIssue, Ref: ref, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateIssue, Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 1, ExpiresAt: time.Now().Add(time.Hour),
 		}); !errors.Is(err, ErrProjectReadMandateDenied) {
 			t.Fatalf("worker issue err=%v", err)
 		}
-		if _, ok, _ := f.owners.WorkMandate(ref.ProjectID, kanban.ProjectMainContextKey,
+		if _, ok, _ := f.owners.WorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey,
 			string(actionclass.RoleRouter), "", ""); ok {
 			t.Fatal("mandate written from non-controller node")
 		}
@@ -344,21 +344,21 @@ func TestLCProjectReadMandate(t *testing.T) {
 		if refNew.ProjectID == refOld.ProjectID || refNew.Revision <= refOld.Revision {
 			t.Fatalf("rebind ref=%+v old=%+v", refNew, refOld)
 		}
-		if _, err := ws.Kanban.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{
-			RootID: refOld.RootID, Ref: refNew, ContextKey: kanban.ProjectMainContextKey,
+		if _, err := ws.Kanban.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{
+			RootID: refOld.RootID, Ref: refNew, ContextKey: mindfs.ProjectMainContextKey,
 		}); err != nil {
 			t.Fatal(err)
 		}
 
 		// 旧绑定既不能续签也不能撤销：已不是当前活动映射。
 		if _, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
-			Action: ProjectReadMandateIssue, Ref: refOld, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateIssue, Ref: refOld, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 2, ExpiresAt: time.Now().Add(time.Hour),
 		}); !errors.Is(err, ErrProjectReadMandateDenied) {
 			t.Fatalf("stale issue err=%v", err)
 		}
 		if _, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
-			Action: ProjectReadMandateRevoke, Ref: refOld, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateRevoke, Ref: refOld, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 1,
 		}); !errors.Is(err, ErrProjectReadMandateDenied) {
 			t.Fatalf("stale revoke err=%v", err)
@@ -377,19 +377,19 @@ func TestLCProjectReadMandate(t *testing.T) {
 			name string
 			in   ProjectReadMandateInput
 		}{
-			{"无动作", ProjectReadMandateInput{Ref: ref, ActorID: kanban.ProjectMainContextKey,
+			{"无动作", ProjectReadMandateInput{Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 				ExpectedGeneration: 1, ExpiresAt: time.Now().Add(time.Hour)}},
 			{"无代次", ProjectReadMandateInput{Action: ProjectReadMandateIssue, Ref: ref,
-				ActorID: kanban.ProjectMainContextKey, ExpiresAt: time.Now().Add(time.Hour)}},
+				ActorID: mindfs.ProjectMainContextKey, ExpiresAt: time.Now().Add(time.Hour)}},
 			{"无过期时间", ProjectReadMandateInput{Action: ProjectReadMandateIssue, Ref: ref,
-				ActorID: kanban.ProjectMainContextKey, ExpectedGeneration: 1}},
+				ActorID: mindfs.ProjectMainContextKey, ExpectedGeneration: 1}},
 			{"过期时间在过去", ProjectReadMandateInput{Action: ProjectReadMandateIssue, Ref: ref,
-				ActorID: kanban.ProjectMainContextKey, ExpectedGeneration: 1,
+				ActorID: mindfs.ProjectMainContextKey, ExpectedGeneration: 1,
 				ExpiresAt: time.Now().Add(-time.Minute)}},
 			{"无账户", ProjectReadMandateInput{Action: ProjectReadMandateIssue, Ref: ref,
 				ExpectedGeneration: 1, ExpiresAt: time.Now().Add(time.Hour)}},
 			{"绑定不完整", ProjectReadMandateInput{Action: ProjectReadMandateIssue,
-				Ref: projectRefWithoutRevision(ref), ActorID: kanban.ProjectMainContextKey,
+				Ref: projectRefWithoutRevision(ref), ActorID: mindfs.ProjectMainContextKey,
 				ExpectedGeneration: 1, ExpiresAt: time.Now().Add(time.Hour)}},
 		}
 		for _, c := range cases {
@@ -405,14 +405,14 @@ func TestLCProjectReadMandate(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
-			Action: ProjectReadMandateIssue, Ref: bare, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateIssue, Ref: bare, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 1, ExpiresAt: time.Now().Add(time.Hour),
 		}); !errors.Is(err, ErrProjectReadMandateDenied) {
 			t.Fatalf("no-main issue err=%v", err)
 		}
 		// 撤销不存在的委托：明确拒绝。
 		if _, err := mgr.ApplyProjectReadMandate(ctx, ws, ProjectReadMandateInput{
-			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: kanban.ProjectMainContextKey,
+			Action: ProjectReadMandateRevoke, Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 			ExpectedGeneration: 1,
 		}); !errors.Is(err, ErrProjectReadMandateDenied) {
 			t.Fatalf("revoke-missing err=%v", err)

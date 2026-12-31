@@ -11,7 +11,7 @@ import (
 
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/session"
 )
@@ -72,7 +72,7 @@ func TestControllerProjectSessionReviewAuthority(t *testing.T) {
 func TestProjectReviewSameProjectMainWithoutMandate(t *testing.T) {
 	f := newLifecycleAuthorityFixture(t)
 	ctx := t.Context()
-	main, err := f.svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: f.rootB.ID, Ref: f.refB, ContextKey: kanban.ProjectMainContextKey, OwnerID: "owner-1"})
+	main, err := f.svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: f.rootB.ID, Ref: f.refB, ContextKey: mindfs.ProjectMainContextKey, OwnerID: "owner-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestProjectReviewSameProjectMainWithoutMandate(t *testing.T) {
 	}
 	stopped := req
 	stopped.Target.ActionID = "psr:stopped"
-	if _, err := f.ownB.RequestProjectStop(ctx, f.refB, kanban.ProjectStopRequest{
+	if _, err := f.ownB.RequestProjectStop(ctx, f.refB, mindfs.ProjectStopRequest{
 		RequestID: "stop-review", ActionID: stopped.Target.ActionID, TargetNodeID: "home", TargetRootID: f.rootB.ID, Reachable: true,
 	}); err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestProjectOwnerWorkspaceReviewAndClose(t *testing.T) {
 }
 
 func testOwnerWorkspaceReview(t *testing.T, intake bool) {
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	useLCGrantCapabilityProvider(t)
 	fixture := newLCGrantFixture(t)
 	ctx := prmNewCtx(t)
@@ -162,7 +162,7 @@ func testOwnerWorkspaceReview(t *testing.T, intake bool) {
 	target, err := manager.Create(ctx, session.CreateInput{Key: "ordinary", Type: session.TypeChat})
 	must(err)
 	deliveries := 0
-	h.ProjectSessionReviewDeliver = func(_ context.Context, rid, key, taskID string, worker kanban.RunflowNode, request, body string) (string, error) {
+	h.ProjectSessionReviewDeliver = func(_ context.Context, rid, key, taskID string, worker mindfs.RunflowNode, request, body string) (string, error) {
 		if rid != root.ID || key != target.Key || taskID != "" || worker.ID != "" || !strings.HasPrefix(request, "psr:") || !strings.Contains(body, "review request") {
 			t.Fatalf("wrong delivery %s %s %s", rid, key, request)
 		}
@@ -170,16 +170,16 @@ func testOwnerWorkspaceReview(t *testing.T, intake bool) {
 		return "delivered", nil
 	}
 	svc := ws.Kanban
-	card, err := svc.CreateBoundProjectTask(ctx, kanban.CreateTaskInput{RootID: root.ID}, v.Main)
+	card, err := svc.CreateBoundProjectTask(ctx, mindfs.CreateTaskInput{RootID: root.ID}, v.Main)
 	must(err)
-	run := &kanban.Runflow{ID: "run-313", TaskID: card.Task.ID, Revision: 1,
-		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "work", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "check"}}}}}
+	run := &mindfs.Runflow{ID: "run-313", TaskID: card.Task.ID, Revision: 1,
+		Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "work", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "check"}}}}}
 	must(v.Store.CreateRunflowAndSetEngine(ctx, run))
 	route, err := v.Store.ProjectCutover().ResolveTask(ctx, root.ID, card.Task.ID)
 	must(err)
-	_, err = v.Store.ProjectCutover().ClaimExecution(ctx, kanban.ProjectCutoverClaimRequest{
+	_, err = v.Store.ProjectCutover().ClaimExecution(ctx, mindfs.ProjectCutoverClaimRequest{
 		RootID: root.ID, TaskID: card.Task.ID, Binding: route.Binding, ExpectedGeneration: route.Generation,
-		Side: kanban.ProjectCutoverSideProject, EffectID: "router-event:historic",
+		Side: mindfs.ProjectCutoverSideProject, EffectID: "router-event:historic",
 	})
 	must(err)
 	if !intake {
@@ -187,7 +187,7 @@ func testOwnerWorkspaceReview(t *testing.T, intake bool) {
 	}
 	agent := &evidenceAgent{make(chan evidenceTurn), make(chan struct{})}
 	svc.SetRouterAgent(agent)
-	msg, _, err := svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{
+	msg, _, err := svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{
 		RootID: root.ID, Ref: v.Main.Ref, ContextKey: v.Main.ContextKey, Body: "请协作并处理空闲任务",
 		Source: "workspace", Timeline: "project-main", ClientMessageID: "owner-ops", ReplyID: "reply-owner-ops",
 	})
@@ -228,7 +228,7 @@ func testOwnerWorkspaceReview(t *testing.T, intake bool) {
 	must(err)
 	fresh, err := v.Store.GetTask(ctx, card.Task.ID)
 	must(err)
-	if fresh.Status != kanban.StatusSuccess || fresh.ArchivedAt == "" {
+	if fresh.Status != mindfs.StatusSuccess || fresh.ArchivedAt == "" {
 		t.Fatal("owner operation did not archive card")
 	}
 }

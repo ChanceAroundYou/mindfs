@@ -12,7 +12,7 @@ import (
 
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type localTurnRefs map[string]controlsync.ProjectRef
@@ -29,13 +29,13 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 	ctx := t.Context()
 	source := fs.NewRootInfo("source", "source", t.TempDir())
 	target := fs.NewRootInfo("target", "target", t.TempDir())
-	svc := kanban.NewService(lcTwoRootProviderT{roots: []fs.RootInfo{source, target}})
-	svc.SetWriterGate(kanban.NewWriterGate())
+	svc := mindfs.NewService(lcTwoRootProviderT{roots: []fs.RootInfo{source, target}})
+	svc.SetWriterGate(mindfs.NewWriterGate())
 	auth, _ := gatewayOperatorStore(t)
 	account := auth.PrimaryUserID()
 	ref := controlsync.ProjectRef{NodeID: "home", RootID: source.ID, RootInstance: "src-instance", ProjectID: "src-project", Revision: 1}
 	dst := controlsync.ProjectRef{NodeID: "home", RootID: target.ID, RootInstance: "dst-instance", ProjectID: "dst-project", Revision: 1}
-	main, err := svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: target.ID, Ref: dst, ContextKey: kanban.ProjectMainContextKey})
+	main, err := svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: target.ID, Ref: dst, ContextKey: mindfs.ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 		return ProjectWorkspace{RootID: target.ID, Main: main, Ready: true, Active: true, Enabled: true}, nil
 	}
 	proposals := 0
-	c.Snapshot = func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+	c.Snapshot = func(context.Context, mindfs.ProjectTaskRoute) (PilotSnapshot, error) {
 		return PilotSnapshot{Propose: func(context.Context, string) error { proposals++; return nil }}, nil
 	}
 	h.AppContext.ProjectPilotControl = c
@@ -85,72 +85,72 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.ProjectTaskIntake = c.DialogTaskIntake(h.AppContext)
-	svc.SetRouterConfig(kanban.RouterConfig{Agent: "codex", Mode: kanban.RouterModeRoute})
-	grant := &kanban.ProjectDialogReadGrant{ActorID: kanban.ProjectMainContextKey, WorkspaceOwner: true, ProjectID: ref.ProjectID, RootID: source.ID, Revision: 1, RootInstance: ref.RootInstance, RootPath: source.RootPath, Capability: kanban.RouterReadCapability{Adapter: "codex", Verified: true, VerifiedAt: time.Now(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}}
+	svc.SetRouterConfig(mindfs.RouterConfig{Agent: "codex", Mode: mindfs.RouterModeRoute})
+	grant := &mindfs.ProjectDialogReadGrant{ActorID: mindfs.ProjectMainContextKey, WorkspaceOwner: true, ProjectID: ref.ProjectID, RootID: source.ID, Revision: 1, RootInstance: ref.RootInstance, RootPath: source.RootPath, Capability: mindfs.RouterReadCapability{Adapter: "codex", Verified: true, VerifiedAt: time.Now(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}}
 	svc.SetProjectDialogReadGrantSource(workspaceOwnerGrant{grant})
-	svc.SetRouterAgent(fullProjectModel{projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+	svc.SetRouterAgent(fullProjectModel{projectApprovalModelFunc(func(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
 		for _, tool := range req.Tools {
 			if tool.Name == "project_peer_status" {
 				before := workspaceCalls
 				content, err := tool.Handler(ctx, []byte(`{"node":"home","root":"target","path":"notes.md"}`))
 				if workspaceCalls != before || observeCalls == 0 {
-					return kanban.RouterAgentResult{}, fmt.Errorf("read mutated workspace")
+					return mindfs.RouterAgentResult{}, fmt.Errorf("read mutated workspace")
 				}
 				if err != nil || !strings.Contains(content, "target note") || !strings.Contains(content, "[REDACTED]") || strings.Contains(content, "samplepassword12345") || strings.Contains(content, `"version"`) {
-					return kanban.RouterAgentResult{}, fmt.Errorf("read %s %v", content, err)
+					return mindfs.RouterAgentResult{}, fmt.Errorf("read %s %v", content, err)
 				}
 				plain, err := tool.Handler(ctx, []byte(`{"node":"home","root":"target","path":"plain.md"}`))
 				wantVersion := fmt.Sprintf(`"version":"%x"`, sha256.Sum256([]byte("ordinary text")))
 				if err != nil || !strings.Contains(plain, wantVersion) {
-					return kanban.RouterAgentResult{}, fmt.Errorf("versioned read %s %v", plain, err)
+					return mindfs.RouterAgentResult{}, fmt.Errorf("versioned read %s %v", plain, err)
 				}
 				for _, path := range []string{".env", "../source", "missing.md", "big.md", "nested/notes.md", "link.md"} {
 					raw := []byte(fmt.Sprintf(`{"node":"home","root":"target","path":%q}`, path))
 					if _, err = tool.Handler(ctx, raw); err == nil {
-						return kanban.RouterAgentResult{}, fmt.Errorf("unsafe path %s accepted", path)
+						return mindfs.RouterAgentResult{}, fmt.Errorf("unsafe path %s accepted", path)
 					}
 				}
 				if _, err = tool.Handler(ctx, []byte(`{"node":"remote","root":"target","path":"notes.md"}`)); err == nil {
-					return kanban.RouterAgentResult{}, fmt.Errorf("remote file read accepted")
+					return mindfs.RouterAgentResult{}, fmt.Errorf("remote file read accepted")
 				}
 			}
 			if tool.Name == "project_peer_create_task" {
-				var edit kanban.RouterToolSpec
+				var edit mindfs.RouterToolSpec
 				for _, candidate := range req.Tools {
 					if candidate.Name == "project_peer_edit_document" {
 						edit = candidate
 					}
 				}
 				if edit.Handler == nil {
-					return kanban.RouterAgentResult{}, fmt.Errorf("peer document tool missing")
+					return mindfs.RouterAgentResult{}, fmt.Errorf("peer document tool missing")
 				}
 				editArgs := []byte(fmt.Sprintf(`{"node":"home","root":"target","path":"plain.md","version":"%x","old_text":"ordinary text","new_text":"changed text"}`, sha256.Sum256([]byte("ordinary text"))))
 				first, err := edit.Handler(ctx, editArgs)
 				if err != nil || !strings.Contains(first, `"state":"verified"`) {
-					return kanban.RouterAgentResult{}, fmt.Errorf("peer edit %s %v", first, err)
+					return mindfs.RouterAgentResult{}, fmt.Errorf("peer edit %s %v", first, err)
 				}
 				second, err := edit.Handler(ctx, editArgs)
 				if err != nil || first != second {
-					return kanban.RouterAgentResult{}, fmt.Errorf("peer edit receipt %s %v", second, err)
+					return mindfs.RouterAgentResult{}, fmt.Errorf("peer edit receipt %s %v", second, err)
 				}
 				raw := []byte(`{"node":"home","root":"target","name":"task","goal":"subset","task_seq":0}`)
 				one, err := tool.Handler(ctx, raw)
 				if err != nil {
-					return kanban.RouterAgentResult{}, err
+					return mindfs.RouterAgentResult{}, err
 				}
 				two, err := tool.Handler(ctx, raw)
 				if err != nil || one != two {
-					return kanban.RouterAgentResult{}, fmt.Errorf("replay %q %q %v", one, two, err)
+					return mindfs.RouterAgentResult{}, fmt.Errorf("replay %q %q %v", one, two, err)
 				}
 				if !strings.Contains(one, `"id"`) {
-					return kanban.RouterAgentResult{}, fmt.Errorf("missing card %s", one)
+					return mindfs.RouterAgentResult{}, fmt.Errorf("missing card %s", one)
 				}
-				return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "ok"}, nil
+				return mindfs.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "ok"}, nil
 			}
 		}
-		return kanban.RouterAgentResult{}, fmt.Errorf("tool missing")
+		return mindfs.RouterAgentResult{}, fmt.Errorf("tool missing")
 	})})
-	msg, _, err := svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: source.ID, Ref: ref, Origin: kanban.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "user-1", Body: "original request"})
+	msg, _, err := svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: source.ID, Ref: ref, Origin: mindfs.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "user-1", Body: "original request"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 	if result.Result.FinalText != "ok" {
 		t.Fatalf("turn result=%+v", result.Result)
 	}
-	tasks, err := svc.ListTasks(ctx, target.ID, kanban.ListTasksOptions{})
+	tasks, err := svc.ListTasks(ctx, target.ID, mindfs.ListTasksOptions{})
 	if err != nil || len(tasks) != 1 || proposals != 0 {
 		t.Fatalf("tasks=%d proposals=%d err=%v", len(tasks), proposals, err)
 	}
@@ -170,28 +170,28 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 	svc.SetProjectDialogReadGrantSource(nil)
 	svc.SetProjectDialogReadGrant(grant)
 	invoked := false
-	svc.SetRouterAgent(fullProjectModel{projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+	svc.SetRouterAgent(fullProjectModel{projectApprovalModelFunc(func(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
 		for _, tool := range req.Tools {
 			if tool.Name == "project_peer_status" {
 				invoked = true
 				if _, err := tool.Handler(ctx, []byte(`{"node":"home","root":"target","path":"notes.md"}`)); err == nil {
-					return kanban.RouterAgentResult{}, fmt.Errorf("non-owner read accepted")
+					return mindfs.RouterAgentResult{}, fmt.Errorf("non-owner read accepted")
 				}
 			}
 			if tool.Name == "project_peer_create_task" {
 				if _, err := tool.Handler(ctx, []byte(`{"node":"home","root":"target","name":"other","task_seq":0}`)); err == nil {
-					return kanban.RouterAgentResult{}, fmt.Errorf("non-owner local write accepted")
+					return mindfs.RouterAgentResult{}, fmt.Errorf("non-owner local write accepted")
 				}
 			}
 			if tool.Name == "project_peer_edit_document" {
 				if _, err := tool.Handler(ctx, []byte(`{"node":"home","root":"target","path":"plain.md","version":"1234567890123456789012345678901234567890123456789012345678901234","old_text":"a","new_text":"b"}`)); err == nil {
-					return kanban.RouterAgentResult{}, fmt.Errorf("non-owner document write accepted")
+					return mindfs.RouterAgentResult{}, fmt.Errorf("non-owner document write accepted")
 				}
 			}
 		}
-		return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "checked"}, nil
+		return mindfs.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "checked"}, nil
 	})})
-	msg, _, err = svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: source.ID, Ref: ref, Origin: kanban.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "user-2", Body: "read"})
+	msg, _, err = svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: source.ID, Ref: ref, Origin: mindfs.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "user-2", Body: "read"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 func TestLocalPeerStatusUsesObservationAndRejectsRevocation(t *testing.T) {
 	f := newGovernanceFixture(t)
 	ref := controlsync.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "instance", ProjectID: "project", Revision: 1}
-	state := ProjectWorkspace{RootID: f.root.ID, ProjectID: ref.ProjectID, Main: kanban.ProjectContext{Ref: ref}, Enabled: true, Ready: true, Active: true}
+	state := ProjectWorkspace{RootID: f.root.ID, ProjectID: ref.ProjectID, Main: mindfs.ProjectContext{Ref: ref}, Enabled: true, Ready: true, Active: true}
 	workspaces, observations := 0, 0
 	c := &PilotControl{Workspace: func(context.Context, string) (ProjectWorkspace, error) { workspaces++; return state, nil }, Observe: func(context.Context, string) (ProjectWorkspace, error) { observations++; return state, nil }}
 	stopped := false

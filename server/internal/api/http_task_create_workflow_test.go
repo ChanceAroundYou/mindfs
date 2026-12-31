@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 新建任务面板的「选择工作流」走 POST /api/tasks 的 workflow_choice /
@@ -64,7 +64,7 @@ func TestTaskCreateWorkflowChoice(t *testing.T) {
 			if tc.want != http.StatusOK {
 				return
 			}
-			var detail kanban.TaskDetail
+			var detail mindfs.TaskDetail
 			if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
 				t.Fatalf("decode: %v (body %s)", err, rec.Body.String())
 			}
@@ -81,19 +81,19 @@ func TestTaskCreateWorkflowChoice(t *testing.T) {
 			if err != nil {
 				t.Fatalf("TaskMessages: %v", err)
 			}
-			var first *kanban.TaskMessage
+			var first *mindfs.TaskMessage
 			for i := range messages {
-				if string(messages[i].State) == string(kanban.MessageStateQueued) {
+				if string(messages[i].State) == string(mindfs.MessageStateQueued) {
 					first = &messages[i]
 				}
 			}
 			if first == nil {
 				t.Fatalf("no queued first message in %+v", messages)
 			}
-			wantChoice := kanban.CommentWorkflowChoiceEmpty
+			wantChoice := mindfs.CommentWorkflowChoiceEmpty
 			wantVersion := ""
 			if strings.Contains(tc.body(rootID), `"specified"`) {
-				wantChoice, wantVersion = kanban.CommentWorkflowChoiceSpecified, "workflow-1:v1"
+				wantChoice, wantVersion = mindfs.CommentWorkflowChoiceSpecified, "workflow-1:v1"
 			}
 			if first.WorkflowChoice != wantChoice || first.WorkflowVersionID != wantVersion {
 				t.Fatalf("stored choice=%q version=%q, want %q/%q",

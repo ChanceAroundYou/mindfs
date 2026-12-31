@@ -6,21 +6,21 @@ import (
 	"errors"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func testWorkflowGraph() kanban.WorkflowDefinition {
-	return kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{
-		{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "hi"}},
+func testWorkflowGraph() mindfs.WorkflowDefinition {
+	return mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{
+		{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "hi"}},
 	}}
 }
 
-func newWorkflowSyncStore(t *testing.T) *kanban.WorkflowStore {
+func newWorkflowSyncStore(t *testing.T) *mindfs.WorkflowStore {
 	t.Helper()
-	return kanban.NewWorkflowStoreAt(t.TempDir())
+	return mindfs.NewWorkflowStoreAt(t.TempDir())
 }
 
-func seedWorkflow(t *testing.T, store *kanban.WorkflowStore, id, name string) {
+func seedWorkflow(t *testing.T, store *mindfs.WorkflowStore, id, name string) {
 	t.Helper()
 	ctx := context.Background()
 	draft, err := store.CreateDraft(ctx, id, "", "agent", testWorkflowGraph())
@@ -33,12 +33,12 @@ func seedWorkflow(t *testing.T, store *kanban.WorkflowStore, id, name string) {
 	if _, err := store.PublishDraft(ctx, id, "r2", "agent"); err != nil {
 		t.Fatalf("PublishDraft: %v", err)
 	}
-	if err := store.UpdateMeta(ctx, id, &kanban.WorkflowMeta{ID: id, Name: name}); err != nil {
+	if err := store.UpdateMeta(ctx, id, &mindfs.WorkflowMeta{ID: id, Name: name}); err != nil {
 		t.Fatalf("UpdateMeta: %v", err)
 	}
 }
 
-func workflowSnapshot(t *testing.T, store *kanban.WorkflowStore) []Record {
+func workflowSnapshot(t *testing.T, store *mindfs.WorkflowStore) []Record {
 	t.Helper()
 	recs, err := NewWorkflowsDomain(store).Snapshot(context.Background())
 	if err != nil {
@@ -117,7 +117,7 @@ func TestWorkflowsDomainVersionIsImmutable(t *testing.T) {
 	if versionRec.Key == "" {
 		t.Fatalf("没找到版本记录")
 	}
-	var version kanban.WorkflowVersion
+	var version mindfs.WorkflowVersion
 	if err := json.Unmarshal(versionRec.Payload, &version); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestWorkflowsDomainVersionIsImmutable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newRecord: %v", err)
 	}
-	if err := domain.Apply(ctx, mutated); !errors.Is(err, kanban.ErrWorkflowVersionImmutable) {
+	if err := domain.Apply(ctx, mutated); !errors.Is(err, mindfs.ErrWorkflowVersionImmutable) {
 		t.Fatalf("改了内容的历史版本被接受: %v", err)
 	}
 	// 原样重放仍然幂等。
@@ -143,7 +143,7 @@ func TestWorkflowsDomainMetaTombstoneRemovesWorkflow(t *testing.T) {
 	if err := domain.Apply(ctx, Record{Domain: DomainWorkflows, Key: "wf:wf1:meta", Deleted: true}); err != nil {
 		t.Fatalf("Apply tombstone: %v", err)
 	}
-	if _, err := store.GetMeta(ctx, "wf1"); !errors.Is(err, kanban.ErrWorkflowMetaNotFound) {
+	if _, err := store.GetMeta(ctx, "wf1"); !errors.Is(err, mindfs.ErrWorkflowMetaNotFound) {
 		t.Fatalf("墓碑之后元数据还在: %v", err)
 	}
 	if drafts, _ := store.ListDrafts(ctx); len(drafts) != 0 {
@@ -191,8 +191,8 @@ func TestWorkflowsDomainRejectsBadRecords(t *testing.T) {
 		rec  Record
 		want error
 	}{
-		{"key 与载荷 id 不符", must("wf:wf1:meta", kanban.WorkflowMeta{ID: "wf2"}), errWorkflowKeyMismatch},
-		{"版本号与 key 不符", must("wf:wf1:version:3", kanban.WorkflowVersion{
+		{"key 与载荷 id 不符", must("wf:wf1:meta", mindfs.WorkflowMeta{ID: "wf2"}), errWorkflowKeyMismatch},
+		{"版本号与 key 不符", must("wf:wf1:version:3", mindfs.WorkflowVersion{
 			Version: "wf1:v2", WorkflowID: "wf1", Revision: "r2",
 		}), errWorkflowKeyMismatch},
 		{"坏 key", Record{Domain: DomainWorkflows, Key: "wf1"}, nil},
@@ -229,7 +229,7 @@ func TestWorkflowsDomainOlderDraftDoesNotRollBack(t *testing.T) {
 			draftRec = rec
 		}
 	}
-	var draft kanban.WorkflowDraft
+	var draft mindfs.WorkflowDraft
 	if err := json.Unmarshal(draftRec.Payload, &draft); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}

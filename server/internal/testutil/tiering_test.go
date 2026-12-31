@@ -24,8 +24,7 @@ func TestTestTieringWiring(t *testing.T) {
 		"test-mindfs:",
 		"test-mindfs-sharded:",
 		"test-changed:",
-		// 全量门禁必须仍是 `go test ./...`，分层不能悄悄降级发布保护。
-		"$(GO) test ./...",
+		"@bash scripts/test.sh full",
 	} {
 		if !strings.Contains(mk, want) {
 			t.Errorf("Makefile 缺少 %q（测试分层 target 被覆盖或删掉了）", want)
@@ -38,13 +37,16 @@ func TestTestTieringWiring(t *testing.T) {
 	}
 	sh := string(script)
 	for _, want := range []string{
-		"MINDFS_TEST_SLOW_PKGS",
-		"internal/kanban",
-		"fast)",
-		"mindfs|kanban)",
-		"mindfs-sharded|kanban-sharded)",
-		"changed)",
 		"full)",
+		"GO=\"$GO\" python3 scripts/test_mindfs.py full",
+		"\"$GO\" test \"${pkgs[@]}\"",
+		"MINDFS_TEST_SLOW_PKGS",
+		"internal/" + "mindfs",
+		"fast)",
+		"mindfs)",
+		"mindfs-sharded)",
+		"scripts/test_mindfs.py full",
+		"changed)",
 		// test-changed 要含反向依赖，影响面过大时退回全量。
 		"反向依赖",
 		".Deps",
@@ -63,7 +65,7 @@ func TestShardedRunnerContracts(t *testing.T) {
 		t.Skip("python3 unavailable")
 	}
 	root := filepath.Join("..", "..", "..")
-	cmd := exec.Command(python, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_shards_test.py")
+	cmd := exec.Command(python, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_mindfs_test.py")
 	cmd.Dir = root
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("sharded runner contracts: %v\n%s", err, output)
@@ -93,18 +95,18 @@ fake_go() {
   fi
   echo "$@" >&3
   if [[ "$1" == list ]]; then
-    printf '%s\n' mindfs/cli mindfs/server/internal/kanban mindfs/server/internal/api
+    printf '%s\n' mindfs/cli 'mindfs/server/internal/'mindfs mindfs/server/internal/api
     return "${LIST_STATUS:-0}"
   fi
 }
-export -f fake_go git
-MINDFS_ROOT="$PWD" EXTRA_GO="$2" GO=fake_go MINDFS_TEST_SLOW_PKGS=internal/kanban bash scripts/test.sh "$1" HEAD 3>&1
+python3() { echo "$@" >&3; }
+export -f fake_go git python3
+MINDFS_ROOT="$PWD" EXTRA_GO="$2" GO=fake_go MINDFS_TEST_SLOW_PKGS=internal/mindfs bash scripts/test.sh "$1" HEAD 3>&1
 `
 	for _, tc := range []struct{ tier, extra, want string }{
 		{"fast", "", "list ./...\ntest mindfs/cli mindfs/server/internal/api"},
-		{"mindfs", "", "test ./server/internal/kanban/"},
-		{"kanban", "", "test ./server/internal/kanban/"},
-		{"full", "", "test ./..."},
+		{"mindfs", "", "test ./server/internal/mindfs/"},
+		{"full", "", "scripts/test_mindfs.py full"},
 		{"changed", "", "test mindfs/server/example"},
 		{"changed", "server/example/logic.go", "test mindfs/app mindfs/server/example"},
 	} {

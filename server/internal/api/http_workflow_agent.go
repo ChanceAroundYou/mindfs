@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -26,7 +26,7 @@ func (h *HTTPHandler) handleWorkflowDraftSnapshot(w http.ResponseWriter, r *http
 			return
 		}
 	}
-	var draft kanban.WorkflowDraft
+	var draft mindfs.WorkflowDraft
 	found := false
 	for _, s := range stores {
 		if s == nil {
@@ -38,13 +38,13 @@ func (h *HTTPHandler) handleWorkflowDraftSnapshot(w http.ResponseWriter, r *http
 			found = true
 			break
 		}
-		if !errors.Is(err, kanban.ErrDraftNotFound) {
-			respondWorkflowReadFailure(w, err, kanban.ErrDraftNotFound)
+		if !errors.Is(err, mindfs.ErrDraftNotFound) {
+			respondWorkflowReadFailure(w, err, mindfs.ErrDraftNotFound)
 			return
 		}
 	}
 	if !found {
-		respondWorkflowReadFailure(w, kanban.ErrDraftNotFound, kanban.ErrDraftNotFound)
+		respondWorkflowReadFailure(w, mindfs.ErrDraftNotFound, mindfs.ErrDraftNotFound)
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"draft": draft, "limits": workflowPatchLimits()})
@@ -62,9 +62,9 @@ func respondWorkflowReadFailure(w http.ResponseWriter, err, notFound error) {
 
 func workflowPatchLimits() map[string]any {
 	return map[string]any{
-		"max_operations": kanban.WorkflowPatchMaxOperations,
-		"max_nodes":      kanban.WorkflowPatchMaxNodes,
-		"max_node_bytes": kanban.WorkflowPatchMaxNodeBytes,
+		"max_operations": mindfs.WorkflowPatchMaxOperations,
+		"max_nodes":      mindfs.WorkflowPatchMaxNodes,
+		"max_node_bytes": mindfs.WorkflowPatchMaxNodeBytes,
 	}
 }
 
@@ -91,8 +91,8 @@ func decodeWorkflowAgentJSON(w http.ResponseWriter, r *http.Request, dst any, al
 	return true
 }
 
-func decodeWorkflowPatch(w http.ResponseWriter, r *http.Request) (kanban.WorkflowPatch, bool) {
-	var patch kanban.WorkflowPatch
+func decodeWorkflowPatch(w http.ResponseWriter, r *http.Request) (mindfs.WorkflowPatch, bool) {
+	var patch mindfs.WorkflowPatch
 	if !decodeWorkflowAgentJSON(w, r, &patch, false) {
 		return patch, false
 	}
@@ -100,18 +100,18 @@ func decodeWorkflowPatch(w http.ResponseWriter, r *http.Request) (kanban.Workflo
 }
 
 func respondWorkflowPatchFailure(w http.ResponseWriter, err error) {
-	var patchErr *kanban.WorkflowPatchError
+	var patchErr *mindfs.WorkflowPatchError
 	switch {
 	case errors.As(err, &patchErr):
 		respondJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "workflow patch invalid", "issues": patchErr.Issues})
-	case errors.Is(err, kanban.ErrDraftConflict):
-		respondJSON(w, http.StatusConflict, map[string]any{"error": kanban.ErrDraftConflict.Error()})
-	case errors.Is(err, kanban.ErrRunConflict):
-		respondJSON(w, http.StatusConflict, map[string]any{"error": kanban.ErrRunConflict.Error()})
-	case errors.Is(err, kanban.ErrPublishStale):
-		respondJSON(w, http.StatusConflict, map[string]any{"error": kanban.ErrPublishStale.Error()})
-	case errors.Is(err, kanban.ErrDraftNotFound), errors.Is(err, kanban.ErrRunflowNotFound),
-		errors.Is(err, kanban.ErrPublishProposalNotFound), errors.Is(err, kanban.ErrVersionNotFound):
+	case errors.Is(err, mindfs.ErrDraftConflict):
+		respondJSON(w, http.StatusConflict, map[string]any{"error": mindfs.ErrDraftConflict.Error()})
+	case errors.Is(err, mindfs.ErrRunConflict):
+		respondJSON(w, http.StatusConflict, map[string]any{"error": mindfs.ErrRunConflict.Error()})
+	case errors.Is(err, mindfs.ErrPublishStale):
+		respondJSON(w, http.StatusConflict, map[string]any{"error": mindfs.ErrPublishStale.Error()})
+	case errors.Is(err, mindfs.ErrDraftNotFound), errors.Is(err, mindfs.ErrRunflowNotFound),
+		errors.Is(err, mindfs.ErrPublishProposalNotFound), errors.Is(err, mindfs.ErrVersionNotFound):
 		respondError(w, http.StatusNotFound, err)
 	default:
 		respondError(w, http.StatusBadRequest, err)
@@ -129,14 +129,14 @@ func (h *HTTPHandler) handleWorkflowDraftPatchValidate(w http.ResponseWriter, r 
 	}
 	d, err := s.GetDraft(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		respondWorkflowReadFailure(w, err, kanban.ErrDraftNotFound)
+		respondWorkflowReadFailure(w, err, mindfs.ErrDraftNotFound)
 		return
 	}
 	if strings.TrimSpace(patch.BaseRevision) != d.Revision {
-		respondJSON(w, http.StatusConflict, map[string]any{"error": kanban.ErrDraftConflict.Error(), "current_revision": d.Revision})
+		respondJSON(w, http.StatusConflict, map[string]any{"error": mindfs.ErrDraftConflict.Error(), "current_revision": d.Revision})
 		return
 	}
-	diff, issues, err := kanban.ValidateWorkflowPatch(d.Graph, patch)
+	diff, issues, err := mindfs.ValidateWorkflowPatch(d.Graph, patch)
 	if err != nil {
 		if len(issues) > 0 {
 			respondWorkflowPatchFailure(w, err)
@@ -149,8 +149,8 @@ func (h *HTTPHandler) handleWorkflowDraftPatchValidate(w http.ResponseWriter, r 
 	// The reviewer may accept only part of a proposal. Re-checking that subset
 	// needs the same static dry-run the authoring gateway returns, computed from
 	// the server's candidate graph rather than a client-side copy.
-	if candidate, _, candidateIssues := kanban.ApplyWorkflowPatchToGraph(d.Graph, patch, nil); len(candidateIssues) == 0 {
-		dry, _ := kanban.RunWorkflowDryRun(kanban.WorkflowDryRunInput{Graph: candidate})
+	if candidate, _, candidateIssues := mindfs.ApplyWorkflowPatchToGraph(d.Graph, patch, nil); len(candidateIssues) == 0 {
+		dry, _ := mindfs.RunWorkflowDryRun(mindfs.WorkflowDryRunInput{Graph: candidate})
 		payload["dry_run"] = dry
 	}
 	respondJSON(w, http.StatusOK, payload)
@@ -167,7 +167,7 @@ func (h *HTTPHandler) handleWorkflowDraftPatchApply(w http.ResponseWriter, r *ht
 	}
 	d, diff, err := s.ApplyWorkflowDraftPatch(r.Context(), chi.URLParam(r, "id"), patch)
 	if err != nil {
-		if errors.Is(err, kanban.ErrDraftConflict) {
+		if errors.Is(err, mindfs.ErrDraftConflict) {
 			respondJSON(w, http.StatusConflict, map[string]any{
 				"error":            err.Error(),
 				"current":          d,
@@ -190,7 +190,7 @@ func (h *HTTPHandler) handleWorkflowPublishProposalList(w http.ResponseWriter, r
 	}
 	items, err := s.ListPublishProposals(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		respondWorkflowReadFailure(w, err, kanban.ErrDraftNotFound)
+		respondWorkflowReadFailure(w, err, mindfs.ErrDraftNotFound)
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"items": items})
@@ -198,16 +198,16 @@ func (h *HTTPHandler) handleWorkflowPublishProposalList(w http.ResponseWriter, r
 
 func (h *HTTPHandler) handleWorkflowDryRun(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Graph          kanban.WorkflowDefinition    `json:"graph"`
+		Graph          mindfs.WorkflowDefinition    `json:"graph"`
 		Outputs        map[string]map[string]any    `json:"outputs"`
-		LoopState      map[string]*kanban.LoopState `json:"loop_state"`
+		LoopState      map[string]*mindfs.LoopState `json:"loop_state"`
 		NodeStates     map[string]string            `json:"node_states"`
 		SelectedRoutes map[string]string            `json:"selected_routes"`
 	}
 	if !decodeWorkflowAgentJSON(w, r, &req, false) {
 		return
 	}
-	result, err := kanban.RunWorkflowDryRun(kanban.WorkflowDryRunInput{
+	result, err := mindfs.RunWorkflowDryRun(mindfs.WorkflowDryRunInput{
 		Graph: req.Graph, Outputs: req.Outputs, LoopState: req.LoopState,
 		NodeStates: req.NodeStates, SelectedRoutes: req.SelectedRoutes,
 	})

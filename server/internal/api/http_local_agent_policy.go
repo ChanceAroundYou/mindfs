@@ -10,7 +10,7 @@ import (
 
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // localAgentGovernanceMeta is the client-supplied confirmation pair accepted by
@@ -180,7 +180,7 @@ func (h *HTTPHandler) writeApprovalRequired(
 		return
 	}
 	taskID := firstNonEmpty(in.TargetTaskID, in.Caller.TaskID)
-	approvalID, err := h.ApprovalCreator.CreateTaskApproval(r.Context(), kanban.TaskApprovalRequest{
+	approvalID, err := h.ApprovalCreator.CreateTaskApproval(r.Context(), mindfs.TaskApprovalRequest{
 		UserID:        in.Caller.UserID,
 		OriginNode:    in.Caller.NodeName,
 		OriginRootID:  firstNonEmpty(in.TargetRootID, in.Caller.RootID),

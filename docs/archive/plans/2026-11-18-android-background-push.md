@@ -434,7 +434,7 @@ git commit -m "docs(custom): 登记安卓后台推送定制组 G-MF（Scope: G-M
 
 **门禁（2026-11-18）：**
 
-- `go test ./...`：首次运行 `server/internal/kanban` 偶发失败（既有 flaky，见 memory `kanban-gate-flaky-sqlite-io`）；`go test -count=1 ./...` 复跑全绿（退出 0）。
+- `go test ./...`：首次运行 `server/internal/mindfs` 偶发失败（既有 flaky，见 memory `kanban-gate-flaky-sqlite-io`）；`go test -count=1 ./...` 复跑全绿（退出 0）。
 - `cd web && npm run typecheck && npm test`：typecheck clean；232 文件通过 / 5 跳过，650 用例通过 / 6 跳过。
 - `make build`：成功（`v0.5.5-1118-153-g329c3733-dirty`）。
 - `make test-android`（`ANDROID_HOME=$HOME/Android/Sdk`）：BUILD SUCCESSFUL。

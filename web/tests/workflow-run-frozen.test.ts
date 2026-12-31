@@ -1,5 +1,5 @@
 // runFrozen 的纯函数测试：客户端镜像服务端的冻结口径，但服务端仍是权威。
-// 冻结规则（与 kanban.WorkflowRun.FrozenNodeIDs + workflowRunFrozenNodes 对齐）：
+// 冻结规则（与 mindfs.WorkflowRun.FrozenNodeIDs + workflowRunFrozenNodes 对齐）：
 //   1. run.node_states[id] 存在、非空且不是 "pending" → 冻结；
 //   2. 本轮每条 NodeRun 的 node_id 冻结，loop_path（Loop 容器 id）冻结；
 //   3. Loop 容器被冻结 → 它内部的所有节点只读（嵌套 Loop 递归）。

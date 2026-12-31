@@ -2,7 +2,7 @@ package actionclass
 
 import "mindfs/server/internal/actionclass/classify"
 
-// 共享动作分类放在无循环依赖的 classify 子包，供 kanban 等被 controlsync
+// 共享动作分类放在无循环依赖的 classify 子包，供 mindfs 等被 controlsync
 // 引用的包直接复用；本包通过类型别名保持同一套名字与方法。
 
 type Action = classify.Action

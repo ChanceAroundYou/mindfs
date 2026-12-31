@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // /api/tasks/overview 的投影守卫。
@@ -20,7 +20,7 @@ import (
 // 丢字段的症状是「卡片少字段」而不是报错，所以靠断言而不是靠运行时反馈来守：
 // 有人把投影改成 `items` 原样下发，这条会红。
 func TestOverviewProjectionKeepsBoardFieldsAndDropsPromptBodies(t *testing.T) {
-	task := kanban.Task{
+	task := mindfs.Task{
 		ID:               "task_9",
 		TaskNumber:       9,
 		RootID:           "mindfs",

@@ -45,7 +45,7 @@
 - 开关打开但前沿是写节点：仍串行（最大并发 = 1）。
 - 批次里有配额挂起节点：不并发、不提前放行，退回既有串行 hold 等待。
 - 一个分支失败、另一个仍在跑：回复行不得提前结算，批次落定后只结算一次。
-- `go test -race ./server/internal/kanban -run 'TestParallelBranches'` 全绿。
+- `go test -race ./server/internal/mindfs -run 'TestParallelBranches'` 全绿。
 
 ## 非目标
 

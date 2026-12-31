@@ -3,7 +3,7 @@
 > 状态：评估稿（只读调研，不含方向性改动）
 > 后续决策（2026-12-10）：方案 B（分层共存）未采纳，改为统一收束，见 [unification-plan.md](../specs/dispatch-unification-plan.md)
 > 日期：2026-12-10
-> 范围：`internal/dispatch`、`server/internal/dispatchjob`、workflow 引擎（`server/internal/kanban`）、MCP/CLI 接口
+> 范围：`internal/dispatch`、`server/internal/dispatchjob`、workflow 引擎（`server/internal/mindfs`）、MCP/CLI 接口
 > 证据基线：HEAD `f2238ded`；cross-node 真机验证仅到「隔离实例 + 单节点不可达（exit 7）」，控制器重启后的 pc-wsl/fn 真机派发尚未执行（见 §7）
 
 ## 0. 结论先行

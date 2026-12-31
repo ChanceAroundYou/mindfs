@@ -85,7 +85,7 @@ createRoot(document.getElementById("root")!).render(
     {location.search === "?theme" ? <ThemeWorkspace /> : location.search === "?ordinary" ? (
       <OrdinaryChat />
     ) : location.search === "?headers" ? (
-      <ProjectNavigation.Provider value={{ projects: [project], node: project.node, choose: () => {}, chat: () => {} }}>
+      <ProjectNavigation.Provider value={{ projects: [project], node: project.node, choose: () => {}, chat: (root, node) => { document.body.dataset.chat = `${root}:${node}`; } }}>
         <MobileSidebarToggleContext.Provider value={{ isMobile: mobile, leftOpen: false, rightOpen: false,
           leftLabel: "left", rightLabel: "right", toggle: () => {} }}>
           <div className="mindfs-font-scale-region" style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>

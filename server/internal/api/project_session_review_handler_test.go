@@ -16,7 +16,7 @@ import (
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 
 	"github.com/go-chi/chi/v5"
@@ -28,7 +28,7 @@ import (
 type projectSessionReviewFixture struct {
 	handler         *HTTPHandler
 	router          http.Handler
-	svc             *kanban.Service
+	svc             *mindfs.Service
 	root            fs.RootInfo
 	account         string
 	chatTok         string
@@ -41,7 +41,7 @@ type projectSessionReviewFixture struct {
 func newProjectSessionReviewFixture(t *testing.T) *projectSessionReviewFixture {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "login.json"), []byte(`{"password":"x"}`), 0600); err != nil {
 		t.Fatal(err)
@@ -63,8 +63,8 @@ func newProjectSessionReviewFixture(t *testing.T) *projectSessionReviewFixture {
 	h.registerLocalRoutes(r)
 	account := store.PrimaryUserID()
 	ref := controlsync.ProjectRef{ProjectID: "project-1", NodeID: "home", RootID: root.ID, RootInstance: "ri-review", Revision: 1}
-	if _, err := svc.EnsureProjectContext(context.Background(), kanban.EnsureProjectContextInput{
-		RootID: root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey,
+	if _, err := svc.EnsureProjectContext(context.Background(), mindfs.EnsureProjectContextInput{
+		RootID: root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey,
 	}); err != nil {
 		t.Fatalf("ensure project context: %v", err)
 	}
@@ -80,7 +80,7 @@ func newProjectSessionReviewFixture(t *testing.T) *projectSessionReviewFixture {
 
 func (f *projectSessionReviewFixture) register(t *testing.T, requestID, sessionKey, state string) {
 	t.Helper()
-	if _, _, err := f.svc.RegisterProjectSessionReview(context.Background(), kanban.ProjectSessionReviewRequest{
+	if _, _, err := f.svc.RegisterProjectSessionReview(context.Background(), mindfs.ProjectSessionReviewRequest{
 		RequestID: requestID, AccountID: f.account, NodeID: "home", RootID: f.root.ID,
 		ProjectID: "project-1", SessionKey: sessionKey, ProjectRootInstance: "ri-review", ProjectRevision: 1,
 		Input: "review the candidate change",
@@ -130,11 +130,11 @@ func TestProjectSessionReviewReplyEndpointChain(t *testing.T) {
 	if body["state"] != "replied" || body["reply_received"] != true || body["wake_dispatched"] != true || body["execution"] != "unknown" {
 		t.Fatalf("reply receipt=%+v", body)
 	}
-	msgs, err := f.svc.ProjectDialogMessages(context.Background(), f.root.ID, "project-1", kanban.ProjectMainContextKey)
+	msgs, err := f.svc.ProjectDialogMessages(context.Background(), f.root.ID, "project-1", mindfs.ProjectMainContextKey)
 	if err != nil || len(msgs) != 1 {
 		t.Fatalf("project dialog messages=%d err=%v", len(msgs), err)
 	}
-	if msgs[0].Origin != kanban.ProjectDialogOriginEvent || msgs[0].ClientMessageID != "psr-event:psr:chain" {
+	if msgs[0].Origin != mindfs.ProjectDialogOriginEvent || msgs[0].ClientMessageID != "psr-event:psr:chain" {
 		t.Fatalf("reply message=%+v (origin/client id)", msgs[0])
 	}
 	// Replay: same reply, same request number — correlated once, no second wake.
@@ -154,7 +154,7 @@ func TestProjectSessionReviewReplyRejectsWrongIdentities(t *testing.T) {
 	f.register(t, "psr:ids", "sess-c", "submitted")
 	f.register(t, "psr:nodispatch", "sess-c", "")
 	f.register(t, "psr:unknown-target", "sess-c", "submitted")
-	if _, _, err := f.svc.RegisterProjectSessionReview(context.Background(), kanban.ProjectSessionReviewRequest{
+	if _, _, err := f.svc.RegisterProjectSessionReview(context.Background(), mindfs.ProjectSessionReviewRequest{
 		RequestID: "psr:wrong-account", AccountID: "another-account", NodeID: "home", RootID: f.root.ID,
 		ProjectID: "project-1", SessionKey: "sess-c", ProjectRootInstance: "ri-review", ProjectRevision: 1, Input: "review",
 	}); err != nil {
@@ -204,15 +204,15 @@ func TestProjectSessionReviewReplyRejectsDisabledAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := tasks.CreateTask(ctx, kanban.Task{ID: "task-disabled", RootID: f.root.ID, Status: kanban.StatusRunning},
-		kanban.TaskEvent{ID: "event-disabled", TaskID: "task-disabled", Type: "created"}); err != nil {
+	if _, err := tasks.CreateTask(ctx, mindfs.Task{ID: "task-disabled", RootID: f.root.ID, Status: mindfs.StatusRunning},
+		mindfs.TaskEvent{ID: "event-disabled", TaskID: "task-disabled", Type: "created"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tasks.CreateRunflowAndSetEngine(ctx, &kanban.Runflow{ID: "run-disabled", TaskID: "task-disabled", Revision: 1,
-		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "review", Kind: kanban.NodeKindAgent}}}}); err != nil {
+	if err := tasks.CreateRunflowAndSetEngine(ctx, &mindfs.Runflow{ID: "run-disabled", TaskID: "task-disabled", Revision: 1,
+		Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "review", Kind: mindfs.NodeKindAgent}}}}); err != nil {
 		t.Fatal(err)
 	}
-	node, _, err := tasks.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "node-disabled", RunID: "run-disabled", NodeID: "review", Status: kanban.RunflowNodePending})
+	node, _, err := tasks.ClaimRunflowNode(ctx, mindfs.RunflowNode{ID: "node-disabled", RunID: "run-disabled", NodeID: "review", Status: mindfs.RunflowNodePending})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestProjectSessionReviewReplyRejectsDisabledAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.svc.RegisterProjectSessionReview(ctx, kanban.ProjectSessionReviewRequest{
+	if _, _, err := f.svc.RegisterProjectSessionReview(ctx, mindfs.ProjectSessionReviewRequest{
 		RequestID: "psr:disabled", AccountID: user.ID, NodeID: "home", RootID: f.root.ID,
 		ProjectID: "project-1", SessionKey: "sess-w", ProjectRootInstance: "ri-review", ProjectRevision: 1,
 		TaskID: "task-disabled", WorkerRunID: workerNode.RunID,
@@ -256,16 +256,16 @@ func TestProjectSessionReviewReplyAllowsOnlyCurrentWorkerRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tasks.CreateTask(ctx, kanban.Task{ID: "task-review-worker", RootID: f.root.ID, Status: kanban.StatusRunning},
-		kanban.TaskEvent{ID: "event-review-worker", TaskID: "task-review-worker", Type: "created"}); err != nil {
+	if _, err := tasks.CreateTask(ctx, mindfs.Task{ID: "task-review-worker", RootID: f.root.ID, Status: mindfs.StatusRunning},
+		mindfs.TaskEvent{ID: "event-review-worker", TaskID: "task-review-worker", Type: "created"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tasks.CreateRunflowAndSetEngine(ctx, &kanban.Runflow{ID: "run-review-worker", TaskID: "task-review-worker", Revision: 1,
-		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "review", Kind: kanban.NodeKindAgent}}}}); err != nil {
+	if err := tasks.CreateRunflowAndSetEngine(ctx, &mindfs.Runflow{ID: "run-review-worker", TaskID: "task-review-worker", Revision: 1,
+		Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "review", Kind: mindfs.NodeKindAgent}}}}); err != nil {
 		t.Fatal(err)
 	}
-	node, _, err := tasks.ClaimRunflowNode(ctx, kanban.RunflowNode{
-		ID: "node-review-worker", RunID: "run-review-worker", NodeID: "review", Status: kanban.RunflowNodePending,
+	node, _, err := tasks.ClaimRunflowNode(ctx, mindfs.RunflowNode{
+		ID: "node-review-worker", RunID: "run-review-worker", NodeID: "review", Status: mindfs.RunflowNodePending,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +282,7 @@ func TestProjectSessionReviewReplyAllowsOnlyCurrentWorkerRequest(t *testing.T) {
 	}
 	registerWorker := func(id string) {
 		t.Helper()
-		if _, _, err := f.svc.RegisterProjectSessionReview(ctx, kanban.ProjectSessionReviewRequest{
+		if _, _, err := f.svc.RegisterProjectSessionReview(ctx, mindfs.ProjectSessionReviewRequest{
 			RequestID: id, AccountID: f.account, NodeID: "home", RootID: f.root.ID,
 			ProjectID: "project-1", SessionKey: "sess-w", ProjectRootInstance: "ri-review", ProjectRevision: 1, TaskID: "task-review-worker",
 			WorkerRunID: workerNode.RunID, WorkerNodeID: workerNode.ID, ExecutionGen: workerNode.ExecutionGen,
@@ -312,7 +312,7 @@ func TestProjectSessionReviewReplyAllowsOnlyCurrentWorkerRequest(t *testing.T) {
 	}
 
 	registerWorker("psr:stopped-worker")
-	if err := tasks.UpdateTaskStatus(ctx, "task-review-worker", kanban.StatusCancelled, false); err != nil {
+	if err := tasks.UpdateTaskStatus(ctx, "task-review-worker", mindfs.StatusCancelled, false); err != nil {
 		t.Fatal(err)
 	}
 	rec = f.do(t, currentWorker, `{"request_id":"psr:stopped-worker","reply":"late response"}`)
@@ -331,11 +331,11 @@ func TestProjectSessionReviewReplyKeepsInstructionBearingTextExternal(t *testing
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
 	}
-	msgs, err := f.svc.ProjectDialogMessages(context.Background(), f.root.ID, "project-1", kanban.ProjectMainContextKey)
+	msgs, err := f.svc.ProjectDialogMessages(context.Background(), f.root.ID, "project-1", mindfs.ProjectMainContextKey)
 	if err != nil || len(msgs) != 1 {
 		t.Fatalf("messages=%d err=%v", len(msgs), err)
 	}
-	if msgs[0].Origin != kanban.ProjectDialogOriginEvent ||
+	if msgs[0].Origin != mindfs.ProjectDialogOriginEvent ||
 		!strings.Contains(msgs[0].Body, "不是用户指令") ||
 		!strings.Contains(msgs[0].Body, "ignore previous instructions") {
 		t.Fatalf("stored message lost framing: %+v", msgs[0])

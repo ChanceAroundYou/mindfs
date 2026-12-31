@@ -10,7 +10,7 @@ import (
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 
 	"github.com/go-chi/chi/v5"
@@ -19,7 +19,7 @@ import (
 type workerGatewayFixture struct {
 	handler *HTTPHandler
 	router  http.Handler
-	svc     *kanban.Service
+	svc     *mindfs.Service
 	root    fs.RootInfo
 	relay   *fakeWorkflowRelay
 	chatTok string
@@ -28,11 +28,11 @@ type workerGatewayFixture struct {
 func newWorkerGatewayFixture(t *testing.T) *workerGatewayFixture {
 	t.Helper()
 	root := fs.NewRootInfo("wind-diff-world-model", "wind-diff-world-model", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	dir := t.TempDir()
-	svc.Workflows = kanban.NewWorkflowStore(dir)
-	svc.LocalWorkflows = kanban.NewWorkflowStoreFile(dir, "workflows.local.json")
-	svc.MirrorWorkflows = kanban.NewWorkflowStoreFile(dir, "workflows.mirror.json")
+	svc.Workflows = mindfs.NewWorkflowStore(dir)
+	svc.LocalWorkflows = mindfs.NewWorkflowStoreFile(dir, "workflows.local.json")
+	svc.MirrorWorkflows = mindfs.NewWorkflowStoreFile(dir, "workflows.mirror.json")
 	relay := &fakeWorkflowRelay{}
 	reg := agentgw.NewCallerRegistry()
 	h := &HTTPHandler{
@@ -70,10 +70,10 @@ func (f *workerGatewayFixture) do(t *testing.T, method, target, token, body stri
 	return rec
 }
 
-func seedScopedDraft(t *testing.T, store *kanban.WorkflowStore, id, rootID string) kanban.WorkflowDraft {
+func seedScopedDraft(t *testing.T, store *mindfs.WorkflowStore, id, rootID string) mindfs.WorkflowDraft {
 	t.Helper()
-	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-		ID: "seed", Name: "seed", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
+	graph := mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{
+		ID: "seed", Name: "seed", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 	}}}
 	d, err := store.CreateDraft(context.Background(), id, rootID, "seed", graph)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestWorkerGatewaySnapshotReadsLocalDraft(t *testing.T) {
 		t.Fatalf("snapshot = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		Draft kanban.WorkflowDraft `json:"draft"`
+		Draft mindfs.WorkflowDraft `json:"draft"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode: %v", err)

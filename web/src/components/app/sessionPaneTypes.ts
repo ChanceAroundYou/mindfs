@@ -23,7 +23,7 @@ export interface SessionPaneProps {
   currentDirectorySortOverride: DirectorySortMode | undefined;
   currentFileEditing: boolean;
   currentFileScrollKey: string;
-  currentMainContentView: "task-kanban" | "file-browser";
+  currentMainContentView: "mindfs-tasks" | "file-browser";
   currentRootDisplayName: string;
   currentRootId: string | null;
   currentRootIdRef: RefObject<string | null>;

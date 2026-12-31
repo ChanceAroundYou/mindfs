@@ -75,12 +75,12 @@ Scope: G-PW（A1）/ G-PX（飞书目标确认）/ G-PY（B3 文档与探针）�
 ### Task 1: A1 配额挂起额度（`holds_used`）与可见系统行
 
 **Files:**
-- Modify: `server/internal/kanban/task_store_workflow_runs.go`
-- Modify: `server/internal/kanban/workflow_types.go`
-- Modify: `server/internal/kanban/workflow_runtime.go`
-- Modify: `server/internal/kanban/workflow_node_holds.go`
-- Create: `server/internal/kanban/workflow_node_hold_notice.go`
-- Test: `server/internal/kanban/workflow_node_holds_test.go`（既有夹具扩展）
+- Modify: `server/internal/mindfs/task_store_workflow_runs.go`
+- Modify: `server/internal/mindfs/workflow_types.go`
+- Modify: `server/internal/mindfs/workflow_runtime.go`
+- Modify: `server/internal/mindfs/workflow_node_holds.go`
+- Create: `server/internal/mindfs/workflow_node_hold_notice.go`
+- Test: `server/internal/mindfs/workflow_node_holds_test.go`（既有夹具扩展）
 
 **Interfaces:**
 - Produces:

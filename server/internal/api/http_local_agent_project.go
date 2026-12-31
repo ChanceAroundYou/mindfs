@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 本机与跨节点使用相同的精简项目视图。避免泄漏聊天历史、内部快照、供应商设置或其他账户的项目状态。
@@ -174,12 +174,12 @@ func (h *HTTPHandler) projectCreate(w http.ResponseWriter, r *http.Request, root
 		respondError(w, 400, errInvalidRequest("task input required"))
 		return
 	}
-	in := kanban.CreateTaskInput{RootID: root, Input: cmd.Input, Name: cmd.Name, CreateWorktree: cmd.Worktree, Wake: taskWakeTarget(r, root)}
+	in := mindfs.CreateTaskInput{RootID: root, Input: cmd.Input, Name: cmd.Name, CreateWorktree: cmd.Worktree, Wake: taskWakeTarget(r, root)}
 	if !h.createBoundWorkspaceTask(w, r, in, true) {
 		respondError(w, 409, errInvalidRequest("Project Router unavailable; no task created"))
 	}
 }
 
-func projectDialogSummary(m kanban.WorkspaceExchange) map[string]any {
+func projectDialogSummary(m mindfs.WorkspaceExchange) map[string]any {
 	return map[string]any{"state": m.State, "seq": m.Sequence, "phase": m.Phase, "failure_code": m.FailureCode, "at": m.At, "started_at": m.StartedAt, "answered_at": m.AnsweredAt}
 }

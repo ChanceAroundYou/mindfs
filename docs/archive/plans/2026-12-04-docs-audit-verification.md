@@ -270,7 +270,7 @@
 | 2 | `cd web && npx vitest run tests/agent-docs.test.mjs tests/agent-docs-contract.test.mjs` | 0 | `✓ tests/agent-docs.test.mjs (3 tests)`、`✓ tests/agent-docs-contract.test.mjs (3 tests)`、`Test Files 2 passed (2)` / `Tests 6 passed (6)`（vitest v2.1.9，root `web/`） |
 | 3 | `go run ./scripts/scope-id check` | 0 | `✓ 全部通过：514 个组号唯一，计划引用全部已登记` |
 | 4 | `cd web && npx tsc --noEmit` | 0 | 日志 1 行，仅 npm 的 `allow-scripts` 警告，无 TS 报错 |
-| 5a | `go test -count=1 -run Maintenance ./server/internal/sessionmaintenance/... ./server/internal/api/... ./server/internal/kanban/... ./server/app/... ./cli/cmd/...` | 0 | `ok` 六个包；`-v` 复核计数 `PASS=12 FAIL=0` |
+| 5a | `go test -count=1 -run Maintenance ./server/internal/sessionmaintenance/... ./server/internal/api/... ./server/internal/mindfs/... ./server/app/... ./cli/cmd/...` | 0 | `ok` 六个包；`-v` 复核计数 `PASS=12 FAIL=0` |
 | 5b | `cd web && npx vitest run tests/session-maintenance.test.mjs tests/session-maintenance-timeout.test.mjs` | 0 | `✓ tests/session-maintenance.test.mjs (15 tests)`、`✓ tests/session-maintenance-timeout.test.mjs (2 tests)`、`Tests 17 passed (17)` |
 | 6 | 相对链接检查（§3-6 脚本） | 0 | `markdown files checked: 86; relative links checked: 219; broken: 0` |
 | 7 | 行数/快照机械核对（§3-7 脚本） | 0 | `Go files >500: 0`、`web files >500: 0`；TODO 软线块 `checked=22 mismatch=6` |
@@ -453,7 +453,7 @@ PY
 # TODO.md 第二个软线块（标题行 138，下一标题 265）
 # checked=120 mismatch=65 missing=0，示例：
 #   145 server/internal/channels/feishu/intake_store.go  文档 341  实测 392
-#   147 server/internal/kanban/service.go                文档 496  实测 301
+#   147 server/internal/mindfs/service.go                文档 496  实测 301
 #   156 server/internal/api/usecase/session.go           文档 470  实测 353
 grep -n "快照：2026-11-22" docs/agent/rules/backend/TODO.md
 # 140:> 快照：2026-11-22 复核。…

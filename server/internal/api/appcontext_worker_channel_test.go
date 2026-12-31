@@ -1,21 +1,21 @@
 package api
 
 import (
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"testing"
 )
 
 func TestWorkerChannelFencesOldExecution(t *testing.T) {
-	n := kanban.RunflowNode{ID: "n", RunID: "run", SessionKey: "s", ExecutionGen: 1, BindingVersion: 2, Status: kanban.RunflowNodeRunning}
+	n := mindfs.RunflowNode{ID: "n", RunID: "run", SessionKey: "s", ExecutionGen: 1, BindingVersion: 2, Status: mindfs.RunflowNodeRunning}
 	if !sameWorkerExecution(n, n) {
 		t.Fatal("active execution denied")
 	}
-	for _, change := range []func(*kanban.RunflowNode){
-		func(v *kanban.RunflowNode) { v.ExecutionGen++ },
-		func(v *kanban.RunflowNode) { v.BindingVersion++ },
-		func(v *kanban.RunflowNode) { v.Status = kanban.RunflowNodeCancelled },
-		func(v *kanban.RunflowNode) { v.SessionKey = "other" },
-		func(v *kanban.RunflowNode) { v.RunID = "other" },
+	for _, change := range []func(*mindfs.RunflowNode){
+		func(v *mindfs.RunflowNode) { v.ExecutionGen++ },
+		func(v *mindfs.RunflowNode) { v.BindingVersion++ },
+		func(v *mindfs.RunflowNode) { v.Status = mindfs.RunflowNodeCancelled },
+		func(v *mindfs.RunflowNode) { v.SessionKey = "other" },
+		func(v *mindfs.RunflowNode) { v.RunID = "other" },
 	} {
 		m := n
 		change(&m)
@@ -26,7 +26,7 @@ func TestWorkerChannelFencesOldExecution(t *testing.T) {
 }
 
 func TestWorkflowWorkerFiles(t *testing.T) {
-	run := &kanban.Runflow{Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "build", Params: map[string]any{"worker_files": []any{"code/main.go"}}}}}}
+	run := &mindfs.Runflow{Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "build", Params: map[string]any{"worker_files": []any{"code/main.go"}}}}}}
 	files, err := workflowWorkerFiles(run, "build")
 	if err != nil || len(files) != 1 || files[0] != "code/main.go" {
 		t.Fatal("write scope lost")

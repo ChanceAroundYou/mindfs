@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 一个任务跑过多轮时，运行视图必须能看到每一轮（任务 #87 第 1 条）。
@@ -19,7 +19,7 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf2","author":"agent","graph":`+wfGraphJSON+`}`)
 	doReq(t, h, http.MethodPost, "/api/workflows/wf2/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootID, Input: ""})
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: rootID, Input: ""})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -41,20 +41,20 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 	}
 
 	// 第二轮：再落一条 Run + 节点行（生产里是又一条留言被 Router 派给了工作流）。
-	round2 := &kanban.Runflow{
+	round2 := &mindfs.Runflow{
 		ID:       engine.RunflowID + "-round2",
 		TaskID:   detail.Task.ID,
 		Revision: 1,
-		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{
-			{ID: "a", Name: "a", Kind: kanban.NodeKindAgent},
+		Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{
+			{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent},
 		}},
 	}
 	if err := store.CreateRunflowAndSetEngine(ctx, round2); err != nil {
 		t.Fatalf("create round2 run: %v", err)
 	}
-	if _, claimed, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{
+	if _, claimed, err := store.ClaimRunflowNode(ctx, mindfs.RunflowNode{
 		ID: "nr-round-2", RunID: round2.ID, NodeID: "a",
-		Status: kanban.RunflowNodePending, SessionKey: "session-round-2",
+		Status: mindfs.RunflowNodePending, SessionKey: "session-round-2",
 	}); err != nil || !claimed {
 		t.Fatalf("claim round2 node run: err=%v claimed=%v", err, claimed)
 	}
@@ -65,11 +65,11 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 		t.Fatalf("nodes status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		RunflowNodes []kanban.RunflowNode `json:"runflow_nodes"`
+		RunflowNodes []mindfs.RunflowNode `json:"runflow_nodes"`
 		Runs         []struct {
 			ID             string               `json:"id"`
 			Status         string               `json:"status"`
-			RunflowNodes   []kanban.RunflowNode `json:"runflow_nodes"`
+			RunflowNodes   []mindfs.RunflowNode `json:"runflow_nodes"`
 			WorkflowID     string               `json:"workflow_id"`
 			WorkflowName   string               `json:"workflow_name"`
 			WorkflowSource string               `json:"workflow_source"`
@@ -86,7 +86,7 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 		CurrentOnly bool `json:"current_only"`
 		Runs        []struct {
 			ID           string               `json:"id"`
-			RunflowNodes []kanban.RunflowNode `json:"runflow_nodes"`
+			RunflowNodes []mindfs.RunflowNode `json:"runflow_nodes"`
 		} `json:"runs"`
 	}
 	if currentRec.Code != http.StatusOK || json.Unmarshal(currentRec.Body.Bytes(), &current) != nil || !current.CurrentOnly || len(current.Runs) != 1 || current.Runs[0].ID != round2.ID || len(current.Runs[0].RunflowNodes) != 1 {
@@ -130,7 +130,7 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 	if err := store.BeginRunflowNode(ctx, n, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishRunflowNode(ctx, n, kanban.RunflowNodeFail, nil, time.Now(), kanban.WorkflowEventNodeFailed, nil); err != nil {
+	if err := store.FinishRunflowNode(ctx, n, mindfs.RunflowNodeFail, nil, time.Now(), mindfs.WorkflowEventNodeFailed, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"another", "session-round-2"} {
@@ -158,7 +158,7 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 // 通过 Service.RetryWorkflowNode 驱动；旧路由必须已经退出。
 func TestRunflowNodeRetryRouteRemoved(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: ""})
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: rootID, Input: ""})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

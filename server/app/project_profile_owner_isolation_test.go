@@ -14,7 +14,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
@@ -40,7 +40,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 	}
 	prev := workspaceBuildTestSeam
 	defer func() { workspaceBuildTestSeam = prev }()
-	workspaceBuildTestSeam = workspaceBuildSeam{routerAgent: func(*api.AppContext) kanban.RouterAgent { return newLCSupervisorAgent() }}
+	workspaceBuildTestSeam = workspaceBuildSeam{routerAgent: func(*api.AppContext) mindfs.RouterAgent { return newLCSupervisorAgent() }}
 	second, err := mgr.Workspace("bob")
 	if err != nil {
 		t.Fatal(err)
@@ -49,8 +49,8 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 	roots := make([]string, 2)
 	ids := make([]string, 2)
 	views := make([]api.ProjectWorkspace, 2)
-	var ownerSource kanban.ProjectDialogReadGrantSource
-	var ownerRequest kanban.ProjectDialogReadGrantRequest
+	var ownerSource mindfs.ProjectDialogReadGrantSource
+	var ownerRequest mindfs.ProjectDialogReadGrantRequest
 	for i, ws := range spaces {
 		dir := filepath.Join(t.TempDir(), "same-name")
 		if err = os.Mkdir(dir, 0700); err != nil {
@@ -91,7 +91,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		views[i] = view
 		if i == 0 {
 			ownerSource = newProjectDialogReadGrantSource(mgr, ws.Kanban)
-			ownerRequest = kanban.ProjectDialogReadGrantRequest{RootID: root.ID, RootPath: root.RootPath, ProjectID: view.Main.ProjectID, ContextKey: view.Main.ContextKey, OwnerID: view.Main.OwnerID, Ref: view.Main.Ref, Adapter: "claude"}
+			ownerRequest = mindfs.ProjectDialogReadGrantRequest{RootID: root.ID, RootPath: root.RootPath, ProjectID: view.Main.ProjectID, ContextKey: view.Main.ContextKey, OwnerID: view.Main.OwnerID, Ref: view.Main.Ref, Adapter: "claude"}
 			grant, err := ownerSource.ResolveProjectDialogReadGrant(ctx, ownerRequest)
 			if err != nil || grant == nil || !grant.WorkspaceOwner || !grant.ExpiresAt.IsZero() {
 				t.Fatalf("owner without mandate: grant=%+v err=%v", grant, err)
@@ -113,7 +113,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		}
 		ids[i] = fmt.Sprint(item["id"])
 		pre, e := ws.Kanban.ProjectTaskRoute(ctx, root.ID, ids[i])
-		if e != nil || !pre.Eligible || pre.Owner != kanban.ProjectCutoverSideProject {
+		if e != nil || !pre.Eligible || pre.Owner != mindfs.ProjectCutoverSideProject {
 			t.Fatalf("profile %d ownership %+v %v", i, pre, e)
 		}
 		messages, e := ws.Kanban.ProjectDialogMessages(ctx, root.ID, view.Main.ProjectID, view.Main.ContextKey)
@@ -137,7 +137,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		t.Fatal("profiles shared project identity")
 	}
 	for i, ws := range spaces {
-		tasks, e := ws.Kanban.ListTasks(ctx, roots[i], kanban.ListTasksOptions{})
+		tasks, e := ws.Kanban.ListTasks(ctx, roots[i], mindfs.ListTasksOptions{})
 		if e != nil || len(tasks) != 1 || tasks[0].ID != ids[i] {
 			t.Fatalf("profile %d task leakage: %+v %v", i, tasks, e)
 		}
@@ -171,7 +171,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 		if ws.Kanban.ProjectTaskIntake == nil {
 			t.Fatalf("profile %d lacks dialog task intake", i)
 		}
-		id, err := ws.Kanban.ProjectTaskIntake(kanban.WithProjectTaskSplit(ctx, kanban.ProjectTaskSplit{MessageID: "isolation-test", Sequence: 0}), v.Main, "dialog task", "new work", func() error { return nil })
+		id, err := ws.Kanban.ProjectTaskIntake(mindfs.WithProjectTaskSplit(ctx, mindfs.ProjectTaskSplit{MessageID: "isolation-test", Sequence: 0}), v.Main, "dialog task", "new work", func() error { return nil })
 		if i == 0 && err == nil {
 			t.Fatal("revoked owner created a dialog task")
 		}
@@ -180,14 +180,14 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 				t.Fatalf("other profile dialog task failed: %v", err)
 			}
 			pre, e := ws.Kanban.ProjectTaskRoute(ctx, roots[i], id)
-			if e != nil || pre.Owner != kanban.ProjectCutoverSideProject || !pre.Eligible {
+			if e != nil || pre.Owner != mindfs.ProjectCutoverSideProject || !pre.Eligible {
 				t.Fatalf("other profile dialog task not handed off: %+v %v", pre, e)
 			}
 			messages, err := ws.Kanban.ProjectDialogMessages(ctx, roots[i], v.Main.ProjectID, v.Main.ContextKey)
 			if err != nil {
 				t.Fatal(err)
 			}
-			replayCtx := kanban.WithProjectTaskSplit(ctx, kanban.ProjectTaskSplit{MessageID: "isolation-test", Sequence: 0})
+			replayCtx := mindfs.WithProjectTaskSplit(ctx, mindfs.ProjectTaskSplit{MessageID: "isolation-test", Sequence: 0})
 			same, err := ws.Kanban.ProjectTaskIntake(replayCtx, v.Main, "dialog task", "new work", func() error { return nil })
 			if err != nil || same != id {
 				t.Fatalf("intake replay id=%s err=%v want=%s", same, err, id)
@@ -196,7 +196,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 			if err != nil || len(after) != len(messages) {
 				t.Fatalf("intake replay repeated proposal: before=%d after=%d err=%v", len(messages), len(after), err)
 			}
-			tasks, err := ws.Kanban.ListTasks(ctx, roots[i], kanban.ListTasksOptions{})
+			tasks, err := ws.Kanban.ListTasks(ctx, roots[i], mindfs.ListTasksOptions{})
 			if err != nil || len(tasks) != 2 {
 				t.Fatalf("intake replay created task: %+v %v", tasks, err)
 			}
@@ -204,7 +204,7 @@ func testProjectProfileOwnerIsolation(t *testing.T, role nodeinfo.Role) {
 			if _, err = ws.Kanban.ProjectTaskIntake(replayCtx, v.Main, "dialog task", "new work", func() error { return nil }); err == nil {
 				t.Fatal("revoked task was reaccepted")
 			}
-			afterRevoke, err := ws.Kanban.ListTasks(ctx, roots[i], kanban.ListTasksOptions{})
+			afterRevoke, err := ws.Kanban.ListTasks(ctx, roots[i], mindfs.ListTasksOptions{})
 			if err != nil || len(afterRevoke) != 2 {
 				t.Fatalf("revoked task recreated: %+v %v", afterRevoke, err)
 			}

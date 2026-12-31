@@ -12,6 +12,8 @@
 |---|---|
 | 读项目进度 | `project_inspect(view="overview")` 按编号列出每页 20 张未归档卡及依赖。续页带回 `after_task_number` 和 `snapshot_task_number`。编号上界固定，状态随读取时刻变化，已归档项退出。全局资源、待批与 Worker 问题仅首屏读取。某一项不可用时单独复查。 |
 | 回看主对话 | `project_inspect(view="history",query="范围")` 按当前绑定查工作台用户原文与有收据的答复。续页用 `snapshot_seq` 和 `before_seq`。定位时传 `message_id`，`around` 取 0 到 4。长消息的正文与答复分别按返回的字符偏移传 `body_offset` 和 `answer_offset`，与按字节读取证据的接口分开。 |
+| 复核缺证 | 实物满足目标、仅缺验收凭据时，独审只在 `evidence_missing` 填缺口，返回 `uncertain`、`findings=[]`、`missing=[]`、`defect=null`。旧双列回执仍要求两列一致。负责人从 `project_inspect(view="review")` 读取实际的 `review_missing` 来源，核对原卡与版本后再补证。混合问题不能作为纯缺证自动补派。 |
+| 查后台交付 | 从工作台用户消息拆出的任务，经 `project_complete_task` 正常完成、后台提出的 `project_archive_task` 实际归档后，原主对话可见一条独立回复。历史中 `source=task_delivery`、`role=router`，工作台中 `kind=delivery`、正文在 `answer`。以完成动作去重，无须新增收件或唤醒。例外收口和无可核对原始请求的任务不发此回复。 |
 | 直接派发 | 负责人在工作台用户回合可用 `project_create_task(name="核实交付",task_seq=0,launch="ordinary")`。支持 agent、model、effort 和 create_worktree。请求重试保留序号及全部参数，核查实际执行记录。省略 launch 保持原有建卡语义。 |
 | 接续或对账 | 本轮精确 `project_tasks` 返回 `summary.single_worker` 时，`project_control_node` 可省执行行。目标变更先重读，多节点需显式指定。批量对账用 `project_manage(management={op:"reconcile_actions",actions:[{task:"#315",approval_id:"原审批号"}]})`，每批最多 10 项，逐项读 result.status。只核原动作，未知项不重发。 |
 | 直接改文档 | Linux 上负责人在工作台用户回合用 `router_read_file` 读取项目主树文档首段，拿到 version 后给 `project_edit_document` 传 path、version、old_text、new_text。限现有普通 md、txt、rst 文档，原文唯一，保留写入冲突和停用检查。重读并核对差异，未知结果先查原件。 |
@@ -30,7 +32,7 @@
 
 | 当前入口/工具族 | 当前能证明的事 | 不能从名称推出的事 | 主要实现/注册 |
 |---|---|---|---|
-| Router canonical registry | 任务、Workflow、Runflow、Node、User 以及只读检查的工具 schema 和 handler 在一处注册；旧名不保证有 alias | 不是对象化项目全景 API，也不是所有项目工具都在此表 | `server/internal/kanban/router_tools_specs.go`、`router_tools.go` |
+| Router canonical registry | 任务、Workflow、Runflow、Node、User 以及只读检查的工具 schema 和 handler 在一处注册；旧名不保证有 alias | 不是对象化项目全景 API，也不是所有项目工具都在此表 | `server/internal/mindfs/router_tools_specs.go`、`router_tools.go` |
 | Task: inspect/rename/complete/archive | 当前任务可检查、改名、完成或归档等；操作要按当轮边界授权 | 完成和归档不是“验收成功”的同义词；归档不代表部署或合入 | router registry；普通 CLI 为 `task get`, `task complete`, `task archive` 等 |
 | Workflow / Runflow | 可列读/改 Workflow、检查/启动/暂停或编辑运行副本；复杂图的实际节点执行有持久记录 | 普通 Task 不应被迫先手工组织 Workflow/Runflow；工具存在不等于普通任务默认使用它 | registry、`workflow_builtin`、Runflow runtime |
 | Node / Session | 检查节点、读关联会话、发送指令、答复及选择配置等受限操作 | Worker 自报、消息排队或 Node 状态不能单独证明交付 | registry、`project_dialog_*`、执行回执 |
@@ -41,10 +43,10 @@
 
 当前项目回合还会动态绑定一组非 `router_tools_specs.go` 工具。源码可定位名包括只读 `project_tasks`、`project_inspect`、`project_find_files`、`router_capabilities` 和 `project_peer_status`，以及写入 `project_create_task`、`project_peer_select`、`project_peer_create_task`、`project_manage`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、`project_control_node`、`project_control_run` 与 `project_review`。可见集合按回合来源和能力动态缩小；此清单是源码名，不是任一部署或调用方的完整可用清单。
 
-三份 golden 分别钉住不同工具面，不能互相替代：`server/internal/kanban/testdata/router_surface.json` + `TestRouterToolSurfaceMatchesGolden` 是普通 Router registry；`server/internal/kanban/testdata/project_router_surface.json` 由 API `project_surface_test.go` 的 `checkOwnerSurface` 读取，`TestProjectDialogActualBindingsAdmission` 与 Codex `TestProjectRouterWireTools` 核对项目回合实际绑定；`cli/cmd/testdata/surface_inventory.json` + `TestSurfaceInventoryMatchesGolden` 是 CLI/MCP 动词。增加、删除或改名必须同步实际受影响的 golden 与使用文档。验证命令为：
+三份 golden 分别钉住不同工具面，不能互相替代：`server/internal/mindfs/testdata/router_surface.json` + `TestRouterToolSurfaceMatchesGolden` 是普通 Router registry；`server/internal/mindfs/testdata/project_router_surface.json` 由 API `project_surface_test.go` 的 `checkOwnerSurface` 读取，`TestProjectDialogActualBindingsAdmission` 与 Codex `TestProjectRouterWireTools` 核对项目回合实际绑定；`cli/cmd/testdata/surface_inventory.json` + `TestSurfaceInventoryMatchesGolden` 是 CLI/MCP 动词。增加、删除或改名必须同步实际受影响的 golden 与使用文档。验证命令为：
 
 ```sh
-go test ./server/internal/kanban -run '^TestRouterToolSurfaceMatchesGolden$' -count=1
+go test ./server/internal/mindfs -run '^TestRouterToolSurfaceMatchesGolden$' -count=1
 go test ./server/internal/api -run '^TestProjectDialogActualBindingsAdmission$' -count=1
 go test ./server/internal/agent/codex -run '^TestProjectRouterWireTools$' -count=1
 go test ./cli/cmd -run '^TestSurfaceInventoryMatchesGolden$' -count=1
@@ -56,7 +58,7 @@ mindfs project --help
 
 ### 按问题选择现有入口
 
-以下为派发基线的角色与工具。普通会话先查 `mindfs-controller`，执行者查 `mindfs-worker`，项目对话使用运行时注入的 `mindfs-project-router`。公共 MCP 的 `task_create` 和 CLI 的 `task create` 共享普通建卡请求。项目工具参数见 `server/internal/kanban/project_observation.go`。
+以下为派发基线的角色与工具。普通会话先查 `mindfs-controller`，执行者查 `mindfs-worker`，项目对话使用运行时注入的 `mindfs-project-router`。公共 MCP 的 `task_create` 和 CLI 的 `task create` 共享普通建卡请求。项目工具参数见 `server/internal/mindfs/project_observation.go`。
 
 | 问题 | 读取顺序 | 如何解释 |
 |---|---|---|
@@ -215,13 +217,13 @@ mindfs project --help
 
 ## 旧入口 35 项与缺口
 
-[工具清单](../../server/internal/kanban/testdata/router_surface.json) 覆盖旧入口 35 项工具及项目主对话专用的 `router_read_archive`。以下工具在旧 Task Router 已注册，在项目入口未直接绑定，两种适配器均不应当据此推断可调用。
+[工具清单](../../server/internal/mindfs/testdata/router_surface.json) 覆盖旧入口 35 项工具及项目主对话专用的 `router_read_archive`。以下工具在旧 Task Router 已注册，在项目入口未直接绑定，两种适配器均不应当据此推断可调用。
 
 `router_answer_ask`、`router_archive_task`、`router_ask_user`、`router_cancel_node`、`router_complete_task`、`router_edit_runflow`、`router_edit_workflow`、`router_finish_worktree`、`router_inspect_node`、`router_inspect_runflow`、`router_inspect_task`、`router_inspect_workflow`、`router_inspect_worktree`、`router_interrupt_node`、`router_list_workflows`、`router_manage_worktree`、`router_message_user`、`router_reconcile_node`、`router_request_approval`、`router_resume_node`、`router_save_as_workflow`、`router_schedule_check`、`router_send_to_node`、`router_set_node_session`、`router_stay_silent`、`router_stop_runflow`、`router_unarchive_task`、`router_update_node`、`router_update_task`。
 
 ## 验收证据与边界
 
-**本基线已执行的隔离用例**（本地 main `88de86ca`，`server/internal/kanban`，`-count=1 -p=1`，14 项顶层用例全部通过）：
+**本基线已执行的隔离用例**（本地 main `88de86ca`，`server/internal/mindfs`，`-count=1 -p=1`，14 项顶层用例全部通过）：
 
 | 用例 | 钉住的行为 |
 |---|---|

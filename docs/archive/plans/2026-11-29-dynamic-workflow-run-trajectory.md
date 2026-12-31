@@ -24,7 +24,7 @@
 
 ## 2026-12-01 验收对账（Task 0–11 完成）
 
-- 门禁：串行 `GOMAXPROCS=1 go test -p 1 -count=1 ./...` exit 0（470s，FAIL_MARKERS=0，CACHED=0；kanban 343.917s、api 43.469s）；`make test-web` exit 0（`tsc --noEmit` 0 error；299 files passed / 5 skipped，1089 tests passed / 6 skipped）；`gofmt -l server/internal/kanban` 空，`go build ./...` 与 `go vet ./server/internal/kanban` 通过；`go run ./scripts/check-upstream` 提交后全绿（442 组覆盖 2929 个 delta 文件）。
+- 门禁：串行 `GOMAXPROCS=1 go test -p 1 -count=1 ./...` exit 0（470s，FAIL_MARKERS=0，CACHED=0；kanban 343.917s、api 43.469s）；`make test-web` exit 0（`tsc --noEmit` 0 error；299 files passed / 5 skipped，1089 tests passed / 6 skipped）；`gofmt -l server/internal/mindfs` 空，`go build ./...` 与 `go vet ./server/internal/mindfs` 通过；`go run ./scripts/check-upstream` 提交后全绿（442 组覆盖 2929 个 delta 文件）。
 - 阶段 A 的 exactly-once 重放证据已由 Task 8 补齐：`TestRuntimeRouteMessageAgentReplayStartsOnlyOnce`、`TestRuntimeRouteWorkflowReplayStartsOnlyOnce`、`TestWorkflowNodeAttemptDispatchesExactlyOnceAcrossRetries` 等已提交并随全量门禁通过。
 - 阶段 B/C/D：HumanGate / Reply / Tool / File Step 与确定性重建 `48da0c89`、`37836476`、`0343abc0`；节点 profile 冻结、Connector 能力兼容回退与 Leader/Teammate 运行时权限 `8efe0eba`；成功 Run 参数化保存与总验收 `55a2be74`。Task 11 由 fresh 独立审查给出 ACCEPT-WITH-FINDINGS（F1–F10），按 D-12-A…G 修复后复验通过。
 - 两个已知偶发 kanban 用例在三次全量中各出现一次，单测重跑均 PASS 且未改测试：`TestRouterShadowDoesNotMutateAndSnapshotsBriefBeforeDispatch`、`TestSuccessfulDirectTurnStillWritesDigestSummary`。

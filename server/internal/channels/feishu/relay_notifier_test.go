@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type relayCall struct {
@@ -52,7 +52,7 @@ func TestRelayNotifierRetriesThenSucceeds(t *testing.T) {
 
 	var sleeps []time.Duration
 	n := &RelayNotifier{URL: srv.URL, Token: strings.Repeat("k", 32), NodeID: "wsl", Sleep: func(d time.Duration) { sleeps = append(sleeps, d) }}
-	notice := kanban.CardNotice{ID: "gate-1", Kind: kanban.CardKindGate, TaskID: "task-1", Prompt: "approve?"}
+	notice := mindfs.CardNotice{ID: "gate-1", Kind: mindfs.CardKindGate, TaskID: "task-1", Prompt: "approve?"}
 	if err := n.NotifyCard(context.Background(), notice); err != nil {
 		t.Fatalf("fourth attempt succeeded: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestRelayNotifierGivesUpWithReadableError(t *testing.T) {
 
 	var sleeps []time.Duration
 	n := &RelayNotifier{URL: srv.URL, Token: strings.Repeat("k", 32), NodeID: "wsl", Sleep: func(d time.Duration) { sleeps = append(sleeps, d) }}
-	notice := kanban.CardNotice{ID: "gate-2", Kind: kanban.CardKindGate}
+	notice := mindfs.CardNotice{ID: "gate-2", Kind: mindfs.CardKindGate}
 	before := notice
 	if err := n.NotifyCard(context.Background(), notice); err == nil {
 		t.Fatal("want an error after four 5xx responses")
@@ -99,8 +99,8 @@ func TestRelayNotifierSendsOnlyConfiguredFields(t *testing.T) {
 
 	token := strings.Repeat("t", 40)
 	n := &RelayNotifier{URL: srv.URL, Token: token, NodeID: "wsl", Sleep: func(time.Duration) {}}
-	notice := kanban.CardNotice{
-		ID: "ask-1", Kind: kanban.CardKindAsk, RootID: "root", TaskID: "task", TaskTitle: "标题",
+	notice := mindfs.CardNotice{
+		ID: "ask-1", Kind: mindfs.CardKindAsk, RootID: "root", TaskID: "task", TaskTitle: "标题",
 		TaskNumber: 7, WorkflowNodeID: "n1", NodeName: "gate", QuestionID: "q1",
 		Prompt: "请选择", Status: "waiting_user", Summary: "摘要", Options: []string{"批准", "驳回"},
 	}
@@ -167,7 +167,7 @@ func TestRelayNotifierFailsImmediatelyOnClientError(t *testing.T) {
 
 	var sleeps []time.Duration
 	n := &RelayNotifier{URL: srv.URL, Token: strings.Repeat("k", 32), NodeID: "wsl", Sleep: func(d time.Duration) { sleeps = append(sleeps, d) }}
-	if err := n.NotifyCard(context.Background(), kanban.CardNotice{ID: "x", Kind: kanban.CardKindNotice}); err == nil {
+	if err := n.NotifyCard(context.Background(), mindfs.CardNotice{ID: "x", Kind: mindfs.CardKindNotice}); err == nil {
 		t.Fatal("4xx must fail immediately")
 	}
 	if len(calls) != 1 || len(sleeps) != 0 {
@@ -188,7 +188,7 @@ func TestRelayNotifierLogsNoTokenOrMessageBody(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(previous) })
 
 	n := &RelayNotifier{URL: srv.URL, Token: token, NodeID: "wsl", Sleep: func(time.Duration) {}}
-	_ = n.NotifyCard(context.Background(), kanban.CardNotice{ID: "notice-1", Kind: kanban.CardKindNotice, Prompt: secretBody})
+	_ = n.NotifyCard(context.Background(), mindfs.CardNotice{ID: "notice-1", Kind: mindfs.CardKindNotice, Prompt: secretBody})
 	if out := logs.String(); strings.Contains(out, token) || strings.Contains(out, secretBody) {
 		t.Fatalf("relay log leaked token or body: %s", out)
 	}

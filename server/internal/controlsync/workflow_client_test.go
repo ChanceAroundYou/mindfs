@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 const workflowRelayTestToken = "relay-test-token"
@@ -69,7 +69,7 @@ func newTestWorkflowRelayClient(t *testing.T, srv *httptest.Server) *WorkflowRel
 }
 
 func TestWorkflowRelayClientPublishSignsBodyHash(t *testing.T) {
-	want := kanban.WorkflowVersion{Version: "wf:v1", WorkflowID: "wf", PublishedBy: "node:wsl-1"}
+	want := mindfs.WorkflowVersion{Version: "wf:v1", WorkflowID: "wf", PublishedBy: "node:wsl-1"}
 	srv := newWorkflowRelayTestServer(t, "/api/control-sync/workflows/publish", func(w http.ResponseWriter, _ *http.Request, body []byte) {
 		var req WorkflowPublishRequest
 		if err := json.Unmarshal(body, &req); err != nil {
@@ -84,7 +84,7 @@ func TestWorkflowRelayClientPublishSignsBodyHash(t *testing.T) {
 	c := newTestWorkflowRelayClient(t, srv)
 	got, err := c.Publish(context.Background(), WorkflowPublishRequest{
 		WorkflowID: "wf", Name: "n", RequestID: "req-1",
-		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{}}}},
+		Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{}}}},
 	})
 	if err != nil {
 		t.Fatalf("Publish: %v", err)

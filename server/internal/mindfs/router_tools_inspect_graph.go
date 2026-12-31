@@ -1,0 +1,178 @@
+package mindfs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const (
+	routerInspectGraphMaxNodes  = 64
+	routerInspectGraphPromptCap = 400
+)
+
+// router_inspect_runflow（view=graph）的只读实现：让 Router 在构造 patch 前看到
+// 未触发部分的图与 revision，不落任何状态。工具定义在 router_tools_inspect.go。
+
+func (e *routerToolEnv) inspectRunGraph(ctx context.Context, nodeID, parentID string, includePrompt bool) (string, error) {
+	if e.store == nil || e.brief == nil {
+		return "", errors.New("no task store for this turn")
+	}
+	runID := ""
+	if run := routerBriefActionRun(e.brief); run != nil {
+		runID = strings.TrimSpace(run.ID)
+	} else if e.brief.Event != nil {
+		runID = strings.TrimSpace(e.brief.Event.RunID)
+	}
+	if runID == "" {
+		return "", errors.New("no workflow run for this task")
+	}
+	run, err := e.store.RunflowByID(ctx, runID)
+	if err != nil {
+		return "", fmt.Errorf("load run %s: %w", runID, err)
+	}
+	frozen := runflowFrozenNodeIDs(ctx, e.store, run)
+	payload := map[string]any{
+		"run_id":   run.ID,
+		"revision": run.Revision,
+		"status":   ProjectStatusFromRun(run),
+		"nodes":    []map[string]any{},
+		"edges":    []map[string]any{},
+	}
+	nodes := make([]map[string]any, 0, len(run.Graph.Nodes))
+	edges := make([]map[string]any, 0, len(run.Graph.Edges))
+	match := func(id, parent string) bool {
+		if parentID != "" && parent != parentID {
+			return false
+		}
+		if nodeID != "" && id != nodeID {
+			return false
+		}
+		return true
+	}
+	truncated := 0
+	appendNodes := func(graph WorkflowDefinition, parent string, hide bool) {
+		for _, node := range graph.Nodes {
+			if hide {
+				truncated++
+				continue
+			}
+			if !match(node.ID, parent) {
+				continue
+			}
+			nodes = append(nodes, inspectGraphNode(node, parent, frozen[node.ID], includePrompt, nodeID != ""))
+		}
+	}
+	appendNodes(run.Graph, "", false)
+	for _, node := range run.Graph.Nodes {
+		if node.Kind != NodeKindLoop {
+			continue
+		}
+		inner, err := workflowLoopGraph(node)
+		if err != nil {
+			continue
+		}
+		hide := false
+		if len(nodes) >= routerInspectGraphMaxNodes {
+			hide = true
+		}
+		appendNodes(inner, node.ID, hide)
+	}
+	if len(nodes) > routerInspectGraphMaxNodes {
+		truncated += len(nodes) - routerInspectGraphMaxNodes
+		nodes = nodes[:routerInspectGraphMaxNodes]
+	}
+	for _, edge := range run.Graph.Edges {
+		if parentID == "" && (nodeID == "" || edge.From == nodeID || edge.To == nodeID) {
+			edges = append(edges, inspectGraphEdge(edge, "", frozen))
+		}
+	}
+	for _, node := range run.Graph.Nodes {
+		if node.Kind != NodeKindLoop || (parentID != "" && parentID != node.ID) {
+			continue
+		}
+		inner, err := workflowLoopGraph(node)
+		if err != nil {
+			continue
+		}
+		for _, edge := range inner.Edges {
+			if nodeID == "" || edge.From == nodeID || edge.To == nodeID {
+				edges = append(edges, inspectGraphEdge(edge, node.ID, frozen))
+			}
+		}
+	}
+	payload["nodes"] = nodes
+	payload["edges"] = edges
+	if truncated > 0 {
+		payload["nodes_truncated"] = truncated
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+func inspectGraphNode(node WorkflowNode, parent string, frozen, includePrompt, fullPrompt bool) map[string]any {
+	profile := WorkflowNodeAgentProfileOf(node)
+	out := map[string]any{
+		"node_id":   node.ID,
+		"parent_id": parent,
+		"name":      node.Name,
+		"kind":      node.Kind,
+		"frozen":    frozen,
+	}
+	if strings.TrimSpace(profile.Agent) != "" {
+		out["agent"] = profile.Agent
+	}
+	if strings.TrimSpace(profile.Model) != "" {
+		out["model"] = profile.Model
+	}
+	if strings.TrimSpace(profile.Mode) != "" {
+		out["mode"] = profile.Mode
+	}
+	if prompts, ok := node.Params["prompt"].(string); ok && includePrompt {
+		if fullPrompt {
+			out["prompt"] = prompts
+		} else {
+			out["prompt"] = truncateRouterText(prompts, routerInspectGraphPromptCap)
+		}
+	}
+	if message, ok := node.Params["message"].(string); ok && includePrompt && strings.TrimSpace(message) != "" {
+		out["message"] = truncateRouterText(message, routerInspectGraphPromptCap)
+	}
+	return out
+}
+
+func inspectGraphEdge(edge WorkflowEdge, parent string, frozen map[string]bool) map[string]any {
+	out := map[string]any{
+		"from":      edge.From,
+		"to":        edge.To,
+		"parent_id": parent,
+		"frozen":    frozen[edge.From] || frozen[edge.To],
+	}
+	if strings.TrimSpace(edge.Route) != "" {
+		out["route"] = edge.Route
+	}
+	return out
+}
+
+// runflowFrozenNodeIDs mirrors the store's frozen rule and adds the loop
+// container owning any inner attempt, so the Router sees the same lock the patch
+// engine will enforce.
+func runflowFrozenNodeIDs(ctx context.Context, store *TaskStore, run *Runflow) map[string]bool {
+	frozen := run.FrozenNodeIDs()
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
+	if err != nil {
+		return frozen
+	}
+	for _, row := range rows {
+		frozen[row.NodeID] = true
+		if row.LoopPath != "" {
+			frozen[row.LoopPath] = true
+		}
+	}
+	return frozen
+}

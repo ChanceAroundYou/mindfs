@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type workspaceRuntime struct {
-	kanban.WorkspacePage
+	mindfs.WorkspacePage
 	Activity string                       `json:"activity,omitempty"`
 	Status   *projectSessionStatus        `json:"session_status,omitempty"`
 	Tools    map[string][]projectToolCall `json:"tools,omitempty"`
@@ -21,7 +21,7 @@ type workspaceDelta struct {
 	Revision string                           `json:"revision"`
 	View     *ProjectWorkspace                `json:"view,omitempty"`
 	Runtime  *workspaceRuntime                `json:"runtime,omitempty"`
-	Changed  map[int]kanban.WorkspaceExchange `json:"changed,omitempty"`
+	Changed  map[int]mindfs.WorkspaceExchange `json:"changed,omitempty"`
 }
 
 func workspaceRevision(value any) (string, error) {
@@ -39,7 +39,7 @@ func writeWorkspaceDelta(w http.ResponseWriter, v ProjectWorkspace, known string
 	rows := v.Messages
 	runtime := workspaceRuntime{WorkspacePage: v.WorkspacePage, Activity: v.Activity, Status: v.Status, Tools: v.Tools}
 	runtime.Messages = nil
-	v.WorkspacePage = kanban.WorkspacePage{}
+	v.WorkspacePage = mindfs.WorkspacePage{}
 	v.Activity, v.Status, v.Tools = "", nil, nil
 	values := []any{v, runtime}
 	for _, row := range rows {
@@ -81,7 +81,7 @@ func writeWorkspaceDelta(w http.ResponseWriter, v ProjectWorkspace, known string
 			continue
 		}
 		if result.Changed == nil {
-			result.Changed = make(map[int]kanban.WorkspaceExchange)
+			result.Changed = make(map[int]mindfs.WorkspaceExchange)
 		}
 		result.Changed[index] = row
 	}

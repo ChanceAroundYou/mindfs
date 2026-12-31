@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -18,9 +18,9 @@ import (
 // "adhoc:..."），不带名字。缺省时留给前端回落到版本 id，因此这里不阻断请求。
 type runWithRunflowNodes struct {
 	Status string `json:"status"`
-	*kanban.Runflow
-	RunflowNodes   []kanban.RunflowNode        `json:"runflow_nodes"`
-	Trajectory     *kanban.RouterRunProjection `json:"trajectory,omitempty"`
+	*mindfs.Runflow
+	RunflowNodes   []mindfs.RunflowNode        `json:"runflow_nodes"`
+	Trajectory     *mindfs.RouterRunProjection `json:"trajectory,omitempty"`
 	WorkflowID     string                      `json:"workflow_id,omitempty"`
 	WorkflowName   string                      `json:"workflow_name,omitempty"`
 	WorkflowSource string                      `json:"workflow_source,omitempty"`
@@ -29,10 +29,10 @@ type runWithRunflowNodes struct {
 // workflowDisplayMeta 把 Run 上的版本 id 解析成「工作流 id / 名字 / 来源」。
 // 控制面 WorkflowStore 在 worker/edge 上是副本，可能还没有这条版本；解析失败
 // 只退化到版本 id，不影响运行记录本身。
-func workflowDisplayMeta(ctx context.Context, store *kanban.WorkflowStore, run *kanban.Runflow) (id, name, source string) {
+func workflowDisplayMeta(ctx context.Context, store *mindfs.WorkflowStore, run *mindfs.Runflow) (id, name, source string) {
 	version := strings.TrimSpace(run.Version)
 	if strings.HasPrefix(version, "adhoc:") {
-		return kanban.AdhocWorkflowID(), "", "adhoc"
+		return mindfs.AdhocWorkflowID(), "", "adhoc"
 	}
 	if version == "" {
 		return "", "", ""
@@ -69,13 +69,13 @@ func (h *HTTPHandler) handleTaskRunflowNodesGet(w http.ResponseWriter, r *http.R
 	if current := strings.TrimSpace(r.URL.Query().Get("current_run_id")); current != "" {
 		taskID := chi.URLParam(r, "id")
 		engine, err := store.TaskEngine(r.Context(), taskID)
-		if err != nil || engine.Engine != kanban.EngineWorkflow || engine.RunflowID != current {
-			respondError(w, http.StatusConflict, kanban.ErrRunflowNotFound)
+		if err != nil || engine.Engine != mindfs.EngineWorkflow || engine.RunflowID != current {
+			respondError(w, http.StatusConflict, mindfs.ErrRunflowNotFound)
 			return
 		}
 		run, err := store.RunflowByID(r.Context(), current)
 		if err != nil || run == nil || run.TaskID != taskID {
-			respondError(w, http.StatusNotFound, kanban.ErrRunflowNotFound)
+			respondError(w, http.StatusNotFound, mindfs.ErrRunflowNotFound)
 			return
 		}
 		nodes, err := store.ListRunflowNodes(r.Context(), current)
@@ -84,8 +84,8 @@ func (h *HTTPHandler) handleTaskRunflowNodesGet(w http.ResponseWriter, r *http.R
 			return
 		}
 		engine, err = store.TaskEngine(r.Context(), taskID)
-		if err != nil || engine.Engine != kanban.EngineWorkflow || engine.RunflowID != current {
-			respondError(w, http.StatusConflict, kanban.ErrRunflowNotFound)
+		if err != nil || engine.Engine != mindfs.EngineWorkflow || engine.RunflowID != current {
+			respondError(w, http.StatusConflict, mindfs.ErrRunflowNotFound)
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"current_only": true, "runflow_nodes": nodes,
@@ -98,7 +98,7 @@ func (h *HTTPHandler) handleTaskRunflowNodesGet(w http.ResponseWriter, r *http.R
 		return
 	}
 	if len(runs) == 0 {
-		respondError(w, http.StatusNotFound, kanban.ErrRunflowNotFound)
+		respondError(w, http.StatusNotFound, mindfs.ErrRunflowNotFound)
 		return
 	}
 	// ListRunflowsForTask 是新的在前；运行视图按对话顺序展示，翻成旧的在前，
@@ -106,24 +106,24 @@ func (h *HTTPHandler) handleTaskRunflowNodesGet(w http.ResponseWriter, r *http.R
 	// Router events are the append-only source for diagnostic Run/Agent Turn
 	// details. Keep the existing node-run response as the compatibility shape,
 	// and attach a compact projection to each matching Run when available.
-	trajectoryByRun := map[string]*kanban.RouterRunProjection{}
+	trajectoryByRun := map[string]*mindfs.RouterRunProjection{}
 	if events, eventErr := svc.ListRouterEventsForTask(r.Context(), rootID, chi.URLParam(r, "id")); eventErr == nil {
-		eventsByRun := make(map[string][]kanban.RouterEvent)
+		eventsByRun := make(map[string][]mindfs.RouterEvent)
 		for _, event := range events {
 			if event.RunID != "" {
 				eventsByRun[event.RunID] = append(eventsByRun[event.RunID], event)
 			}
 		}
 		for runID, runEvents := range eventsByRun {
-			projection, projectionErr := kanban.ProjectRouterRun(runEvents)
+			projection, projectionErr := mindfs.ProjectRouterRun(runEvents)
 			if projectionErr == nil {
 				trajectoryByRun[runID] = &projection
 			}
 		}
 	}
 	groups := make([]runWithRunflowNodes, 0, len(runs))
-	flat := make([]kanban.RunflowNode, 0)
-	var workflows *kanban.WorkflowStore
+	flat := make([]mindfs.RunflowNode, 0)
+	var workflows *mindfs.WorkflowStore
 	if svc != nil {
 		workflows = svc.Workflows
 	}
@@ -134,7 +134,7 @@ func (h *HTTPHandler) handleTaskRunflowNodesGet(w http.ResponseWriter, r *http.R
 			return
 		}
 		workflowID, workflowName, workflowSource := workflowDisplayMeta(r.Context(), workflows, runs[i])
-		stopped, err := store.RunflowHasEvent(r.Context(), runs[i].ID, kanban.WorkflowEventRunCancelled)
+		stopped, err := store.RunflowHasEvent(r.Context(), runs[i].ID, mindfs.WorkflowEventRunCancelled)
 		if err != nil {
 			respondError(w, http.StatusInternalServerError, err)
 			return

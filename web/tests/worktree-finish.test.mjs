@@ -7,7 +7,7 @@ import { readGoPackage } from "./go-source.mjs";
 // 收尾（wt-finish 的服务端那一半）的接线契约。
 // 钉的是「结构对不对」：按钮长在哪、什么条件下给、冲突走哪条路。真 git 的行为
 // （哪些退出码代表冲突、branch -d 什么时候拒绝）在 Go 侧用真仓库验，见
-// server/internal/gitview/worktree_finish_test.go 和 kanban/worktree_finish_test.go。
+// server/internal/gitview/worktree_finish_test.go 和 mindfs/worktree_finish_test.go。
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
@@ -20,8 +20,8 @@ const tasks = read("src/services/tasks.ts");
 // worktree_finish.go / service.go / http.go 切成了职责文件，实现一行没少、
 // 只是搬了家，钉文件名的守卫集体假红。判据是「这段实现还在不在」。
 const gitviewFinish = readGoPackage("server/internal/gitview");
-const kanbanFinish = readGoPackage("server/internal/kanban");
-const serviceSrc = kanbanFinish;
+const mindfsFinish = readGoPackage("server/internal/mindfs");
+const serviceSrc = mindfsFinish;
 const httpTasks = readGoPackage("server/internal/api");
 const httpRoutes = httpTasks;
 const zh = read("src/i18n/locales/zh-CN.ts");
@@ -71,14 +71,14 @@ assert.doesNotMatch(
 // 先合后拆。反过来会先把分支删掉，合的就不是那份活 —— 这种顺序错了测试全绿、
 // 线上丢代码，所以钉死源码里的先后。
 // 只比较同一函数内的调用次序，避免另一个合并入口的文件排序干扰断言。
-function kanbanFunction(signature) {
-  const start = kanbanFinish.indexOf("func " + signature + "(");
+function mindfsFunction(signature) {
+  const start = mindfsFinish.indexOf("func " + signature + "(");
   assert.ok(start >= 0, "missing Go function " + signature);
-  const end = kanbanFinish.indexOf("\n}", start);
+  const end = mindfsFinish.indexOf("\n}", start);
   assert.ok(end > start, "missing end of " + signature);
-  return kanbanFinish.slice(start, end);
+  return mindfsFinish.slice(start, end);
 }
-const finishBody = kanbanFunction("(s *Service) FinishTaskWorktree");
+const finishBody = mindfsFunction("(s *Service) FinishTaskWorktree");
 const mergeAt = finishBody.indexOf("gitview.MergeBranch(ctx,");
 const removeAt = finishBody.indexOf("gitview.RemoveWorktree(ctx,");
 const branchAt = finishBody.indexOf("gitview.DeleteBranch(ctx,");
@@ -111,9 +111,9 @@ const identityAt = finishBody.indexOf("s.assertWorktreeMatches(ctx,");
 assert.ok(identityAt > 0 && identityAt < mergeAt, "the identity check must run before the merge, not after");
 
 // 负责人在锁内重新取快照，分支身份和原审批版本都必须在操作前复查。
-const snapshot = kanbanFunction("projectIntegrationRead");
+const snapshot = mindfsFunction("projectIntegrationRead");
 assert.match(snapshot, /if err = svc\.assertWorktreeMatches\(ctx, root, path, branch\); err != nil \{/);
-const integrate = kanbanFunction("applyLockedIntegration");
+const integrate = mindfsFunction("applyLockedIntegration");
 const readAt = integrate.indexOf("projectIntegrationRead(ctx,");
 const stampAt = integrate.indexOf("projectIntegrationSnapshotStamp(s, operation) != stamp");
 assert.ok(readAt > 0 && stampAt > readAt);
@@ -124,7 +124,7 @@ for (const call of ["gitview.MergeBranch(ctx,", "gitview.RemoveWorktree(ctx,"]) 
 // 收尾与执行必须互斥：查完「没在跑」到拆目录之间有几秒，中间起 agent 的话
 // 它的 cwd 就是那个即将被拆掉的目录。
 assert.match(
-  kanbanFinish,
+  mindfsFinish,
   /defer release\(\)/,
   "the finish lock must be held across the whole teardown, not just the first check",
 );
@@ -222,12 +222,12 @@ assert.match(
 assert.doesNotMatch(removeDir, /os\.RemoveAll\(target\)/, "never recursively delete the root");
 // 自动删只能走白名单那条路，不能对任意孤儿目录调 RemoveOrphanDir(…, true)。
 assert.doesNotMatch(
-  kanbanFinish,
+  mindfsFinish,
   /RemoveOrphanDir\([a-zA-Z]+, true\)/,
   "no orphan directory may be force-deleted outside the tool-state-only path",
 );
-assert.match(kanbanFinish, /Orphans = orphans/, "orphans must be reported back to the caller");
-assert.match(kanbanFinish, /RemovedOrphans = removed/, "auto-removed shells must be reported so the user can see what disappeared");
+assert.match(mindfsFinish, /Orphans = orphans/, "orphans must be reported back to the caller");
+assert.match(mindfsFinish, /RemovedOrphans = removed/, "auto-removed shells must be reported so the user can see what disappeared");
 
 // ── 附件迁移：拆目录之前必须搬 ──
 // 用户在 worktree 会话里传的附件落在 <worktree>/.mindfs/upload/，不搬就跟着目录消失。
@@ -237,7 +237,7 @@ assert.match(
   "uploads must be migrated before the directory is deleted",
 );
 assert.match(
-  kanbanFinish,
+  mindfsFinish,
   /MigrateWorktreeUploads\(worktreePath, mainDir\)/,
   "the migration must run before the teardown, not after",
 );
@@ -245,18 +245,18 @@ const migrateAt = finishBody.indexOf("MigrateWorktreeUploads(worktreePath, mainD
 const removeDirAt = finishBody.indexOf("RemoveWorktreeDir(worktreePath)");
 assert.ok(migrateAt > 0, "FinishTaskWorktree must call the upload migration");
 assert.ok(migrateAt > 0 && removeDirAt > migrateAt, "uploads must be moved before the directory is deleted");
-assert.match(kanbanFinish, /MigratedUploads = migrated/, "migrated uploads must be reported back");
+assert.match(mindfsFinish, /MigratedUploads = migrated/, "migrated uploads must be reported back");
 
 // ── 机械优先：能直接清场就不等 agent ──
 // 以前只要有 agent 段就一定先跑 agent，于是「agent 早把活合完了、只差机械清场」的
 // 任务要白等一轮、还多一个空提交。现在服务端先做一次只读判定。
 assert.match(
-  kanbanFinish,
+  mindfsFinish,
   /func \(s \*Service\) PlanFinishWorktree\(ctx context.Context, rootID, taskID string\) \(FinishPlan, error\)/,
   "the finish decision must be a read-only plan, not a blind agent run",
 );
 assert.match(
-  kanbanFinish,
+  mindfsFinish,
   /CanMergeCleanly\(ctx, mainDir, branch, target\)/,
   "the plan must ask git whether the merge would conflict, without touching the repo",
 );
@@ -274,9 +274,9 @@ assert.match(
 //
 // 只在**函数体**里找：注释里那句「MergeBranch 会自己拦下（MainCheckoutDirtyError）」
 // 是解释为什么不提前拦，拿整段源码跑正则会把那句说明也算成命中。
-const planBody = kanbanFinish.slice(
-  kanbanFinish.indexOf("func (s *Service) PlanFinishWorktree("),
-  kanbanFinish.indexOf("func (s *Service) TaskFinishStageIndex("),
+const planBody = mindfsFinish.slice(
+  mindfsFinish.indexOf("func (s *Service) PlanFinishWorktree("),
+  mindfsFinish.indexOf("func (s *Service) TaskFinishStageIndex("),
 );
 assert.ok(planBody.length > 0, "PlanFinishWorktree must exist to assert against");
 assert.doesNotMatch(

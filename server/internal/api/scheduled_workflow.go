@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/scheduled"
 )
 
@@ -22,24 +22,24 @@ func (s *AppContext) ValidateSavedWorkflow(ctx context.Context, workflowID, vers
 	return err
 }
 
-func (s *AppContext) resolveSavedWorkflowVersion(ctx context.Context, workflowID, versionID string) (kanban.WorkflowVersion, error) {
+func (s *AppContext) resolveSavedWorkflowVersion(ctx context.Context, workflowID, versionID string) (mindfs.WorkflowVersion, error) {
 	if s == nil || s.Kanban == nil || s.Kanban.Workflows == nil {
-		return kanban.WorkflowVersion{}, errors.New("saved workflow service not configured")
+		return mindfs.WorkflowVersion{}, errors.New("saved workflow service not configured")
 	}
 	workflowID = strings.TrimSpace(workflowID)
 	versionID = strings.TrimSpace(versionID)
 	if workflowID == "" {
-		return kanban.WorkflowVersion{}, errors.New("workflow_id required")
+		return mindfs.WorkflowVersion{}, errors.New("workflow_id required")
 	}
 	if versionID == "" {
-		return kanban.WorkflowVersion{}, errors.New("workflow_version_id required: scheduled tasks must pin a published workflow version")
+		return mindfs.WorkflowVersion{}, errors.New("workflow_version_id required: scheduled tasks must pin a published workflow version")
 	}
 	version, err := s.Kanban.Workflows.GetVersion(ctx, versionID)
 	if err != nil {
-		return kanban.WorkflowVersion{}, fmt.Errorf("workflow version %q is not published: %w", versionID, err)
+		return mindfs.WorkflowVersion{}, fmt.Errorf("workflow version %q is not published: %w", versionID, err)
 	}
 	if strings.TrimSpace(version.WorkflowID) != workflowID {
-		return kanban.WorkflowVersion{}, fmt.Errorf("workflow version %q belongs to workflow %q, not %q", versionID, strings.TrimSpace(version.WorkflowID), workflowID)
+		return mindfs.WorkflowVersion{}, fmt.Errorf("workflow version %q belongs to workflow %q, not %q", versionID, strings.TrimSpace(version.WorkflowID), workflowID)
 	}
 	return version, nil
 }
@@ -53,13 +53,13 @@ func (s *AppContext) RunSavedWorkflow(ctx context.Context, rootID, workflowID, v
 	if err != nil {
 		return err
 	}
-	detail, err := s.Kanban.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootID, Name: "scheduled:" + workflowID})
+	detail, err := s.Kanban.CreateTask(ctx, mindfs.CreateTaskInput{RootID: rootID, Name: "scheduled:" + workflowID})
 	if err != nil {
 		return err
 	}
 	if _, _, err := s.Kanban.MigrateTaskToRunflow(ctx, rootID, detail.Task.ID, versionID, "scheduled"); err != nil {
 		return err
 	}
-	_, err = s.Kanban.RunNow(ctx, kanban.MoveInput{RootID: rootID, TaskID: detail.Task.ID, Reason: "scheduled_workflow"})
+	_, err = s.Kanban.RunNow(ctx, mindfs.MoveInput{RootID: rootID, TaskID: detail.Task.ID, Reason: "scheduled_workflow"})
 	return err
 }

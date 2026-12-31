@@ -23,5 +23,5 @@ Router 会话按任务持久，历史与最近变化本来就在上下文里；�
 
 ## 验收
 
-- `go test ./server/internal/kanban/ ./server/internal/api/ ./cli/cmd/` 全绿。
+- `go test ./server/internal/mindfs/ ./server/internal/api/ ./cli/cmd/` 全绿。
 - `make check-upstream` 全绿，新增 Scope 组登记在 `docs/upstream-customizations.yaml`。

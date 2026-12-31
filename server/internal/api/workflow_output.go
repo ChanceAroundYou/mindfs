@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // workflowOutputTimeout 是结果转换单次调用的上限。转换只做摘要和分类，
@@ -20,7 +20,7 @@ const maxWorkflowOutputRunes = 4000
 
 // SetWorkflowOutputLLM 装配 Router 的结果转换模型。生产上与 workflow 推荐器
 // 共用 RouterConfig.Agent / Model；nil 时退回「原文就是摘要」的确定性兜底。
-func (s *AppContext) SetWorkflowOutputLLM(client kanban.LLMClient) {
+func (s *AppContext) SetWorkflowOutputLLM(client mindfs.LLMClient) {
 	if s == nil {
 		return
 	}
@@ -38,11 +38,11 @@ func (s *AppContext) SetWorkflowOutputLLM(client kanban.LLMClient) {
 //
 // toolWrites 是本轮已完成的写操作数，只用于核对修复轮产出的 done 是否与事实
 // 相容；普通路径的结论不受它影响。
-func (s *AppContext) normalizeWorkflowNodeOutput(ctx context.Context, exec kanban.WorkflowNodeExecution, raw string, toolWrites int) kanban.WorkflowNodeResult {
+func (s *AppContext) normalizeWorkflowNodeOutput(ctx context.Context, exec mindfs.WorkflowNodeExecution, raw string, toolWrites int) mindfs.WorkflowNodeResult {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return kanban.WorkflowNodeResult{
-			Outcome: kanban.WorkflowNodeSilent,
+		return mindfs.WorkflowNodeResult{
+			Outcome: mindfs.WorkflowNodeSilent,
 			Reason:  "执行节点没有返回内容",
 		}
 	}
@@ -69,9 +69,9 @@ func (s *AppContext) callWorkflowOutputNormalizer(ctx context.Context, prompt st
 
 // fallbackWorkflowNodeOutput 是「读不懂模型输出」时的兜底：节点照旧按 done 收尾
 // （不阻塞整块看板），但打上 unverified 标记 —— 完成契约据此拒绝把它当证据。
-func fallbackWorkflowNodeOutput(raw string) kanban.WorkflowNodeResult {
-	return kanban.WorkflowNodeResult{
-		Outcome: kanban.WorkflowNodeDone,
+func fallbackWorkflowNodeOutput(raw string) mindfs.WorkflowNodeResult {
+	return mindfs.WorkflowNodeResult{
+		Outcome: mindfs.WorkflowNodeDone,
 		Output: map[string]any{
 			"summary":    clipWorkflowOutput(raw),
 			"unverified": true,
@@ -79,7 +79,7 @@ func fallbackWorkflowNodeOutput(raw string) kanban.WorkflowNodeResult {
 	}
 }
 
-func buildWorkflowOutputNormalizePrompt(exec kanban.WorkflowNodeExecution, raw string) string {
+func buildWorkflowOutputNormalizePrompt(exec mindfs.WorkflowNodeExecution, raw string) string {
 	goal := strings.TrimSpace(exec.Prompt)
 	if goal == "" {
 		goal = strings.TrimSpace(exec.Node.Name)
@@ -119,20 +119,20 @@ func buildWorkflowOutputNormalizePrompt(exec kanban.WorkflowNodeExecution, raw s
 // workflowNodeConditionPaths 找出下游 condition 节点里引用本节点 output 的
 // 表达式。结果转换器靠它知道该保留哪些结构化字段，避免把所有节点输出都
 // 压成一句 summary 后让条件分支失去依据。
-func workflowNodeConditionPaths(run *kanban.Runflow, nodeID string) []string {
+func workflowNodeConditionPaths(run *mindfs.Runflow, nodeID string) []string {
 	nodeID = strings.TrimSpace(nodeID)
 	if run == nil || nodeID == "" {
 		return nil
 	}
 	seen := map[string]bool{}
 	var paths []string
-	var walk func(graph kanban.WorkflowDefinition, depth int)
-	walk = func(graph kanban.WorkflowDefinition, depth int) {
+	var walk func(graph mindfs.WorkflowDefinition, depth int)
+	walk = func(graph mindfs.WorkflowDefinition, depth int) {
 		if depth > 8 {
 			return
 		}
 		for _, node := range graph.Nodes {
-			if node.Kind == kanban.NodeKindCondition {
+			if node.Kind == mindfs.NodeKindCondition {
 				expression, _ := node.Params["expression"].(string)
 				expression = strings.TrimSpace(expression)
 				if expression != "" && strings.Contains(expression, nodeID+".output.") && !seen[expression] {
@@ -140,7 +140,7 @@ func workflowNodeConditionPaths(run *kanban.Runflow, nodeID string) []string {
 					paths = append(paths, expression)
 				}
 			}
-			if node.Kind != kanban.NodeKindLoop || node.Params == nil {
+			if node.Kind != mindfs.NodeKindLoop || node.Params == nil {
 				continue
 			}
 			raw, ok := node.Params["graph"]
@@ -151,7 +151,7 @@ func workflowNodeConditionPaths(run *kanban.Runflow, nodeID string) []string {
 			if err != nil {
 				continue
 			}
-			var inner kanban.WorkflowDefinition
+			var inner mindfs.WorkflowDefinition
 			if err := json.Unmarshal(encoded, &inner); err != nil {
 				continue
 			}

@@ -73,7 +73,7 @@ OOB 会话完成是真实事实，不该被压掉；问题是它必须同时告�
 - 新增 `router_event_turn_evidence.go`：run-bound `turn_settled` 挂节点证据；任一节点非 success/skipped 或没有节点行时追加确定性未验证项。`router_event_brief.go` 的 if/else 链抽到这里，保持 500 行硬线。
 - 摘要提升仍只由 `HadToolCalls` 决定，不压掉真实的 OOB 产出。
 
-定向相关用例：`go test ./server/internal/kanban/ -run 'TestTaskHealth|TestTurnSettled|TestStartupRecovery|TestStartupReconcile|TestRouterEvent' -count=1` 全绿（24.5s）；`go build ./...` 成功。全量 kanban 包结果见提交前复跑记录。
+定向相关用例：`go test ./server/internal/mindfs/ -run 'TestTaskHealth|TestTurnSettled|TestStartupRecovery|TestStartupReconcile|TestRouterEvent' -count=1` 全绿（24.5s）；`go build ./...` 成功。全量 kanban 包结果见提交前复跑记录。
 
 ## 边界
 

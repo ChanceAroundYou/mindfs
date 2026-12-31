@@ -11,7 +11,7 @@ import (
 
 	"mindfs/internal/brand"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -40,16 +40,16 @@ type workflowCreatePatchBody struct {
 	RootID       string                          `json:"root_id"`
 	Author       string                          `json:"author"`
 	BaseRevision string                          `json:"base_revision"`
-	Operations   []kanban.WorkflowPatchOperation `json:"operations"`
+	Operations   []mindfs.WorkflowPatchOperation `json:"operations"`
 }
 
 const workflowAuthoringCreateRevision = "r0"
 
 type workflowAuthoringResult struct {
-	Proposal *kanban.WorkflowAuthoringProposal `json:"proposal,omitempty"`
-	Diff     *kanban.WorkflowDiff              `json:"diff,omitempty"`
-	Issues   []kanban.WorkflowPatchIssue       `json:"issues,omitempty"`
-	DryRun   *kanban.WorkflowDryRunResult      `json:"dry_run,omitempty"`
+	Proposal *mindfs.WorkflowAuthoringProposal `json:"proposal,omitempty"`
+	Diff     *mindfs.WorkflowDiff              `json:"diff,omitempty"`
+	Issues   []mindfs.WorkflowPatchIssue       `json:"issues,omitempty"`
+	DryRun   *mindfs.WorkflowDryRunResult      `json:"dry_run,omitempty"`
 }
 
 // handleWorkflowDraftAuthoringProposal turns a natural-language goal into a
@@ -66,12 +66,12 @@ func (h *HTTPHandler) handleWorkflowDraftAuthoringProposal(w http.ResponseWriter
 	}
 	d, err := s.GetDraft(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		respondWorkflowReadFailure(w, err, kanban.ErrDraftNotFound)
+		respondWorkflowReadFailure(w, err, mindfs.ErrDraftNotFound)
 		return
 	}
 	if strings.TrimSpace(body.BaseRevision) != d.Revision {
 		respondJSON(w, http.StatusConflict, map[string]any{
-			"error":            kanban.ErrDraftConflict.Error(),
+			"error":            mindfs.ErrDraftConflict.Error(),
 			"current_revision": d.Revision,
 		})
 		return
@@ -82,12 +82,12 @@ func (h *HTTPHandler) handleWorkflowDraftAuthoringProposal(w http.ResponseWriter
 		respondError(w, http.StatusBadGateway, errInvalidRequest("agent generation failed: "+err.Error()))
 		return
 	}
-	proposal, issues := kanban.ParseWorkflowAuthoringProposal(raw, d.Revision)
+	proposal, issues := mindfs.ParseWorkflowAuthoringProposal(raw, d.Revision)
 	if proposal == nil {
 		respondJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "agent proposal invalid", "issues": issues})
 		return
 	}
-	patch := kanban.WorkflowPatch{BaseRevision: d.Revision, Author: "agent", Operations: proposal.Operations}
+	patch := mindfs.WorkflowPatch{BaseRevision: d.Revision, Author: "agent", Operations: proposal.Operations}
 	result := reviewAuthoringCandidate(d.Graph, patch, nil, nil)
 	result.Proposal = proposal
 	respondJSON(w, http.StatusOK, result)
@@ -115,23 +115,23 @@ func (h *HTTPHandler) handleWorkflowCreateAuthoringProposal(w http.ResponseWrite
 			"current_revision": d.Revision,
 		})
 		return
-	} else if !errors.Is(err, kanban.ErrDraftNotFound) {
+	} else if !errors.Is(err, mindfs.ErrDraftNotFound) {
 		respondError(w, http.StatusInternalServerError, err)
 		return
 	}
-	base := kanban.NewWorkflowAuthoringBaseGraph()
+	base := mindfs.NewWorkflowAuthoringBaseGraph()
 	prompt := buildWorkflowAuthoringPrompt("create", workflowAuthoringCreateRevision, base, body.Instruction, "")
 	raw, err := h.runWorkflowAuthoring(r.Context(), body, prompt)
 	if err != nil {
 		respondError(w, http.StatusBadGateway, errInvalidRequest("agent generation failed: "+err.Error()))
 		return
 	}
-	proposal, issues := kanban.ParseWorkflowAuthoringProposal(raw, workflowAuthoringCreateRevision)
+	proposal, issues := mindfs.ParseWorkflowAuthoringProposal(raw, workflowAuthoringCreateRevision)
 	if proposal == nil {
 		respondJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "agent proposal invalid", "issues": issues})
 		return
 	}
-	patch := kanban.WorkflowPatch{BaseRevision: workflowAuthoringCreateRevision, Author: "agent", Operations: proposal.Operations}
+	patch := mindfs.WorkflowPatch{BaseRevision: workflowAuthoringCreateRevision, Author: "agent", Operations: proposal.Operations}
 	result := reviewAuthoringCandidate(base, patch, nil, nil)
 	result.Proposal = proposal
 	respondJSON(w, http.StatusOK, result)
@@ -144,8 +144,8 @@ func (h *HTTPHandler) handleWorkflowCreateAuthoringValidate(w http.ResponseWrite
 	if !ok {
 		return
 	}
-	patch := kanban.WorkflowPatch{BaseRevision: workflowAuthoringCreateRevision, Author: body.Author, Operations: body.Operations}
-	respondJSON(w, http.StatusOK, reviewAuthoringCandidate(kanban.NewWorkflowAuthoringBaseGraph(), patch, nil, nil))
+	patch := mindfs.WorkflowPatch{BaseRevision: workflowAuthoringCreateRevision, Author: body.Author, Operations: body.Operations}
+	respondJSON(w, http.StatusOK, reviewAuthoringCandidate(mindfs.NewWorkflowAuthoringBaseGraph(), patch, nil, nil))
 }
 
 // handleWorkflowCreateAuthoringApply validates the accepted subset and creates
@@ -160,10 +160,10 @@ func (h *HTTPHandler) handleWorkflowCreateAuthoringApply(w http.ResponseWriter, 
 	if !ok {
 		return
 	}
-	patch := kanban.WorkflowPatch{BaseRevision: workflowAuthoringCreateRevision, Author: body.Author, Operations: body.Operations}
-	graph, diff, issues := kanban.ApplyWorkflowPatchToGraph(kanban.NewWorkflowAuthoringBaseGraph(), patch, nil)
+	patch := mindfs.WorkflowPatch{BaseRevision: workflowAuthoringCreateRevision, Author: body.Author, Operations: body.Operations}
+	graph, diff, issues := mindfs.ApplyWorkflowPatchToGraph(mindfs.NewWorkflowAuthoringBaseGraph(), patch, nil)
 	if len(issues) > 0 {
-		respondWorkflowPatchFailure(w, &kanban.WorkflowPatchError{Issues: issues})
+		respondWorkflowPatchFailure(w, &mindfs.WorkflowPatchError{Issues: issues})
 		return
 	}
 	draft, err := s.CreateDraft(r.Context(), body.WorkflowID, body.RootID, body.Author, graph)
@@ -199,7 +199,7 @@ func decodeWorkflowCreatePatch(w http.ResponseWriter, r *http.Request) (workflow
 	body.BaseRevision = strings.TrimSpace(body.BaseRevision)
 	if body.BaseRevision != "" && body.BaseRevision != workflowAuthoringCreateRevision {
 		respondJSON(w, http.StatusConflict, map[string]any{
-			"error":            kanban.ErrDraftConflict.Error(),
+			"error":            mindfs.ErrDraftConflict.Error(),
 			"current_revision": workflowAuthoringCreateRevision,
 		})
 		return body, false
@@ -226,13 +226,13 @@ func decodeWorkflowAuthoringBody(w http.ResponseWriter, r *http.Request) (workfl
 
 // reviewAuthoringCandidate is the draft-scope read-only path: validate, build
 // the candidate graph, then statically dry-run it. Nothing is persisted.
-func reviewAuthoringCandidate(base kanban.WorkflowDefinition, patch kanban.WorkflowPatch, outputs map[string]map[string]any, loopState map[string]*kanban.LoopState) workflowAuthoringResult {
-	graph, diff, issues := kanban.ApplyWorkflowPatchToGraph(base, patch, nil)
+func reviewAuthoringCandidate(base mindfs.WorkflowDefinition, patch mindfs.WorkflowPatch, outputs map[string]map[string]any, loopState map[string]*mindfs.LoopState) workflowAuthoringResult {
+	graph, diff, issues := mindfs.ApplyWorkflowPatchToGraph(base, patch, nil)
 	result := workflowAuthoringResult{Diff: &diff, Issues: issues}
 	if len(issues) > 0 {
 		return result
 	}
-	dry, _ := kanban.RunWorkflowDryRun(kanban.WorkflowDryRunInput{Graph: graph, Outputs: outputs, LoopState: loopState})
+	dry, _ := mindfs.RunWorkflowDryRun(mindfs.WorkflowDryRunInput{Graph: graph, Outputs: outputs, LoopState: loopState})
 	result.DryRun = &dry
 	return result
 }
@@ -263,7 +263,7 @@ func (h *HTTPHandler) runWorkflowAuthoring(ctx context.Context, body workflowAut
 	return usecase.RunWorkflowAuthoringPrompt(callCtx, h.AppContext.Agents, req.Agent, req.Model, req.Prompt)
 }
 
-func buildWorkflowAuthoringPrompt(scope, revision string, graph kanban.WorkflowDefinition, instruction, constraint string) string {
+func buildWorkflowAuthoringPrompt(scope, revision string, graph mindfs.WorkflowDefinition, instruction, constraint string) string {
 	graphJSON, _ := json.Marshal(graph)
 	lines := []string{
 		"You revise " + brand.Name() + " workflow graphs. Reply with ONE JSON object and nothing else.",
@@ -283,7 +283,7 @@ func buildWorkflowAuthoringPrompt(scope, revision string, graph kanban.WorkflowD
 		"Agent prompts may use {previous_input}, {task_initial_input}, {task_number}.",
 		"Upstream context is injected automatically: each node receives its direct upstream nodes' summaries. To select structured fields, set params.context_in to [{\"from\":\"<node id>\",\"select\":[\"<dotted.path>\"]}]. Do not write {previous_output}; it no longer exists.",
 		"Design/planning nodes should set params.plan_mode=true (read-only planning); implementation nodes leave it off.",
-		fmt.Sprintf("Patch limits: %d operations, %d nodes, %d bytes per node.", kanban.WorkflowPatchMaxOperations, kanban.WorkflowPatchMaxNodes, kanban.WorkflowPatchMaxNodeBytes),
+		fmt.Sprintf("Patch limits: %d operations, %d nodes, %d bytes per node.", mindfs.WorkflowPatchMaxOperations, mindfs.WorkflowPatchMaxNodes, mindfs.WorkflowPatchMaxNodeBytes),
 		fmt.Sprintf("Scope: %s. Current revision: %s.", scope, revision),
 	}
 	if constraint != "" {

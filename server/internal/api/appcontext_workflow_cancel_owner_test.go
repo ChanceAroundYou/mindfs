@@ -10,7 +10,7 @@ import (
 	"context"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestRunWorkflowNodeForwardsRunflowNodeID(t *testing.T) {
@@ -20,9 +20,9 @@ func TestRunWorkflowNodeForwardsRunflowNodeID(t *testing.T) {
 		captured = req
 		return "做完了", nil
 	}
-	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-owner"},
-		kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.RunflowNode{ID: "nr-owner", RunID: "run-owner", NodeID: "build", ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-owner"})
+	exec := workflowAdapterExec(rootID, mindfs.Task{ID: "task-wf-owner"},
+		mindfs.WorkflowNode{ID: "build", Kind: mindfs.NodeKindAgent},
+		mindfs.RunflowNode{ID: "nr-owner", RunID: "run-owner", NodeID: "build", ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-owner"})
 	if _, err := app.RunWorkflowNode(context.Background(), exec); err != nil {
 		t.Fatalf("RunWorkflowNode: %v", err)
 	}
@@ -41,9 +41,9 @@ func TestSendWorkflowCommentForwardsRunflowNodeID(t *testing.T) {
 		captured = req
 		return "", nil
 	}
-	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-comment"},
-		kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
-		kanban.RunflowNode{ID: "nr-comment", RunID: "run-comment", NodeID: "build", ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-comment"})
+	exec := workflowAdapterExec(rootID, mindfs.Task{ID: "task-wf-comment"},
+		mindfs.WorkflowNode{ID: "build", Kind: mindfs.NodeKindAgent},
+		mindfs.RunflowNode{ID: "nr-comment", RunID: "run-comment", NodeID: "build", ExecutionGen: 3, BindingVersion: 2, SessionKey: "sess-comment"})
 	if err := app.SendWorkflowComment(context.Background(), exec, "补充一句"); err != nil {
 		t.Fatalf("SendWorkflowComment: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestSendWorkflowCommentForwardsRunflowNodeID(t *testing.T) {
 }
 
 func TestWorkflowNodeCancelInputPinsTargetOwner(t *testing.T) {
-	in := workflowNodeCancelInput("root-1", kanban.RunflowNode{ID: "nr-x", SessionKey: "sess-x"})
+	in := workflowNodeCancelInput("root-1", mindfs.RunflowNode{ID: "nr-x", SessionKey: "sess-x"})
 	if in.TargetOwner != "nr-x" {
 		t.Fatalf("TargetOwner = %q, want nr-x", in.TargetOwner)
 	}

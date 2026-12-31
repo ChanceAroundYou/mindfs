@@ -129,7 +129,7 @@
 
 ### B　先修复执行与终态矛盾
 
-- [ ] 在 `server/internal/kanban/stop_scope_worker_test.go`、`project_repair_test.go` 和本机网关测试重放 #315 的 Worker 阶段交付、操作员完成、写终态失败、迟到回复和 resume 交错。覆盖进程重启。检查任务、Run、节点、实际会话和回执五方。
+- [ ] 在 `server/internal/mindfs/stop_scope_worker_test.go`、`project_repair_test.go` 和本机网关测试重放 #315 的 Worker 阶段交付、操作员完成、写终态失败、迟到回复和 resume 交错。覆盖进程重启。检查任务、Run、节点、实际会话和回执五方。
 - [x] 核对 `http_local_agent_tasks.go`、`service_run_moves.go:Complete`、`workflow_runtime.go:finishRunflowByOperator`。项目 Worker 只能交付当前节点结果，不能把阶段性交付当整卡人工完成。项目负责人走验收收尾入口，用户显式完成和取消保留。
 - [x] 在 `service_state_moves.go`、`stop_scope_execution.go`、`project_control_node.go` 及重排提交点共用终态检查。终态已生效则补齐投影，禁止重派。封板后未提交则按原操作对账；只有证明未生效、旧执行已隔离且不存在更新的停止决定，才可恢复原卡。证据矛盾时保留待核实原因，不能显示假运行或定时重试。禁止按时间清空认领。
 - [ ] 断言并发两次恢复最多启动一个执行，已取消、已完成、已归档任务零重启，隔壁任务能继续。没有活动节点、排队项或已确认执行时，卡片不得无限显示 running。
@@ -182,8 +182,8 @@
 - main 前端五个文件合计 62 项通过、1 项失败。唯一失败是 CSS 拼接基线。四个 Router 文件中的旧交互断言会随 A 改写。
 
 ```sh
-go test -count=1 ./server/internal/kanban -run '^(TestProjectRepair.*|TestProjectDualRepair|TestLCProjectCloseoutRepair|TestVerifierSettleKeepsRepairBudget|TestProjectTaskWakeDoesNotReplaceUnsettledClaim|TestLCStopScope.*)$'
-(cd .worktree/task-315-193f9103 && go test -count=1 ./server/internal/kanban ./server/app -run '^TestProjectOwnerEvidence(ReadBinding|Workspace)$')
+go test -count=1 ./server/internal/mindfs -run '^(TestProjectRepair.*|TestProjectDualRepair|TestLCProjectCloseoutRepair|TestVerifierSettleKeepsRepairBudget|TestProjectTaskWakeDoesNotReplaceUnsettledClaim|TestLCStopScope.*)$'
+(cd .worktree/task-315-193f9103 && go test -count=1 ./server/internal/mindfs ./server/app -run '^TestProjectOwnerEvidence(ReadBinding|Workspace)$')
 (cd web && ./node_modules/.bin/vitest run tests/css-entry-hub.test.mjs tests/managed-task-list.test.ts tests/project-acceptance-recovery.test.ts tests/task-project-pilot.test.ts tests/project-workspace-layout.test.mjs)
 make check-upstream
 ```

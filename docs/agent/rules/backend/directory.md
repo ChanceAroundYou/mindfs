@@ -9,7 +9,7 @@ server/
 ├── internal/session/   Session 生命周期（manager.go，SQLite WAL）。核心热路径
 ├── internal/agent/     Agent 运行时抽象：types/（接口）+ pool.go（池）+ protocol.go（发现）
 │                       + claude/ + codex/ + acp/（各后端实现）
-├── internal/kanban/    看板任务：对话 + Router 决策 + 工作流引擎/执行器/驱动（SQLite WAL）
+├── internal/mindfs/    看板任务：对话 + Router 决策 + 工作流引擎/执行器/驱动（SQLite WAL）
 ├── internal/<domain>/  fs / gitview / scheduled / preferences / auth / notify /
 │                       config / update / pins / nodes / webpush …各守一域
 └── cmd/mindfs-server/  后端入口（仅 make dev-backend 用；发布二进制是 cli/cmd）
@@ -19,7 +19,7 @@ cli/cmd/                发布二进制入口 + 启动配置（StartOptions.Role
 
 ## 三条判据
 
-1. **请求走哪**：HTTP/WS 进 `api/` → 参数解析后调 `usecase/` → `usecase/` 调 `session/`/`kanban/` 等域包。
+1. **请求走哪**：HTTP/WS 进 `api/` → 参数解析后调 `usecase/` → `usecase/` 调 `session/`/`mindfs/` 等域包。
    handler 禁止直调 `manager.go` 细节，禁止跨域包直调。
 2. **账户走哪**：新增 handler 只从 `ScopedRouter` 获取本账户实例；
    StreamHub 每账户独立，禁跨账户共享。

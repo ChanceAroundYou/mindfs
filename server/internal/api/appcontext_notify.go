@@ -9,7 +9,7 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/channels/feishu"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/notify"
 	"mindfs/server/internal/session"
 )
@@ -18,7 +18,7 @@ import (
 //
 // 任务会话的普通回合仍按「会话完成」提醒（它确实结束了一轮对话）；这里的终态行
 // 是额外的、只针对看板任务的「任务完成 / 任务失败 / 任务已取消」提醒。
-func (s *AppContext) notifyTaskTerminal(rootID string, detail kanban.TaskDetail) {
+func (s *AppContext) notifyTaskTerminal(rootID string, detail mindfs.TaskDetail) {
 	if s == nil {
 		return
 	}
@@ -34,7 +34,7 @@ func (s *AppContext) notifyTaskTerminal(rootID string, detail kanban.TaskDetail)
 	}
 	s.taskTerminalNotified[task.ID] = status
 	s.mu.Unlock()
-	if status != kanban.StatusSuccess && status != kanban.StatusCancelled {
+	if status != mindfs.StatusSuccess && status != mindfs.StatusCancelled {
 		return
 	}
 

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -33,7 +33,7 @@ func (h *HTTPHandler) handleTaskRunflowNodeSession(w http.ResponseWriter, r *htt
 	}
 	operation := strings.ToLower(strings.TrimSpace(req.Operation))
 	if operation == "" {
-		operation = kanban.SessionOpBind
+		operation = mindfs.SessionOpBind
 	}
 	taskID := chi.URLParam(r, "id")
 	nodeID := strings.TrimSpace(chi.URLParam(r, "nodeId"))
@@ -47,7 +47,7 @@ func (h *HTTPHandler) handleTaskRunflowNodeSession(w http.ResponseWriter, r *htt
 	)
 	if err != nil {
 		switch {
-		case errors.Is(err, kanban.ErrRunflowNodeNotActionable):
+		case errors.Is(err, mindfs.ErrRunflowNodeNotActionable):
 			respondError(w, http.StatusConflict, err)
 		default:
 			respondError(w, http.StatusBadRequest, err)
@@ -62,14 +62,14 @@ func (h *HTTPHandler) handleNodeSettings(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	var patch kanban.RunNodeSettings
+	var patch mindfs.RunNodeSettings
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&patch); err != nil || patch.RunID == "" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid node settings"))
 		return
 	}
 	if err := svc.UpdateRunNodeSettings(r.Context(), root, chi.URLParam(r, "id"), chi.URLParam(r, "nodeId"), patch); err != nil {
 		status := http.StatusBadRequest
-		if errors.Is(err, kanban.ErrRunConflict) || errors.Is(err, kanban.ErrRunflowNodeNotActionable) {
+		if errors.Is(err, mindfs.ErrRunConflict) || errors.Is(err, mindfs.ErrRunflowNodeNotActionable) {
 			status = http.StatusConflict
 		}
 		respondError(w, status, err)

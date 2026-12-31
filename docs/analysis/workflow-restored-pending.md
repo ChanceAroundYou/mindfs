@@ -13,7 +13,7 @@
 
 ## 复现与根因
 
-在 `server/internal/kanban` 用 `newRuntimeHarness` 创建临时 SQLite 库，运行可阻塞的测试 runner。首版测试在原回合已绑定会话后模拟启动对账停放，提供活跃快照并执行巡检，再放行原回调。另一路先用旧版固定原因执行 Restore，再做两轮启动对账。以下为修复前首版用例输出摘录，最终用例另加了更早的门槛断言。
+在 `server/internal/mindfs` 用 `newRuntimeHarness` 创建临时 SQLite 库，运行可阻塞的测试 runner。首版测试在原回合已绑定会话后模拟启动对账停放，提供活跃快照并执行巡检，再放行原回调。另一路先用旧版固定原因执行 Restore，再做两轮启动对账。以下为修复前首版用例输出摘录，最终用例另加了更早的门槛断言。
 
 ```text
 $ go test . -run '^TestRestoredPending' -count=1
@@ -33,13 +33,13 @@ SettleSessionTurn 写 Router 事件。它与 RunPreparedWorkflowNode 返回给�
 
 同库两卡模拟第 6 和第 2 代，四个并发巡检各卡只记一次待核实。原驱动用例写入真实的隔离库 turn_settled，放行回调前确认节点仍待核实，叠加三次唤醒后验证原节点与下游各执行一次，任务回到待验收。另测旧行直接启动、连续重启、错代、换绑、错误会话、重复结果、暂停、取消、真实提问和审批。
 
-以下命令在 `server/internal/kanban` 执行，使用隔离夹具。重复运行覆盖并发交错，不包含线上验证或 Go 竞态检测。
+以下命令在 `server/internal/mindfs` 执行，使用隔离夹具。重复运行覆盖并发交错，不包含线上验证或 Go 竞态检测。
 
 ```text
 $ GOMAXPROCS=2 go test . -run 'Test(RestoredPending|Recheck|RecoveredUnknown|StartupRecovery|StartupRequeue|ReopenKeepsQueue|WorkflowHumanGate|RunflowtimeStartup|RunflowtimePause|RunflowtimeCancel|RestoreRunflowNode|NodeSessionRebind)' -count=1
-ok  	mindfs/server/internal/kanban	2.352s
+ok  	mindfs/server/internal/mindfs	2.352s
 $ GOMAXPROCS=2 go test . -run '^TestRestoredPending' -count=10
-ok  	mindfs/server/internal/kanban	5.482s
+ok  	mindfs/server/internal/mindfs	5.482s
 ```
 
 ## 追加复现：工作区外副作用与会话续接
@@ -74,18 +74,18 @@ $ GOMAXPROCS=2 go test . -run '^Test(StartupUnboundSnapshotAfterSessionBind|Proj
 
 修复后，原驱动持有的已绑定执行继续等待原回调。已启动且绑定、没有活跃证据或可靠结果的行保留原代次，记录 `startup_ambiguous_side_effect` 并停在 `recovery_required`。未发送的明确指令仍按原门槛处理，未绑定启动行在重排写入时复核会话为空。旧版 `startup_no_write_evidence` 和 `startup_session_resumable` 生成的空起止 pending 行与旧版自动恢复行同样隔离，直接启动也会被拒。若旧版已经再次发出操作，需按各代外部记录核对实际结果，本修复无法撤销已发生的副作用。
 
-以下在 `server/internal/kanban` 执行。五种场景每次均模拟三轮启动对账，每轮重复唤醒三次，校验副作用累计一次、节点级未知事件一次、身份和代次不变。验证覆盖隔离库和内存 runner，未对真实服务执行重启。
+以下在 `server/internal/mindfs` 执行。五种场景每次均模拟三轮启动对账，每轮重复唤醒三次，校验副作用累计一次、节点级未知事件一次、身份和代次不变。验证覆盖隔离库和内存 runner，未对真实服务执行重启。
 
 ```text
 $ GOMAXPROCS=2 go test . -run 'Test(Startup|WorkflowRecoveryResumesLoopInnerAgentDone|RestoredPending|Recheck|RecoveredUnknown|RunflowNodeWorkspaceWrites|ProjectCorrection.*Recovery|RecoverOnStartupForRoot|ReopenKeepsQueue|WorkflowHumanGate|RunflowtimeStartup|RunflowtimePause|RunflowtimeCancel|RestoreRunflowNode|NodeSessionRebind)' -count=1
-ok  	mindfs/server/internal/kanban	3.669s
+ok  	mindfs/server/internal/mindfs	3.669s
 $ GOMAXPROCS=2 go test . -run '^Test(StartupExternalEffectNoReplay|StartupUnboundSnapshotAfterSessionBind|RestoredPendingOriginalDriver|RestoredPendingTwoCards)$' -count=10
-ok  	mindfs/server/internal/kanban	12.493s
+ok  	mindfs/server/internal/mindfs	12.493s
 ```
 
 ## 追加复现：新实例没有原驱动，启动时会话仍活跃
 
-基线 `cfae819586e7f35c88dcf0171e91b1057d4f1671`。在隔离库创建 running 任务和绑定会话的 running 节点，关闭旧测试 Service，再用新 Service 打开同一数据库。启动对账与首轮巡检都看到活跃会话。随后探针变为不活跃，SettleSessionTurn 成功写入事件。没有旧内存回调，原巡检只查取消或待核实行，三次巡检后仍未收口。以下为初版单用例原行，命令均在 `server/internal/kanban` 执行。
+基线 `cfae819586e7f35c88dcf0171e91b1057d4f1671`。在隔离库创建 running 任务和绑定会话的 running 节点，关闭旧测试 Service，再用新 Service 打开同一数据库。启动对账与首轮巡检都看到活跃会话。随后探针变为不活跃，SettleSessionTurn 成功写入事件。没有旧内存回调，原巡检只查取消或待核实行，三次巡检后仍未收口。以下为初版单用例原行，命令均在 `server/internal/mindfs` 执行。
 
 ```text
 $ GOMAXPROCS=2 go test . -run '^TestStartupLiveWithoutDriver$' -count=1
@@ -93,7 +93,7 @@ $ GOMAXPROCS=2 go test . -run '^TestStartupLiveWithoutDriver$' -count=1
 --- FAIL: TestStartupLiveWithoutDriver (0.16s)
     workflow_recovery_live_test.go:44: settled=true status=running pending_reason="" calls=0
 FAIL
-FAIL	mindfs/server/internal/kanban	0.515s
+FAIL	mindfs/server/internal/mindfs	0.515s
 FAIL
 ```
 
@@ -105,9 +105,9 @@ FAIL
 
 ```text
 $ GOMAXPROCS=2 go test . -run '^TestStartupLiveWithoutDriver$' -count=1
-ok  	mindfs/server/internal/kanban	2.246s
+ok  	mindfs/server/internal/mindfs	2.246s
 $ GOMAXPROCS=2 go test . -run 'Test(Startup|WorkflowRecoveryResumesLoopInnerAgentDone|RestoredPending|Recheck|RecoveredUnknown|RunflowNodeWorkspaceWrites|ProjectCorrection.*Recovery|RecoverOnStartupForRoot|ReopenKeepsQueue|WorkflowHumanGate|RunflowtimeStartup|RunflowtimePause|RunflowtimeCancel|RestoreRunflowNode|NodeSessionRebind|LCStopScopeCancelTaskLateReply)' -count=1
-ok  	mindfs/server/internal/kanban	7.965s
+ok  	mindfs/server/internal/mindfs	7.965s
 $ GOMAXPROCS=2 go test . -run '^Test(StartupLiveWithoutDriver|StartupExternalEffectNoReplay|StartupUnboundSnapshotAfterSessionBind|RestoredPendingOriginalDriver|RestoredPendingTwoCards)$' -count=5
-ok  	mindfs/server/internal/kanban	11.400s
+ok  	mindfs/server/internal/mindfs	11.400s
 ```

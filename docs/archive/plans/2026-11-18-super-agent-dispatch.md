@@ -218,7 +218,7 @@ T2–T10 启动前更新其实际 task id、worktree、绝对报告路径与定�
 | D-3 | MEDIUM | 取消后复用占位的回复永远 `running` | 投影后重读 Run 再结算；`59d56538` |
 | D-4 | INFO | 真实回合尾部 155.9s > 90s 超时，退化为 fallback | 不修；作为 route 准入证据（生产仍 shadow） |
 
-- 门禁：`go test ./server/internal/kanban/`（110.570s）、`go test ./server/internal/api/`（24.126s）全绿；gofmt 对改动文件干净。
+- 门禁：`go test ./server/internal/mindfs/`（110.570s）、`go test ./server/internal/api/`（24.126s）全绿；gofmt 对改动文件干净。
 - **当时未完成**：S5 与 S7 需在隔离实例上重跑确认（D-1 是唯一 fail 的直接原因，D-2 对应 S7 首轮异常）。当时 R0 未 PASS、R1/T5 锁定；后续裁定见下。
 
 ### T4 裁定（2026-11-18）：R0 PASS
@@ -244,7 +244,7 @@ T2–T10 启动前更新其实际 task id、worktree、绝对报告路径与定�
 - RED 分两段：无实现编译失败原文 + 占位实现 13 例逐条失败原文；GREEN 13 例全 PASS。变异验证两处：唯一键去掉 `kind` → settled/failed 去重用例红；`CompleteEvent` 去掉 `status='claimed'` 闸门 → pending 直接 complete 未报错而红。
 - 八条行为逐条 PASS（重复插入、并发领取单赢家、重开持久化、failed 不复活、complete 前必须 claimed、task/root 隔离、唯一键含 kind+实例、旧库迁移可重复）。
 - 工头复核发现两处必须修的设计问题（T5 报告自己列为风险 1、2）：建表挂在首次 `InsertEvent` 的惰性路径，违反仓库「迁移只接 `migrateSchema`」约定，启动对账先读表会撞 `no such table`；`DeleteTaskRouterData` 不删事件行，任务重建同 ID 会命中旧 `unique_key`。已按 RED→GREEN 修（`3a1aa766`），T5 的旧库迁移用例改用裸 `sql.DB` 建模。
-- 集成：`68a07c5e`（merge）；`make check-upstream` **1890 delta / 307 组**绿；`go test -p 1 ./server/internal/kanban/` 138.774s 全绿。
+- 集成：`68a07c5e`（merge）；`make check-upstream` **1890 delta / 307 组**绿；`go test -p 1 ./server/internal/mindfs/` 138.774s 全绿。
 - 登记：G-MG（`891235c1`），11 个 anchors 逐个核对命中。
 - 残留（非阻断）：`ListEventsByTask` 不带 rootID，隔离依赖「每 root 一份库」；`RecoverClaimedEvents` 无租约，只能在启动对账调用；`ensureRouterEventTable` 的按 `*sql.DB` 指针缓存已冗余，留待清理。
 
@@ -266,7 +266,7 @@ T2–T10 启动前更新其实际 task id、worktree、绝对报告路径与定�
 - **10 条行为逐条 PASS**（工头独立复跑定向 10.039s 绿，读码核对）：幂等 settled、failed 独立行、gate 按 attempt、显式/legacy 只写 Notes、结算窗口可补齐且与钩子同键、stall 七子例只认明确证据、5 分钟桶去重、扫描前后权威表逐行 dump 相等、取消/暂停不产结算、迁移幂等。
 - **RED 诚实性**：9/10 可打红；行为 9 是负向断言（stub 天然满足），worker 在报告里明写「RED 无法把它打红」，未拿它冒充证明。
 - **工头复核**：四个钩子均为「先落权威状态、再写事件」，失败只记日志由扫描补齐；`settleWorkflowReply` 的调用点放在 `workflowReplyOutcome` 之前有报告解释且成立（终态来自任务行，投影不完整时后者会提前 return）；`finishWorkflowRunByOperator` 的 `-1` 行是返回值重构，无行为变化；启动对账只在 `open>0` 时产事件且不改任务状态。
-- **硬线处置（`c35ae226`）**：`workflow_runtime.go`（基线 501 → T6 前 508 → 515）与 `service_activities.go`（基线 534 → 538）**在 T6 之前就已超 500 行硬线**，`docs/agent/rules/backend/file-size.md` 无存量豁免，T6 又各追加钩子。按职责纯移动拆出 `workflow_runtime_cancel.go`（66 行，取消/中断收尾）与 `service_activity_output_text.go`（126 行，节点输出可读文本），拆分后 459 / 421 行；`go vet`/`gofmt` 干净、`go test -p 1 ./server/internal/kanban/` 123.762s 全绿。
+- **硬线处置（`c35ae226`）**：`workflow_runtime.go`（基线 501 → T6 前 508 → 515）与 `service_activities.go`（基线 534 → 538）**在 T6 之前就已超 500 行硬线**，`docs/agent/rules/backend/file-size.md` 无存量豁免，T6 又各追加钩子。按职责纯移动拆出 `workflow_runtime_cancel.go`（66 行，取消/中断收尾）与 `service_activity_output_text.go`（126 行，节点输出可读文本），拆分后 459 / 421 行；`go vet`/`gofmt` 干净、`go test -p 1 ./server/internal/mindfs/` 123.762s 全绿。
 - **集成**：`git merge --no-ff task-80` → `df074149`；登记 G-MH（`c35ae226` 内），锚点逐条核对命中；`make check-upstream` **1894 delta / 308 组**绿。拆分同时迁移 G-LN 的 `nodeRunOutputSummary`、G-LX 的 `"route": true,` 两个锚点。
 - **交给 T7 的约束（不是 T6 缺陷）**：扫描当前遍历 root 下**全部** Run（含历史终态），每个 Run 4–5 次读 + 一次 `InsertEvent` 尝试。30s 循环接线前必须给扫描加窗口（未终态 Run + 近期终态，或先按唯一键判存在再插入），否则长寿命 root 每拍都付 O(全部历史 Run) 的 SQLite 写锁代价。
 - **残留（非阻断）**：stall 观测存进程内，重启后需重新累计两轮；`startup_reconcile` 对所有 open 的 Router-owned Run 产生（含 paused，仅读不改）；worker 用普通 `git merge` 而非 `--no-ff`（仅历史形状，集成侧已用 `--no-ff`）；新测试文件恰 500 行、无余量。
@@ -286,7 +286,7 @@ T2–T10 启动前更新其实际 task id、worktree、绝对报告路径与定�
 - **交付**：`router_coordinate.go`（327 行：触发映射、消费、30s 循环、有界扫描、coordinate 专用启动回收）与 `router_coordinate_turn.go`（354 行：claim/闸门/replay/白名单/失败终态）；`router_agreement.go`（41 行，纯移动）；三个行为测试文件 447/176/211 行。`router_service.go` 499 → 489 行（搬走 `routerAgreement` 后新增事件闸门/分派/Close）。工作区 `task-81` HEAD `b764dd49`。
 - **12 条行为逐条 PASS**：模式矩阵（off/shadow/route 零读写、事件仍 pending、Event 触发被忽略；coordinate 起循环且 Close 收敛）、coordinate 用户留言沿用 route 同步占位（empty 应用、specified/disabled 零决策）、settled 事件汇报（turn/kind/ref 与事件一致、回复线程指向原始留言）、同任务串行/跨任务并行、回合预算（3 条决策后第 4 个事件 skipped 零模型）、链深度 3 处理 / 4 skipped / 缺原始留言 skipped、运行期动作白名单三类执行动作各自拒绝且零新 Run/零直连、stall 重查（NodeRun 已终态 skipped、running 正常汇报）、模型失败即终态且不重试、崩溃 replay（构造期回收 + 零模型 + 零新增活动）、有界扫描窗口（2h 前终态不产、1h 内正常产、窗口外有 open NodeRun 仍扫描）、运行期 say 不覆盖任务结果摘要。
 - **RED 诚实性**：worker 在 `/tmp/t7-red` 用「基线 86561f0e + 三个测试文件 + 空桩」复跑，12 条全部在各自断言处失败（原文进报告）；空桩覆盖两个冻结接口与 `RouterTrigger.Event`，没有一条靠空实现或 `t.Skip` 通过。
-- **工头独立复核**：定向 `-run TestCoordinator` 7.199s 绿；kanban 全包 `-p 1 -count=1` 137.448s 绿；崩溃 replay 用例 `-count=10` 3.163s 绿；`go build ./...` 退出 0；`gofmt -l` 与 `go vet ./server/internal/kanban/ ./server/app/` 无输出；行数逐文件复核均 ≤500。
+- **工头独立复核**：定向 `-run TestCoordinator` 7.199s 绿；kanban 全包 `-p 1 -count=1` 137.448s 绿；崩溃 replay 用例 `-count=10` 3.163s 绿；`go build ./...` 退出 0；`gofmt -l` 与 `go vet ./server/internal/mindfs/ ./server/app/` 无输出；行数逐文件复核均 ≤500。
 - **工头批准的偏移**：① `activity_route_apply.go` 的终态闸门从「所有动作」收窄为 `trigger_kind == user_message`——Run 结算后任务本来就该是终态，不豁免会把运行期汇报挡成 `ErrTaskClosed`；用户留言语义由行为 2 单独钉住，行为 3 用 `StatusSuccess` 任务钉住运行期路径。② 事件决策的 applying 不参与启动期 `RecoverApplyingDecisions`，改由 replay 重跑 `ApplyRouteActions`（`ClaimAppliedSeq` 幂等），避免把已经可见的汇报标成失败。
 - **登记与门禁**：G-MC 的 `activity_service_dispatch.go` 锚点更新为 route/coordinate 共用条件；新增 G-MI（17 个锚点，逐条 grep 命中）；`make check-upstream` **1900 delta / 309 组**绿。集成提交 `f939c4a5`。
 - **残留（非阻断）**：① 有界扫描的取舍——钩子漏写且早于 1h 窗口、又无 open NodeRun 的终态 Run 不会被 30s 循环补齐（启动对账的全量扫描兜底）；② `waiting_user` 计入 open 比 brief 字面更宽，理由是 gate 可能停数小时；③ brief 构建失败只落事件 failed、不写决策行（决策行在 brief 成功后插入）；④ 事件决策若永远 replay 不成功会停在 applying，只能等下次消费同一事件再试；⑤ 崩溃 replay 用例的「构造期回收 → 手动消费」之间有一个很窄的调度窗口（后台首拍可能先消费），`-count=10` 未复现，语义仍由同用例的零模型/零新增活动断言兜底；⑥ 循环里的扫描/消费用独立 2 分钟 ctx，`Close` 最多等 5s，正在跑的一拍会在关库后自然报错退出。
@@ -308,7 +308,7 @@ T2–T10 启动前更新其实际 task id、worktree、绝对报告路径与定�
 - **RED 诚实性**：worker 在 `/tmp/t8-red`（基线 `6a1e5bd6` + 两个测试文件 + 只编译不实现的桩）复跑，8 条全部在各自断言处失败；报告如实记录首轮第 5 条因 fixture 非终态而「错误地红」，修正 fixture 后重跑才是干净的 RED。
 - **工头裁决 NEEDS_CONTEXT**：worker 报告的唯一冲突是 `TestCoordinatorRuntimeEventActionWhitelist/run_workflow` 文案——事件 brief 按冻结条款置空 `Workflows` 后，工具处理器先以「workflow 不可用」早退，遮住了 T7 钉住的白名单文案。裁决：**不改 T7 测试**，而是让事件 brief 跳过目录可用性检查（`isRuntimeEventBrief`，工具处理器与 `validateRouterActions` 两处），理由是这样拒绝原因才准确（「运行期不许跑 workflow」而非「目录里没有」）；两种行为的执行语义本来就一致（零新 Run、决策 rejected、事件 failed）。
 - **工头复核发现并修的三处**：① `router_say` 工具默认 `chat` 让应用层的 `progress` 默认不可达；② 合成 say 绕过同一默认值；③ 5 条裁剪把「还有 N 条」标记吃掉，brief 看起来像证据完整。三处都有定向用例并做变异验证。
-- **门禁**：定向 4.728s 绿；kanban 全包 `-p 1 -count=1` 136.763s 绿；`go vet ./server/internal/kanban/` 干净；`gofmt -l` 全部改动文件无输出；行数逐文件 ≤500（427 / 370 / 252 / 482 / 442 / 361 / 461）；`make check-upstream` **1903 delta / 310 组**绿（G-MJ 12 锚点逐条 grep 命中）。
+- **门禁**：定向 4.728s 绿；kanban 全包 `-p 1 -count=1` 136.763s 绿；`go vet ./server/internal/mindfs/` 干净；`gofmt -l` 全部改动文件无输出；行数逐文件 ≤500（427 / 370 / 252 / 482 / 442 / 361 / 461）；`make check-upstream` **1903 delta / 310 组**绿（G-MJ 12 锚点逐条 grep 命中）。
 - **未做**：未 push / 未 deploy / 未合并 main / 未重启 any node；生产 `router.mode` 未动。
 - **残留（非阻断）**：① 事件 brief 不携带 workflow 目录是设计本意，代价是模型在事件回合看不到可开执行，由白名单兜底；② 未验证项文案是给模型看的证据而非成品文案，靠提示词规则 12 约束；③ effect ID 公式若被改，行为 6 会红（有意为之）。
 - **下一步**：T9（并发/重启故障矩阵）已解锁，需先冻结 brief。
@@ -333,7 +333,7 @@ T2–T10 启动前更新其实际 task id、worktree、绝对报告路径与定�
 
 ### T9 结果（2026-11-18，工头裁决 PASS）
 
-- **交付**：`4e4d2235 test(kanban): 补齐并发与重启故障矩阵（Scope: G-ML）`；唯一改动是新增 `server/internal/kanban/router_coordinate_recovery_test.go`（491 行、8 个 `TestRecovery*`），`git diff --stat -- 'server/**/*.go' ':!*_test.go'` 为空（生产文件零改动）。集成 `d5d31a5e`，登记 `9a418944`。
+- **交付**：`4e4d2235 test(kanban): 补齐并发与重启故障矩阵（Scope: G-ML）`；唯一改动是新增 `server/internal/mindfs/router_coordinate_recovery_test.go`（491 行、8 个 `TestRecovery*`），`git diff --stat -- 'server/**/*.go' ':!*_test.go'` 为空（生产文件零改动）。集成 `d5d31a5e`，登记 `9a418944`。
 - **8 条行为全部 GREEN**：① pending 跨重启存活（模型 1 次、汇报 1 条、决策 1 条）；② claimed 跨重启由 `RecoverClaimedEvents` 回收（模型 1 次、`claimed_by` 不再挂死进程）；③ 效果已写游标未推进 → `replayed`、零模型、活动总数不变、effect 行恰好 1 条且正文不变、`applied_seq=1`；④ 两实例同事件并发领取 → B 未进模型回合、模型 1 次、决策 1 条、事件 done；⑤ 旧 Run 迟到事件 → `run-new` 的 `NodeStates` 逐键不变、零新 Run、零直连、任务状态不变；⑥ paused/success/cancelled 三例都收到汇报且状态不变；⑦ 预算跨重启仍 skipped、零模型、决策仍为 3；⑧ failed 决策不重放 → 事件 failed 且带原失败文案、零模型、零可见活动。
 - **RED 证据是缺陷注入（6 个，含 1 个加严变体）**：M1 去 `RecoverClaimedEvents` → ② 红（`event ... stuck at status "claimed" (claimed_by="dead-process")`）；M2 `ClaimEvent` 去 status 条件 → ④ 红（`the second instance entered a model turn instead of losing the claim CAS`）；M3 effect ID 退回随机 → ③ 红（`activities before=2 after=3`）；M4 删预算分支（`&& false` 保编译）→ ⑦ 红；M5 failed 分支也 retry → ⑧ 红在「interrupted decision could not be recovered」；M5b 同时放宽 `DeleteInterruptedDecision` → ⑧ 红在「期望 failed 得到 done」，证明「不盲目重跑」这道闸门承重。可选 M6（去掉运行期终态豁免）→ ⑥ 三子例全红。所有 `/tmp` 备份 md5 与 `HEAD:` 逐一核对，还原后生产文件零 diff。
 - **工头的诚实记录**：worker 首版 M2 注入后用例仍 GREEN，它没有放过——用一次性探针确认注入有效而用例没钉住（B 的 lane 在 A 结束后才跑），改成「A 仍阻塞时判定 B 是否进入模型回合」后才取得真实 RED。M4 首版直接删分支导致编译失败，明确不作为证据，改成 `&& false`。

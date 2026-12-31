@@ -1535,7 +1535,7 @@ Router 对话
 
 重点文件：
 
-`server/internal/testutil/kanbantemplate.go:21`
+`server/internal/testutil/mindfstemplate.go:21`
 
 处理：
 
@@ -1732,7 +1732,7 @@ Router 对话
 涉及 API、CLI、MCP 或 Router 工具变化时同步：
 
 - `cli/cmd/testdata/surface_inventory.json`
-- `server/internal/kanban/testdata/router_surface.json`
+- `server/internal/mindfs/testdata/router_surface.json`
 - Router Prompt。
 - 内嵌 Skill 中的相关描述。
 - 前端类型与服务调用。
@@ -2076,7 +2076,7 @@ Router 自己提出的 Ask 不受上述操作自动影响。
 | `router_send_to_node` | Router 自己向运行中的节点发送消息 |
 | `router_answer_waiting_node` | 回答处于 waiting_user 的节点 |
 
-来源：`server/internal/kanban/router_prompt.md:18-25`。
+来源：`server/internal/mindfs/router_prompt.md:18-25`。
 
 其中 `send_to_node` 在实际校验中还有这些限制：
 
@@ -2085,7 +2085,7 @@ Router 自己提出的 Ask 不受上述操作自动影响。
 - 目标必须是正在运行的节点。
 - 非 Agent 节点不能发送。
 
-来源：`server/internal/kanban/router_supervision_actions.go:101-105,360-379`。
+来源：`server/internal/mindfs/router_supervision_actions.go:101-105,360-379`。
 
 这就导致一个很不合理的现象：
 

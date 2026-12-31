@@ -3,13 +3,13 @@ package api
 import (
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Router 会话只用进程内 MCP 工具：内置工具集必须整组关掉，
 // 否则每次请求都要付 ~190 KB 的工具定义（约 49k tokens）。
 func TestRouterToolPolicyDisablesBuiltinTools(t *testing.T) {
-	p := routerAgentToolPolicy(kanban.DefaultRouterToolPolicy())
+	p := routerAgentToolPolicy(mindfs.DefaultRouterToolPolicy())
 	if p == nil || p.BuiltinTools == nil {
 		t.Fatalf("router policy 未限制内置工具: %#v", p)
 	}

@@ -32,7 +32,7 @@
 - `server/internal/api/usecase`：发送、创建会话、运行时模型解析统一归一。
 - `server/app`：router / task 默认模型在启动时归一。
 - `server/internal/agent/probe_verify.go`：默认模型 id 命中旧短名时写回目录全名。
-- `server/internal/kanban`：工作流节点参数与 router `set_node_model` 归一。
+- `server/internal/mindfs`：工作流节点参数与 router `set_node_model` 归一。
 - `web/src`：`resolveClaudeBaseAlias` / `claudeModelBase` 输出全名，长上下文后缀补在全名后。
 
 ## 验收

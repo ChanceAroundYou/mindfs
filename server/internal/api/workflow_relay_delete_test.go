@@ -7,16 +7,16 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func seedRemoteVersion(t *testing.T, store *kanban.WorkflowStore, id, requestID, publishedBy string) kanban.WorkflowVersion {
+func seedRemoteVersion(t *testing.T, store *mindfs.WorkflowStore, id, requestID, publishedBy string) mindfs.WorkflowVersion {
 	t.Helper()
-	v, err := store.AppendPublishedVersion(context.Background(), kanban.WorkflowVersionAppend{
+	v, err := store.AppendPublishedVersion(context.Background(), mindfs.WorkflowVersionAppend{
 		WorkflowID: id,
 		Name:       id,
-		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-			ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
+		Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{
+			ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 		}}},
 		RequestID: requestID,
 	}, publishedBy)
@@ -95,9 +95,9 @@ func TestWorkflowRelayDeleteTombstonesAndRepublishAdvances(t *testing.T) {
 		t.Fatalf("versions after delete: %+v", versions)
 	}
 	// 再次发布得到 :v2，序号不复用。
-	next, err := store.AppendPublishedVersion(ctx, kanban.WorkflowVersionAppend{
+	next, err := store.AppendPublishedVersion(ctx, mindfs.WorkflowVersionAppend{
 		WorkflowID: "wf-del", Name: "again", RequestID: "req-again",
-		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "b", Name: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}}},
+		Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "b", Name: "b", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}}},
 	}, "node:wsl-1")
 	if err != nil {
 		t.Fatalf("republish: %v", err)

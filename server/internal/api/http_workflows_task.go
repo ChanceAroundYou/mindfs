@@ -8,14 +8,14 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
 
 // taskWorkflowStore resolves the root's own task SQLite store. Workflow runtime state is
 // data-plane state and must never use the shared control-plane WorkflowStore.
-func (h *HTTPHandler) taskWorkflowStore(w http.ResponseWriter, r *http.Request) (*kanban.Service, *kanban.TaskStore, string, bool) {
+func (h *HTTPHandler) taskWorkflowStore(w http.ResponseWriter, r *http.Request) (*mindfs.Service, *mindfs.TaskStore, string, bool) {
 	svc, ok := h.kanbanService(w)
 	if !ok {
 		return nil, nil, "", false
@@ -48,8 +48,8 @@ func (h *HTTPHandler) handleTaskRunflowGet(w http.ResponseWriter, r *http.Reques
 		respondError(w, http.StatusNotFound, err)
 		return
 	}
-	if engine.Engine != kanban.EngineWorkflow || engine.RunflowID == "" {
-		respondError(w, http.StatusNotFound, kanban.ErrRunflowNotFound)
+	if engine.Engine != mindfs.EngineWorkflow || engine.RunflowID == "" {
+		respondError(w, http.StatusNotFound, mindfs.ErrRunflowNotFound)
 		return
 	}
 	run, err := store.RunflowByID(r.Context(), engine.RunflowID)
@@ -67,7 +67,7 @@ func (h *HTTPHandler) handleTaskRunflowEdit(w http.ResponseWriter, r *http.Reque
 	}
 	var req struct {
 		Revision int                       `json:"revision"`
-		Graph    kanban.WorkflowDefinition `json:"graph"`
+		Graph    mindfs.WorkflowDefinition `json:"graph"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
@@ -75,8 +75,8 @@ func (h *HTTPHandler) handleTaskRunflowEdit(w http.ResponseWriter, r *http.Reque
 	}
 	taskID := chi.URLParam(r, "id")
 	engine, err := store.TaskEngine(r.Context(), taskID)
-	if err != nil || engine.Engine != kanban.EngineWorkflow {
-		respondError(w, http.StatusNotFound, kanban.ErrRunflowNotFound)
+	if err != nil || engine.Engine != mindfs.EngineWorkflow {
+		respondError(w, http.StatusNotFound, mindfs.ErrRunflowNotFound)
 		return
 	}
 	// 服务层编辑：未完成节点（fail/cancelled/unknown/waiting_user）放宽为可编辑，
@@ -85,11 +85,11 @@ func (h *HTTPHandler) handleTaskRunflowEdit(w http.ResponseWriter, r *http.Reque
 	revision, err := svc.EditRunflowGraph(r.Context(), rootID, taskID, req.Revision, req.Graph)
 	// 已完成节点的编辑是显式拒绝（422），不与修订号冲突（409）混在一起：
 	// 前者说明图里哪些节点不可动，后者让客户端改用权威修订号重试。
-	if errors.Is(err, kanban.ErrFrozenNodeEdit) {
+	if errors.Is(err, mindfs.ErrFrozenNodeEdit) {
 		respondError(w, http.StatusUnprocessableEntity, err)
 		return
 	}
-	if errors.Is(err, kanban.ErrRunConflict) {
+	if errors.Is(err, mindfs.ErrRunConflict) {
 		payload := map[string]any{"error": err.Error()}
 		if run, readErr := store.RunflowByID(r.Context(), engine.RunflowID); readErr == nil {
 			payload["current_revision"] = run.Revision
@@ -132,7 +132,7 @@ func (h *HTTPHandler) handleTaskMigrateToWorkflow(w http.ResponseWriter, r *http
 	}
 	run, engine, err := svc.MigrateTaskToRunflow(r.Context(), req.RootID, taskID, req.Version, req.Author)
 	if err != nil {
-		if errors.Is(err, kanban.ErrTaskAlreadyWorkflow) {
+		if errors.Is(err, mindfs.ErrTaskAlreadyWorkflow) {
 			respondJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "engine": engine})
 			return
 		}

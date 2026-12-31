@@ -17,16 +17,16 @@ import (
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestLCProjectSDKLateHandle(t *testing.T) {
 	app := &AppContext{}
 	b := app.projectRouterToolBindings("root", "router-p-test")
 	calls := 0
-	spec := kanban.RouterToolSpec{Name: "router_read_file", Handler: func(context.Context, json.RawMessage) (string, error) { calls++; return "ok", nil }}
+	spec := mindfs.RouterToolSpec{Name: "router_read_file", Handler: func(context.Context, json.RawMessage) (string, error) { calls++; return "ok", nil }}
 	bind := func() func() {
-		_, end := b.BeginTurn("same-id", []kanban.RouterToolSpec{spec}, func(context.Context, string) error { return nil })
+		_, end := b.BeginTurn("same-id", []mindfs.RouterToolSpec{spec}, func(context.Context, string) error { return nil })
 		return end
 	}
 	end := bind()
@@ -69,10 +69,10 @@ func checkProjectSDKDialog(t *testing.T, vision bool) {
 	app := &AppContext{Dirs: dirs, Agents: pool, AccountDir: dir}
 	defer app.ReleaseRootResources(root.ID)
 	defer pool.CloseAll()
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	app.Kanban = svc
 	if vision {
-		svc.ProjectTaskIntake = func(context.Context, kanban.ProjectContext, string, string, func() error) (string, error) {
+		svc.ProjectTaskIntake = func(context.Context, mindfs.ProjectContext, string, string, func() error) (string, error) {
 			return "", errors.New("unexpected intake")
 		}
 		path, err := root.MetaFileAbsolutePath("upload/2026-12-27/shot.png")
@@ -94,23 +94,23 @@ func checkProjectSDKDialog(t *testing.T, vision bool) {
 		}
 	}
 	svc.SetRouterAgent(app)
-	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude", Mode: kanban.RouterModeRoute})
+	svc.SetRouterConfig(mindfs.RouterConfig{Agent: "claude", Mode: mindfs.RouterModeRoute})
 	defer svc.RouterServiceForRoot(root.ID).Close()
 	ref := projectref.ProjectRef{ProjectID: "proj_sdk", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
 	source, timeline := "test", ""
 	if vision {
 		source, timeline = "workspace", "project-main"
 	}
-	post := func(body, origin string) kanban.ProjectDialogMessage {
-		msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: body, Origin: origin, Source: source, Timeline: timeline, ClientMessageID: body})
+	post := func(body, origin string) mindfs.ProjectDialogMessage {
+		msg, queued, err := svc.PostProjectDialogMessage(t.Context(), mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: body, Origin: origin, Source: source, Timeline: timeline, ClientMessageID: body})
 		if err != nil || !queued {
 			t.Fatalf("post: %v queued=%v", err, queued)
 		}
 		return msg
 	}
-	grant := &kanban.ProjectDialogReadGrant{
+	grant := &mindfs.ProjectDialogReadGrant{
 		ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath,
-		Capability: kanban.RouterReadCapability{
+		Capability: mindfs.RouterReadCapability{
 			Adapter: "claude", Verified: true, VerifiedAt: time.Now(),
 			ToolPolicyEnforced: true, WorkingDirectoryIsolated: true,
 			BuiltinToolsDisabled: true, ExternalToolsDisabled: true,
@@ -119,7 +119,7 @@ func checkProjectSDKDialog(t *testing.T, vision bool) {
 	var key, hash string
 	for i, body := range []string{"先核对", "  只读，暂停派发。\n", "刷新证据", "停止读取"} {
 		if i == 1 {
-			post("新回执", kanban.ProjectDialogOriginEvent)
+			post("新回执", mindfs.ProjectDialogOriginEvent)
 		}
 		wantTools := i == 1 || i == 2
 		if wantTools {
@@ -133,20 +133,20 @@ func checkProjectSDKDialog(t *testing.T, vision bool) {
 		if err := os.WriteFile(filepath.Join(root.RootPath, "note.txt"), []byte("evidence-"+strings.TrimSpace(body)), 0600); err != nil {
 			t.Fatal(err)
 		}
-		msg := post(body, kanban.ProjectDialogOriginUser)
+		msg := post(body, mindfs.ProjectDialogOriginUser)
 		result, err := svc.RunProjectDialogTurn(t.Context(), msg, 15*time.Second)
 		if err != nil {
 			t.Fatalf("turn %d: %v", i, err)
 		}
 		// 即使调用方丢失模型返回值，原请求重传也只能读回该条答复。
-		replay, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{
-			RootID: root.ID, Ref: ref, Body: body, Origin: kanban.ProjectDialogOriginUser, Source: source, Timeline: timeline, ClientMessageID: body,
+		replay, queued, err := svc.PostProjectDialogMessage(t.Context(), mindfs.ProjectDialogMessageInput{
+			RootID: root.ID, Ref: ref, Body: body, Origin: mindfs.ProjectDialogOriginUser, Source: source, Timeline: timeline, ClientMessageID: body,
 		})
 		if err != nil || queued || replay.ID != msg.ID {
 			t.Fatalf("replay turn %d: queued=%t err=%v", i, queued, err)
 		}
 		answer, err := svc.ProjectDialogResult(t.Context(), result.Context, replay.ID)
-		if err != nil || answer.State != kanban.ProjectInboxProcessed || answer.ReplyID != "answer:"+msg.ID || answer.Body != result.Result.FinalText {
+		if err != nil || answer.State != mindfs.ProjectInboxProcessed || answer.ReplyID != "answer:"+msg.ID || answer.Body != result.Result.FinalText {
 			t.Fatalf("read back turn %d: state=%s reply=%s err=%v", i, answer.State, answer.ReplyID, err)
 		}
 		rec, meta := result.Session, result.Result.Meta
@@ -173,7 +173,7 @@ func checkProjectSDKDialog(t *testing.T, vision bool) {
 		if wire.Resume != (i > 0) {
 			t.Errorf("turn %d: resume=%v", i, wire.Resume)
 		}
-		env, err := kanban.ParseRouterPromptEnvelope(wire.Prompt)
+		env, err := mindfs.ParseRouterPromptEnvelope(wire.Prompt)
 		if err != nil || env.RawInput != body || (env.BusinessOpening != "") != (i == 0) ||
 			(i == 1 && (len(env.Backgrounds) != 1 || env.Backgrounds[0].Body != "新回执")) ||
 			(i > 1 && len(env.Backgrounds) != 0) {
@@ -256,15 +256,15 @@ func TestLCProjectClaudeUnexpectedTool(t *testing.T) {
 	defer pool.CloseAll()
 	app := &AppContext{Dirs: dirs, Agents: pool, AccountDir: dir}
 	defer app.ReleaseRootResources(root.ID)
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	app.Kanban = svc
 	svc.SetRouterAgent(app)
-	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude", Mode: kanban.RouterModeRoute})
+	svc.SetRouterConfig(mindfs.RouterConfig{Agent: "claude", Mode: mindfs.RouterModeRoute})
 	defer svc.RouterServiceForRoot(root.ID).Close()
 	ref := projectref.ProjectRef{ProjectID: "proj_drift", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
-	cap := kanban.RouterReadCapability{Adapter: "claude", Verified: true, VerifiedAt: time.Now(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}
-	svc.SetProjectDialogReadGrant(&kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
-	msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "private question", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"})
+	cap := mindfs.RouterReadCapability{Adapter: "claude", Verified: true, VerifiedAt: time.Now(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}
+	svc.SetProjectDialogReadGrant(&mindfs.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
+	msg, queued, err := svc.PostProjectDialogMessage(t.Context(), mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "private question", Origin: mindfs.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"})
 	if err != nil || !queued {
 		t.Fatalf("post: %v", err)
 	}
@@ -272,7 +272,7 @@ func TestLCProjectClaudeUnexpectedTool(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "tool inventory mismatch") {
 		t.Fatalf("unexpected result: %v", err)
 	}
-	_, work, err := app.projectContextPaths(ref.ProjectID, kanban.ProjectMainContextKey)
+	_, work, err := app.projectContextPaths(ref.ProjectID, mindfs.ProjectMainContextKey)
 	if err != nil {
 		t.Fatal(err)
 	}

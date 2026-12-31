@@ -63,7 +63,7 @@
 在本轮隔离分支执行以下测试，逐项检查 JSON 结果。四个包均通过，九个指定的顶层用例全部实际执行。
 
 ```sh
-go test -p 1 -count=1 -json -run '^Test(RouterToolSurfaceMatchesGolden|ProjectDialogActualBindingsAdmission|ProjectRouterWireTools|SurfaceInventoryMatchesGolden|ManagedChatInstructionReachesProjectMain|ProjectPeerStatusViaPrimaryReceipt|CLITaskMessageByNumberTargetsExactCard|ProjectWakeLateTurnToAction|ProjectScheduledRunReplaced)$' ./server/internal/kanban ./server/internal/api ./server/internal/agent/codex ./cli/cmd
+go test -p 1 -count=1 -json -run '^Test(RouterToolSurfaceMatchesGolden|ProjectDialogActualBindingsAdmission|ProjectRouterWireTools|SurfaceInventoryMatchesGolden|ManagedChatInstructionReachesProjectMain|ProjectPeerStatusViaPrimaryReceipt|CLITaskMessageByNumberTargetsExactCard|ProjectWakeLateTurnToAction|ProjectScheduledRunReplaced)$' ./server/internal/mindfs ./server/internal/api ./server/internal/agent/codex ./cli/cmd
 ```
 
 ### 原对话校订后的专项复验
@@ -71,7 +71,7 @@ go test -p 1 -count=1 -json -run '^Test(RouterToolSurfaceMatchesGolden|ProjectDi
 按独立审阅发现的两处现状错误，区分 `project_control_run` 的答题和节点留言，区分当前项目建卡、跨节点建卡和跨项目原卡留言。以下七项各自通过，其中跨节点收据用例与上面的九项重复。
 
 ```sh
-go test -p 1 -count=1 -run '^Test(ProjectRunControlBoundQuestion|ControlReceiptOriginalAnswer)$' -v ./server/internal/kanban
+go test -p 1 -count=1 -run '^Test(ProjectRunControlBoundQuestion|ControlReceiptOriginalAnswer)$' -v ./server/internal/mindfs
 go test -p 1 -count=1 -run '^Test(CLIProject|ProjectPeerCommands|ProjectPeerStatusViaPrimaryReceipt|ProjectPeerForwardOwner|TaskCreateReportsPendingProjectHandoff)$' -json ./cli/cmd ./server/internal/api
 ```
 
@@ -92,10 +92,10 @@ all relative links and anchors resolved
 $ git diff --check
 (exit 0; no output)
 
-$ go test ./server/internal/kanban -run '^TestRouterToolSurfaceMatchesGolden$' -count=1
+$ go test ./server/internal/mindfs -run '^TestRouterToolSurfaceMatchesGolden$' -count=1
 $ go test ./server/internal/api -run '^TestProjectDialogActualBindingsAdmission$' -count=1
 $ go test ./server/internal/agent/codex -run '^TestProjectRouterWireTools$' -count=1
-ok  	mindfs/server/internal/kanban	0.345s
+ok  	mindfs/server/internal/mindfs	0.345s
 ok  	mindfs/server/internal/api	0.798s
 ok  	mindfs/server/internal/agent/codex	0.005s
 

@@ -106,7 +106,7 @@
 
 ## 验证
 
-- `go test ./server/internal/kanban/`
+- `go test ./server/internal/mindfs/`
 - `cd web && npm test`
 - `make check-upstream`
 - 隔离实例（`XDG_CONFIG_HOME` + 独立端口）发一条 >240 字直连留言：完成后气泡正文

@@ -167,10 +167,10 @@ func (c *WorkflowRelayClient) Delete(ctx, WorkflowDeleteRequest) error
 
 **改动文件**
 
-- `server/internal/kanban/workflow_store.go`：`NewWorkflowStoreFile`；`Path()` 便于测试。
-- `server/internal/kanban/service.go`：`LocalWorkflows`、`MirrorWorkflows` 字段。
-- `server/internal/kanban/activity_service.go`：解析顺序第 1/2/3 步；`ensureWorkflowCatalog`。
-- `server/internal/kanban/activity_service_turns.go`：降级条件改为仅 `empty`。
+- `server/internal/mindfs/workflow_store.go`：`NewWorkflowStoreFile`；`Path()` 便于测试。
+- `server/internal/mindfs/service.go`：`LocalWorkflows`、`MirrorWorkflows` 字段。
+- `server/internal/mindfs/activity_service.go`：解析顺序第 1/2/3 步；`ensureWorkflowCatalog`。
+- `server/internal/mindfs/activity_service_turns.go`：降级条件改为仅 `empty`。
 - `server/internal/api/http_nodes.go` + `http_routes.go`：worker 放行 `/api/workflows`。
 - `server/internal/api/http_workflows.go`：按角色选库；worker CRUD 只落 local；`from_version` fork。
 - `server/app/server.go` / `workspace_build.go`：构造并注入 local + mirror store。
@@ -179,17 +179,17 @@ func (c *WorkflowRelayClient) Delete(ctx, WorkflowDeleteRequest) error
 
 **测试（先红后绿）**
 
-- `server/internal/kanban/workflow_local_store_test.go`：三文件互不串；本地草稿 CRUD；默认库路径不变。
-- `server/internal/kanban/workflow_local_draft_dispatch_test.go`：`x:draft-r1` 执行并固化
+- `server/internal/mindfs/workflow_local_store_test.go`：三文件互不串；本地草稿 CRUD；默认库路径不变。
+- `server/internal/mindfs/workflow_local_draft_dispatch_test.go`：`x:draft-r1` 执行并固化
   `graph_json`；草稿升到 r2 后旧引用 `ErrVersionNotFound`；显式指定缺失版本不降级直连。
 - `server/internal/api/http_workflows_worker_test.go`：worker 上 POST/PUT/DELETE 只改 local；
   control/mirror 字节不变；controller 行为不变；edge 仍 403。
-- `server/internal/kanban/workflow_store_sync_test.go`（补）：`ExportForSync` 不含本地/镜像记录。
+- `server/internal/mindfs/workflow_store_sync_test.go`（补）：`ExportForSync` 不含本地/镜像记录。
 
 **验收**
 
 ```bash
-go test ./server/internal/kanban/... ./server/internal/api/...
+go test ./server/internal/mindfs/... ./server/internal/api/...
 ```
 
 **实现状态（2026-12-10 独立复核）**：已实现。三库分离与同步隔离有测试钉住
@@ -213,9 +213,9 @@ worker 本地路径白名单时，两个 handler 仍用 `workflowStore`（控制
 - `server/internal/controlsync/workflow_client.go`（新）+ 测试。
 - `server/internal/api/http_workflow_relay.go`（新）：catalog / publish / delete。
 - `server/internal/api/http_routes.go`：注册 `/api/control-sync/workflows/*`。
-- `server/internal/kanban/workflow_store.go`：`AppendPublishedVersion`、`RequestID` 去重、
+- `server/internal/mindfs/workflow_store.go`：`AppendPublishedVersion`、`RequestID` 去重、
   `DeleteWorkflow` 改墓碑（`Deleted` 表、`NextSeq` 保留、列表过滤）、`ListDeleted`（审计用）。
-- `server/internal/kanban/workflow_store_sync.go`：墓碑随同步导出为 remove 记录。
+- `server/internal/mindfs/workflow_store_sync.go`：墓碑随同步导出为 remove 记录。
 - `server/internal/api/http_workflows.go`：worker publish handler 调 relay 客户端；
   发布成功后把返回版本写入镜像。
 - `server/app/*`：注入 relay 客户端。
@@ -226,14 +226,14 @@ worker 本地路径白名单时，两个 handler 仍用 `workflowStore`（控制
   同 `request_id` 重放返回同版本；body 被篡改（hash 不符）401；`PublishedBy` 为节点身份。
 - `server/internal/api/workflow_relay_delete_test.go`：缺确认 400；非发布节点 403；
   发布节点成功写墓碑；删除后列表不可见、`NextSeq` 不回退、再次发布得 `:vN+1`。
-- `server/internal/kanban/workflow_store_tombstone_test.go`：墓碑 CRUD、同步 remove 记录、隐藏语义。
+- `server/internal/mindfs/workflow_store_tombstone_test.go`：墓碑 CRUD、同步 remove 记录、隐藏语义。
 - `server/internal/api/http_workflows_worker_test.go`（补）：worker publish 走 relay 客户端
   （假实现），不直接写控制面 store。
 
 **验收**
 
 ```bash
-go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal/controlsync/...
+go test ./server/internal/mindfs/... ./server/internal/api/... ./server/internal/controlsync/...
 ```
 
 **实现状态（2026-12-10 独立复核）**：已实现。relay 四要素（role/token/签名/nonce）由
@@ -263,22 +263,22 @@ specified 失败语义不一致；该函数自规划提交以来未被本分支�
 
 **改动文件**
 
-- `server/internal/kanban/workflow_remote.go`（新）：端口接口、TTL、镜像落盘、错误语义。
-- `server/internal/kanban/activity_service.go`：解析第 4 步、`ensureWorkflowCatalog`、自动选择。
+- `server/internal/mindfs/workflow_remote.go`（新）：端口接口、TTL、镜像落盘、错误语义。
+- `server/internal/mindfs/activity_service.go`：解析第 4 步、`ensureWorkflowCatalog`、自动选择。
 - `server/internal/api/http_workflows.go`：`available` / `published` / `versions` 的 worker 分支。
 - `server/internal/controlsync/workflow_client.go`：实现 `WorkflowRemoteSource`。
 
 **测试**
 
-- `server/internal/kanban/workflow_pull_through_test.go`：空库 worker + 假远端 → 指定版本可解析并执行；
+- `server/internal/mindfs/workflow_pull_through_test.go`：空库 worker + 假远端 → 指定版本可解析并执行；
   自动选择取远端 available；远端失败时 empty 降级直连、specified 报错；TTL 内不重复拉。
 - `server/internal/api/http_workflows_worker_test.go`（补）：`available`/`published` 从镜像返回并刷新。
-- `server/internal/kanban/workflow_store_sync_test.go`（补）：镜像记录不导出。
+- `server/internal/mindfs/workflow_store_sync_test.go`（补）：镜像记录不导出。
 
 **验收**
 
 ```bash
-go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal/controlsync/...
+go test ./server/internal/mindfs/... ./server/internal/api/... ./server/internal/controlsync/...
 make check-upstream
 ```
 
@@ -373,8 +373,8 @@ G-WJ/G-WK/G-WL 三组的 files/tests/anchors 均完整，锚点在修复后仍�
 在 HEAD `99cd41bd` 的独立 worktree 重跑：
 
 ```bash
-go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal/controlsync/...
-# ok   mindfs/server/internal/kanban          385.273s   （整包重跑；首次合跑有两例抖动）
+go test ./server/internal/mindfs/... ./server/internal/api/... ./server/internal/controlsync/...
+# ok   mindfs/server/internal/mindfs          385.273s   （整包重跑；首次合跑有两例抖动）
 # ok   mindfs/server/internal/api              72.320s
 # ok   mindfs/server/internal/api/usecase      34.357s
 # ok   mindfs/server/internal/controlsync     （cached）
@@ -420,7 +420,7 @@ git diff --check
 
 - P4（worker 网页本地草稿管理 UI、控制面到 worker 的后台增量复制、worker 间协作、
   账户级隔离）按计划非目标。
-- `server/internal/kanban/activity_route_reply.go` 的 `resolveRouteWorkflowVersion` 在同时
+- `server/internal/mindfs/activity_route_reply.go` 的 `resolveRouteWorkflowVersion` 在同时
   给出 `workflow_id` 与不存在的 `version_id` 时会静默回落到最新版本，与 P3 的 specified
   失败语义不一致；该文件自规划提交以来未被本分支修改，不属于 G-WJ/WK/WL，记录备查。
 - 未 push、未部署、未重启；线上与多节点行为未验证。
@@ -436,7 +436,7 @@ git diff --check
 
 **合并态验收：**
 
-- `go test ./server/internal/kanban/... ./server/internal/api/...`：`api` 与 `api/usecase`
+- `go test ./server/internal/mindfs/... ./server/internal/api/...`：`api` 与 `api/usecase`
   通过；`kanban` 整包单次运行时
   `TestRouterShadowDoesNotMutateAndSnapshotsBriefBeforeDispatch` 失败，单跑该用例 PASS——
   属已知合跑抖动，非本计划缺陷。

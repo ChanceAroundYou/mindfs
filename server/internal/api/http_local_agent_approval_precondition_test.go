@@ -5,15 +5,15 @@ import (
 	"net/http"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestGatewayWorkflowPublishApprovalBindsDraftRevision(t *testing.T) {
 	ctx := context.Background()
 	f := newGovernanceFixture(t)
 	const wfID = "wf-precond"
-	if _, err := f.svc.Workflows.CreateDraft(ctx, wfID, f.root.ID, "agent", kanban.WorkflowDefinition{
-		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
+	if _, err := f.svc.Workflows.CreateDraft(ctx, wfID, f.root.ID, "agent", mindfs.WorkflowDefinition{
+		Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
 	}); err != nil {
 		t.Fatalf("create draft: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestGatewayWorkflowPublishApprovalBindsDraftRevision(t *testing.T) {
 	}
 	want := map[string]any{
 		"workflow_id":         wfID,
-		"scope":               kanban.WorkflowScopeProject,
+		"scope":               mindfs.WorkflowScopeProject,
 		"base_draft_revision": draft.Revision,
 	}
 	for key, value := range want {
@@ -48,8 +48,8 @@ func TestGatewayGlobalWorkflowPublishApprovalBindsDraftRevision(t *testing.T) {
 	ctx := context.Background()
 	f := newGovernanceFixture(t)
 	const wfID = "wf-global-precond"
-	if _, err := f.svc.Workflows.CreateDraft(ctx, wfID, "", "agent", kanban.WorkflowDefinition{
-		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
+	if _, err := f.svc.Workflows.CreateDraft(ctx, wfID, "", "agent", mindfs.WorkflowDefinition{
+		Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
 	}); err != nil {
 		t.Fatalf("create draft: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestGatewayGlobalWorkflowPublishApprovalBindsDraftRevision(t *testing.T) {
 	}
 	call, _ := f.approvals.lastCall()
 	if call.Precondition["workflow_id"] != wfID ||
-		call.Precondition["scope"] != kanban.WorkflowScopeGlobal ||
+		call.Precondition["scope"] != mindfs.WorkflowScopeGlobal ||
 		call.Precondition["base_draft_revision"] != draft.Revision {
 		t.Fatalf("global approval precondition = %#v", call.Precondition)
 	}

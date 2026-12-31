@@ -22,7 +22,7 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Real project dialog, task store, dynamic tools and CLI, only the provider
@@ -155,35 +155,35 @@ func checkProjectCompactSDK(t *testing.T, name string, terminalOnly bool) {
 	defer pool.CloseAll()
 	app := &AppContext{Dirs: dirs, Agents: pool, AccountDir: dir}
 	defer app.ReleaseRootResources(root.ID)
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	app.Kanban = svc
 	svc.SetRouterAgent(app)
-	svc.ProjectTaskIntake = func(context.Context, kanban.ProjectContext, string, string, func() error) (string, error) {
+	svc.ProjectTaskIntake = func(context.Context, mindfs.ProjectContext, string, string, func() error) (string, error) {
 		panic("unexpected write")
 	}
-	svc.SetRouterConfig(kanban.RouterConfig{Agent: name, Model: model, Mode: kanban.RouterModeRoute})
+	svc.SetRouterConfig(mindfs.RouterConfig{Agent: name, Model: model, Mode: mindfs.RouterModeRoute})
 	defer svc.RouterServiceForRoot(root.ID).Close()
 	ref := projectref.ProjectRef{ProjectID: "proj_compact", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
 	probe := app.ProjectCodexReadCapability
 	if name == "claude" {
 		probe = app.ProjectClaudeReadCapability
 	}
-	cap, err := probe(kanban.ProjectDialogReadGrantRequest{Adapter: name, ProjectID: ref.ProjectID, ContextKey: kanban.ProjectMainContextKey, RootPath: root.RootPath})
+	cap, err := probe(mindfs.ProjectDialogReadGrantRequest{Adapter: name, ProjectID: ref.ProjectID, ContextKey: mindfs.ProjectMainContextKey, RootPath: root.RootPath})
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.SetProjectDialogReadGrant(&kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
+	svc.SetProjectDialogReadGrant(&mindfs.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
 	store, err := svc.TaskStoreForRoot(root.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := range 18 {
 		id := fmt.Sprintf("task_entry_%02d", i)
-		if _, err := store.CreateTask(t.Context(), kanban.Task{ID: id, RootID: root.ID, TaskNumber: i + 1, Name: strings.Repeat("项目验收", 24), Status: kanban.StatusPending}, kanban.TaskEvent{ID: id, TaskID: id, Type: "created", CreatedAt: time.Now()}); err != nil {
+		if _, err := store.CreateTask(t.Context(), mindfs.Task{ID: id, RootID: root.ID, TaskNumber: i + 1, Name: strings.Repeat("项目验收", 24), Status: mindfs.StatusPending}, mindfs.TaskEvent{ID: id, TaskID: id, Type: "created", CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	msg, _, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "查任务进度", Origin: kanban.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "read"})
+	msg, _, err := svc.PostProjectDialogMessage(t.Context(), mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "查任务进度", Origin: mindfs.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "read"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func checkProjectCompactSDK(t *testing.T, name string, terminalOnly bool) {
 	}
 	if terminalOnly {
 		for i, body := range []string{"只返回空终态", "下一次独立查询", "只有正文完成事件"} {
-			next, _, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: body, Origin: kanban.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: fmt.Sprintf("next-%d", i)})
+			next, _, err := svc.PostProjectDialogMessage(t.Context(), mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: body, Origin: mindfs.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: fmt.Sprintf("next-%d", i)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -215,7 +215,7 @@ func checkProjectCompactSDK(t *testing.T, name string, terminalOnly bool) {
 	if err != nil || view.ProjectCompactStatus != "ready" || view.Requests != 2 || view.Latest.FirstForward == nil || view.Latest.FirstForward.ReadBacks.ToolReads != 1 || view.Latest.SavedBytes < 2000 || view.Latest.ReqBytes-view.Latest.FoldedBytes != view.Latest.SavedBytes {
 		t.Fatalf("context saving: %+v %v", view, err)
 	}
-	status := app.projectSessionStatus(t.Context(), kanban.ProjectContext{ProjectID: ref.ProjectID, ContextKey: kanban.ProjectMainContextKey, SessionKey: result.Result.SessionKey, RootID: root.ID})
+	status := app.projectSessionStatus(t.Context(), mindfs.ProjectContext{ProjectID: ref.ProjectID, ContextKey: mindfs.ProjectMainContextKey, SessionKey: result.Result.SessionKey, RootID: root.ID})
 	if status == nil || status.Compact == nil || status.Compact.SavedBytes != view.Latest.SavedBytes {
 		t.Fatal("workspace lost compact status")
 	}

@@ -57,5 +57,5 @@ router_run_workflow → 同一条限制
 - `server/internal/api/router_runtime_bindings_test.go`
   - 注册句柄 → 摘表 → 调用必须报错（不能静默跑上一轮）。
   - 摘表后重建并 `Set` 新 env → 原句柄调用落到新 env。
-- `server/internal/kanban/router_session_close_test.go`
+- `server/internal/mindfs/router_session_close_test.go`
   - 回合锁被占用时 `sweepIdleOnce` 不关会话；释放后同一会话正常关闭。

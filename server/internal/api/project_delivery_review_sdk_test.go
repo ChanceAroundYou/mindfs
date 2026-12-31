@@ -21,7 +21,7 @@ import (
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Runs the Codex app-server against a loopback Responses fixture. The fixture
@@ -103,10 +103,10 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 	app.AccountDir = t.TempDir()
 	app.Agents = agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "codex", Command: codex, Protocol: agent.ProtocolCodexSDK, Env: map[string]string{"LLMUX_API_KEY": "fixture"}}}})
 	defer app.Agents.CloseAll()
-	svc := kanban.NewService(app)
+	svc := mindfs.NewService(app)
 	app.Kanban = svc
 	svc.SetRouterAgent(app)
-	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeOff})
+	svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeOff})
 	store, err := svc.TaskStoreForRoot(rootID)
 	if err != nil {
 		t.Fatal(err)
@@ -114,15 +114,15 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 	defer store.Close()
 	defer func() { svc.RouterServiceForRoot(rootID).Close() }()
 	ctx := context.Background()
-	task := kanban.Task{ID: "sdk-review-task", RootID: rootID, Name: "SDK review", Status: kanban.StatusPending}
-	if _, err = store.CreateTask(ctx, task, kanban.TaskEvent{ID: "sdk-created", TaskID: task.ID, Type: "task_created", Payload: `{"input":"Check result.txt"}`}); err != nil {
+	task := mindfs.Task{ID: "sdk-review-task", RootID: rootID, Name: "SDK review", Status: mindfs.StatusPending}
+	if _, err = store.CreateTask(ctx, task, mindfs.TaskEvent{ID: "sdk-created", TaskID: task.ID, Type: "task_created", Payload: `{"input":"Check result.txt"}`}); err != nil {
 		t.Fatal(err)
 	}
-	run := &kanban.Runflow{ID: "sdk-review-run", TaskID: task.ID, Version: "wf:v1", Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "build", Kind: kanban.NodeKindAgent}}}}
+	run := &mindfs.Runflow{ID: "sdk-review-run", TaskID: task.ID, Version: "wf:v1", Revision: 1, Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "build", Kind: mindfs.NodeKindAgent}}}}
 	if err = store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	selection := kanban.RouterSelection{Agent: "codex", Model: "gpt-6.3-luna", Effort: "low"}
+	selection := mindfs.RouterSelection{Agent: "codex", Model: "gpt-6.3-luna", Effort: "low"}
 	if strings.HasPrefix(scenario, "terminal-") {
 		selection.Model, selection.Effort = "gpt-6-luna", "high"
 	}
@@ -270,7 +270,7 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 	if err = os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
-	base, err := kanban.CaptureScopedProjectDeliveryBaseline(ctx, root.RootPath, files)
+	base, err := mindfs.CaptureScopedProjectDeliveryBaseline(ctx, root.RootPath, files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func testProjectReviewWire(t *testing.T, codex, scenario, output, wantErr string
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(35 * time.Second)
-	var status kanban.ProjectDeliveryReview
+	var status mindfs.ProjectDeliveryReview
 	for time.Now().Before(deadline) {
 		status, err = svc.ProjectDeliveryReviewStatus(ctx, rootID, task.ID, run.ID)
 		if err != nil {

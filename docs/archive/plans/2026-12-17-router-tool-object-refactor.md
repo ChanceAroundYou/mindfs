@@ -30,7 +30,7 @@
 - 每个工具都在 metadata 中恰有一个对象分类；prompt 注册工具列表与 metadata 一致。
 - Node 状态动作矩阵覆盖动作暴露与 validator：retry/resume/restore 语义各自断言。
 - 默认消息落一个 WorkflowRun + 一个 Agent NodeRun，续用最近会话；重复派发幂等；direct fallback 与历史 direct supervision 保持兼容。
-- `go test ./server/internal/kanban ./server/internal/api`、`go test ./server/...`、`make check-upstream` 通过。
+- `go test ./server/internal/mindfs ./server/internal/api`、`go test ./server/...`、`make check-upstream` 通过。
 
 ## 风险
 
@@ -46,7 +46,7 @@
 1. 在 `router_agent_types.go` 增加 metadata 类型；先写测试，断言所有主工具恰有一个对象层且 metadata 完整。
 2. 将 `tools()` 与 `supervisionTools()` 接入 metadata；先运行测试确认旧注册表不能满足断言，再做最小实现。
 3. 按 Task/Workflow/Node/User/Worktree 生成 prompt 分组，并增加 prompt 名称与注册表一致性测试。
-4. 运行 `go test ./server/internal/kanban ./server/internal/api`。
+4. 运行 `go test ./server/internal/mindfs ./server/internal/api`。
 
 **验收**：每个工具 metadata 唯一完整，prompt 不漏工具、不展示未知工具，既有 handler 行为测试通过。
 
@@ -61,7 +61,7 @@
 2. 实现 `start_workflow`、`resume_workflow`、`patch_workflow`、`inspect_workflow(_graph)`、`read_node_session`、`message_user`、`stay_silent` 及旧名 alias。
 3. 将 prompt 与 metadata 切换到新主名；`cancel_run` 标记 deprecated，不立即删除。
 4. 增加 retry 新 attempt、resume 唤醒现有 workflow、restore 重新排队的行为测试。
-5. 运行 `go test ./server/internal/kanban ./server/internal/api` 与相关全量 server 测试。
+5. 运行 `go test ./server/internal/mindfs ./server/internal/api` 与相关全量 server 测试。
 
 **验收**：新旧名均只产生一次 action；旧会话可解析；Node 状态矩阵和 prompt 语义测试通过。
 
@@ -89,7 +89,7 @@
 2. 实现单节点 workflow 构造器，复用 `persistWorkflowRun` 的 graph/参数校验和 driver 路径。
 3. 迁移默认 supervision 到 Workflow/Node，保留旧 direct 事件适配和 `retry_direct`/`settle_direct_reply` 兼容入口。
 4. 验证 completion、cancel、unknown/restore 和 Router 收口不重复创建 Run。
-5. 运行 `go test ./server/internal/kanban ./server/internal/api`、`go test ./server/...` 与 `make check-upstream`。
+5. 运行 `go test ./server/internal/mindfs ./server/internal/api`、`go test ./server/...` 与 `make check-upstream`。
 
 **验收**：默认直连行为具备 Workflow/Node 身份和会话连续性；legacy direct 场景仍通过。
 

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // workflowAvailableItem is the response shape for /api/workflows/available. The
@@ -31,13 +31,13 @@ type workflowAvailableItem struct {
 // (provenance: local, mirror, or control cache). Latest refs are not resolved
 // per entry; see latestWorkflowRefs.
 type workflowAvailableEntry struct {
-	meta  *kanban.WorkflowMeta
-	store *kanban.WorkflowStore
+	meta  *mindfs.WorkflowMeta
+	store *mindfs.WorkflowStore
 }
 
 func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Request) {
 	var (
-		s       *kanban.WorkflowStore
+		s       *mindfs.WorkflowStore
 		entries []workflowAvailableEntry
 	)
 	if h.isWorkerNode() {
@@ -62,7 +62,7 @@ func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Re
 			entries = append(entries, workflowAvailableEntry{meta: wf, store: s})
 		}
 	}
-	var rec *kanban.WorkflowRecommendation
+	var rec *mindfs.WorkflowRecommendation
 	if userInput := strings.TrimSpace(r.URL.Query().Get("user_input")); userInput != "" && s != nil {
 		// 推荐失败不阻断列表：端点仍返回可用 workflow，只是没有标记。
 		rec, _ = h.workflowRecommender(s).RecommendWorkflow(r.Context(), userInput)
@@ -125,7 +125,7 @@ func (h *HTTPHandler) latestWorkflowRefs(ctx context.Context) map[string]workflo
 		for _, v := range versions {
 			// "Latest" is the numerically greatest sequence: v10 is newer than v9
 			// even though "v10" sorts before "v9" lexically.
-			seq, err := kanban.WorkflowVersionSeq(v.WorkflowID, v.Version)
+			seq, err := mindfs.WorkflowVersionSeq(v.WorkflowID, v.Version)
 			if err != nil || seq <= bestSeq[v.WorkflowID] {
 				continue
 			}
@@ -152,10 +152,10 @@ func (h *HTTPHandler) latestWorkflowRefs(ctx context.Context) map[string]workflo
 // mirroring ActivityService.draftReadStores: local data plane (workers) first,
 // then the control store (controller/edge authoring), then the pulled mirror.
 // Nil and duplicate stores are skipped.
-func (h *HTTPHandler) workflowDraftResolverStores() []*kanban.WorkflowStore {
-	out := make([]*kanban.WorkflowStore, 0, 3)
-	seen := make(map[*kanban.WorkflowStore]bool, 3)
-	for _, store := range []*kanban.WorkflowStore{h.localWorkflowStore(), h.controlWorkflowStore(), h.mirrorWorkflowStore()} {
+func (h *HTTPHandler) workflowDraftResolverStores() []*mindfs.WorkflowStore {
+	out := make([]*mindfs.WorkflowStore, 0, 3)
+	seen := make(map[*mindfs.WorkflowStore]bool, 3)
+	for _, store := range []*mindfs.WorkflowStore{h.localWorkflowStore(), h.controlWorkflowStore(), h.mirrorWorkflowStore()} {
 		if store == nil || seen[store] {
 			continue
 		}

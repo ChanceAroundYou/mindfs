@@ -14,7 +14,7 @@ import (
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/controlsync"
 	projectref "mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/preferences"
 	"mindfs/server/internal/webpush"
@@ -74,13 +74,13 @@ func newLCGrantFixture(t *testing.T) *lcGrantFixture {
 func lcBuildGrantWorkspace(t *testing.T, ctx context.Context, shared sharedServices,
 	fakeAgent *lcSupervisorAgent) *api.AppContext {
 	t.Helper()
-	shared.routerConfig = kanban.RouterConfig{
-		Mode: kanban.RouterModeRoute, Agent: "claude", Effort: "low",
+	shared.routerConfig = mindfs.RouterConfig{
+		Mode: mindfs.RouterModeRoute, Agent: "claude", Effort: "low",
 		TurnTimeout: 20 * time.Second, IdleClose: time.Hour,
 	}
 	prev := workspaceBuildTestSeam
 	workspaceBuildTestSeam = workspaceBuildSeam{
-		routerAgent: func(*api.AppContext) kanban.RouterAgent { return fakeAgent },
+		routerAgent: func(*api.AppContext) mindfs.RouterAgent { return fakeAgent },
 	}
 	defer func() { workspaceBuildTestSeam = prev }()
 	mgr := newWorkspaceManager(ctx, shared)
@@ -119,8 +119,8 @@ func lcGrantSetupProject(t *testing.T, f *lcGrantFixture, ctx context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ws.Kanban.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{
-		RootID: root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey,
+	if _, err := ws.Kanban.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{
+		RootID: root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func lcGrantReadMandate(t *testing.T, f *lcGrantFixture, ref projectref.ProjectR
 	expiresAt time.Time) {
 	t.Helper()
 	if _, err := f.owners.GrantWorkMandate(f.projects, ref, controlsync.ProjectMandate{
-		ActorID: kanban.ProjectMainContextKey, Role: string(actionclass.RoleRouter),
+		ActorID: mindfs.ProjectMainContextKey, Role: string(actionclass.RoleRouter),
 		Generation: 1, DecisionVersion: 0, Scopes: []string{actionclass.ScopeRead},
 		ExpiresAt: expiresAt.UTC(),
 	}); err != nil {
@@ -139,7 +139,7 @@ func lcGrantReadMandate(t *testing.T, f *lcGrantFixture, ref projectref.ProjectR
 	}
 }
 
-func lcWaitGrantState(t *testing.T, svc *kanban.Service, projectID, state string) {
+func lcWaitGrantState(t *testing.T, svc *mindfs.Service, projectID, state string) {
 	t.Helper()
 	lcWaitFor(t, "project "+projectID+" state "+state, func() bool {
 		st, ok := lcStatusFor(svc, projectID)
@@ -152,8 +152,8 @@ var lcGrantCapabilityVerifiedAt = time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
 type lcGrantCapabilityProvider struct{}
 
 func (lcGrantCapabilityProvider) ProjectDialogReadCapability(_ context.Context,
-	adapter string) (kanban.RouterReadCapability, error) {
-	return kanban.RouterReadCapability{
+	adapter string) (mindfs.RouterReadCapability, error) {
+	return mindfs.RouterReadCapability{
 		Adapter: adapter, Verified: true, VerifiedAt: lcGrantCapabilityVerifiedAt,
 		ToolPolicyEnforced: true, WorkingDirectoryIsolated: true,
 		BuiltinToolsDisabled: true, ExternalToolsDisabled: true,
@@ -174,14 +174,14 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 		ctx, ws, _ := lcNewGrantWorkspace(t, f, agent)
 		rootID, ref := lcGrantSetupProject(t, f, ctx, ws, "unauth")
 
-		msg := lcPostDialog(t, ws.Kanban, rootID, ref, kanban.ProjectMainContextKey,
+		msg := lcPostDialog(t, ws.Kanban, rootID, ref, mindfs.ProjectMainContextKey,
 			"grant-unauth", "未授权消息")
-		lcWaitGrantState(t, ws.Kanban, ref.ProjectID, kanban.ProjectDialogDispatcherStateUnauthorized)
+		lcWaitGrantState(t, ws.Kanban, ref.ProjectID, mindfs.ProjectDialogDispatcherStateUnauthorized)
 		time.Sleep(150 * time.Millisecond)
 		if calls := agent.snapshotCalls(); len(calls) != 0 {
 			t.Fatalf("unauthorized agent calls=%v, want none", calls)
 		}
-		if got := lcReceiptState(t, ws.Kanban, rootID, msg.ID); got != kanban.ProjectInboxReceived {
+		if got := lcReceiptState(t, ws.Kanban, rootID, msg.ID); got != mindfs.ProjectInboxReceived {
 			t.Fatalf("unauthorized receipt state=%s, want received", got)
 		}
 	})
@@ -192,10 +192,10 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 		firstAgent := newLCSupervisorAgent()
 		ctx1, ws1, cancel1 := lcNewGrantWorkspace(t, f, firstAgent)
 		rootID, ref := lcGrantSetupProject(t, f, ctx1, ws1, "restore")
-		lcWaitGrantState(t, ws1.Kanban, ref.ProjectID, kanban.ProjectDialogDispatcherStateUnauthorized)
-		backlog := lcPostDialog(t, ws1.Kanban, rootID, ref, kanban.ProjectMainContextKey,
+		lcWaitGrantState(t, ws1.Kanban, ref.ProjectID, mindfs.ProjectDialogDispatcherStateUnauthorized)
+		backlog := lcPostDialog(t, ws1.Kanban, rootID, ref, mindfs.ProjectMainContextKey,
 			"grant-restore", "恢复授权")
-		if got := lcReceiptState(t, ws1.Kanban, rootID, backlog.ID); got != kanban.ProjectInboxReceived {
+		if got := lcReceiptState(t, ws1.Kanban, rootID, backlog.ID); got != mindfs.ProjectInboxReceived {
 			t.Fatalf("pre-restart receipt state=%s, want received", got)
 		}
 
@@ -215,21 +215,21 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 			t.Fatalf("restored calls=%+v, want backlog revision %d", calls, ref.Revision)
 		}
 
-		if _, err := f.owners.RevokeWorkMandate(ref.ProjectID, kanban.ProjectMainContextKey,
+		if _, err := f.owners.RevokeWorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey,
 			string(actionclass.RoleRouter), "", ""); err != nil {
 			t.Fatal(err)
 		}
 		lcWaitFor(t, "revoked supervisor unauthorized", func() bool {
 			st, ok := lcStatusFor(ws2.Kanban, ref.ProjectID)
-			return ok && st.State == kanban.ProjectDialogDispatcherStateUnauthorized && !st.Active
+			return ok && st.State == mindfs.ProjectDialogDispatcherStateUnauthorized && !st.Active
 		})
-		afterRevoke := lcPostDialog(t, ws2.Kanban, rootID, ref, kanban.ProjectMainContextKey,
+		afterRevoke := lcPostDialog(t, ws2.Kanban, rootID, ref, mindfs.ProjectMainContextKey,
 			"grant-revoked", "撤销后消息")
 		time.Sleep(300 * time.Millisecond)
 		if got := len(restoredAgent.snapshotCalls()); got != 1 {
 			t.Fatalf("agent calls after revoke=%d, want 1", got)
 		}
-		if got := lcReceiptState(t, ws2.Kanban, rootID, afterRevoke.ID); got != kanban.ProjectInboxReceived {
+		if got := lcReceiptState(t, ws2.Kanban, rootID, afterRevoke.ID); got != mindfs.ProjectInboxReceived {
 			t.Fatalf("revoked receipt state=%s, want received", got)
 		}
 	})
@@ -243,7 +243,7 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 		expiresAt := time.Now().UTC().Add(2 * time.Second)
 		lcGrantReadMandate(t, f, ref, expiresAt)
 
-		before := lcPostDialog(t, ws.Kanban, rootID, ref, kanban.ProjectMainContextKey,
+		before := lcPostDialog(t, ws.Kanban, rootID, ref, mindfs.ProjectMainContextKey,
 			"grant-before-expiry", "到期前消息")
 		lcWaitProcessed(t, ws.Kanban, rootID, before)
 		lcWaitFor(t, "expired supervisor unauthorized", func() bool {
@@ -251,15 +251,15 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 				return false
 			}
 			st, ok := lcStatusFor(ws.Kanban, ref.ProjectID)
-			return ok && st.State == kanban.ProjectDialogDispatcherStateUnauthorized && !st.Active
+			return ok && st.State == mindfs.ProjectDialogDispatcherStateUnauthorized && !st.Active
 		})
-		after := lcPostDialog(t, ws.Kanban, rootID, ref, kanban.ProjectMainContextKey,
+		after := lcPostDialog(t, ws.Kanban, rootID, ref, mindfs.ProjectMainContextKey,
 			"grant-after-expiry", "到期后消息")
 		time.Sleep(300 * time.Millisecond)
 		if got := len(agent.snapshotCalls()); got != 1 {
 			t.Fatalf("agent calls after expiry=%d, want 1", got)
 		}
-		if got := lcReceiptState(t, ws.Kanban, rootID, after.ID); got != kanban.ProjectInboxReceived {
+		if got := lcReceiptState(t, ws.Kanban, rootID, after.ID); got != mindfs.ProjectInboxReceived {
 			t.Fatalf("expired receipt state=%s, want received", got)
 		}
 	})
@@ -277,7 +277,7 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		lcGrantReadMandate(t, f, refOld, time.Now().Add(time.Hour))
-		first := lcPostDialog(t, ws.Kanban, rootID, refOld, kanban.ProjectMainContextKey,
+		first := lcPostDialog(t, ws.Kanban, rootID, refOld, mindfs.ProjectMainContextKey,
 			"grant-rebind-first", "换绑前消息")
 		lcWaitProcessed(t, ws.Kanban, rootID, first)
 
@@ -291,8 +291,8 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 		if refNew.ProjectID == refOld.ProjectID || refNew.Revision <= refOld.Revision {
 			t.Fatalf("rebind ref=%+v, old=%+v", refNew, refOld)
 		}
-		if _, err := ws.Kanban.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{
-			RootID: rootID, Ref: refNew, ContextKey: kanban.ProjectMainContextKey,
+		if _, err := ws.Kanban.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{
+			RootID: rootID, Ref: refNew, ContextKey: mindfs.ProjectMainContextKey,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -300,28 +300,28 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 			oldStatus, oldOK := lcStatusFor(ws.Kanban, refOld.ProjectID)
 			newStatus, newOK := lcStatusFor(ws.Kanban, refNew.ProjectID)
 			return oldOK && !oldStatus.Active &&
-				oldStatus.State == kanban.ProjectDialogDispatcherStateUnauthorized &&
+				oldStatus.State == mindfs.ProjectDialogDispatcherStateUnauthorized &&
 				newOK && !newStatus.Active &&
-				newStatus.State == kanban.ProjectDialogDispatcherStateUnauthorized
+				newStatus.State == mindfs.ProjectDialogDispatcherStateUnauthorized
 		})
 
-		stale := lcPostDialog(t, ws.Kanban, rootID, refOld, kanban.ProjectMainContextKey,
+		stale := lcPostDialog(t, ws.Kanban, rootID, refOld, mindfs.ProjectMainContextKey,
 			"grant-rebind-stale", "旧绑定消息")
-		fresh := lcPostDialog(t, ws.Kanban, rootID, refNew, kanban.ProjectMainContextKey,
+		fresh := lcPostDialog(t, ws.Kanban, rootID, refNew, mindfs.ProjectMainContextKey,
 			"grant-rebind-new-unauth", "新绑定未授权消息")
 		time.Sleep(300 * time.Millisecond)
 		if got := len(agent.snapshotCalls()); got != 1 {
 			t.Fatalf("agent calls before new grant=%d, want 1", got)
 		}
-		if got := lcReceiptState(t, ws.Kanban, rootID, stale.ID); got != kanban.ProjectInboxReceived {
+		if got := lcReceiptState(t, ws.Kanban, rootID, stale.ID); got != mindfs.ProjectInboxReceived {
 			t.Fatalf("stale receipt state=%s, want received", got)
 		}
-		if got := lcReceiptState(t, ws.Kanban, rootID, fresh.ID); got != kanban.ProjectInboxReceived {
+		if got := lcReceiptState(t, ws.Kanban, rootID, fresh.ID); got != mindfs.ProjectInboxReceived {
 			t.Fatalf("fresh receipt state=%s, want received", got)
 		}
 
 		lcGrantReadMandate(t, f, refNew, time.Now().Add(time.Hour))
-		freshAuthorized := lcPostDialog(t, ws.Kanban, rootID, refNew, kanban.ProjectMainContextKey,
+		freshAuthorized := lcPostDialog(t, ws.Kanban, rootID, refNew, mindfs.ProjectMainContextKey,
 			"grant-rebind-new", "新绑定授权消息")
 		lcWaitProcessed(t, ws.Kanban, rootID, fresh, freshAuthorized)
 		calls := agent.snapshotCalls()
@@ -338,7 +338,7 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 			t.Fatalf("rebound calls=%+v, want project %s revision %d",
 				calls, refNew.ProjectID, refNew.Revision)
 		}
-		if got := lcReceiptState(t, ws.Kanban, rootID, stale.ID); got != kanban.ProjectInboxReceived {
+		if got := lcReceiptState(t, ws.Kanban, rootID, stale.ID); got != mindfs.ProjectInboxReceived {
 			t.Fatalf("stale receipt after new grant=%s, want received", got)
 		}
 	})
@@ -352,12 +352,12 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 		rootID, ref := lcGrantSetupProject(t, f, ctx, ws, "blocked")
 		lcGrantReadMandate(t, f, ref, time.Now().Add(time.Hour))
 
-		msg := lcPostDialog(t, ws.Kanban, rootID, ref, kanban.ProjectMainContextKey,
+		msg := lcPostDialog(t, ws.Kanban, rootID, ref, mindfs.ProjectMainContextKey,
 			"grant-blocked", "能力未核实")
 		// Before the grant was installed the same state could still be reporting a missing mandate.
 		lcWaitFor(t, "capability blocker", func() bool {
 			st, ok := lcStatusFor(ws.Kanban, ref.ProjectID)
-			return ok && st.State == kanban.ProjectDialogDispatcherStateUnauthorized && strings.Contains(st.LastError, "project dialog read capability blocked")
+			return ok && st.State == mindfs.ProjectDialogDispatcherStateUnauthorized && strings.Contains(st.LastError, "project dialog read capability blocked")
 		})
 		st, ok := lcStatusFor(ws.Kanban, ref.ProjectID)
 		if !ok || !strings.Contains(st.LastError, "project dialog read capability blocked") {
@@ -367,7 +367,7 @@ func TestLCProjectDialogGrantLifecycle(t *testing.T) {
 		if calls := agent.snapshotCalls(); len(calls) != 0 {
 			t.Fatalf("blocked agent calls=%v, want none", calls)
 		}
-		if got := lcReceiptState(t, ws.Kanban, rootID, msg.ID); got != kanban.ProjectInboxReceived {
+		if got := lcReceiptState(t, ws.Kanban, rootID, msg.ID); got != mindfs.ProjectInboxReceived {
 			t.Fatalf("blocked receipt state=%s, want received", got)
 		}
 	})

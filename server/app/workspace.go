@@ -20,7 +20,7 @@ import (
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/githubimport"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/notifyscript"
@@ -48,21 +48,21 @@ type sharedServices struct {
 	prefs     *preferences.Store
 	nodes     *nodes.Store
 	webPush   *webpush.Service
-	workflows *kanban.WorkflowStore
+	workflows *mindfs.WorkflowStore
 	// localWorkflows / mirrorWorkflows are the worker data-plane stores in the
 	// same config dir. They are never registered with control-sync: local drafts
 	// and pulled mirrors must not leak into export, replica apply or capture.
-	localWorkflows  *kanban.WorkflowStore
-	mirrorWorkflows *kanban.WorkflowStore
+	localWorkflows  *mindfs.WorkflowStore
+	mirrorWorkflows *mindfs.WorkflowStore
 	pool            *agent.Pool
 	prober          *agent.Prober
 	// writerGate 是 D15 的 app 级共享物理工作树写互斥。每账户的 Kanban Service
 	// 各有一个实例，但必须拿到**同一个** gate，否则两个账户同时命中同一物理
 	// worktree 时互斥失效。只覆盖本进程；跨进程不宣称 durable。
-	writerGate *kanban.WriterGate
+	writerGate *mindfs.WriterGate
 	// routerConfig 是节点本地 Task Router 配置；mode=off（默认）时不创建任何
 	// Router 会话，行为与改造前完全一致。
-	routerConfig kanban.RouterConfig
+	routerConfig mindfs.RouterConfig
 	// taskConfig 是新任务派发的默认 Agent/模型（节点本地）。每账户的
 	// AppContext 必须拿到同一份值。
 	taskConfig taskConfig
@@ -89,7 +89,7 @@ type sharedServices struct {
 	// 与 feishuRelay 一样是进程级一份，不能放进按账户构建的 AppContext。
 	workflowRelay api.WorkflowRelayClient
 	// workflowRemote 只有 worker 非空：解析/列表 miss 时按需拉取主控目录。
-	workflowRemote *kanban.WorkflowRemotePuller
+	workflowRemote *mindfs.WorkflowRemotePuller
 	// hygiene 是补全默认值后的会话卫生策略；每账户用自己的 tracker 实例
 	// （作用域键含 session key，账户之间不共享状态）。
 	hygiene            usecase.HygieneConfig
@@ -106,7 +106,7 @@ type sharedServices struct {
 	sessionLinks       []SessionLink
 	projectMap         *controlsync.ProjectMap
 	projectOwnerIndex  *controlsync.ProjectOwnerIndex
-	projectPrimaryLink kanban.ProjectPrimaryLink
+	projectPrimaryLink mindfs.ProjectPrimaryLink
 }
 
 func (s sharedServices) parallelMainTreeEnabled() bool {
@@ -369,7 +369,7 @@ func validAccountID(id string) bool {
 // 而 user= 是客户端自由填的——随便造值就能顺手建目录、占内存。
 //
 // 但**必须把共享服务挂上**：只给 Dirs 的话，凡是依赖 Kanban/Scheduled/Agents 的端点
-// 都会回 "kanban service not configured" 这类**配置错误**，而正确的语义是「这个账户没有数据」。
+// 都会回 "mindfs service not configured" 这类**配置错误**，而正确的语义是「这个账户没有数据」。
 // 实测踩过：登录后看板直接报错。共享服务是同一份实例（无额外 goroutine），
 // Kanban/Scheduled/GitHub 的构造函数本身也不起后台循环——不起 Start/Schedule 就没有副作用，
 // 而空注册表下本来也没有 root 可调度。

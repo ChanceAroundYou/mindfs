@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Workspace callbacks are bound to the current profile and project instance.
@@ -13,7 +13,7 @@ type PilotControl struct {
 	mu        sync.Mutex
 	Workspace func(context.Context, string) (ProjectWorkspace, error)
 	Observe   func(context.Context, string) (ProjectWorkspace, error) // Does not initialize a workspace or adopt tasks.
-	Snapshot  func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error)
+	Snapshot  func(context.Context, mindfs.ProjectTaskRoute) (PilotSnapshot, error)
 }
 type PilotSnapshot struct {
 	Token                string

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // approvalUserID 返回当前运行期账户。
@@ -48,28 +48,28 @@ func respondApprovalError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (h *HTTPHandler) pendingAskApprovalLifecycle() *kanban.PendingAskApprovalLifecycle {
+func (h *HTTPHandler) pendingAskApprovalLifecycle() *mindfs.PendingAskApprovalLifecycle {
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
 		return nil
 	}
-	return kanban.NewPendingAskApprovalLifecycle(h.AppContext.Kanban, h.approvalUserID)
+	return mindfs.NewPendingAskApprovalLifecycle(h.AppContext.Kanban, h.approvalUserID)
 }
 
 func respondPendingAskApprovalError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, kanban.ErrPendingAskNotFound):
+	case errors.Is(err, mindfs.ErrPendingAskNotFound):
 		respondApprovalCode(w, http.StatusConflict, "approval_pending_ask_missing")
-	case errors.Is(err, kanban.ErrPendingAskUnauthorized):
+	case errors.Is(err, mindfs.ErrPendingAskUnauthorized):
 		respondApprovalCode(w, http.StatusForbidden, "approval_forbidden")
-	case errors.Is(err, kanban.ErrPendingAskExpired):
+	case errors.Is(err, mindfs.ErrPendingAskExpired):
 		respondApprovalError(w, agentgw.ErrApprovalExpired)
-	case errors.Is(err, kanban.ErrPendingAskNotOpen), errors.Is(err, kanban.ErrPendingAskAlreadyClaimed):
+	case errors.Is(err, mindfs.ErrPendingAskNotOpen), errors.Is(err, mindfs.ErrPendingAskAlreadyClaimed):
 		respondApprovalError(w, agentgw.ErrApprovalAlreadyDecided)
-	case errors.Is(err, kanban.ErrPendingAskExecutionUnknown):
+	case errors.Is(err, mindfs.ErrPendingAskExecutionUnknown):
 		respondApprovalError(w, agentgw.ErrApprovalExecutionUnknown)
-	case errors.Is(err, kanban.ErrPendingAskDecisionConflict):
+	case errors.Is(err, mindfs.ErrPendingAskDecisionConflict):
 		respondApprovalError(w, agentgw.ErrApprovalDecisionConflict)
-	case errors.Is(err, kanban.ErrPendingAskStoreNotReady):
+	case errors.Is(err, mindfs.ErrPendingAskStoreNotReady):
 		respondApprovalError(w, agentgw.ErrApprovalStoreNotReady)
 	default:
 		respondApprovalError(w, err)

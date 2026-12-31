@@ -14,12 +14,12 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // newLocalAgentApprovalServer 起一个只带 registerLocalRoutes 的回环服务，
 // 用来验证 /local/api/agent/approvals* 的真实路由与守卫。
-func newLocalAgentApprovalServer(t *testing.T) (*httptest.Server, *kanban.PendingAskApprovalLifecycle) {
+func newLocalAgentApprovalServer(t *testing.T) (*httptest.Server, *mindfs.PendingAskApprovalLifecycle) {
 	t.Helper()
 	f := newPendingAskAnswerFixture(t)
 	h, store := f.httpHandler, f.lifecycle
@@ -47,7 +47,7 @@ func localAgentApprovalReq(t *testing.T, srv *httptest.Server, method, path stri
 // POST /local/api/agent/approvals/{id}/decide 必须是 404，即使带了合法 CLI 令牌。
 func TestApprovalDecideRouteNotExposedOnAgentGateway(t *testing.T) {
 	srv, store := newLocalAgentApprovalServer(t)
-	a, err := store.CreateTaskApprovalWithID(context.Background(), kanban.TaskApprovalRequest{UserID: "acct-1", OriginRootID: "root-1", OriginNode: "home", ActionKind: "session.delete", Summary: "delete", Payload: map[string]any{"session_key": "sess1"}}, "cli", nil)
+	a, err := store.CreateTaskApprovalWithID(context.Background(), mindfs.TaskApprovalRequest{UserID: "acct-1", OriginRootID: "root-1", OriginNode: "home", ActionKind: "session.delete", Summary: "delete", Payload: map[string]any{"session_key": "sess1"}}, "cli", nil)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestApprovalWaitWakesOnDecideAndCaps20s(t *testing.T) {
 
 	srv, store := newLocalAgentApprovalServer(t)
 	ctx := context.Background()
-	a, err := store.CreateTaskApprovalWithID(ctx, kanban.TaskApprovalRequest{UserID: "acct-1", OriginRootID: "root-1", OriginNode: "home", ActionKind: "session.delete", Summary: "delete", Payload: map[string]any{"session_key": "sess1"}}, "cli", nil)
+	a, err := store.CreateTaskApprovalWithID(ctx, mindfs.TaskApprovalRequest{UserID: "acct-1", OriginRootID: "root-1", OriginNode: "home", ActionKind: "session.delete", Summary: "delete", Payload: map[string]any{"session_key": "sess1"}}, "cli", nil)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestApprovalWaitWakesOnDecideAndCaps20s(t *testing.T) {
 	}()
 
 	time.Sleep(150 * time.Millisecond)
-	if _, err := store.DecideTaskApproval(ctx, a.ID, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionReject, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
+	if _, err := store.DecideTaskApproval(ctx, a.ID, mindfs.PendingAskDecisionInput{Decision: mindfs.PendingAskDecisionReject, ActorRole: mindfs.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
 

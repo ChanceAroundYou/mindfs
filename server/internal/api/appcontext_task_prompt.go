@@ -8,7 +8,7 @@ import (
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -68,17 +68,17 @@ func (s *AppContext) recordTaskQuestionFromEvent(rootID, sessionKey string, even
 	agent := session.InferAgentFromSession(sess)
 	payload, err := taskQuestionPayload(toolCall, agent)
 	if err != nil {
-		log.Printf("[kanban] task.question.payload.error root=%s task=%s session=%s tool=%s err=%v", rootID, taskID, sessionKey, callID, err)
+		log.Printf("[mindfs] task.question.payload.error root=%s task=%s session=%s tool=%s err=%v", rootID, taskID, sessionKey, callID, err)
 		return
 	}
-	if _, _, err := activityService.RecordTaskQuestion(ctx, kanban.TaskQuestionInput{
+	if _, _, err := activityService.RecordTaskQuestion(ctx, mindfs.TaskQuestionInput{
 		TaskID:      taskID,
 		SessionKey:  sessionKey,
 		ToolUseID:   callID,
 		Body:        askUserSummary(toolCall),
 		PayloadJSON: payload,
 	}); err != nil {
-		log.Printf("[kanban] task.question.record.error root=%s task=%s session=%s tool=%s err=%v", rootID, taskID, sessionKey, callID, err)
+		log.Printf("[mindfs] task.question.record.error root=%s task=%s session=%s tool=%s err=%v", rootID, taskID, sessionKey, callID, err)
 	}
 }
 
@@ -104,7 +104,7 @@ func (s *AppContext) markTaskQuestionAnswered(ctx context.Context, rootID, sessi
 	}
 	_, changed, err := activityService.MarkTaskQuestionAnswered(ctx, sessionKey, toolUseID, answers)
 	if err != nil {
-		log.Printf("[kanban] task.question.answer.error root=%s session=%s tool=%s err=%v", rootID, sessionKey, toolUseID, err)
+		log.Printf("[mindfs] task.question.answer.error root=%s session=%s tool=%s err=%v", rootID, sessionKey, toolUseID, err)
 		return
 	}
 	// W4-1：把「这一轮答过提问」标记给回合结算，随后的 turn_settled 会带
@@ -145,7 +145,7 @@ func (s *AppContext) closeTaskQuestions(ctx context.Context, rootID, sessionKey,
 	}
 	closed, err := activityService.CloseOpenTaskQuestions(ctx, sessionKey, reason)
 	if err != nil {
-		log.Printf("[kanban] task.question.close.error root=%s session=%s err=%v", rootID, sessionKey, err)
+		log.Printf("[mindfs] task.question.close.error root=%s session=%s err=%v", rootID, sessionKey, err)
 		return
 	}
 	if closed > 0 {

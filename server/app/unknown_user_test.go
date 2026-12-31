@@ -41,7 +41,7 @@ func TestWorkspaceForUnknownAccountIsEmpty(t *testing.T) {
 }
 
 // 空工作区必须**挂上共享服务**，否则凡是依赖它们的端点都会回配置错误而不是空数据。
-// 实测踩过：登录后看板直接报 "kanban service not configured"——语义应是「这个账户没有数据」。
+// 实测踩过：登录后看板直接报 "mindfs service not configured"——语义应是「这个账户没有数据」。
 // 注意这里只断言「服务在」，不起 Start/Schedule（空注册表下也没有 root 可调度）。
 func TestEmptyWorkspaceHasServicesWired(t *testing.T) {
 	dir := t.TempDir()

@@ -7,7 +7,7 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -63,5 +63,5 @@ func TestRouterTranscriptReaderReplaysOnlyResolvedCompletedToolCalls(t *testing.
 	if got[2].CallID != "call-say" || got[2].Body != `{"body":"回复正文"}` {
 		t.Fatalf("say call=%+v", got[2])
 	}
-	var _ kanban.RouterToolCallReplayReader = reader
+	var _ mindfs.RouterToolCallReplayReader = reader
 }

@@ -10,7 +10,7 @@ import (
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func checkChatPeerMessage(t *testing.T, source, target *governanceFixture, ref controlsync.ProjectRef) {
@@ -27,7 +27,7 @@ func checkChatPeerMessage(t *testing.T, source, target *governanceFixture, ref c
 		t.Fatal(err)
 	}
 	v.Store = store
-	v.Main = kanban.ProjectContext{Ref: ref, ProjectID: ref.ProjectID, ContextKey: kanban.ProjectMainContextKey}
+	v.Main = mindfs.ProjectContext{Ref: ref, ProjectID: ref.ProjectID, ContextKey: mindfs.ProjectMainContextKey}
 	c.Observe = func(context.Context, string) (ProjectWorkspace, error) { return v, nil }
 	id := agentgw.CallerIdentity{UserID: "u1", NodeName: "home", RootID: "from", SessionKey: "ordinary", Role: agentgw.RoleChat}
 	send := func(method, path, body string) *httptest.ResponseRecorder {
@@ -122,7 +122,7 @@ func TestManagedChatLocalCrossProjectMessage(t *testing.T) {
 	h.ProjectPeerStatusRecheck = func(context.Context, controlsync.ProjectRef) error { return nil }
 	h.ChatNotRevoked = func(controlsync.ProjectRef, string, string, string) bool { return true }
 	h.AppContext.ProjectPilotControl = &PilotControl{Observe: func(context.Context, string) (ProjectWorkspace, error) {
-		return ProjectWorkspace{RootID: "root", Store: store, Ready: true, Active: true, Enabled: true, Main: kanban.ProjectContext{ProjectID: ref.ProjectID, Ref: ref, ContextKey: kanban.ProjectMainContextKey}, ManagedTasks: []ProjectTaskSummary{{TaskID: f.taskID}}}, nil
+		return ProjectWorkspace{RootID: "root", Store: store, Ready: true, Active: true, Enabled: true, Main: mindfs.ProjectContext{ProjectID: ref.ProjectID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey}, ManagedTasks: []ProjectTaskSummary{{TaskID: f.taskID}}}, nil
 	}}
 	receipts, err := agentgw.OpenReceipts(t.TempDir() + "/receipts.db")
 	if err != nil {

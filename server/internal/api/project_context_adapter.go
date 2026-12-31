@@ -8,7 +8,7 @@ import (
 )
 
 // ProjectOwnerIndexAdapter 把控制端 ProjectMap + ProjectOwnerIndex 适配成
-// kanban.ProjectOwnerIndexPort（G-WTQ 2a）。主线装配时注入
+// mindfs.ProjectOwnerIndexPort（G-WTQ 2a）。主线装配时注入
 // Service.SetProjectOwnerIndexPort；未注入时本地归属表仍保证 project_id 唯一负责人。
 type ProjectOwnerIndexAdapter struct {
 	Map   *controlsync.ProjectMap

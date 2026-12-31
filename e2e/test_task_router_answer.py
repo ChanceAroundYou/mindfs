@@ -7,7 +7,7 @@
         --base http://127.0.0.1:7434/mindfs \
         --user u_xxxxxxxxxxxx \
         --root /tmp/mindfs-answer-iso/proj \
-        --db /tmp/mindfs-answer-iso/config/mindfs/users/u_xxx/meta/proj/tasks/task-kanban.db
+        --db /tmp/mindfs-answer-iso/config/mindfs/users/u_xxx/meta/proj/tasks/mindfs-tasks.db
 
 `--db` 可选：给了就额外核对事件账本（`runflow_events`）与 `execution_gen`，没给只按 HTTP 证据判。
 
@@ -285,7 +285,7 @@ def main(argv=None):
     parser.add_argument("--base", required=True, help="隔离实例地址，例如 http://127.0.0.1:7434/mindfs")
     parser.add_argument("--user", required=True)
     parser.add_argument("--root", required=True)
-    parser.add_argument("--db", default="", help="可选：task-kanban.db（只读核对账本）")
+    parser.add_argument("--db", default="", help="可选：mindfs-tasks.db（只读核对账本）")
     parser.add_argument("--json", default="", help="把证据 JSON 写到这个路径")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 收尾按钮的分流（对话模型）：
@@ -69,7 +69,7 @@ func TestBeginFinishRouteStartsAFinishTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if detail.Task.Status != kanban.StatusPending {
+	if detail.Task.Status != mindfs.StatusPending {
 		t.Fatalf("status = %q, want waiting_user after the finish turn", detail.Task.Status)
 	}
 	// 机械清场没跑成 / 没跑，worktree 必须还在 —— 那是 agent 接着干的地方。

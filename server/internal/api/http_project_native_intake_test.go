@@ -10,7 +10,7 @@ import (
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestProjectNativeIntakeRetryReusesPostedProposal(t *testing.T) {
@@ -19,7 +19,7 @@ func TestProjectNativeIntakeRetryReusesPostedProposal(t *testing.T) {
 	f.handler.AppContext.runtimeUserID = "user-1"
 	f.svc.SetApprovalUserProvider(func() string { return "user-1" })
 	ref := projectref.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "retry-instance", ProjectID: "retry-project", Revision: 1}
-	main, err := f.svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey})
+	main, err := f.svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,11 +28,11 @@ func TestProjectNativeIntakeRetryReusesPostedProposal(t *testing.T) {
 		return ProjectWorkspace{RootID: f.root.ID, Enabled: true, Active: true, Ready: true, Main: main}, nil
 	}
 	calls := 0
-	c.Snapshot = func(_ context.Context, route kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+	c.Snapshot = func(_ context.Context, route mindfs.ProjectTaskRoute) (PilotSnapshot, error) {
 		return PilotSnapshot{Active: true, AdapterReady: true, Propose: func(ctx context.Context, instruction string) error {
 			calls++
 			body := fmt.Sprintf("请为当前任务 task_id=%s 提出工作流。只向 router_start_runflow 提交该任务，根据实际回执继续。任务要求如下。\n%s", route.TaskID, instruction)
-			_, _, err := f.svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: main.RootID, Ref: main.Ref, OwnerID: main.OwnerID, ContextKey: main.ContextKey, Origin: kanban.ProjectDialogOriginUser, Source: "pilot", Timeline: "task-" + route.TaskID, ClientMessageID: "pilot-retry", Body: body})
+			_, _, err := f.svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: main.RootID, Ref: main.Ref, OwnerID: main.OwnerID, ContextKey: main.ContextKey, Origin: mindfs.ProjectDialogOriginUser, Source: "pilot", Timeline: "task-" + route.TaskID, ClientMessageID: "pilot-retry", Body: body})
 			if err != nil {
 				return err
 			}
@@ -41,7 +41,7 @@ func TestProjectNativeIntakeRetryReusesPostedProposal(t *testing.T) {
 	}
 	f.handler.AppContext.ProjectPilotControl = c
 	intake := c.DialogTaskIntake(f.handler.AppContext)
-	ctx = kanban.WithProjectTaskSplit(ctx, kanban.ProjectTaskSplit{MessageID: "request", Sequence: 0, Goal: "goal"})
+	ctx = mindfs.WithProjectTaskSplit(ctx, mindfs.ProjectTaskSplit{MessageID: "request", Sequence: 0, Goal: "goal"})
 	first, err := intake(ctx, main, "name", "body", func() error { return nil })
 	if err == nil || first == "" {
 		t.Fatalf("first=%s err=%v", first, err)
@@ -62,7 +62,7 @@ func TestLocalPeerWriteRechecksSourceAndTarget(t *testing.T) {
 	f.handler.AppContext.runtimeUserID = "user-1"
 	f.svc.SetApprovalUserProvider(func() string { return "user-1" })
 	ref := projectref.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "peer-local", ProjectID: "peer-target", Revision: 1}
-	main, err := f.svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey})
+	main, err := f.svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestLocalPeerWriteRechecksSourceAndTarget(t *testing.T) {
 		return ProjectWorkspace{RootID: f.root.ID, Main: main, Ready: true, Active: true, Enabled: true}, nil
 	}
 	count := 0
-	c.Snapshot = func(_ context.Context, _ kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+	c.Snapshot = func(_ context.Context, _ mindfs.ProjectTaskRoute) (PilotSnapshot, error) {
 		return PilotSnapshot{Propose: func(context.Context, string) error { count++; return nil }}, nil
 	}
 	f.handler.AppContext.ProjectPilotControl = c
@@ -82,7 +82,7 @@ func TestLocalPeerWriteRechecksSourceAndTarget(t *testing.T) {
 		}
 		return nil
 	}
-	cmd := projectPeerCommand{Root: f.root.ID, Ref: ref, Action: agentgw.ActionProjectRouterCreate, Write: &kanban.ProjectPeerWrite{Name: "one", Input: "original", RequestID: "request"}}
+	cmd := projectPeerCommand{Root: f.root.ID, Ref: ref, Action: agentgw.ActionProjectRouterCreate, Write: &mindfs.ProjectPeerWrite{Name: "one", Input: "original", RequestID: "request"}}
 	checks := 0
 	check := func(context.Context) error { checks++; return nil }
 	first, err := f.handler.executeLocalProjectPeer(ctx, c, cmd, check)
@@ -115,7 +115,7 @@ func TestProjectDialogOrdinaryIntakeDoesNotPropose(t *testing.T) {
 	runs := make(ordinaryWorker, 2)
 	f.svc.SetWorkflowNodeRunner(runs)
 	ref := projectref.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "ordinary-instance", ProjectID: "ordinary-project", Revision: 1}
-	main, err := f.svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey})
+	main, err := f.svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,13 +123,13 @@ func TestProjectDialogOrdinaryIntakeDoesNotPropose(t *testing.T) {
 	c.Workspace = func(context.Context, string) (ProjectWorkspace, error) {
 		return ProjectWorkspace{RootID: f.root.ID, Main: main, Ready: true, Active: true, Enabled: true}, nil
 	}
-	c.Snapshot = func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+	c.Snapshot = func(context.Context, mindfs.ProjectTaskRoute) (PilotSnapshot, error) {
 		t.Fatal("ordinary launch entered proposal")
 		return PilotSnapshot{}, nil
 	}
 	f.handler.AppContext.ProjectPilotControl = c
-	split := kanban.ProjectTaskSplit{MessageID: "ordinary", Goal: "subset", Launch: "ordinary", Agent: "codex", Model: "gpt-6.1-terra"}
-	call := kanban.WithProjectTaskSplit(ctx, split)
+	split := mindfs.ProjectTaskSplit{MessageID: "ordinary", Goal: "subset", Launch: "ordinary", Agent: "codex", Model: "gpt-6.1-terra"}
+	call := mindfs.WithProjectTaskSplit(ctx, split)
 	intake := c.DialogTaskIntake(f.handler.AppContext)
 	id, err := intake(call, main, "task", "original", func() error { return nil })
 	if err != nil || id == "" {
@@ -151,18 +151,18 @@ func TestProjectOrdinaryIntakeRechecksBeforeLaunch(t *testing.T) {
 	f.handler.AppContext.runtimeUserID = "user-1"
 	f.svc.SetApprovalUserProvider(func() string { return "user-1" })
 	ref := projectref.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "revoke-instance", ProjectID: "revoke-project", Revision: 1}
-	main, err := f.svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey})
+	main, err := f.svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := &PilotControl{Workspace: func(context.Context, string) (ProjectWorkspace, error) {
 		return ProjectWorkspace{RootID: f.root.ID, Main: main, Ready: true, Active: true, Enabled: true}, nil
-	}, Snapshot: func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+	}, Snapshot: func(context.Context, mindfs.ProjectTaskRoute) (PilotSnapshot, error) {
 		t.Fatal("unexpected proposal")
 		return PilotSnapshot{}, nil
 	}}
 	f.handler.AppContext.ProjectPilotControl = c
-	call := kanban.WithProjectTaskSplit(ctx, kanban.ProjectTaskSplit{MessageID: "revoke", Launch: "ordinary"})
+	call := mindfs.WithProjectTaskSplit(ctx, mindfs.ProjectTaskSplit{MessageID: "revoke", Launch: "ordinary"})
 	checks := 0
 	id, err := c.DialogTaskIntake(f.handler.AppContext)(call, main, "task", "original", func() error {
 		checks++

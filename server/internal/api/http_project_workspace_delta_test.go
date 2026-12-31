@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestProjectWorkspaceDelta(t *testing.T) {
 	view := ProjectWorkspace{RootID: "root", ProjectID: "project", Token: "token", Enabled: true}
-	view.Messages = []kanban.WorkspaceExchange{
+	view.Messages = []mindfs.WorkspaceExchange{
 		{ID: "old", Sequence: 1, Answer: strings.Repeat("long answer ", 1000)},
 		{ID: "active", Sequence: 2, Body: "question", State: "received"},
 	}
@@ -54,9 +54,17 @@ func TestProjectWorkspaceDelta(t *testing.T) {
 		len(complete.Changed) != 1 || complete.Changed[1].Answer != "done" {
 		t.Fatalf("completion delta: %+v", complete)
 	}
-	view.Messages = append(view.Messages[1:], kanban.WorkspaceExchange{ID: "new", Sequence: 3})
+	view.Messages = append(view.Messages[1:], mindfs.WorkspaceExchange{ID: "new", Sequence: 3})
 	_, moved := render(complete.Revision)
 	if len(moved.Changed) != 1 || moved.Changed[1].ID != "new" {
 		t.Fatalf("new row resent a moved row: %+v", moved)
+	}
+	view.Messages = append(view.Messages, mindfs.WorkspaceExchange{ID: "feedback", Kind: "delivery", Sequence: 4, State: "processed", Answer: "完成并归档"})
+	_, delivery := render(moved.Revision)
+	if len(delivery.Changed) != 1 || delivery.Changed[2].Kind != "delivery" || delivery.Changed[2].Body != "" || delivery.Changed[2].Answer != "完成并归档" || delivery.Runtime != nil {
+		t.Fatalf("delivery appeared as input or changed runtime: %+v", delivery)
+	}
+	if again, _ := render(delivery.Revision); again.Code != http.StatusNoContent {
+		t.Fatalf("duplicate delivery: %s", again.Body.String())
 	}
 }

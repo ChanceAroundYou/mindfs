@@ -8,13 +8,13 @@ import (
 	"mindfs/internal/runtimecap"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestRuntimeOwnerUsesProjectWithoutExecution(t *testing.T) {
 	ctx := t.Context()
 	_, svc, root := workflowsHandler(t)
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root})
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,23 +28,23 @@ func TestRuntimeOwnerUsesProjectWithoutExecution(t *testing.T) {
 	}
 	t.Cleanup(rs.Close)
 	ref := projectref.ProjectRef{ProjectID: "project", NodeID: "home", RootID: root, RootInstance: "instance", Revision: 1}
-	for _, in := range []kanban.EnsureProjectContextInput{{RootID: root, Ref: ref, ContextKey: kanban.ProjectMainContextKey}, {RootID: root, Ref: ref, ContextKey: kanban.ProjectTaskContextKey(detail.Task.ID), OwnerID: kanban.ProjectMainContextKey, TaskID: detail.Task.ID}} {
+	for _, in := range []mindfs.EnsureProjectContextInput{{RootID: root, Ref: ref, ContextKey: mindfs.ProjectMainContextKey}, {RootID: root, Ref: ref, ContextKey: mindfs.ProjectTaskContextKey(detail.Task.ID), OwnerID: mindfs.ProjectMainContextKey, TaskID: detail.Task.ID}} {
 		if _, err := rs.EnsureProjectContext(ctx, in); err != nil {
 			t.Fatal(err)
 		}
 	}
-	run := &kanban.Runflow{ID: "run", TaskID: detail.Task.ID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent}}}}
+	run := &mindfs.Runflow{ID: "run", TaskID: detail.Task.ID, Revision: 1, Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent}}}}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	node, claimed, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "node", NodeID: "a", RunID: "run", SessionKey: "reused", Agent: "claude", Status: kanban.RunflowNodePending})
+	node, claimed, err := store.ClaimRunflowNode(ctx, mindfs.RunflowNode{ID: "node", NodeID: "a", RunID: "run", SessionKey: "reused", Agent: "claude", Status: mindfs.RunflowNodePending})
 	if err != nil || !claimed {
 		t.Fatalf("claim: %v", err)
 	}
 	if err := store.BeginRunflowNode(ctx, node, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, kanban.StatusRunning, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, mindfs.StatusRunning, false); err != nil {
 		t.Fatal(err)
 	}
 	app := &AppContext{Kanban: svc}
@@ -53,7 +53,7 @@ func TestRuntimeOwnerUsesProjectWithoutExecution(t *testing.T) {
 		t.Fatal("worker inactive")
 	}
 	owner, err := app.ResolveRuntimeOwner(ctx, id)
-	if err != nil || owner.OwnerID != kanban.ProjectMainContextKey || owner.RootID != root {
+	if err != nil || owner.OwnerID != mindfs.ProjectMainContextKey || owner.RootID != root {
 		t.Fatalf("owner %+v: %v", owner, err)
 	}
 	wrongAgent := id
@@ -61,7 +61,7 @@ func TestRuntimeOwnerUsesProjectWithoutExecution(t *testing.T) {
 	if _, ok := app.WorkerChannel(ctx, wrongAgent, "node"); ok != nil {
 		t.Fatal("session transport must not switch agent")
 	}
-	if err := store.FinishRunflowNode(ctx, node, kanban.RunflowNodeFail, nil, time.Now(), kanban.WorkflowEventNodeFailed, nil); err != nil {
+	if err := store.FinishRunflowNode(ctx, node, mindfs.RunflowNodeFail, nil, time.Now(), mindfs.WorkflowEventNodeFailed, nil); err != nil {
 		t.Fatal(err)
 	}
 	id.RunflowID, id.RunflowNodeID, id.TaskID = "", "", ""
@@ -70,7 +70,7 @@ func TestRuntimeOwnerUsesProjectWithoutExecution(t *testing.T) {
 	}
 	other := ref
 	other.ProjectID = "other"
-	if _, err := rs.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: root, Ref: other, ContextKey: kanban.ProjectMainContextKey}); err != nil {
+	if _, err := rs.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: root, Ref: other, ContextKey: mindfs.ProjectMainContextKey}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.ResolveRuntimeOwner(ctx, id); !errors.Is(err, runtimecap.ErrOwnerUnknown) {

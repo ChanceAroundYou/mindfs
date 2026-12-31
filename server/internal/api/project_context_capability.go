@@ -15,7 +15,7 @@ import (
 	"mindfs/server/internal/agent/claude"
 	"mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func (s *AppContext) ProjectCompactEnabled(adapter string) bool {
@@ -61,9 +61,9 @@ func CheckProjectCodexAdapter(pool *agent.Pool, name string) error {
 	return pool.CheckCodexRouterReady(name)
 }
 
-func (s *AppContext) ProjectCodexReadCapability(req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
-	var empty kanban.RouterReadCapability
-	if req.Adapter != "codex" || req.ContextKey != kanban.ProjectMainContextKey {
+func (s *AppContext) ProjectCodexReadCapability(req mindfs.ProjectDialogReadGrantRequest) (mindfs.RouterReadCapability, error) {
+	var empty mindfs.RouterReadCapability
+	if req.Adapter != "codex" || req.ContextKey != mindfs.ProjectMainContextKey {
 		return empty, errors.New("explicit codex project main adapter required")
 	}
 	if err := CheckProjectCodexAdapter(s.Agents, req.Adapter); err != nil {
@@ -79,12 +79,12 @@ func (s *AppContext) ProjectCodexReadCapability(req kanban.ProjectDialogReadGran
 	if err := checkCodexTempRoot(req.RootPath); err != nil {
 		return empty, err
 	}
-	if err := checkProjectPolicy(routerAgentToolPolicy(kanban.DefaultRouterToolPolicy())); err != nil {
+	if err := checkProjectPolicy(routerAgentToolPolicy(mindfs.DefaultRouterToolPolicy())); err != nil {
 		return empty, err
 	}
 	// The adapter enforces these constraints before sending: it validates
 	// the actual thread and independently filters provider requests/responses.
-	return kanban.RouterReadCapability{Adapter: "codex", Verified: true, VerifiedAt: time.Now().UTC(),
+	return mindfs.RouterReadCapability{Adapter: "codex", Verified: true, VerifiedAt: time.Now().UTC(),
 		ToolPolicyEnforced: true, WorkingDirectoryIsolated: true,
 		BuiltinToolsDisabled: true, ExternalToolsDisabled: true}, nil
 }
@@ -106,15 +106,15 @@ var errClaudeReadEvidenceMissing = errors.New("Claude project isolation lacks li
 
 // This disconnected check is not transferable: the actual session must run
 // its own admission command before accepting project input.
-func (s *AppContext) ProjectClaudeReadCapability(req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
+func (s *AppContext) ProjectClaudeReadCapability(req mindfs.ProjectDialogReadGrantRequest) (mindfs.RouterReadCapability, error) {
 	return s.ProbeProjectClaudeRead(context.Background(), req)
 }
 
-func (s *AppContext) ProbeProjectClaudeRead(ctx context.Context, req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
-	if s == nil || s.Kanban == nil || s.Kanban.ProjectRouterConfig(req.Ref).Agent != "claude" || req.Adapter != "claude" || req.ProjectID == "" || req.ContextKey != kanban.ProjectMainContextKey || CheckProjectClaudeAdapter(s.Agents, "claude") != nil {
-		return kanban.RouterReadCapability{}, errClaudeReadEvidenceMissing
+func (s *AppContext) ProbeProjectClaudeRead(ctx context.Context, req mindfs.ProjectDialogReadGrantRequest) (mindfs.RouterReadCapability, error) {
+	if s == nil || s.Kanban == nil || s.Kanban.ProjectRouterConfig(req.Ref).Agent != "claude" || req.Adapter != "claude" || req.ProjectID == "" || req.ContextKey != mindfs.ProjectMainContextKey || CheckProjectClaudeAdapter(s.Agents, "claude") != nil {
+		return mindfs.RouterReadCapability{}, errClaudeReadEvidenceMissing
 	}
-	var empty kanban.RouterReadCapability
+	var empty mindfs.RouterReadCapability
 	cfg, work, err := s.projectContextDirs(req.ProjectID, req.ContextKey)
 	if err != nil {
 		return empty, err
@@ -122,7 +122,7 @@ func (s *AppContext) ProbeProjectClaudeRead(ctx context.Context, req kanban.Proj
 	if err := s.checkProjectDirs(req.ProjectID, req.ContextKey, req.RootPath, cfg, work); err != nil {
 		return empty, err
 	}
-	if err := checkProjectPolicy(routerAgentToolPolicy(kanban.DefaultRouterToolPolicy())); err != nil {
+	if err := checkProjectPolicy(routerAgentToolPolicy(mindfs.DefaultRouterToolPolicy())); err != nil {
 		return empty, err
 	}
 	def, ok := s.Agents.Config().GetAgent("claude")
@@ -134,19 +134,19 @@ func (s *AppContext) ProbeProjectClaudeRead(ctx context.Context, req kanban.Proj
 	if err := claude.ProbeProjectIsolation(ctx, def.Command, work, cfg); err != nil {
 		return empty, fmt.Errorf("%w: %v", errClaudeReadEvidenceMissing, err)
 	}
-	return kanban.RouterReadCapability{Adapter: "claude", Verified: true, VerifiedAt: time.Now().UTC(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}, nil
+	return mindfs.RouterReadCapability{Adapter: "claude", Verified: true, VerifiedAt: time.Now().UTC(), ToolPolicyEnforced: true, WorkingDirectoryIsolated: true, BuiltinToolsDisabled: true, ExternalToolsDisabled: true}, nil
 }
 
 // A grant from any source still needs adapter evidence at the dispatch
 // boundary. Keep approved project actions and text-only turns on their
 // existing paths; they must not be treated as read-tool grants.
-func requireProjectReadSendEvidence(turn *kanban.ProjectContextTurn, adapter string, tools []kanban.RouterToolSpec) error {
-	if turn.ContextKey != kanban.ProjectMainContextKey {
+func requireProjectReadSendEvidence(turn *mindfs.ProjectContextTurn, adapter string, tools []mindfs.RouterToolSpec) error {
+	if turn.ContextKey != mindfs.ProjectMainContextKey {
 		return nil
 	}
 	for _, tool := range tools {
-		if tool.Class == kanban.RouterToolRead && adapter != "codex" && (adapter != "claude" || turn.ValidateToolCall(context.Background(), tool.Name) != nil) {
-			return fmt.Errorf("%w: %w", kanban.ErrRouterReadCapabilityUnverified, errClaudeReadEvidenceMissing)
+		if tool.Class == mindfs.RouterToolRead && adapter != "codex" && (adapter != "claude" || turn.ValidateToolCall(context.Background(), tool.Name) != nil) {
+			return fmt.Errorf("%w: %w", mindfs.ErrRouterReadCapabilityUnverified, errClaudeReadEvidenceMissing)
 		}
 	}
 	return nil
@@ -186,7 +186,7 @@ func overlapsProjectRoot(a, b string) bool {
 }
 
 func checkProjectPolicy(p *types.ToolPolicy) error {
-	want := kanban.DefaultRouterToolPolicy()
+	want := mindfs.DefaultRouterToolPolicy()
 	if p == nil || !p.DenyByDefault || !slices.Equal(p.AllowedTools, want.AllowedTools) || !slices.Equal(p.DisallowedTools, want.DisallowedTools) {
 		return errors.New("project tool policy missing or drifted")
 	}
@@ -201,7 +201,7 @@ func checkProjectPolicy(p *types.ToolPolicy) error {
 
 var errProjectToolBinding = errors.New("project tool binding rejected")
 
-func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectContextTurn, req kanban.RouterAgentRequest, in *usecase.SendMessageInput) error {
+func (s *AppContext) checkProjectSend(ctx context.Context, turn *mindfs.ProjectContextTurn, req mindfs.RouterAgentRequest, in *usecase.SendMessageInput) error {
 	if req.Agent != in.Agent || !in.TurnScopedTools || turn.RootID != in.RootID {
 		return errors.New("project adapter, root or turn binding changed")
 	}
@@ -261,13 +261,13 @@ func (s *AppContext) checkProjectSend(ctx context.Context, turn *kanban.ProjectC
 	if in.Agent == "codex" {
 		return checkCodexTempRoot(root.RootPath)
 	}
-	if turn.ContextKey == kanban.ProjectMainContextKey && len(in.Tools) > 0 {
+	if turn.ContextKey == mindfs.ProjectMainContextKey && len(in.Tools) > 0 {
 		in.ToolPolicy.ProjectClaude = true
 	}
 	return nil
 }
 
-func checkProjectTools(specs []kanban.RouterToolSpec, tools []types.ToolSpec) error {
+func checkProjectTools(specs []mindfs.RouterToolSpec, tools []types.ToolSpec) error {
 	if len(specs) != len(tools) {
 		return errors.New("project tool handler missing")
 	}
@@ -284,10 +284,10 @@ func checkProjectTools(specs []kanban.RouterToolSpec, tools []types.ToolSpec) er
 		if t.Name == "router_read_resource" && specs[i].Action != "read_project_resource" {
 			return errors.New("task resource reader outside project whitelist")
 		}
-		class := kanban.RouterToolRead
+		class := mindfs.RouterToolRead
 		read, write := types.ProjectToolClass(t.Name)
 		if write {
-			class = kanban.RouterToolWrite
+			class = mindfs.RouterToolWrite
 		} else if !read {
 			return fmt.Errorf("tool %q outside project whitelist", t.Name)
 		}

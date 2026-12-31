@@ -45,15 +45,8 @@ export function ManagedTaskList({ root, node, projectID, tasks, managedTasks: su
   const sections = ([
     ["task.change", "change"], ["task.result", "result"], ["task.awaitingDecision", "ask"],
   ] as const).map(([label, field]) => ({ label, items: recent.filter(({ task }) => field === "ask" ? taskHighlights(task).ask !== undefined : Boolean(taskHighlights(task)[field])).slice(0, 3), field }));
-  return <>
-    {sections.map(({ label, items, field }) => items.length ? <section key={field} data-testid={`project-${field}`} style={{ minWidth: 0, fontSize: 12 }}>
-      <strong>{t(label)}</strong>
-      {items.map(({ task }) => <button key={task.id} type="button" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)}
-        style={{ display: "block", width: "100%", textAlign: "left", border: 0, padding: "3px 0", background: "transparent", color: "var(--text-primary)", cursor: onOpenTask ? "pointer" : "default", overflowWrap: "anywhere" }}>
-        {[task.task_number && `#${task.task_number}`, nameFor(task)].filter(Boolean).join(" ")} · {taskHighlights(task)[field] || t("task.decisionPending")}
-      </button>)}
-    </section> : null)}
-    <details className="pr-plan pr-managed" name="project-overview">
+  const summaryStatus = entries.length === 1 ? displayStatus(first) : entries.some(({ task }) => displayStatus(task) === "waiting") ? "waiting" : undefined;
+  return <details className="pr-plan pr-managed" name="project-overview">
     <DisclosureSummary style={{ gap: 9 }}>
       <svg className="pr-plan-icon" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24"
         fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -61,11 +54,18 @@ export function ManagedTaskList({ root, node, projectID, tasks, managedTasks: su
       </svg>
       <strong>{t("pr.managedTasks")}</strong>
       <span className="pr-stage" title={firstName}>{firstName}</span>
-      <span className="pr-managed-summary" data-status={entries.length === 1 ? displayStatus(first) : undefined}>
-        {entries.length === 1 && <span className="pr-managed-summary-status">{labelFor(first, displayStatus(first))}</span>}
+      <span className="pr-managed-summary" data-status={summaryStatus}>
+        {summaryStatus && <span className="pr-managed-summary-status">{summaryStatus === "waiting" ? t("pr.awaitingReply") : labelFor(first, summaryStatus)}</span>}
         <span className="pr-managed-summary-count">{t("pr.taskCount", { count: entries.length })}</span>
       </span>
     </DisclosureSummary>
+    {sections.map(({ label, items, field }) => items.length ? <section key={field} data-testid={`project-${field}`} style={{ minWidth: 0, fontSize: 12, padding: "4px var(--plan-pad)", background: "var(--panel-bg)" }}>
+      <strong>{t(label)}</strong>
+      {items.map(({ task }) => <button key={task.id} type="button" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)}
+        style={{ display: "block", width: "100%", textAlign: "left", border: 0, padding: "3px 0", background: "transparent", color: "var(--text-primary)", cursor: onOpenTask ? "pointer" : "default", overflowWrap: "anywhere" }}>
+        {[task.task_number && `#${task.task_number}`, nameFor(task)].filter(Boolean).join(" ")} · {taskHighlights(task)[field] || t("task.decisionPending")}
+      </button>)}
+    </section> : null)}
     <ul className="pr-managed-list">
       {entries.map(({ task, review }) => {
         const name = nameFor(task);
@@ -89,5 +89,5 @@ export function ManagedTaskList({ root, node, projectID, tasks, managedTasks: su
         </li>;
       })}
     </ul>
-  </details></>;
+  </details>;
 }

@@ -26,8 +26,8 @@
 - 退避策略：遇 SQLITE_BUSY 时指数退避（1s → 2s → 4s），不空转
 
 **改动点**：
-- `server/internal/kanban/workflow_recovery_probe.go` 新增绑定超时检查
-- `server/internal/kanban/workflow_node_admin.go` 新增 `auto_requeue` 逻辑
+- `server/internal/mindfs/workflow_recovery_probe.go` 新增绑定超时检查
+- `server/internal/mindfs/workflow_node_admin.go` 新增 `auto_requeue` 逻辑
 
 ### 改动 2: 显示派生（从 Worker 状态推导）
 
@@ -43,7 +43,7 @@
 - 账本 `workflow_node_runs.status` 保留但改为**只记录调度意图**（pending/queued/running/waiting_user/success/fail/cancelled），不记录真实运行态
 
 **改动点**：
-- `server/internal/kanban/task_store_workflow_runtime.go` 查询接口改为双读（过渡期）
+- `server/internal/mindfs/task_store_workflow_runtime.go` 查询接口改为双读（过渡期）
 - `web/src` UI 组件改为从 Worker 状态读取
 
 ### 改动 3: 收窄 unknown 语义（只留启动时模糊态）
@@ -63,8 +63,8 @@
   - `db_busy_timeout` → 退避后重查
 
 **改动点**：
-- `server/internal/kanban/workflow_node_status.go` 新增 reason 字段
-- `server/internal/kanban/router_tools_node_admin.go` Router 工具改为读 reason
+- `server/internal/mindfs/workflow_node_status.go` 新增 reason 字段
+- `server/internal/mindfs/router_tools_node_admin.go` Router 工具改为读 reason
 
 ### 改动 4: SQLITE_BUSY 退避降频（3a）
 
@@ -81,8 +81,8 @@
   - 成功后重置 `backoff_count=0`
 
 **改动点**：
-- `server/internal/kanban/workflow_recovery_probe.go` 新增退避逻辑
-- `server/internal/kanban/task_store_probe_state.go` 新增退避状态字段
+- `server/internal/mindfs/workflow_recovery_probe.go` 新增退避逻辑
+- `server/internal/mindfs/task_store_probe_state.go` 新增退避状态字段
 
 ### 改动 5: park 标记入库（4a）
 
@@ -107,9 +107,9 @@
 - Router 答复时更新 park 记录（`answered=true`）
 
 **改动点**：
-- `server/internal/kanban/schema.go` 新增 park 表 DDL
-- `server/internal/kanban/workflow_node_admin.go` 新增 park 管理
-- `server/internal/kanban/workflow_recovery.go` 重启时恢复 park
+- `server/internal/mindfs/schema.go` 新增 park 表 DDL
+- `server/internal/mindfs/workflow_node_admin.go` 新增 park 管理
+- `server/internal/mindfs/workflow_recovery.go` 重启时恢复 park
 
 ## 测试策略
 

@@ -6,7 +6,7 @@
 
 **Architecture:** 复用当前 control-plane `WorkflowStore` 的 Draft/Version CAS API 与 task-node `WorkflowRun` CAS，不引入第二份版本真相。Agent 工具层封装结构化操作（读快照→提出 patch→diff→validate→dry-run），由服务端领域 API 原子校验并保存；发布只创建 pending proposal，用户确认具体 revision 后才调用既有 publish 流程。Agent 运行权限与人类确认权限分离。
 
-**Tech Stack:** Go module declares `go 1.25.0`, project toolchain is Go 1.26.5；现有 `server/internal/kanban/workflow_store.go`、`task_store_workflow_runs.go`、`server/internal/api/http_workflows.go`；项目现有 agent tool/CLI surface（开工前确认选定入口）；现有前端 Draft editor / workflow validation。
+**Tech Stack:** Go module declares `go 1.25.0`, project toolchain is Go 1.26.5；现有 `server/internal/mindfs/workflow_store.go`、`task_store_workflow_runs.go`、`server/internal/api/http_workflows.go`；项目现有 agent tool/CLI surface（开工前确认选定入口）；现有前端 Draft editor / workflow validation。
 
 **Spec:** `docs/superpowers/specs/2026-11-09-kanban-first-agent-workflows-design.md` §Agent-first workflow management；总路线图：`docs/superpowers/plans/2026-11-10-kanban-workflow-runtime-roadmap.md`。
 
@@ -34,15 +34,15 @@
 
 **D12 已确认（2026-11-11）：只读快照 + typed patch。** 用户选择复用既有本机 HTTP façade，不新增鉴权：Agent 读 `GET /api/workflows/{id}/snapshot`（draft + limits），输出 typed patch；人类在 UI 粘贴、校验、应用，保存仍走既有 Draft CAS；发布只创建 pending proposal，仍须人类确认**精确 revision**。`author` / `proposer` 只是元数据，项目 no-REST-auth 规则不变，不能从 `user=` / `author` 推断授权。
 
-CLI 实际位于根 module，不能直接 import `server/internal/kanban`。本实现未新增 CLI 命令：Agent 直接调用本机/所属节点 HTTP route；payload limits、run/task ownership validation、CAS/frozen node enforcement 全在 server 端做，前端与 CLI 侧限制只算 defense in depth。
+CLI 实际位于根 module，不能直接 import `server/internal/mindfs`。本实现未新增 CLI 命令：Agent 直接调用本机/所属节点 HTTP route；payload limits、run/task ownership validation、CAS/frozen node enforcement 全在 server 端做，前端与 CLI 侧限制只算 defense in depth。
 
 ## Files / ownership
 
-- `server/internal/kanban/workflow_store.go`、`task_store_workflow_runs.go`：复用 domain mutation/validation/CAS，不接触协议或 CLI IO。
-- `server/internal/kanban/workflow_agent_ops.go`（新）：纯领域 patch 操作、diff 和 dry-run；不调用 shell/agent runner。
+- `server/internal/mindfs/workflow_store.go`、`task_store_workflow_runs.go`：复用 domain mutation/validation/CAS，不接触协议或 CLI IO。
+- `server/internal/mindfs/workflow_agent_ops.go`（新）：纯领域 patch 操作、diff 和 dry-run；不调用 shell/agent runner。
 - `server/internal/api/http_workflows.go` (local API boundary): scope/resource validation, payload limits, CAS delegation; **no REST authentication** and no inference of trust from `user=`/`author`.
-- Selected Agent tool/CLI adapter: typed call to the local HTTP façade; root `cli/cmd` must not import `server/internal/kanban` directly.
-- Tests: `server/internal/kanban/workflow_agent_ops_test.go`, `server/internal/api/http_workflows_test.go`, selected CLI tests.
+- Selected Agent tool/CLI adapter: typed call to the local HTTP façade; root `cli/cmd` must not import `server/internal/mindfs` directly.
+- Tests: `server/internal/mindfs/workflow_agent_ops_test.go`, `server/internal/api/http_workflows_test.go`, selected CLI tests.
 
 ## Interfaces
 
@@ -57,17 +57,17 @@ CLI 实际位于根 module，不能直接 import `server/internal/kanban`。本�
 
 ### Task 1：Typed patch 与纯 diff/validation
 
-**Files:** Create `server/internal/kanban/workflow_agent_ops.go` and `workflow_agent_ops_test.go`; tests must inspect existing `ValidateWorkflowDefinition`/`EvalSafeExpression` grammar before adding expression operations; if D6 changes path roots, include `workflow_validate.go`, `web/src/shared/workflowModel.ts`, and their mirrored tests.
+**Files:** Create `server/internal/mindfs/workflow_agent_ops.go` and `workflow_agent_ops_test.go`; tests must inspect existing `ValidateWorkflowDefinition`/`EvalSafeExpression` grammar before adding expression operations; if D6 changes path roots, include `workflow_validate.go`, `web/src/shared/workflowModel.ts`, and their mirrored tests.
 
 - [x] Step 1: 写 `TestValidateWorkflowPatchRejectsUnknownKindAndDanglingEdge`，断言 issue 包含 operation ID 与 field，不修改 base graph。
 - [x] Step 2: 写 `TestWorkflowPatchDiffIsStableAndOrdered`，同输入多次 diff 字节等价，排序按 operation order/node ID。
-- [x] Step 3: `go test ./server/internal/kanban -run 'WorkflowPatch|ValidateWorkflowPatch'`; Expected RED。
+- [x] Step 3: `go test ./server/internal/mindfs -run 'WorkflowPatch|ValidateWorkflowPatch'`; Expected RED。
 - [x] Step 4: 实现 typed operations、边界限制（payload/node count 按批准值）、确定性 diff 和 validation；无 eval/shell。限额最终取 200 operations / 500 nodes / 64 KiB per node，HTTP body 1 MiB。
 - [x] Step 5: 再跑 targeted tests；Expected PASS。
 
 ### Task 2：Draft CAS patch + publish proposal
 
-**Files:** Extend `workflow_agent_ops_test.go` (created in Task 1), modify `workflow_store.go`; expose through the D12-approved local HTTP façade used by the selected Agent tool/CLI bridge. The bridge calls the local API (root `cli/cmd` cannot import `server/internal/kanban` directly).
+**Files:** Extend `workflow_agent_ops_test.go` (created in Task 1), modify `workflow_store.go`; expose through the D12-approved local HTTP façade used by the selected Agent tool/CLI bridge. The bridge calls the local API (root `cli/cmd` cannot import `server/internal/mindfs` directly).
 
 - [x] **Step 1: Reuse `TestDraftCASAndPublishRevisionPin`** in `workflow_test.go`; extend the assertion to require proposal creation not to create a WorkflowVersion。
 - [x] **Step 2: Add `TestStalePublishProposalCannotConfirmNewRevision`**: a proposal for old Draft revision cannot publish the current revision; conflict is explicit and no fallback occurs。
@@ -101,11 +101,11 @@ CLI 实际位于根 module，不能直接 import `server/internal/kanban`。本�
 - [x] **Step 2: Add payload-size, node-count and invalid-operation RED tests** at the server HTTP/service boundary; CLI-side limits are defense in depth only。
 - [x] Step 3: 只实现 typed façade，所有路径转入前述服务接口；HTTP 不信任请求体 `author` 来授予 human publish 权限。新路由：`GET /api/workflows/{id}/snapshot`、`POST /api/workflows/{id}/patch/validate|apply`、`POST /api/workflows/{id}/publish-proposals`、`POST /api/workflows/publish-proposals/{id}/confirm`、`POST /api/workflows/dry-run`、`POST /api/tasks/{id}/workflow-run/patch/validate|apply`、`POST /api/tasks/{id}/workflow-run/dry-run`、`GET /api/tasks/{id}/workflow-run/suggestion`。Draft/提案/dry-run 属控制面（`/api/workflows` 在 worker 上 403）；task run 路由按既有分类留在数据面，必须带 `root_id` 且经 `taskWorkflowStore` 校验任务归属。
 - [x] Step 4: 添加前端可呈现的结构化 diff / validation issue 类型（如 Agent surface 需要），不得在 UI 中展示未确认的 proposal 为已发布版本。落地在 Draft editor 的 patch 面板：粘贴 JSON → validate/apply，展示 `workflow-patch-issues` 与 `workflow-patch-diff`；画布 dirty 时拒绝导入；粘贴内容必须自带 `base_revision`，缺失即拒绝（fail closed），不由前端补当前 revision。
-- [x] Step 5: `go test ./server/internal/kanban ./server/internal/api ./cli/cmd` + targeted Vitest；Expected PASS。
+- [x] Step 5: `go test ./server/internal/mindfs ./server/internal/api ./cli/cmd` + targeted Vitest；Expected PASS。
 
 ### Task 6：建议沉淀与发布边界
 
-**Files:** Extend existing success-suggestion behavior in `server/internal/kanban/workflow_test.go` (`TestSuggestTemplateFromSuccess`) and add proposal persistence/API tests only if new state is required.
+**Files:** Extend existing success-suggestion behavior in `server/internal/mindfs/workflow_test.go` (`TestSuggestTemplateFromSuccess`) and add proposal persistence/API tests only if new state is required.
 
 - [x] **Step 1: Reuse `TestSuggestTemplateFromSuccess`**; extend it to assert a successful task creates a reviewable proposal but not a WorkflowVersion。落地为 `GET /api/tasks/{id}/workflow-run/suggestion`，返回 `Published:false` 的 `SuggestTemplateFromRun`；未新增自动持久化实体。
 - [x] **Step 2: Test human confirmation** against exact string Draft revision via existing `TestDraftCASAndPublishRevisionPin` and publish handler tests; add only missing stale-proposal coupling。
@@ -126,7 +126,7 @@ CLI 实际位于根 module，不能直接 import `server/internal/kanban`。本�
 - **测试**：`workflow_agent_ops_test.go`、`http_workflow_agent_test.go`、`web/tests/workflow-editor-board-entry.test.mjs`（patch 面板/controlPath/结构化 issue）。
 - **验证（2026-11-11 复跑）**：
   - `go test ./server/... ./cli/... -count=1` 全绿（kanban 74.2s、api 20.5s）。
-  - `go test -race ./server/internal/kanban -count=1` 绿（133.7s）。
+  - `go test -race ./server/internal/mindfs -count=1` 绿（133.7s）。
   - `npm test`：214 个测试文件通过 / 5 跳过，488 tests 通过 / 6 跳过。
   - `npx tsc -b --noEmit` 绿；`make build-web` 绿（46.6s）。
   - targeted `workflow-editor-board-entry.test.mjs` 绿。
@@ -139,7 +139,7 @@ CLI 实际位于根 module，不能直接 import `server/internal/kanban`。本�
   - **MEDIUM 3（提案不可发现）**：新增 `GET /api/workflows/{id}/publish-proposals`；前端 Draft editor 增加提案面板、刷新与逐条确认（dirty/非 pending 时禁确认，确认文案钉住精确 workflow+revision），全部走 `controlPath`。扩展 `workflow-editor-board-entry.test.mjs` 钉住 controlPath 与 pending-only 守卫。
   - **LOW**：请求体改为整包读取后限长（含尾随空白）→ 413；快照/建议/dry-run/列表的存储错误区分 404 与 500；`newPublishProposalID` 处理 `rand.Read` 错误。LOW 4/10 复核为不成立：run patch 已把 `ErrWorkflowRunNotFound` 映射 404，当前文件不存在重复 if/else。
   - 新增测试放入 `workflow_agent_review_test.go`，避免测试文件超过 500 行硬线。
-  - 复跑：`go test ./server/internal/kanban`、`./server/internal/api`、targeted Vitest、`tsc -b --noEmit` 均绿；全量 Go 一次运行出现既有 `TestTaskHumanGateRouteRequiresDedicatedDecision` 间歇失败（单跑、`-count=20`、`-race -count=5` 均通过，与本轮改动无调用关系），记录为环境性抖动并继续观察。
+  - 复跑：`go test ./server/internal/mindfs`、`./server/internal/api`、targeted Vitest、`tsc -b --noEmit` 均绿；全量 Go 一次运行出现既有 `TestTaskHumanGateRouteRequiresDedicatedDecision` 间歇失败（单跑、`-count=20`、`-race -count=5` 均通过，与本轮改动无调用关系），记录为环境性抖动并继续观察。
 - **Scope**：G-LG，已登记 `docs/upstream-customizations.yaml`（含 anchors，逐个核对存在）。
 - **未执行**：commit / merge / push / deploy / ship / 重启任何 mindfs 服务。
 

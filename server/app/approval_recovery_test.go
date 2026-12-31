@@ -7,14 +7,14 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func setupApprovalRecoveryApp(t *testing.T) (*api.AppContext, *kanban.Service, fs.RootInfo) {
+func setupApprovalRecoveryApp(t *testing.T) (*api.AppContext, *mindfs.Service, fs.RootInfo) {
 	t.Helper()
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	root := fs.NewRootInfo("root-1", "root-1", t.TempDir())
-	svc := kanban.NewService(approvalWiringRootProvider{root: root})
+	svc := mindfs.NewService(approvalWiringRootProvider{root: root})
 	if _, err := svc.TaskStoreForRoot(root.ID); err != nil {
 		t.Fatalf("TaskStoreForRoot: %v", err)
 	}
@@ -25,7 +25,7 @@ func setupApprovalRecoveryApp(t *testing.T) (*api.AppContext, *kanban.Service, f
 
 func createWiredApproval(t *testing.T, ctx context.Context, h *api.HTTPHandler, decisionID string) string {
 	t.Helper()
-	id, err := h.ApprovalCreator.CreateTaskApproval(ctx, kanban.TaskApprovalRequest{
+	id, err := h.ApprovalCreator.CreateTaskApproval(ctx, mindfs.TaskApprovalRequest{
 		OriginNode: "home", OriginRootID: "root-1", OriginTaskID: "task-1",
 		TargetNode: "home", TargetRootID: "root-1", ActionKind: "session.delete",
 		Summary: "delete session", Payload: map[string]any{"session_key": "sess1"},
@@ -42,9 +42,9 @@ func TestWireApprovalLedgerInterruptedClaimNeverReplayed(t *testing.T) {
 	h := &api.HTTPHandler{AppContext: app}
 	wireApprovalLedger(app, h)
 	ctx := context.Background()
-	l := kanban.NewPendingAskApprovalLifecycle(svc, app.RuntimeUserID)
+	l := mindfs.NewPendingAskApprovalLifecycle(svc, app.RuntimeUserID)
 	id := createWiredApproval(t, ctx, h, "interrupt")
-	if _, err := l.DecideTaskApproval(ctx, id, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
+	if _, err := l.DecideTaskApproval(ctx, id, mindfs.PendingAskDecisionInput{Decision: mindfs.PendingAskDecisionApprove, ActorRole: mindfs.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := l.ClaimTaskApprovalExecution(ctx, id, "acct-1", "test", ""); err != nil {
@@ -53,7 +53,7 @@ func TestWireApprovalLedgerInterruptedClaimNeverReplayed(t *testing.T) {
 	for range 2 {
 		wireApprovalLedger(app, h)
 		ask, err := l.GetTaskApproval(ctx, id)
-		if err != nil || ask.Status != kanban.PendingAskStatusExecutionUnknown {
+		if err != nil || ask.Status != mindfs.PendingAskStatusExecutionUnknown {
 			t.Fatalf("status=%s err=%v", ask.Status, err)
 		}
 		if _, err := l.ClaimTaskApprovalExecution(ctx, id, "acct-1", "retry", ""); err == nil {
@@ -67,14 +67,14 @@ func TestWireApprovalLedgerDoesNotReplayGenericApproved(t *testing.T) {
 	h := &api.HTTPHandler{AppContext: app}
 	wireApprovalLedger(app, h)
 	ctx := context.Background()
-	l := kanban.NewPendingAskApprovalLifecycle(svc, app.RuntimeUserID)
+	l := mindfs.NewPendingAskApprovalLifecycle(svc, app.RuntimeUserID)
 	id := createWiredApproval(t, ctx, h, "approved-generic")
-	if _, err := l.DecideTaskApproval(ctx, id, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
+	if _, err := l.DecideTaskApproval(ctx, id, mindfs.PendingAskDecisionInput{Decision: mindfs.PendingAskDecisionApprove, ActorRole: mindfs.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
 		t.Fatal(err)
 	}
 	wireApprovalLedger(app, h)
 	ask, err := l.GetTaskApproval(ctx, id)
-	if err != nil || ask.Status != kanban.PendingAskStatusApproved {
+	if err != nil || ask.Status != mindfs.PendingAskStatusApproved {
 		t.Fatalf("generic card changed: %s %v", ask.Status, err)
 	}
 }

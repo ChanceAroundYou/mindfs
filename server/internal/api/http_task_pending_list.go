@@ -2,10 +2,10 @@ package api
 
 import (
 	"context"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func (h *HTTPHandler) attachTaskPendingAsks(ctx context.Context, rootID string, items []kanban.TaskDetail) error {
+func (h *HTTPHandler) attachTaskPendingAsks(ctx context.Context, rootID string, items []mindfs.TaskDetail) error {
 	l := h.pendingAskApprovalLifecycle()
 	if l == nil || len(items) == 0 {
 		return nil
@@ -23,13 +23,13 @@ func (h *HTTPHandler) attachTaskPendingAsks(ctx context.Context, rootID string, 
 	return nil
 }
 
-func (h *HTTPHandler) attachOverviewPendingAsks(ctx context.Context, items []kanban.TaskOverviewItem) error {
+func (h *HTTPHandler) attachOverviewPendingAsks(ctx context.Context, items []mindfs.TaskOverviewItem) error {
 	lifecycle := h.pendingAskApprovalLifecycle()
 	if lifecycle == nil {
 		return nil
 	}
 	owner := h.approvalUserID()
-	roots := make(map[string]map[string][]kanban.TaskPendingAsk)
+	roots := make(map[string]map[string][]mindfs.TaskPendingAsk)
 	for i := range items {
 		item := &items[i]
 		item.Task.PendingAsks = nil

@@ -7,24 +7,24 @@ import (
 	"time"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 任务对话消息入口的共享夹具。旧 /activities 运行时路由已随 Activity 退役
 // 删除（入口换到 /api/tasks/{id}/messages，测试见 http_task_messages_test.go）；
 // activitiesHandler 仍被 router / workflow 测试复用，保留在这里。
-func activitiesHandler(t *testing.T) (http.Handler, *kanban.Service, string, string) {
+func activitiesHandler(t *testing.T) (http.Handler, *mindfs.Service, string, string) {
 	t.Helper()
 	ctx := context.Background()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStoreAt(t.TempDir())
 
 	// One published workflow so workflow_choice=empty has a real target; the
 	// notifier node needs no params and keeps the fixture minimal.
-	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{
-		{ID: "done", Name: "done", Kind: kanban.NodeKindNotify},
+	graph := mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{
+		{ID: "done", Name: "done", Kind: mindfs.NodeKindNotify},
 	}}
 	if _, err := svc.Workflows.CreateDraft(ctx, "workflow-1", "", "tester", graph); err != nil {
 		t.Fatalf("CreateDraft: %v", err)
@@ -33,7 +33,7 @@ func activitiesHandler(t *testing.T) (http.Handler, *kanban.Service, string, str
 		t.Fatalf("PublishDraft: %v", err)
 	}
 	// Add metadata and fake LLM so the recommender can select workflow-1.
-	if err := svc.Workflows.UpdateMeta(ctx, "workflow-1", &kanban.WorkflowMeta{
+	if err := svc.Workflows.UpdateMeta(ctx, "workflow-1", &mindfs.WorkflowMeta{
 		Name:              "Test workflow",
 		Description:       "Simple test workflow",
 		AutoSelectEnabled: true,
@@ -42,7 +42,7 @@ func activitiesHandler(t *testing.T) (http.Handler, *kanban.Service, string, str
 	}
 	svc.SetWorkflowLLM(fakeWorkflowRecommenderLLM{workflowID: "workflow-1"})
 
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{
 		RootID: root.ID, Input: "", // empty to avoid triggering background activity goroutine
 	})
 	if err != nil {

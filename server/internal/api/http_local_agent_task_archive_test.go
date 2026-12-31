@@ -11,18 +11,18 @@ import (
 	"testing"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestGatewayManagedArchive(t *testing.T) {
 	f := newGovernanceFixture(t)
 	ctx := context.Background()
-	db, err := kanban.NewTaskStore(f.root)
+	db, err := mindfs.NewTaskStore(f.root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = db.UpdateTaskStatus(ctx, f.taskID, kanban.StatusSuccess, true); err != nil {
+	if err = db.UpdateTaskStatus(ctx, f.taskID, mindfs.StatusSuccess, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, token := range []string{f.chatTok, f.workerTok} {
@@ -55,11 +55,11 @@ func TestGatewayOperatorArchiveLifecycleAndVisibility(t *testing.T) {
 	authStore, password := gatewayOperatorStore(t)
 	f.handler.AppContext.Auth = authStore
 	ctx := context.Background()
-	db, err := kanban.NewTaskStore(f.root)
+	db, err := mindfs.NewTaskStore(f.root)
 	if err != nil {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
-	if err := db.UpdateTaskStatus(ctx, f.taskID, kanban.StatusSuccess, true); err != nil {
+	if err := db.UpdateTaskStatus(ctx, f.taskID, mindfs.StatusSuccess, true); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
 	if err := db.Close(); err != nil {
@@ -71,7 +71,7 @@ func TestGatewayOperatorArchiveLifecycleAndVisibility(t *testing.T) {
 			t.Fatalf("list %s: status=%d body=%s", query, rec.Code, rec.Body.String())
 		}
 		var payload struct {
-			Items []kanban.TaskDetail `json:"items"`
+			Items []mindfs.TaskDetail `json:"items"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 			t.Fatalf("decode list %s: %v", query, err)
@@ -96,7 +96,7 @@ func TestGatewayOperatorArchiveLifecycleAndVisibility(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("archive: status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var archived kanban.TaskDetail
+	var archived mindfs.TaskDetail
 	if err := json.Unmarshal(rec.Body.Bytes(), &archived); err != nil || archived.Task.ArchivedAt == "" {
 		t.Fatalf("archive response = %s (err %v)", rec.Body.String(), err)
 	}
@@ -115,8 +115,8 @@ func TestGatewayOperatorArchiveLifecycleAndVisibility(t *testing.T) {
 	if detailRec.Code != http.StatusOK {
 		t.Fatalf("detail archived task: status=%d body=%s", detailRec.Code, detailRec.Body.String())
 	}
-	var detail kanban.TaskDetail
-	if err := json.Unmarshal(detailRec.Body.Bytes(), &detail); err != nil || detail.Task.ArchivedAt == "" || detail.Task.Status != kanban.StatusSuccess {
+	var detail mindfs.TaskDetail
+	if err := json.Unmarshal(detailRec.Body.Bytes(), &detail); err != nil || detail.Task.ArchivedAt == "" || detail.Task.Status != mindfs.StatusSuccess {
 		t.Fatalf("archived detail = %s (err %v)", detailRec.Body.String(), err)
 	}
 
@@ -125,15 +125,15 @@ func TestGatewayOperatorArchiveLifecycleAndVisibility(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unarchive: status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var unarchived kanban.TaskDetail
-	if err := json.Unmarshal(rec.Body.Bytes(), &unarchived); err != nil || unarchived.Task.ArchivedAt != "" || unarchived.Task.Status != kanban.StatusSuccess {
+	var unarchived mindfs.TaskDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &unarchived); err != nil || unarchived.Task.ArchivedAt != "" || unarchived.Task.Status != mindfs.StatusSuccess {
 		t.Fatalf("unarchive response = %s (err %v)", rec.Body.String(), err)
 	}
 	if ids := listIDs("root=" + f.root.ID + "&archived=only"); len(ids) != 0 {
 		t.Fatalf("after unarchive archived=only = %v", ids)
 	}
 
-	pending, err := f.svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: f.root.ID})
+	pending, err := f.svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: f.root.ID})
 	if err != nil {
 		t.Fatalf("create pending task: %v", err)
 	}

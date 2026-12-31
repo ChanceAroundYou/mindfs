@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Keep the real workspace, grant resolver, dispatcher and bound tool handlers.
@@ -26,12 +26,12 @@ type evidenceAgent struct {
 
 type evidenceTurn struct {
 	ctx   context.Context
-	tools map[string]kanban.RouterToolSpec
+	tools map[string]mindfs.RouterToolSpec
 }
 
 func (*evidenceAgent) CloseRouterSession(context.Context, string, string) error { return nil }
-func (a *evidenceAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
-	turn := evidenceTurn{ctx, map[string]kanban.RouterToolSpec{}}
+func (a *evidenceAgent) RunRouterTurn(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
+	turn := evidenceTurn{ctx, map[string]mindfs.RouterToolSpec{}}
 	for _, tool := range req.Tools {
 		turn.tools[tool.Name] = tool
 	}
@@ -43,7 +43,7 @@ func (a *evidenceAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgen
 		}
 	case <-ctx.Done():
 	}
-	return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
+	return mindfs.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "done"}, nil
 }
 
 func (turn evidenceTurn) call(name string, args map[string]any) (string, error) {
@@ -99,10 +99,10 @@ func (turn evidenceTurn) readAll(t *testing.T, c, other evidenceCard) string {
 		}
 		offset = *page.Next
 		if n == 1 {
-			if out, err := turn.page(other, *page.Next); out != "" || !errors.Is(err, kanban.ErrProjectActionSubmitConflict) {
+			if out, err := turn.page(other, *page.Next); out != "" || !errors.Is(err, mindfs.ErrProjectActionSubmitConflict) {
 				t.Fatalf("mixed pages: %v", err)
 			}
-			if out, err := turn.page(c, *page.Next+1); out != "" || !errors.Is(err, kanban.ErrProjectActionSubmitConflict) {
+			if out, err := turn.page(c, *page.Next+1); out != "" || !errors.Is(err, mindfs.ErrProjectActionSubmitConflict) {
 				t.Fatalf("skipped byte: %v", err)
 			}
 		}
@@ -121,7 +121,7 @@ func TestProjectOwnerEvidenceMigrated(t *testing.T) {
 
 func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	dbDir := t.TempDir()
-	t.Setenv(kanban.TestTaskDBDirEnv, dbDir)
+	t.Setenv(mindfs.TestTaskDBDirEnv, dbDir)
 	useLCGrantCapabilityProvider(t)
 	f := newLCGrantFixture(t)
 	ctx := prmNewCtx(t)
@@ -158,7 +158,7 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	}
 	main := v.Main
 	src := newProjectDialogReadGrantSource(mgr, svc).(*projectDialogReadGrantSource)
-	access, err := src.resolveProjectAccess(ctx, kanban.ProjectDialogReadGrantRequest{
+	access, err := src.resolveProjectAccess(ctx, mindfs.ProjectDialogReadGrantRequest{
 		ProjectID: main.ProjectID, ContextKey: main.ContextKey, OwnerID: main.OwnerID, Ref: main.Ref, RootID: root.ID, RootPath: dir, Adapter: "claude",
 	})
 	must(err)
@@ -176,21 +176,21 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 		content := "package example\n" + strings.Repeat("// "+marker+" 核对\n", 1600)
 		must(os.WriteFile(filepath.Join(path, "main.go"), []byte(content), 0600))
 		git(path, "commit", "-am", id)
-		task := kanban.Task{ID: id, RootID: root.ID, Status: kanban.StatusPending, CreateWorktree: true, WorktreePath: path, WorktreeBranch: id, WorktreeBuilt: true}
+		task := mindfs.Task{ID: id, RootID: root.ID, Status: mindfs.StatusPending, CreateWorktree: true, WorktreePath: path, WorktreeBranch: id, WorktreeBuilt: true}
 		if name == "amber" {
 			// Auto-created tasks persist the request (no branch override).
 			task.WorktreeBranchMode, task.WorktreeBranch, task.WorktreeRootID = "new", "", root.ID
 		}
-		_, err := v.Store.CreateTask(ctx, task, kanban.TaskEvent{ID: "evt-" + id, TaskID: id, Type: "task_created", Payload: `{"input":"check delivery"}`, CreatedAt: time.Now()})
+		_, err := v.Store.CreateTask(ctx, task, mindfs.TaskEvent{ID: "evt-" + id, TaskID: id, Type: "task_created", Payload: `{"input":"check delivery"}`, CreatedAt: time.Now()})
 		must(err)
 		if name == "amber" {
-			_, err = v.Store.UpsertWorktreeEntry(ctx, kanban.WorktreeEntry{TaskID: id, WorktreeID: "primary", Branch: id, Path: path, RootID: root.ID})
+			_, err = v.Store.UpsertWorktreeEntry(ctx, mindfs.WorktreeEntry{TaskID: id, WorktreeID: "primary", Branch: id, Path: path, RootID: root.ID})
 			must(err)
 		}
-		_, err = svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: root.ID, Ref: main.Ref, OwnerID: main.OwnerID, TaskID: id, ContextKey: kanban.ProjectTaskContextKey(id)})
+		_, err = svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: root.ID, Ref: main.Ref, OwnerID: main.OwnerID, TaskID: id, ContextKey: mindfs.ProjectTaskContextKey(id)})
 		must(err)
-		run := &kanban.Runflow{ID: "run-" + name, TaskID: id, Revision: 1, IntegrationBranch: id,
-			Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "build", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "build"}}}}}
+		run := &mindfs.Runflow{ID: "run-" + name, TaskID: id, Revision: 1, IntegrationBranch: id,
+			Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "build", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "build"}}}}}
 		must(v.Store.CreateRunflowAndSetEngine(ctx, run))
 		cards = append(cards, evidenceCard{id, run.ID, git(path, "rev-parse", "HEAD"), marker})
 	}
@@ -202,7 +202,7 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	}
 	// Recreate the previous route input only in this fixture's private database.
 	key := sha256.Sum256([]byte(dir))
-	db, err := sql.Open("sqlite", filepath.Join(dbDir, fmt.Sprintf("task-kanban-%x", key[:8]), "task-kanban.db")+"?mode=rw")
+	db, err := sql.Open("sqlite", filepath.Join(dbDir, fmt.Sprintf("mindfs-tasks-%x", key[:8]), "mindfs-tasks.db")+"?mode=rw")
 	must(err)
 	defer db.Close()
 	if migrated {
@@ -229,7 +229,7 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	}
 	defer func() {
 		close(agent.done)
-		lcWaitFor(t, "dialog processed", func() bool { return lcReceiptState(t, svc, root.ID, msg.ID) == kanban.ProjectInboxProcessed })
+		lcWaitFor(t, "dialog processed", func() bool { return lcReceiptState(t, svc, root.ID, msg.ID) == mindfs.ProjectInboxProcessed })
 	}()
 	for _, c := range append([]evidenceCard{{head: git(dir, "rev-parse", "HEAD")}}, cards...) {
 		args := map[string]any{}
@@ -289,7 +289,7 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	}
 	wrong := a
 	wrong.run = b.run
-	if out, err := turn.page(wrong, 0); out != "" || !errors.Is(err, kanban.ErrProjectCutoverTargetMismatch) {
+	if out, err := turn.page(wrong, 0); out != "" || !errors.Is(err, mindfs.ErrProjectCutoverTargetMismatch) {
 		t.Fatalf("wrong run: %v", err)
 	}
 	first, second := turn.readAll(t, a, b), turn.readAll(t, b, a)
@@ -309,7 +309,7 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	}{
 		{"account", "", account},
 		{"owner", "UPDATE project_owners SET owner_id=? WHERE project_id=?", main.OwnerID},
-		{"unbound", "UPDATE project_contexts SET context_key=? WHERE task_id=?", kanban.ProjectTaskContextKey(a.task)},
+		{"unbound", "UPDATE project_contexts SET context_key=? WHERE task_id=?", mindfs.ProjectTaskContextKey(a.task)},
 		{"project", "UPDATE project_contexts SET project_id=? WHERE task_id=?", main.ProjectID},
 		{"root", "UPDATE project_contexts SET root_instance=? WHERE task_id=?", main.Ref.RootInstance},
 	} {
@@ -371,7 +371,7 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	must(err)
 	run.Graph.Nodes[0].Params["prompt"] = "revised"
 	must(v.Store.EditRunflowGraph(ctx, a.run, 1, run.Graph))
-	if out, err := turn.page(a, cursor.Next); out != "" || !errors.Is(err, kanban.ErrProjectActionSubmitConflict) {
+	if out, err := turn.page(a, cursor.Next); out != "" || !errors.Is(err, mindfs.ErrProjectActionSubmitConflict) {
 		t.Fatalf("revision changed: %v", err)
 	}
 	if !migrated {

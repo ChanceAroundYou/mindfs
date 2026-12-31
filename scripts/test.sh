@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # 分层测试入口：把「改代码时的快速反馈」与「发布前的全量门禁」分开。
 #
-# mindfs 覆盖项目主控与工作流，对应 Go 包 server/internal/kanban。
+# mindfs 覆盖项目主控与工作流，对应 Go 包 server/internal/mindfs。
 # 用法：
 #   bash scripts/test.sh fast            # 默认反馈：除慢包外的全部 Go 测试包
 #   bash scripts/test.sh mindfs          # 项目主控与工作流
 #   bash scripts/test.sh mindfs-sharded  # 按 CPU 容量分组，核对全部顶层用例
 #   bash scripts/test.sh changed [BASE]  # 只跑 git 改动波及的包（影响面触发）
-#   bash scripts/test.sh full            # 全量 go test ./...（与 make test 等价）
+#   bash scripts/test.sh full            # 完整 Go 门禁：常规包与 MindFS 分片并行
 #
 # 环境变量：
-#   MINDFS_TEST_SLOW_PKGS  逗号分隔的慢包匹配式，默认 internal/kanban
+#   MINDFS_TEST_SLOW_PKGS  逗号分隔的慢包匹配式，默认 internal/mindfs
 #   GO                     默认 go
 set -euo pipefail
 
@@ -19,7 +19,7 @@ cd "$ROOT"
 
 GO="${GO:-go}"
 # 逗号转成正则的 |，方便一次排除多个慢包。
-SLOW_RE="${MINDFS_TEST_SLOW_PKGS:-internal/kanban}"
+SLOW_RE="${MINDFS_TEST_SLOW_PKGS:-internal/mindfs}"
 SLOW_RE="${SLOW_RE//,/|}"
 
 log() { printf '[test] %s\n' "$*" >&2; }
@@ -54,17 +54,17 @@ case "$cmd" in
     run_pkgs "${pkgs[@]}"
     ;;
 
-  mindfs|kanban)
-    run_pkgs ./server/internal/kanban/
+  mindfs)
+    run_pkgs ./server/internal/mindfs/
     ;;
 
-  mindfs-sharded|kanban-sharded)
-    GO="$GO" exec python3 scripts/test_shards.py
+  mindfs-sharded)
+    GO="$GO" exec python3 scripts/test_mindfs.py
     ;;
 
   full)
-    log "全量 go test ./...（发布门禁用这一档）"
-    "$GO" test ./...
+    log "全量 Go 门禁：常规包与 MindFS 工作流包分组并行"
+    GO="$GO" python3 scripts/test_mindfs.py full
     ;;
 
   changed)

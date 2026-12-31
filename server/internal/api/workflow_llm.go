@@ -7,7 +7,7 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // workflowLLMClient 是 workflow 自动选择与结果转换共用的最小模型客户端。
@@ -24,7 +24,7 @@ type workflowLLMClient struct {
 // NewWorkflowLLMClient 构造推荐器/结果转换器客户端。agent 为空时返回 nil，
 // 调用方保持「第一个可用 workflow」或「原文即 summary」的兼容回退；model 为空
 // 时使用 agent 的默认模型。
-func NewWorkflowLLMClient(app *AppContext, agentName, model string) kanban.LLMClient {
+func NewWorkflowLLMClient(app *AppContext, agentName, model string) mindfs.LLMClient {
 	agentName = strings.TrimSpace(agentName)
 	if app == nil || agentName == "" {
 		return nil
@@ -35,7 +35,7 @@ func NewWorkflowLLMClient(app *AppContext, agentName, model string) kanban.LLMCl
 // NewWorkflowSummaryCompressor 构造结算结果压缩器（task #87 第 2 条）。与推荐器/
 // 结果转换器同一个一次性 agent 回合，只是提示词要自然语言短总结。agent 未配置
 // 时返回 nil，结算保持引擎挑出的原文。
-func NewWorkflowSummaryCompressor(app *AppContext, agentName, model string) kanban.SummaryCompressor {
+func NewWorkflowSummaryCompressor(app *AppContext, agentName, model string) mindfs.SummaryCompressor {
 	agentName = strings.TrimSpace(agentName)
 	if app == nil || agentName == "" {
 		return nil

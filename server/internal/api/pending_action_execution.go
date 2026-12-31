@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"time"
 )
 
-func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecutionStore, ask kanban.PendingAsk, user string) (kanban.PendingAsk, error) {
+func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecutionStore, ask mindfs.PendingAsk, user string) (mindfs.PendingAsk, error) {
 	a, err := l.ClaimTaskApprovalExecution(ctx, ask.ID, user, "pending_ask_answer", "")
 	if err != nil {
 		return a, err
@@ -23,14 +23,14 @@ func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecuti
 	}
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if errors.Is(dispatchErr, agentgw.ErrDispatchUnknown) || errors.Is(dispatchErr, kanban.ErrProjectActionSubmitUnknown) {
-		unknown, err := l.MarkTaskApprovalExecutionUnknown(finish, a.ID, kanban.PendingAskExecutionUnknownInput{ClaimToken: a.ExecutionClaimToken, Reason: dispatchErr.Error()})
+	if errors.Is(dispatchErr, agentgw.ErrDispatchUnknown) || errors.Is(dispatchErr, mindfs.ErrProjectActionSubmitUnknown) {
+		unknown, err := l.MarkTaskApprovalExecutionUnknown(finish, a.ID, mindfs.PendingAskExecutionUnknownInput{ClaimToken: a.ExecutionClaimToken, Reason: dispatchErr.Error()})
 		if err != nil {
 			return unknown, err
 		}
 		return h.reconcileProjectWrite(finish, unknown, user)
 	}
-	completion := kanban.PendingAskExecutionCompletion{ClaimToken: a.ExecutionClaimToken, Succeeded: dispatchErr == nil, Result: result}
+	completion := mindfs.PendingAskExecutionCompletion{ClaimToken: a.ExecutionClaimToken, Succeeded: dispatchErr == nil, Result: result}
 	if dispatchErr != nil {
 		completion.Error = dispatchErr.Error()
 	}
@@ -45,7 +45,7 @@ func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecuti
 	// claim so an already committed result cannot be overwritten.
 	fallback, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
-	unknown, markErr := l.MarkTaskApprovalExecutionUnknown(fallback, a.ID, kanban.PendingAskExecutionUnknownInput{
+	unknown, markErr := l.MarkTaskApprovalExecutionUnknown(fallback, a.ID, mindfs.PendingAskExecutionUnknownInput{
 		ClaimToken: a.ExecutionClaimToken, Reason: "审批执行结果未能确认，请核实目标状态",
 	})
 	if markErr != nil {
@@ -56,7 +56,7 @@ func (h *HTTPHandler) executePendingAction(ctx context.Context, l pendingExecuti
 
 // Manual approval and the owner policy share the original receipt check.
 // Reconciliation never repeats the operation or infers a result from task status.
-func (h *HTTPHandler) reconcileProjectWrite(ctx context.Context, a kanban.PendingAsk, user string) (kanban.PendingAsk, error) {
+func (h *HTTPHandler) reconcileProjectWrite(ctx context.Context, a mindfs.PendingAsk, user string) (mindfs.PendingAsk, error) {
 	if (a.ActionKind != "project.control_run" && a.ActionKind != "project.control_node" && a.ActionKind != "project.request_repair") || h.AppContext == nil || h.AppContext.Kanban == nil {
 		return a, nil
 	}
@@ -65,21 +65,21 @@ func (h *HTTPHandler) reconcileProjectWrite(ctx context.Context, a kanban.Pendin
 		return a, nil // retain the original unknown claim without a live matching owner
 	}
 	if err := svc.ReconcileInterruptedProjectCloseout(ctx, a, user); err != nil {
-		if errors.Is(err, kanban.ErrProjectActionSubmitUnknown) {
+		if errors.Is(err, mindfs.ErrProjectActionSubmitUnknown) {
 			return a, nil
 		}
 		return a, err
 	}
-	return kanban.NewPendingAskApprovalLifecycle(svc, func() string { return user }).GetTaskApproval(ctx, a.ID)
+	return mindfs.NewPendingAskApprovalLifecycle(svc, func() string { return user }).GetTaskApproval(ctx, a.ID)
 }
 
 type pendingExecutionStore interface {
-	ClaimTaskApprovalExecution(context.Context, string, string, string, string) (kanban.PendingAsk, error)
-	CompleteTaskApprovalExecution(context.Context, string, kanban.PendingAskExecutionCompletion) (kanban.PendingAsk, error)
-	MarkTaskApprovalExecutionUnknown(context.Context, string, kanban.PendingAskExecutionUnknownInput) (kanban.PendingAsk, error)
+	ClaimTaskApprovalExecution(context.Context, string, string, string, string) (mindfs.PendingAsk, error)
+	CompleteTaskApprovalExecution(context.Context, string, mindfs.PendingAskExecutionCompletion) (mindfs.PendingAsk, error)
+	MarkTaskApprovalExecutionUnknown(context.Context, string, mindfs.PendingAskExecutionUnknownInput) (mindfs.PendingAsk, error)
 }
 
-func (h *HTTPHandler) dispatchGatewayApproval(ctx context.Context, a kanban.PendingAsk) (map[string]any, error) {
+func (h *HTTPHandler) dispatchGatewayApproval(ctx context.Context, a mindfs.PendingAsk) (map[string]any, error) {
 	node, _ := a.ActionTarget["node_id"].(string)
 	root, _ := a.ActionTarget["root_id"].(string)
 	action := agentgw.Approval{ID: a.ID, UserID: a.UserID, OriginNode: a.OriginNode, OriginRootID: a.RootID, OriginSession: a.SessionKey, OriginTaskID: a.TaskID, TargetNode: node, TargetRootID: root, ActionKind: a.ActionKind, Payload: a.ActionPayload, Precondition: a.ActionPrecondition}

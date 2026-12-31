@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // overviewTaskProjection 是 `/api/tasks/overview` 的**卡片视图**投影。
@@ -20,7 +20,7 @@ import (
 // 都没有」是错的，投影照着它把四个字段全丢了 —— 症状是「工作台所有任务都显示没有
 // worktree」（2026-10-07 修）。加字段时先确认前端真的不读，别照抄这份注释。
 //
-// 字段名与 kanban.Task 保持一致，只是不下发：
+// 字段名与 mindfs.Task 保持一致，只是不下发：
 //   - 前端 KanbanTask.stages 本就是可选的（`stages?: StageTemplate[]`），类型不受影响；
 //   - 要某个任务的完整流水走 GET /api/tasks/{root}/{id}（单任务详情，本就带）。
 //
@@ -40,7 +40,7 @@ type overviewTaskProjection struct {
 	ResultSummary string `json:"result_summary,omitempty"`
 	// StartedAt / LastError 驱动看板 pending 的未开始/待处理拆分与错误说明。
 	StartedAt   string                  `json:"started_at,omitempty"`
-	PendingAsks []kanban.TaskPendingAsk `json:"pending_asks,omitempty"`
+	PendingAsks []mindfs.TaskPendingAsk `json:"pending_asks,omitempty"`
 	LastError   string                  `json:"last_error,omitempty"`
 	CreatedAt   time.Time               `json:"created_at"`
 	UpdatedAt   time.Time               `json:"updated_at"`
@@ -57,8 +57,8 @@ type overviewTaskProjection struct {
 	WorktreeBuilt   bool   `json:"worktree_built,omitempty"`
 	WorktreeMissing bool   `json:"worktree_missing,omitempty"`
 	// 跨项目看板的待处理筛选与卡片使用同一份审批和告警摘要。
-	PendingApproval *kanban.TaskPendingApproval `json:"pending_approval,omitempty"`
-	RouterAlert     *kanban.TaskRouterAlert     `json:"router_alert,omitempty"`
+	PendingApproval *mindfs.TaskPendingApproval `json:"pending_approval,omitempty"`
+	RouterAlert     *mindfs.TaskRouterAlert     `json:"router_alert,omitempty"`
 
 	// RouterAsk / LatestAttention 是卡片上的两类 Router 来源标记：
 	// Router 自己派发的提问（worker ask 走 PendingAsks，G-WTQ 前的 aux_flags 已退役）
@@ -79,10 +79,10 @@ type overviewLatestAttention struct {
 	CreatedAt string `json:"created_at,omitempty"`
 }
 
-// projectOverviewTask 把 kanban.Task 压成工作台真正读的字段集。
-// 刻意不在这里复用 kanban.Task：那个结构体是**所有**任务端点共用的，
+// projectOverviewTask 把 mindfs.Task 压成工作台真正读的字段集。
+// 刻意不在这里复用 mindfs.Task：那个结构体是**所有**任务端点共用的，
 // 给它加 omitempty 会连带改变单任务详情与项目看板的响应。
-func projectOverviewTask(task kanban.Task) overviewTaskProjection {
+func projectOverviewTask(task mindfs.Task) overviewTaskProjection {
 	task = task.PublicState()
 	return overviewTaskProjection{
 		ID:               task.ID,
@@ -112,14 +112,14 @@ func projectOverviewTask(task kanban.Task) overviewTaskProjection {
 	}
 }
 
-func projectOverviewRouterAsk(ask *kanban.TaskRouterAsk) *overviewRouterAsk {
+func projectOverviewRouterAsk(ask *mindfs.TaskRouterAsk) *overviewRouterAsk {
 	if ask == nil {
 		return nil
 	}
 	return &overviewRouterAsk{Count: ask.Count, Since: ask.Since, Question: ask.Question}
 }
 
-func projectOverviewLatestAttention(attention *kanban.TaskLatestAttention) *overviewLatestAttention {
+func projectOverviewLatestAttention(attention *mindfs.TaskLatestAttention) *overviewLatestAttention {
 	if attention == nil {
 		return nil
 	}
@@ -139,7 +139,7 @@ func (h *HTTPHandler) handleKanbanTasksOverview(w http.ResponseWriter, r *http.R
 		respondError(w, http.StatusBadRequest, err)
 		return
 	}
-	// 投影在响应边界做：不改 kanban.Task 本身，也不改单任务详情与项目看板的形状。
+	// 投影在响应边界做：不改 mindfs.Task 本身，也不改单任务详情与项目看板的形状。
 	projected := make([]map[string]any, 0, len(items))
 	for _, item := range items {
 		projected = append(projected, map[string]any{

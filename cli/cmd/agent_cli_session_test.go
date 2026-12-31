@@ -292,7 +292,7 @@ func TestAgentCLISendWaitStatusExits(t *testing.T) {
 func TestCLISessionSendTaskTargetPrintsRedirectHint(t *testing.T) {
 	h := func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
-		_, _ = w.Write([]byte(`{"error":"target session is bound to a kanban task; use mindfs task message instead","code":"target_is_task_session","task_id":"task_1","hint":"mindfs task message"}`))
+		_, _ = w.Write([]byte(`{"error":"target session is bound to a mindfs task; use mindfs task message instead","code":"target_is_task_session","task_id":"task_1","hint":"mindfs task message"}`))
 	}
 	code, _, stderr := runSessionCLI(t, h, "send", "key1", "hi", "--root", "mindfs")
 	if code != 1 {

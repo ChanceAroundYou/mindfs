@@ -16,7 +16,7 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
@@ -46,18 +46,18 @@ type lifecyclePrimaryLink struct {
 
 func (l *lifecyclePrimaryLink) ProjectLinkAvailable() bool { return l.available }
 
-func (l *lifecyclePrimaryLink) DeliverProjectForward(context.Context, kanban.ProjectForwardEnvelope) (kanban.ProjectReceipt, error) {
-	return kanban.ProjectReceipt{}, errors.New("not used in lifecycle authority tests")
+func (l *lifecyclePrimaryLink) DeliverProjectForward(context.Context, mindfs.ProjectForwardEnvelope) (mindfs.ProjectReceipt, error) {
+	return mindfs.ProjectReceipt{}, errors.New("not used in lifecycle authority tests")
 }
 
 type lifecycleAuthorityFixture struct {
 	t          *testing.T
 	ctx        context.Context
 	handler    *api.HTTPHandler
-	svc        *kanban.Service
+	svc        *mindfs.Service
 	projects   *controlsync.ProjectMap
 	owners     *controlsync.ProjectOwnerIndex
-	ownB       *kanban.ProjectOwnership
+	ownB       *mindfs.ProjectOwnership
 	link       *lifecyclePrimaryLink
 	rootA      fs.RootInfo
 	rootB      fs.RootInfo
@@ -72,17 +72,17 @@ type lifecycleAuthorityFixture struct {
 func newLifecycleAuthorityFixture(t *testing.T) *lifecycleAuthorityFixture {
 	t.Helper()
 	ctx := context.Background()
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	rootA := fs.NewRootInfo("root-a", "root-a", t.TempDir())
 	rootB := fs.NewRootInfo("root-b", "root-b", t.TempDir())
-	svc := kanban.NewService(lifecycleRootProvider{roots: map[string]fs.RootInfo{rootA.ID: rootA, rootB.ID: rootB}})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStore(t.TempDir())
-	taskA, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootA.ID})
+	svc := mindfs.NewService(lifecycleRootProvider{roots: map[string]fs.RootInfo{rootA.ID: rootA, rootB.ID: rootB}})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStore(t.TempDir())
+	taskA, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: rootA.ID})
 	if err != nil {
 		t.Fatalf("create task A: %v", err)
 	}
-	taskB, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootB.ID})
+	taskB, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: rootB.ID})
 	if err != nil {
 		t.Fatalf("create task B: %v", err)
 	}
@@ -110,11 +110,11 @@ func newLifecycleAuthorityFixture(t *testing.T) *lifecycleAuthorityFixture {
 		t.Fatalf("task store B: %v", err)
 	}
 	link := &lifecyclePrimaryLink{available: true}
-	ownB := kanban.NewProjectOwnership(storeB, "home", link)
+	ownB := mindfs.NewProjectOwnership(storeB, "home", link)
 	if _, err := ownB.PutProjectOwner(ctx, refB, "owner-1", 0); err != nil {
 		t.Fatalf("put owner: %v", err)
 	}
-	if _, err := ownB.WriteProjectDecision(ctx, refB, kanban.ProjectDecisionWrite{
+	if _, err := ownB.WriteProjectDecision(ctx, refB, mindfs.ProjectDecisionWrite{
 		RequestID: "dec-req-1", DecisionID: "dec-1", ExpectedVersion: 0,
 		Kind: "project_policy", PayloadJSON: `{"version":1}`,
 	}); err != nil {
@@ -330,7 +330,7 @@ func TestLCAuthorityValidMandateAndDecisionVersion(t *testing.T) {
 		t.Fatalf("stale request version code = %v", body["code"])
 	}
 	// 项目决定版本推进后旧代次委托失效，必须重签更高代次。
-	if _, err := f.ownB.WriteProjectDecision(f.ctx, f.refB, kanban.ProjectDecisionWrite{
+	if _, err := f.ownB.WriteProjectDecision(f.ctx, f.refB, mindfs.ProjectDecisionWrite{
 		RequestID: "dec-req-2", DecisionID: "dec-2", ExpectedVersion: 1,
 		Kind: "project_policy", PayloadJSON: `{"version":2}`,
 	}); err != nil {
@@ -375,7 +375,7 @@ func TestLCAuthorityRejectsExpiredRevokedStoppedAndOffline(t *testing.T) {
 		t.Fatalf("revoked mandate code = %v", body["code"])
 	}
 	f.grantMandate(3, 1, []string{actionclass.ScopeManage}, time.Now().Add(time.Hour))
-	if _, err := f.ownB.RequestProjectStop(f.ctx, f.refB, kanban.ProjectStopRequest{
+	if _, err := f.ownB.RequestProjectStop(f.ctx, f.refB, mindfs.ProjectStopRequest{
 		RequestID: "stop-1", ActionID: "act-stop", TargetNodeID: "home", TargetRootID: f.rootB.ID, Reachable: true,
 	}); err != nil {
 		t.Fatalf("request stop: %v", err)
@@ -416,9 +416,9 @@ func TestLCAuthorityApprovalBindingCannotReplay(t *testing.T) {
 	if approvalID == "" {
 		t.Fatalf("missing approval_id: %s", rec.Body.String())
 	}
-	lifecycle := kanban.NewPendingAskApprovalLifecycle(f.svc, nil)
-	if _, err := lifecycle.DecideTaskApproval(f.ctx, approvalID, kanban.PendingAskDecisionInput{
-		Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1",
+	lifecycle := mindfs.NewPendingAskApprovalLifecycle(f.svc, nil)
+	if _, err := lifecycle.DecideTaskApproval(f.ctx, approvalID, mindfs.PendingAskDecisionInput{
+		Decision: mindfs.PendingAskDecisionApprove, ActorRole: mindfs.PendingAskActorUser, ActorUserID: "acct-1",
 	}); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -470,7 +470,7 @@ func TestLCTargetExecutionRecheckWired(t *testing.T) {
 	if err := f.handler.TargetExecutionRecheck(f.ctx, req); err != nil {
 		t.Fatalf("recheck with valid mandate: %v", err)
 	}
-	if _, err := f.ownB.WriteProjectDecision(f.ctx, f.refB, kanban.ProjectDecisionWrite{
+	if _, err := f.ownB.WriteProjectDecision(f.ctx, f.refB, mindfs.ProjectDecisionWrite{
 		RequestID: "dec-req-2", DecisionID: "dec-2", ExpectedVersion: 1,
 		Kind: "project_policy", PayloadJSON: `{"version":2}`,
 	}); err != nil {

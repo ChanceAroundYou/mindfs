@@ -99,7 +99,7 @@ type repointAdapter interface {
 
 ### A4. Router 工具
 
-新增 `router_finish_worktree`（`server/internal/kanban/router_tool_finish_worktree.go`，
+新增 `router_finish_worktree`（`server/internal/mindfs/router_tool_finish_worktree.go`，
 注册进 `router_tools.go:86` 的 `tools()`）：
 
 - `mode: "status" | "begin" | "teardown"`
@@ -214,15 +214,15 @@ type Adapter interface {
 - `server/internal/api/usecase/session_repoint_adapters.go`
 - `server/internal/session/runtime_path.go`
 - `server/internal/api/http_session_runtime_issues.go`
-- `server/internal/kanban/service_worktree_auto_finish.go`
-- `server/internal/kanban/router_tool_finish_worktree.go`
+- `server/internal/mindfs/service_worktree_auto_finish.go`
+- `server/internal/mindfs/router_tool_finish_worktree.go`
 - `server/internal/sessionmaintenance/{adapter,claude,codex,diagnose,images,locks,purge}.go`
 - `server/internal/api/http_session_maintenance.go`
 - `server/internal/api/usecase/session_maintenance.go`
 
 **修改**
 - `server/internal/api/usecase/session_repoint.go`（去 claude 硬编码）
-- `server/internal/kanban/router_tools.go` / `router_types.go`（新工具与 action kind）
+- `server/internal/mindfs/router_tools.go` / `router_types.go`（新工具与 action kind）
 - `server/internal/session/manager_repoint.go`（如需暴露退出参）
 - `cli/cmd/startup.go`、`server/app/server.go`（配置与 ticker）
 - `web/src/components/session/SessionHeaderMenu.tsx`、`web/src/services/session/sessionRepointApi.ts`
@@ -286,7 +286,7 @@ A4 补 Router 工具 `router_finish_worktree` / `router_session_maintenance`；A
 - Windows 原先 `pidAlive` 恒 true，陈旧锁永不清理；改为 `OpenProcess` + `GetExitCodeProcess`，
   查询失败仍按存活处理（宁可漏删）。
 
-**验证**：定向后端 `go test -count=1 ./server/internal/kanban/ ./server/internal/sessionmaintenance/
+**验证**：定向后端 `go test -count=1 ./server/internal/mindfs/ ./server/internal/sessionmaintenance/
 ./server/internal/api/usecase/ ./server/internal/api/ ./server/app/ ./cli/cmd/` 中 kanban、
 sessionmaintenance、api、app、cli 全绿；`usecase` 的全量并发跑出现过一次
 `TestManualCompactPendingFollowsTheRealTurn` 的既有 SQLite 竞态，单跑 `-count=1` 通过。

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // handleLocalAgentWorkflows is the workflow-domain gateway. Control-plane calls
@@ -88,7 +88,7 @@ func (h *HTTPHandler) resolveWorkflowPublishAction(
 	isLocal bool,
 	targetNode, userID, suffix string,
 	body []byte,
-) (*kanban.WorkflowDraft, agentgw.ActionKind, error) {
+) (*mindfs.WorkflowDraft, agentgw.ActionKind, error) {
 	workflowID := workflowIDFromSuffix(suffix)
 	draft, err := h.loadWorkflowDraft(r, isLocal, targetNode, userID, workflowID)
 	if err != nil {
@@ -100,7 +100,7 @@ func (h *HTTPHandler) resolveWorkflowPublishAction(
 		return nil, "", err
 	}
 	switch {
-	case scope == kanban.WorkflowScopeGlobal:
+	case scope == mindfs.WorkflowScopeGlobal:
 		return draft, agentgw.ActionWorkflowPublishGlobal, nil
 	case hasPublished:
 		return draft, agentgw.ActionWorkflowPublishOverwrite, nil
@@ -109,7 +109,7 @@ func (h *HTTPHandler) resolveWorkflowPublishAction(
 	}
 }
 
-func (h *HTTPHandler) loadWorkflowDraft(r *http.Request, isLocal bool, targetNode, userID, workflowID string) (*kanban.WorkflowDraft, error) {
+func (h *HTTPHandler) loadWorkflowDraft(r *http.Request, isLocal bool, targetNode, userID, workflowID string) (*mindfs.WorkflowDraft, error) {
 	if isLocal {
 		s := h.workflowAuthoringStore()
 		if s == nil {
@@ -129,7 +129,7 @@ func (h *HTTPHandler) loadWorkflowDraft(r *http.Request, isLocal bool, targetNod
 		return nil, err
 	}
 	var payload struct {
-		Draft kanban.WorkflowDraft `json:"draft"`
+		Draft mindfs.WorkflowDraft `json:"draft"`
 	}
 	if err := json.Unmarshal(resp.Body, &payload); err != nil {
 		return nil, err
@@ -161,7 +161,7 @@ func (h *HTTPHandler) workflowHasPublishedVersions(r *http.Request, isLocal bool
 		return false, err
 	}
 	var payload struct {
-		Items []kanban.WorkflowVersion `json:"items"`
+		Items []mindfs.WorkflowVersion `json:"items"`
 	}
 	if err := json.Unmarshal(resp.Body, &payload); err != nil {
 		return false, err
@@ -198,19 +198,19 @@ func defaultWorkflowCreateRoot(body []byte, worker bool, rootID string) []byte {
 	return updated
 }
 
-func workflowPublishScope(draft *kanban.WorkflowDraft, body []byte) string {
+func workflowPublishScope(draft *mindfs.WorkflowDraft, body []byte) string {
 	if len(body) > 0 {
 		var payload struct {
 			Scope string `json:"scope"`
 		}
-		if json.Unmarshal(body, &payload) == nil && strings.TrimSpace(payload.Scope) == kanban.WorkflowScopeGlobal {
-			return kanban.WorkflowScopeGlobal
+		if json.Unmarshal(body, &payload) == nil && strings.TrimSpace(payload.Scope) == mindfs.WorkflowScopeGlobal {
+			return mindfs.WorkflowScopeGlobal
 		}
 	}
 	if draft != nil && strings.TrimSpace(draft.Graph.RootID) == "" {
-		return kanban.WorkflowScopeGlobal
+		return mindfs.WorkflowScopeGlobal
 	}
-	return kanban.WorkflowScopeProject
+	return mindfs.WorkflowScopeProject
 }
 
 func ensureConfirmedRevision(body []byte, revision string) []byte {

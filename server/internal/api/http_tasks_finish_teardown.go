@@ -8,13 +8,13 @@ import (
 	"strings"
 
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 收尾段成功之后的清场编排：拆 worktree → 删分支 → 把会话搬回主 checkout。
 //
-// 为什么在 api 层而不是 kanban 里：搬会话走的是 usecase.RepointSession，而
-// kanban.Service 够不到 usecase.Service（AppContext 的字段里没有它）。
+// 为什么在 api 层而不是 mindfs 里：搬会话走的是 usecase.RepointSession，而
+// mindfs.Service 够不到 usecase.Service（AppContext 的字段里没有它）。
 // api 层有现成的取法 —— (&HTTPHandler).service() 就是 &usecase.Service{Registry: AppContext}
 // （http.go 的 service 方法），这里直接用 AppContext 造一份同样的。
 //
@@ -52,7 +52,7 @@ func (s *AppContext) FinishWorktreeAndRepoint(rootID, taskID string) FinishTeard
 	if alreadyFinished {
 		report.Note = "该任务已经收过尾，本次没有可清场的活"
 	} else {
-		result, finishErr := svc.FinishTaskWorktree(context.Background(), kanban.FinishWorktreeInput{
+		result, finishErr := svc.FinishTaskWorktree(context.Background(), mindfs.FinishWorktreeInput{
 			RootID:       rootID,
 			TaskID:       taskID,
 			DeleteBranch: true,
@@ -60,29 +60,29 @@ func (s *AppContext) FinishWorktreeAndRepoint(rootID, taskID string) FinishTeard
 		})
 		report.Result = &result
 		if finishErr != nil {
-			if errors.Is(finishErr, kanban.ErrWorktreeAbsent) {
+			if errors.Is(finishErr, mindfs.ErrWorktreeAbsent) {
 				// 另一个收尾流程（回合结束后的自动续跑）刚清完归属：这次是幂等
 				// 重复，按已收尾处理，继续把还钉在旧目录上的会话搬走。
 				alreadyFinished = true
 				report.Result = nil
 				report.Note = "该任务已经收过尾，本次没有可清场的活"
-			} else if errors.Is(finishErr, kanban.ErrTaskFinishing) {
+			} else if errors.Is(finishErr, mindfs.ErrTaskFinishing) {
 				// 另一个收尾流程持有收尾权，它会在自己结束时落账。这里不能写结果，
 				// 否则会把对方尚未完成的收尾提前标成成功或失败。
 				report.Deferred = true
 				report.Note = "另一个收尾流程正在进行，结果由它落账"
 				return report
 			} else {
-				var conflict *kanban.FinishWorktreeConflict
+				var conflict *mindfs.FinishWorktreeConflict
 				if errors.As(finishErr, &conflict) {
 					report.ConflictFiles = conflict.ConflictFiles
 					report.Output = conflict.Output
 				}
-				var dirty *kanban.FinishWorktreeDirty
+				var dirty *mindfs.FinishWorktreeDirty
 				if errors.As(finishErr, &dirty) {
 					report.DirtyFiles = dirty.Files
 				}
-				var blocked *kanban.FinishWorktreeUserChanges
+				var blocked *mindfs.FinishWorktreeUserChanges
 				if errors.As(finishErr, &blocked) {
 					report.UserChanges = blocked.Files
 				}
@@ -163,7 +163,7 @@ func (s *AppContext) moveTaskSessionsAfterWorktreeFinish(ctx context.Context, ro
 		moved++
 	}
 	if len(warnings) > 0 {
-		log.Printf("[kanban/finish] moved %d/%d sessions back from %s root=%s task=%s warnings=%d",
+		log.Printf("[mindfs/finish] moved %d/%d sessions back from %s root=%s task=%s warnings=%d",
 			moved, len(keys), worktreePath, rootID, taskID, len(warnings))
 	}
 	return moved, warnings
@@ -174,7 +174,7 @@ type FinishTeardownReport struct {
 	RootID string `json:"root_id"`
 	TaskID string `json:"task_id"`
 	// Result 是 FinishTaskWorktree 的原样结果（合了哪个提交、拆没拆目录、删没删分支、残留目录）。
-	Result *kanban.FinishWorktreeResult `json:"result,omitempty"`
+	Result *mindfs.FinishWorktreeResult `json:"result,omitempty"`
 	// ConflictFiles 非空 = 合并撞上冲突，仓库停在 MERGE_HEAD 等人处理。
 	ConflictFiles []string `json:"conflict_files,omitempty"`
 	// Output 是 git 自己的原话（冲突时给「怎么解」提供上下文）。
@@ -228,7 +228,7 @@ func (s *AppContext) BroadcastTaskFinishTeardown(rootID string, report FinishTea
 
 // SessionStateProbeForRoot 构造 WP-03 启动恢复的探针。
 //
-// 探针语义（kanban.SessionStateProbe）：found=原 session 行存在（GetMeta 成功）；
+// 探针语义（mindfs.SessionStateProbe）：found=原 session 行存在（GetMeta 成功）；
 // resumable=可确定无重复续跑。MindFS 启动期 agent 进程池是空的——会话存在只证明
 // 「行在」，无法证明「上轮 turn 已确定结束」，所以这里故意恒返回 resumable=false：
 // 启动恢复一律 unknown/needs-user，绝不自动重发（spec「单节点 unknown 不自动重试」）。
@@ -238,7 +238,7 @@ func (s *AppContext) BroadcastTaskFinishTeardown(rootID string, report FinishTea
 //
 // 返回按 root 绑定的探针而不是挂到 Service 上：Service 是每账户一个、跨 root 复用，
 // 挂上去会被下一个 root 覆盖，A root 的恢复就会拿 B root 的会话表做判定。
-func (s *AppContext) SessionStateProbeForRoot(rootID string) kanban.SessionStateProbe {
+func (s *AppContext) SessionStateProbeForRoot(rootID string) mindfs.SessionStateProbe {
 	if s == nil {
 		return nil
 	}
@@ -275,7 +275,7 @@ func (p sessionStateProbeFunc) Probe(sessionKey string) (found bool, resumable b
 //
 // 与 WireFinishStageTeardown 分开两个函数：那个管「段成功后清场」，这个管「收尾前的
 // 准入判据」，生命周期不同，装配点也不一样。
-func (s *AppContext) WireSessionRunningProbe(svc *kanban.Service) {
+func (s *AppContext) WireSessionRunningProbe(svc *mindfs.Service) {
 	if svc == nil {
 		return
 	}
@@ -286,16 +286,16 @@ func (s *AppContext) WireSessionRunningProbe(svc *kanban.Service) {
 		}
 		return hub.IsSessionReplying(sessionKey)
 	})
-	svc.SetSessionLiveProbe(func(sessionKey string) (kanban.SessionLiveState, bool) {
+	svc.SetSessionLiveProbe(func(sessionKey string) (mindfs.SessionLiveState, bool) {
 		hub := s.GetSessionStreamHub()
 		if hub == nil {
-			return kanban.SessionLiveState{}, false
+			return mindfs.SessionLiveState{}, false
 		}
 		snap, ok := hub.SessionLiveState(sessionKey)
 		if !ok {
-			return kanban.SessionLiveState{}, false
+			return mindfs.SessionLiveState{}, false
 		}
-		return kanban.SessionLiveState{
+		return mindfs.SessionLiveState{
 			Active:      snap.Active,
 			EventSeq:    snap.EventSeq,
 			LastEventAt: snap.LastEventAt,
@@ -306,9 +306,9 @@ func (s *AppContext) WireSessionRunningProbe(svc *kanban.Service) {
 // WireFinishTeardown 把收尾回合成功后的清场回调挂到看板服务上。
 //
 // 回调**不能**直接跑清场：merge / worktree remove / pool.Close 要好几秒，
-// 而它是被 kanban 的回合 goroutine 调用的（已经 go 出去一层，这里再加一层是为了
-// 把 panic 和耗时彻底挡在 kanban 之外）。
-func (s *AppContext) WireFinishTeardown(svc *kanban.Service) {
+// 而它是被 mindfs 的回合 goroutine 调用的（已经 go 出去一层，这里再加一层是为了
+// 把 panic 和耗时彻底挡在 mindfs 之外）。
+func (s *AppContext) WireFinishTeardown(svc *mindfs.Service) {
 	if svc == nil {
 		return
 	}
@@ -322,7 +322,7 @@ func (s *AppContext) WireFinishTeardown(svc *kanban.Service) {
 		}
 		defer func() {
 			if r := recover(); r != nil {
-				log.Printf("[kanban/finish] teardown panic root=%s task=%s: %v", rootID, taskID, r)
+				log.Printf("[mindfs/finish] teardown panic root=%s task=%s: %v", rootID, taskID, r)
 			}
 		}()
 		report := s.FinishWorktreeAndRepoint(rootID, taskID)
@@ -332,14 +332,14 @@ func (s *AppContext) WireFinishTeardown(svc *kanban.Service) {
 		s.BroadcastTaskFinishTeardown(rootID, report)
 		switch {
 		case report.Deferred:
-			log.Printf("[kanban/finish] teardown deferred to the other finish flow root=%s task=%s", rootID, taskID)
+			log.Printf("[mindfs/finish] teardown deferred to the other finish flow root=%s task=%s", rootID, taskID)
 		case report.Error != "":
-			log.Printf("[kanban/finish] teardown failed root=%s task=%s err=%s", rootID, taskID, report.Error)
+			log.Printf("[mindfs/finish] teardown failed root=%s task=%s err=%s", rootID, taskID, report.Error)
 		case report.SessionWarning != "":
-			log.Printf("[kanban/finish] teardown done but session not moved root=%s task=%s: %s",
+			log.Printf("[mindfs/finish] teardown done but session not moved root=%s task=%s: %s",
 				rootID, taskID, report.SessionWarning)
 		default:
-			log.Printf("[kanban/finish] teardown done root=%s task=%s", rootID, taskID)
+			log.Printf("[mindfs/finish] teardown done root=%s task=%s", rootID, taskID)
 		}
 		// 收尾第二段（机械清场）此刻才真正结束，成败在这里落账。回合成功时
 		// runFinishTurn **不**写 finish_finished，就是为了等这一行：

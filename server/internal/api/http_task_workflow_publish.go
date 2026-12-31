@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -54,16 +54,16 @@ func (h *HTTPHandler) handleKanbanTaskWorkflowPublish(w http.ResponseWriter, r *
 	final, err := svc.AnswerWorkflowPublishApproval(r.Context(), rootID, taskID, askID, approve, note, h.approvalUserID())
 	if err != nil {
 		switch {
-		case errors.Is(err, kanban.ErrPendingAskNotFound), errors.Is(err, kanban.ErrWorkflowPublishNotFound):
+		case errors.Is(err, mindfs.ErrPendingAskNotFound), errors.Is(err, mindfs.ErrWorkflowPublishNotFound):
 			respondError(w, http.StatusNotFound, err)
-		case errors.Is(err, kanban.ErrPendingAskNotOpen), errors.Is(err, kanban.ErrWorkflowPublishDecided),
-			errors.Is(err, kanban.ErrWorkflowPublishStale):
+		case errors.Is(err, mindfs.ErrPendingAskNotOpen), errors.Is(err, mindfs.ErrWorkflowPublishDecided),
+			errors.Is(err, mindfs.ErrWorkflowPublishStale):
 			respondError(w, http.StatusConflict, err)
-		case errors.Is(err, kanban.ErrPendingAskUnauthorized):
+		case errors.Is(err, mindfs.ErrPendingAskUnauthorized):
 			respondError(w, http.StatusForbidden, err)
-		case errors.Is(err, kanban.ErrPendingAskExpired):
+		case errors.Is(err, mindfs.ErrPendingAskExpired):
 			respondError(w, http.StatusGone, err)
-		case errors.Is(err, kanban.ErrPendingAskInvalid):
+		case errors.Is(err, mindfs.ErrPendingAskInvalid):
 			respondError(w, http.StatusBadRequest, errInvalidRequest(err.Error()))
 		default:
 			respondError(w, http.StatusBadRequest, err)

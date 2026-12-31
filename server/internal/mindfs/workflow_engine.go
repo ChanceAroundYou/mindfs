@@ -1,0 +1,439 @@
+package mindfs
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// workflowLoopConfig is the persisted contract of one Loop node. Parsing is
+// strict: a missing bound, exit expression or inner graph is an error, never a
+// silent default (the spec makes all three mandatory).
+type workflowLoopConfig struct {
+	MaxIterations  int
+	ExitExpression string
+	Inner          WorkflowDefinition
+}
+
+func workflowLoopGraph(n WorkflowNode) (WorkflowDefinition, error) {
+	raw, ok := n.Params["graph"]
+	if !ok || raw == nil {
+		return WorkflowDefinition{}, fmt.Errorf("loop node %q: inner graph required", n.ID)
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return WorkflowDefinition{}, err
+	}
+	var inner WorkflowDefinition
+	if err := json.Unmarshal(b, &inner); err != nil {
+		return WorkflowDefinition{}, fmt.Errorf("loop node %q: invalid inner graph: %w", n.ID, err)
+	}
+	if len(inner.Nodes) == 0 {
+		return WorkflowDefinition{}, fmt.Errorf("loop node %q: inner graph must have at least one node", n.ID)
+	}
+	return inner, nil
+}
+
+func parseWorkflowLoopConfig(n WorkflowNode) (workflowLoopConfig, error) {
+	max, ok := toInt(n.Params["max_iterations"])
+	if !ok {
+		return workflowLoopConfig{}, fmt.Errorf("loop node %q: max_iterations required (1..20)", n.ID)
+	}
+	if max < LoopMinMax || max > LoopMaxMax {
+		return workflowLoopConfig{}, fmt.Errorf("loop node %q: max_iterations must be %d..%d", n.ID, LoopMinMax, LoopMaxMax)
+	}
+	exit, _ := n.Params["exit_expression"].(string)
+	exit = strings.TrimSpace(exit)
+	if exit == "" {
+		return workflowLoopConfig{}, fmt.Errorf("loop node %q: exit_expression required", n.ID)
+	}
+	inner, err := workflowLoopGraph(n)
+	if err != nil {
+		return workflowLoopConfig{}, err
+	}
+	return workflowLoopConfig{MaxIterations: max, ExitExpression: exit, Inner: inner}, nil
+}
+
+// workflowLoopIterationRun projects one iteration's persisted RunflowNodes into the
+// engine's sub-run view. The run's own NodeStates/NodeOutputs never carry inner
+// nodes: they are per-iteration facts, and older iterations must stay in the
+// RunflowNode history rather than be overwritten by the next pass.
+func workflowLoopIterationRun(inner WorkflowDefinition, runs []RunflowNode, loopID string, iteration int) *Runflow {
+	sub := &Runflow{
+		ID:             loopID,
+		Graph:          inner,
+		NodeStates:     map[string]string{},
+		NodeOutputs:    map[string]map[string]any{},
+		SelectedRoutes: map[string]string{},
+	}
+	best := map[string]RunflowNode{}
+	for _, nr := range runs {
+		if nr.LoopPath != loopID || nr.Iteration != iteration {
+			continue
+		}
+		if _, seen := best[nr.NodeID]; !seen {
+			best[nr.NodeID] = nr
+		}
+	}
+	for id, nr := range best {
+		sub.NodeStates[id] = nr.Status
+		if nr.Output != nil {
+			sub.NodeOutputs[id] = nr.Output
+		}
+		// Inner condition routes are per-iteration facts; they live on the
+		// condition's RunflowNode output so recovery needs no extra run field.
+		if route, ok := nr.Output["route"].(string); ok && strings.TrimSpace(route) != "" {
+			sub.SelectedRoutes[id] = route
+		}
+	}
+	return sub
+}
+
+// workflowLoopIterationTerminal reports whether every inner node reached a
+// terminal state in this iteration. Running nodes are not terminal.
+func workflowLoopIterationTerminal(inner WorkflowDefinition, sub *Runflow) bool {
+	for _, n := range inner.Nodes {
+		switch sub.NodeStates[n.ID] {
+		case RunflowNodeSuccess, RunflowNodeSkipped, RunflowNodeFail, RunflowNodeCancelled:
+		case RunflowNodePending:
+			// 停在等待/核实上的内部节点（带诊断标记）= 这一轮到此为止；
+			// 还没开始的 fresh pending 不是终态，driver 要等它开跑。
+			if !workflowNodeParked(sub.NodeOutputs[n.ID]) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// workflowExpressionRoot merges the run-level outputs with the current loop
+// iteration's inner outputs. D6: expressions always read `node_id.output.*`;
+// inner ids are validated to be unique across the whole workflow, so the two
+// sets cannot shadow each other.
+func workflowExpressionRoot(outer map[string]map[string]any, inner map[string]map[string]any) map[string]any {
+	root := make(map[string]any, len(outer)+len(inner))
+	for id, output := range outer {
+		root[id] = map[string]any{"output": output}
+	}
+	for id, output := range inner {
+		root[id] = map[string]any{"output": output}
+	}
+	return root
+}
+
+// workflowNodeByID resolves a node through loop inner graphs. Inner ids are
+// validated unique across the whole definition, so the first match is the only
+// match; callers that only need node kind/params (comment routing, activity)
+// must use this rather than the top-level-only Graph.node.
+func workflowNodeByID(d WorkflowDefinition, id string) (WorkflowNode, bool) {
+	for _, n := range d.Nodes {
+		if n.ID == id {
+			return n, true
+		}
+		if n.Kind != NodeKindLoop {
+			continue
+		}
+		inner, err := workflowLoopGraph(n)
+		if err != nil {
+			continue
+		}
+		if found, ok := workflowNodeByID(inner, id); ok {
+			return found, true
+		}
+	}
+	return WorkflowNode{}, false
+}
+
+// workflowAgentNodeIDs returns every agent node id, including agents nested in
+// loop inner graphs. Used to classify active RunflowNodes for comment binding.
+func workflowAgentNodeIDs(d WorkflowDefinition) map[string]bool {
+	ids := map[string]bool{}
+	for _, n := range d.Nodes {
+		switch n.Kind {
+		case NodeKindAgent:
+			ids[n.ID] = true
+		case NodeKindLoop:
+			if inner, err := workflowLoopGraph(n); err == nil {
+				for id := range workflowAgentNodeIDs(inner) {
+					ids[id] = true
+				}
+			}
+		}
+	}
+	return ids
+}
+
+// EngineReadyNodes returns nodes ready to run and nodes to mark skipped.
+// A node is ready when all its predecessors are success OR skipped via an
+// unselected condition route. A join node only waits for actually-selected
+// predecessors; unselected branches are reported as skipped (not blocking).
+func EngineReadyNodes(run *Runflow) (ready []string, skipped []string, err error) {
+	if run == nil {
+		return nil, nil, fmt.Errorf("nil run")
+	}
+	// Build predecessor list with route info
+	type predInfo struct {
+		from  string
+		route string // empty for unconditional edges
+	}
+	preds := map[string][]predInfo{}
+	// Also collect which nodes are targets of unselected routes => candidates for skip
+	unselectedTargets := map[string]bool{}
+	for _, e := range run.Graph.Edges {
+		preds[e.To] = append(preds[e.To], predInfo{from: e.From, route: e.Route})
+		from, _ := run.Graph.node(e.From)
+		if from.Kind == NodeKindCondition && run.SelectedRoutes[e.From] != "" {
+			if e.Route != run.SelectedRoutes[e.From] {
+				unselectedTargets[e.To] = true
+			}
+		}
+	}
+	// Fixpoint skip propagation: a pending node whose every incoming edge
+	// comes from an unselected condition route (or from an already-skipped
+	// node) is skipped. This must run to a fixpoint so joins downstream of
+	// a skipped branch are not blocked even though the caller has not yet
+	// persisted the intermediate skipped states. Compute skippedSet once,
+	// then the per-node loop below only classifies.
+	skippedSet := map[string]bool{}
+	changed := true
+	for changed {
+		changed = false
+		for _, n := range run.Graph.Nodes {
+			if skippedSet[n.ID] || run.NodeStates[n.ID] == RunflowNodeSuccess || run.NodeStates[n.ID] == RunflowNodeSkipped {
+				continue
+			}
+			ps := preds[n.ID]
+			if len(ps) == 0 || !unselectedTargets[n.ID] {
+				// A node with no condition-unselected incoming edge cannot be
+				// skipped unless every pred is already in skippedSet and at
+				// least one pred is a skippedSet member through a chain.
+				// For join nodes, each pred may individually be unselected via
+				// its own ancestors; test per-pred below.
+				if len(ps) == 0 {
+					continue
+				}
+				// fall through to per-pred check
+			}
+			allUnselected := true
+			for _, pr := range ps {
+				from, _ := run.Graph.node(pr.from)
+				sel := run.SelectedRoutes[pr.from]
+				if from.Kind == NodeKindCondition && sel != "" && sel != pr.route {
+					continue
+				}
+				if skippedSet[pr.from] {
+					continue
+				}
+				allUnselected = false
+				break
+			}
+			if allUnselected {
+				// Must have at least one unselected condition edge in its
+				// ancestry; if all preds are merely skippedSet, chain is
+				// sufficient (transitive skip).
+				skippedSet[n.ID] = true
+				changed = true
+			}
+		}
+	}
+	// Seed skipped slice in node order from the fixpoint set, excluding
+	// already-terminal nodes (engine contract: create one RunflowNode per skip).
+	for _, n := range run.Graph.Nodes {
+		if skippedSet[n.ID] && (run.NodeStates[n.ID] == "" || run.NodeStates[n.ID] == RunflowNodePending) {
+			skipped = append(skipped, n.ID)
+		}
+	}
+	for _, n := range run.Graph.Nodes {
+		st := run.NodeStates[n.ID]
+		// Parked pending（等待回答/审批/核实，输出带诊断标记）需要显式干预，
+		// 不进 ready 集；事实判定在行与会话层，这里只挡住已停下的那一行。
+		if st == RunflowNodePending && workflowNodeParked(run.NodeOutputs[n.ID]) {
+			continue
+		}
+		// 其余非 pending 状态都是「不该再被拉起」的事实：执行中、已结算。
+		// 把它们当 ready 会重进同一行并把 driver 空转到步数上限。
+		if st != RunflowNodePending && st != "" {
+			continue
+		}
+		if skippedSet[n.ID] {
+			continue
+		}
+		ps := preds[n.ID]
+		if len(ps) == 0 {
+			ready = append(ready, n.ID)
+			continue
+		}
+		// routeSelected reports whether edge p (as an incoming edge to the
+		// current node) is on the branch actually chosen at its condition source.
+		// Non-condition preds and undecided conditions are not unselected.
+		isUnselectedEdge := func(p predInfo) bool {
+			from, _ := run.Graph.node(p.from)
+			if from.Kind != NodeKindCondition {
+				return false
+			}
+			sel := run.SelectedRoutes[p.from]
+			return sel != "" && sel != p.route
+		}
+		// Ready iff every actually-selected predecessor is success/skipped.
+		// Unselected-route predecessors and their (transitively) skipped
+		// subtrees never block a join.
+		allDone := true
+		for _, p := range ps {
+			if isUnselectedEdge(p) {
+				continue
+			}
+			// A predecessor whose own state is skipped (unselected branch
+			// already materialized) counts as satisfied for joins.
+			if run.NodeStates[p.from] == RunflowNodeSkipped || skippedSet[p.from] {
+				continue
+			}
+			// 被取消的节点同样不再产出，但这一轮还要继续：把它当成「已满足」，
+			// 否则下游全部永远 ready 不了，整轮挂在一个用户主动砍掉的步骤上
+			// （W1 T4 实测：cancel_node 之后驱动空转 1000 步）。
+			if run.NodeStates[p.from] == RunflowNodeCancelled {
+				continue
+			}
+			if run.NodeStates[p.from] != RunflowNodeSuccess {
+				allDone = false
+				break
+			}
+		}
+		if allDone {
+			ready = append(ready, n.ID)
+		}
+	}
+	return ready, skipped, nil
+}
+
+// EngineEvaluateLoop evaluates the loop exit expression after an iteration.
+// Returns RunflowNodeSuccess if exit=true, RunflowNodeRunning to continue another
+// iteration, or RunflowNodePending when max iterations reached（停在等待上，
+// 调用方负责给输出打 park 标记）。
+func EngineEvaluateLoop(run *Runflow, loopID string, outputs map[string]any) (string, error) {
+	ls, ok := run.LoopState[loopID]
+	if !ok || ls == nil {
+		return "", fmt.Errorf("loop %q: no loop state", loopID)
+	}
+	expr := run.LoopExitExpr[loopID]
+	// fall back to node param
+	if expr == "" {
+		if n, ok := run.Graph.node(loopID); ok {
+			expr, _ = n.Params["exit_expression"].(string)
+		}
+	}
+	if expr == "" {
+		return RunflowNodeRunning, nil
+	}
+	exit, err := EvalSafeExpression(expr, outputs)
+	if err != nil {
+		return "", err
+	}
+	if exit {
+		return RunflowNodeSuccess, nil
+	}
+	if ls.Iteration >= ls.MaxIterations {
+		return RunflowNodePending, nil
+	}
+	return RunflowNodeRunning, nil
+}
+
+// ProjectStatusFromRun 是 Run 级派生状态（§3.3）：pending / running / success /
+// fail / cancelled，读取时算出，不落库。它不是任务状态——任务只有四态，映射见
+// taskStatusFromRun。Nil run => ""（legacy 引擎仍由 Status 驱动）。
+func ProjectStatusFromRun(run *Runflow) string {
+	if run == nil {
+		return ""
+	}
+	hasFailed, hasActive := false, false
+	hasRunning := false
+	allSuccess := len(run.Graph.Nodes) > 0
+	allCancelled := len(run.Graph.Nodes) > 0
+	for _, n := range run.Graph.Nodes {
+		st := run.NodeStates[n.ID]
+		if st != RunflowNodeCancelled {
+			allCancelled = false
+		}
+		switch st {
+		case RunflowNodeRunning:
+			hasActive = true
+			hasRunning = true
+			allSuccess = false
+		case RunflowNodeSuccess, RunflowNodeSkipped:
+		case RunflowNodeFail:
+			hasFailed = true
+			allSuccess = false
+		case RunflowNodeCancelled:
+			allSuccess = false
+		default:
+			// pending（含 parked：等待回答/审批/核实）只是「还没做」，
+			// 不再是任务级等待状态；用户在等什么由 pending_asks/审批载荷表达。
+			allSuccess = false
+		}
+	}
+	if hasFailed && !hasActive {
+		return runflowStateFailed
+	}
+	if allSuccess {
+		return StatusSuccess
+	}
+	if hasRunning {
+		return StatusRunning
+	}
+	if allCancelled {
+		return StatusCancelled
+	}
+	return StatusPending
+}
+
+// runflowStateFailed 是 Run 级派生状态（§3.3）：存在未结算的失败节点。
+// 它不是任务状态——任务词表只有 pending/running/success/cancelled。
+const runflowStateFailed = "fail"
+
+// runProjectionSettled 回答「这一轮 Run 的派生结果是否已结算」：
+// success / fail / cancelled 都是结算；pending / running 不是。
+func runProjectionSettled(run *Runflow) bool {
+	switch ProjectStatusFromRun(run) {
+	case StatusSuccess, runflowStateFailed, StatusCancelled:
+		return true
+	}
+	return false
+}
+
+// taskStatusFromRun 把 Run 投影映射成**任务看板**状态。
+//
+// 一轮跑完（成功或失败）都不等于任务结束：执行结果要交回用户审核，用户可以
+// 继续追问，也可以显式点「完成」把它收口。成功轮次待审核，失败轮次回到 pending 等 Router 处理。
+//
+// 一次失败就是封板是错的（2026-11-19 用户：任务 #91 的 execute 撞 502，一轮就
+// 被扔进「已结束 → 取消」，再发留言直接「任务已结束」）。失败信息仍然完整可见
+// —— 回复按 Run 投影结算成 failed + 原因，只是任务本身还开着。
+// 节点/轮次取消不封板：只有显式停止任务（CancelRunflow）才是终态；这里把
+// cancelled 也归回 pending 等用户或 Router 继续处理。Run 侧保留 cancelled 供
+// 绑定守卫、Run 历史和回复结算判断「这一轮已结束」。
+func taskStatusFromRun(run *Runflow) string {
+	status := ProjectStatusFromRun(run)
+	// Run 级结算（成功/失败/取消）都不直接落任务状态：成功要任务级验收，
+	// 失败与取消回到待处理等用户或 Router 继续处理（A02/A03）。
+	if status == runflowStateFailed || status == StatusCancelled || status == StatusSuccess {
+		return StatusPending
+	}
+	return status
+}
+
+// runflowEnded reports whether every node in the run graph reached a
+// terminal state. ProjectStatusFromRun answers the board-status question (a
+// cancelled round leaves the task open); run lifecycle guards need the stricter
+// question of whether any node can still advance.
+func runflowEnded(run *Runflow) bool {
+	if run == nil || len(run.Graph.Nodes) == 0 {
+		return false
+	}
+	for _, n := range run.Graph.Nodes {
+		if !workflowNodeStateTerminal(run.NodeStates[n.ID]) {
+			return false
+		}
+	}
+	return true
+}

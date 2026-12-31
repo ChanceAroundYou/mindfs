@@ -13,7 +13,7 @@ import (
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -31,7 +31,7 @@ func TestLCTaskWakeSession(t *testing.T) {
 	app.Agents = agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "delivery-test", Command: binary, Protocol: agent.ProtocolACP, Args: []string{"-test.run=^TestDeliveryACPHelper$", "--", counter}}}})
 	defer app.Agents.CloseAll()
 	app.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "local"}, "acct")
-	app.Kanban = kanban.NewService(app)
+	app.Kanban = mindfs.NewService(app)
 	chat, err := m.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "delivery-test", Name: "Control"})
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestLCTaskWakeSession(t *testing.T) {
 	req = req.WithContext(context.WithValue(ctx, sessionCallerKey{}, id))
 	rec := httptest.NewRecorder()
 	h.handleKanbanTaskCreate(rec, req)
-	var d kanban.TaskDetail
+	var d mindfs.TaskDetail
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &d) != nil || d.Task.ID == "" {
 		t.Fatal(rec.Body.String())
 	}
@@ -71,17 +71,17 @@ func TestLCTaskWakeSession(t *testing.T) {
 	}
 	hub := app.GetSessionStreamHub()
 	hub.SetPendingReply(root, chat.Key, "Control")
-	got := make(chan kanban.TaskWakeBatch, 1)
+	got := make(chan mindfs.TaskWakeBatch, 1)
 	loop, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		app.Kanban.RunTaskWakes(loop, "acct", nil, func(_ context.Context, b kanban.TaskWakeBatch) (kanban.TaskWakeResult, error) {
+		app.Kanban.RunTaskWakes(loop, "acct", nil, func(_ context.Context, b mindfs.TaskWakeBatch) (mindfs.TaskWakeResult, error) {
 			got <- b
-			return kanban.TaskWakeBusy, nil
+			return mindfs.TaskWakeBusy, nil
 		})
 	}()
-	var b kanban.TaskWakeBatch
+	var b mindfs.TaskWakeBatch
 	select {
 	case b = <-got:
 		stop()
@@ -92,19 +92,19 @@ func TestLCTaskWakeSession(t *testing.T) {
 	if b.SessionKey != chat.Key || len(b.Events) != 1 || b.Events[0].TaskID != d.Task.ID {
 		t.Fatalf("wrong target %+v", b)
 	}
-	check := func(want kanban.TaskWakeResult) {
+	check := func(want mindfs.TaskWakeResult) {
 		t.Helper()
 		if result, err := app.deliverTaskWake(ctx, b); err != nil || result != want {
 			t.Fatalf("delivery %v want %v error %v", result, want, err)
 		}
 	}
-	check(kanban.TaskWakeBusy)
+	check(mindfs.TaskWakeBusy)
 	if hub.HasQueuedSessionMessage(chat.Key) {
 		t.Fatal("wake entered user queue")
 	}
 	hub.ClearSessionPending(chat.Key, "")
 	app.taskWakeChanges = make(chan struct{}, 1)
-	check(kanban.TaskWakeSubmitted)
+	check(mindfs.TaskWakeSubmitted)
 	outcome, ok := hub.WaitTurn(ctx, root, b.SessionKey, b.RequestID, 10*time.Second)
 	if !ok || outcome.Status != TurnWaitCompleted {
 		t.Fatalf("turn: %+v", outcome)
@@ -114,7 +114,7 @@ func TestLCTaskWakeSession(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("wake turn did not settle")
 	}
-	check(kanban.TaskWakeDelivered)
+	check(mindfs.TaskWakeDelivered)
 	data, err := os.ReadFile(counter)
 	if err != nil || string(data) != "1" {
 		t.Fatalf("prompts %q %v", data, err)
@@ -134,7 +134,7 @@ func TestLCTaskWakeSession(t *testing.T) {
 		t.Fatalf("ambiguous replay: %v", err)
 	}
 	b.RequestID = "new"
-	check(kanban.TaskWakeClosed)
+	check(mindfs.TaskWakeClosed)
 }
 
 func TestLCTaskWakeIdentity(t *testing.T) {

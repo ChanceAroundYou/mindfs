@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestRouterTuningSharedAcrossWorkspaces(t *testing.T) {
@@ -12,16 +12,16 @@ func TestRouterTuningSharedAcrossWorkspaces(t *testing.T) {
 		return RouterTuning{Agent: "claude", Model: model}, true
 	}}
 	config := routerConfigFromOptions(opts)
-	a, b := new(kanban.Service), new(kanban.Service)
+	a, b := new(mindfs.Service), new(mindfs.Service)
 	a.SetRouterConfig(config)
 	if got := a.RouterConfig().Model; got != "haiku" {
 		t.Fatalf("initial model=%q", got)
 	}
 	model = "os"
 	b.SetRouterConfig(config)
-	for _, svc := range []*kanban.Service{a, b} {
+	for _, svc := range []*mindfs.Service{a, b} {
 		got := svc.RouterConfig()
-		if got.Model != "sonnet" || got.Mode != kanban.RouterModeCoordinate || got.Effort != "low" {
+		if got.Model != "sonnet" || got.Mode != mindfs.RouterModeCoordinate || got.Effort != "low" {
 			t.Fatalf("live=%+v", got)
 		}
 	}
@@ -33,7 +33,7 @@ func TestRouterTuningSharedAcrossWorkspaces(t *testing.T) {
 func TestRouterTaskSelectionAtBootAndReload(t *testing.T) {
 	terra := RouterSelection{Agent: "codex", Model: "gpt-6.1-terra", Effort: "low"}
 	opts := StartOptions{RouterMode: "coordinate", RouterAgent: "claude", RouterModel: "sonnet", TaskRouterSelection: terra}
-	svc := new(kanban.Service)
+	svc := new(mindfs.Service)
 	svc.SetRouterConfig(routerConfigFromOptions(opts))
 	check := func(sel RouterSelection) {
 		t.Helper()

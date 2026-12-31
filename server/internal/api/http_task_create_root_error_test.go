@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	rootfs "mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 已知 root 之外的 id 必须报「不存在」，不能像 singleRootProviderT 那样来者不拒。
@@ -28,7 +28,7 @@ func (p strictRootProviderT) ListRoots() []rootfs.RootInfo { return []rootfs.Roo
 // 会让调用方误判为路由或编码故障。错误里要说清是哪个账户、哪个 root，并指向核对方向。
 func TestTaskCreateRootNotFoundNamesAccountAndNode(t *testing.T) {
 	root := rootfs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(strictRootProviderT{root: root})
+	svc := mindfs.NewService(strictRootProviderT{root: root})
 	h := (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes()
 
 	rec := httptest.NewRecorder()

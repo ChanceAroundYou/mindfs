@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func lcTemplateSyncGraph(prompt string) kanban.WorkflowDefinition {
-	return kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{
-		{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": prompt}},
+func lcTemplateSyncGraph(prompt string) mindfs.WorkflowDefinition {
+	return mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{
+		{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": prompt}},
 	}}
 }
 
@@ -27,14 +27,14 @@ func TestLCTemplateSyncIdentityCanonicalAndPromotion(t *testing.T) {
 	if _, err := source.PublishDraft(ctx, "wf-proj", "r1", "agent"); err != nil {
 		t.Fatalf("PublishDraft: %v", err)
 	}
-	if err := source.UpdateMeta(ctx, "wf-proj", &kanban.WorkflowMeta{
-		ID: "wf-proj", Name: "项目定义", Scope: kanban.WorkflowScopeProject, AutoSelectEnabled: true,
+	if err := source.UpdateMeta(ctx, "wf-proj", &mindfs.WorkflowMeta{
+		ID: "wf-proj", Name: "项目定义", Scope: mindfs.WorkflowScopeProject, AutoSelectEnabled: true,
 	}); err != nil {
 		t.Fatalf("UpdateMeta: %v", err)
 	}
 	// 只保存模板（canonical Workflows 表）的定义也必须进入同步投影。
-	template, err := source.SaveWorkflowTemplate(ctx, "", "", "全局模板", "author", lcTemplateSyncGraph("模板内容"), nil, &kanban.WorkflowMeta{
-		ID: "", Name: "全局模板", Scope: kanban.WorkflowScopeGlobal, AutoSelectEnabled: true,
+	template, err := source.SaveWorkflowTemplate(ctx, "", "", "全局模板", "author", lcTemplateSyncGraph("模板内容"), nil, &mindfs.WorkflowMeta{
+		ID: "", Name: "全局模板", Scope: mindfs.WorkflowScopeGlobal, AutoSelectEnabled: true,
 	})
 	if err != nil {
 		t.Fatalf("SaveWorkflowTemplate: %v", err)
@@ -53,7 +53,7 @@ func TestLCTemplateSyncIdentityCanonicalAndPromotion(t *testing.T) {
 			t.Fatalf("Apply(%s): %v", rec.Key, err)
 		}
 	}
-	index := kanban.WorkflowProjectIndex{LocalRoots: map[string]string{"proj-a": "/srv/proj-a"}}
+	index := mindfs.WorkflowProjectIndex{LocalRoots: map[string]string{"proj-a": "/srv/proj-a"}}
 	for rootID, want := range map[string][]string{
 		"proj-a": {"wf-proj", template.ID},
 		"proj-b": {template.ID},
@@ -73,7 +73,7 @@ func TestLCTemplateSyncIdentityCanonicalAndPromotion(t *testing.T) {
 		}
 	}
 	meta, err := target.GetMeta(ctx, "wf-proj")
-	if err != nil || meta.Scope != kanban.WorkflowScopeProject {
+	if err != nil || meta.Scope != mindfs.WorkflowScopeProject {
 		t.Fatalf("synced project meta = %+v err=%v", meta, err)
 	}
 	versions, err := target.ListVersions(ctx)
@@ -84,11 +84,11 @@ func TestLCTemplateSyncIdentityCanonicalAndPromotion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Target GetWorkflow canonical: %v", err)
 	}
-	if syncedTemplate.Revision != template.Revision || kanban.WorkflowGraphHash(syncedTemplate.Graph) != kanban.WorkflowGraphHash(template.Graph) {
+	if syncedTemplate.Revision != template.Revision || mindfs.WorkflowGraphHash(syncedTemplate.Graph) != mindfs.WorkflowGraphHash(template.Graph) {
 		t.Fatalf("canonical template mismatch: got=%+v want=%+v", syncedTemplate, template)
 	}
 	templateMeta, err := target.GetMeta(ctx, template.ID)
-	if err != nil || templateMeta.Scope != kanban.WorkflowScopeGlobal || templateMeta.Name != "全局模板" {
+	if err != nil || templateMeta.Scope != mindfs.WorkflowScopeGlobal || templateMeta.Name != "全局模板" {
 		t.Fatalf("synced template meta = %+v err=%v", templateMeta, err)
 	}
 
@@ -112,8 +112,8 @@ func TestLCTemplateSyncIdentityCanonicalAndPromotion(t *testing.T) {
 	}
 
 	// 提升全局：项目定义不得被一条声明 global 的 meta 改写作用域。
-	promoted, err := newRecord(DomainWorkflows, "wf:wf-proj:meta", kanban.WorkflowMeta{
-		ID: "wf-proj", Name: "项目定义", Scope: kanban.WorkflowScopeGlobal, AutoSelectEnabled: true,
+	promoted, err := newRecord(DomainWorkflows, "wf:wf-proj:meta", mindfs.WorkflowMeta{
+		ID: "wf-proj", Name: "项目定义", Scope: mindfs.WorkflowScopeGlobal, AutoSelectEnabled: true,
 	})
 	if err != nil {
 		t.Fatalf("newRecord: %v", err)
@@ -122,11 +122,11 @@ func TestLCTemplateSyncIdentityCanonicalAndPromotion(t *testing.T) {
 		t.Fatalf("promotion err = %v, want refused with promotion message", err)
 	}
 	after, err := target.GetMeta(ctx, "wf-proj")
-	if err != nil || after.Scope != kanban.WorkflowScopeProject {
+	if err != nil || after.Scope != mindfs.WorkflowScopeProject {
 		t.Fatalf("scope changed by rejected promotion: %+v err=%v", after, err)
 	}
 	// 词表外的作用域一律拒绝。
-	bad, err := newRecord(DomainWorkflows, "wf:wf-bad:meta", kanban.WorkflowMeta{ID: "wf-bad", Name: "坏", Scope: "team"})
+	bad, err := newRecord(DomainWorkflows, "wf:wf-bad:meta", mindfs.WorkflowMeta{ID: "wf-bad", Name: "坏", Scope: "team"})
 	if err != nil {
 		t.Fatalf("newRecord: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestLCTemplateSyncIdentityCanonicalAndPromotion(t *testing.T) {
 		t.Fatalf("Apply updated canonical: %v", err)
 	}
 	gotUpdated, err := target.GetWorkflow(ctx, template.ID)
-	if err != nil || gotUpdated.Revision != updated.Revision || kanban.WorkflowGraphHash(gotUpdated.Graph) != kanban.WorkflowGraphHash(updated.Graph) {
+	if err != nil || gotUpdated.Revision != updated.Revision || mindfs.WorkflowGraphHash(gotUpdated.Graph) != mindfs.WorkflowGraphHash(updated.Graph) {
 		t.Fatalf("target template not updated: %+v err=%v", gotUpdated, err)
 	}
 	_ = templateRec
@@ -157,10 +157,10 @@ func readFileForTemplateSync(t *testing.T, path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func lcWorkflowPushFixture(t *testing.T) (*kanban.WorkflowStore, *kanban.WorkflowStore, *Store, *WorkflowsDomain, *WorkflowsDomain, *Capturer, *Pusher, *Registry) {
+func lcWorkflowPushFixture(t *testing.T) (*mindfs.WorkflowStore, *mindfs.WorkflowStore, *Store, *WorkflowsDomain, *WorkflowsDomain, *Capturer, *Pusher, *Registry) {
 	t.Helper()
-	primaryWorkflows := kanban.NewWorkflowStoreAt(t.TempDir())
-	edgeWorkflows := kanban.NewWorkflowStoreAt(t.TempDir())
+	primaryWorkflows := mindfs.NewWorkflowStoreAt(t.TempDir())
+	edgeWorkflows := mindfs.NewWorkflowStoreAt(t.TempDir())
 	primaryStore := openTestStore(t)
 	primaryDomain := NewWorkflowsDomain(primaryWorkflows)
 	edgeDomain := NewWorkflowsDomain(edgeWorkflows)
@@ -205,8 +205,8 @@ func TestLCTemplateSyncOfflineConflictAndDeleteReconnect(t *testing.T) {
 	if _, err := primaryWF.PublishDraft(ctx, "wf-conflict", "r1", "author"); err != nil {
 		t.Fatalf("PublishDraft conflict: %v", err)
 	}
-	if err := primaryWF.UpdateMeta(ctx, "wf-conflict", &kanban.WorkflowMeta{
-		ID: "wf-conflict", Name: "基线", Scope: kanban.WorkflowScopeProject, AutoSelectEnabled: true,
+	if err := primaryWF.UpdateMeta(ctx, "wf-conflict", &mindfs.WorkflowMeta{
+		ID: "wf-conflict", Name: "基线", Scope: mindfs.WorkflowScopeProject, AutoSelectEnabled: true,
 	}); err != nil {
 		t.Fatalf("UpdateMeta conflict: %v", err)
 	}
@@ -223,16 +223,16 @@ func TestLCTemplateSyncOfflineConflictAndDeleteReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("edge UpdateDraft: %v", err)
 	}
-	if err := edgeWF.UpdateMeta(ctx, "wf-conflict", &kanban.WorkflowMeta{
-		ID: "wf-conflict", Name: "边缘改名", Scope: kanban.WorkflowScopeProject, AutoSelectEnabled: true,
+	if err := edgeWF.UpdateMeta(ctx, "wf-conflict", &mindfs.WorkflowMeta{
+		ID: "wf-conflict", Name: "边缘改名", Scope: mindfs.WorkflowScopeProject, AutoSelectEnabled: true,
 	}); err != nil {
 		t.Fatalf("edge UpdateMeta: %v", err)
 	}
 	if _, err := primaryWF.UpdateDraft(ctx, "wf-conflict", "r1", "primary", lcTemplateSyncGraph("primary change")); err != nil {
 		t.Fatalf("primary UpdateDraft: %v", err)
 	}
-	if err := primaryWF.UpdateMeta(ctx, "wf-conflict", &kanban.WorkflowMeta{
-		ID: "wf-conflict", Name: "主控改名", Scope: kanban.WorkflowScopeProject, AutoSelectEnabled: true,
+	if err := primaryWF.UpdateMeta(ctx, "wf-conflict", &mindfs.WorkflowMeta{
+		ID: "wf-conflict", Name: "主控改名", Scope: mindfs.WorkflowScopeProject, AutoSelectEnabled: true,
 	}); err != nil {
 		t.Fatalf("primary UpdateMeta: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestLCTemplateSyncOfflineConflictAndDeleteReconnect(t *testing.T) {
 		t.Fatalf("primary draft overwritten on conflict: %+v err=%v", primaryDraft, err)
 	}
 	primaryMeta, err := primaryWF.GetMeta(ctx, "wf-conflict")
-	if err != nil || primaryMeta.Name != "主控改名" || primaryMeta.Scope != kanban.WorkflowScopeProject {
+	if err != nil || primaryMeta.Name != "主控改名" || primaryMeta.Scope != mindfs.WorkflowScopeProject {
 		t.Fatalf("primary meta overwritten on conflict: %+v err=%v", primaryMeta, err)
 	}
 	edgeDraftAfter, err := edgeWF.GetDraft(ctx, "wf-conflict")
@@ -309,8 +309,8 @@ func TestLCTemplateSyncOfflineConflictAndDeleteReconnect(t *testing.T) {
 	if _, err := primaryWF.UpdateDraft(ctx, "wf-del", "r1", "author", lcTemplateSyncGraph("old2")); err != nil {
 		t.Fatalf("UpdateDraft delete: %v", err)
 	}
-	if err := primaryWF.UpdateMeta(ctx, "wf-del", &kanban.WorkflowMeta{
-		ID: "wf-del", Name: "待删", Scope: kanban.WorkflowScopeProject, AutoSelectEnabled: true,
+	if err := primaryWF.UpdateMeta(ctx, "wf-del", &mindfs.WorkflowMeta{
+		ID: "wf-del", Name: "待删", Scope: mindfs.WorkflowScopeProject, AutoSelectEnabled: true,
 	}); err != nil {
 		t.Fatalf("UpdateMeta delete: %v", err)
 	}
@@ -333,17 +333,17 @@ func TestLCTemplateSyncOfflineConflictAndDeleteReconnect(t *testing.T) {
 	if !deletedMeta {
 		t.Fatal("delete baseline missing meta record")
 	}
-	if _, err := edgeWF.GetMeta(ctx, "wf-del"); !errors.Is(err, kanban.ErrWorkflowMetaNotFound) {
+	if _, err := edgeWF.GetMeta(ctx, "wf-del"); !errors.Is(err, mindfs.ErrWorkflowMetaNotFound) {
 		t.Fatalf("edge meta after tombstone err = %v, want ErrWorkflowMetaNotFound", err)
 	}
-	if _, err := edgeWF.GetDraft(ctx, "wf-del"); !errors.Is(err, kanban.ErrDraftNotFound) {
+	if _, err := edgeWF.GetDraft(ctx, "wf-del"); !errors.Is(err, mindfs.ErrDraftNotFound) {
 		t.Fatalf("edge draft after tombstone err = %v, want ErrDraftNotFound", err)
 	}
-	if _, err := edgeWF.GetVersion(ctx, "wf-del:v1"); !errors.Is(err, kanban.ErrVersionNotFound) {
+	if _, err := edgeWF.GetVersion(ctx, "wf-del:v1"); !errors.Is(err, mindfs.ErrVersionNotFound) {
 		t.Fatalf("edge version after tombstone err = %v, want ErrVersionNotFound", err)
 	}
 	// 主控与边缘都拒绝旧基线重放：meta/draft/version 不复活。
-	for _, target := range []*kanban.WorkflowStore{primaryWF, edgeWF} {
+	for _, target := range []*mindfs.WorkflowStore{primaryWF, edgeWF} {
 		domain := NewWorkflowsDomain(target)
 		for _, rec := range deleteBaseline {
 			if rec.Key == "wf:wf-del:meta" || rec.Key == "wf:wf-del:draft" || rec.Key == "wf:wf-del:version:1" {
@@ -352,13 +352,13 @@ func TestLCTemplateSyncOfflineConflictAndDeleteReconnect(t *testing.T) {
 				}
 			}
 		}
-		if _, err := target.GetMeta(ctx, "wf-del"); !errors.Is(err, kanban.ErrWorkflowMetaNotFound) {
+		if _, err := target.GetMeta(ctx, "wf-del"); !errors.Is(err, mindfs.ErrWorkflowMetaNotFound) {
 			t.Fatalf("stale replay resurrected meta: err=%v", err)
 		}
-		if _, err := target.GetDraft(ctx, "wf-del"); !errors.Is(err, kanban.ErrDraftNotFound) {
+		if _, err := target.GetDraft(ctx, "wf-del"); !errors.Is(err, mindfs.ErrDraftNotFound) {
 			t.Fatalf("stale replay resurrected draft: err=%v", err)
 		}
-		if _, err := target.GetVersion(ctx, "wf-del:v1"); !errors.Is(err, kanban.ErrVersionNotFound) {
+		if _, err := target.GetVersion(ctx, "wf-del:v1"); !errors.Is(err, mindfs.ErrVersionNotFound) {
 			t.Fatalf("stale replay resurrected version: err=%v", err)
 		}
 		state, err := target.ExportForSync()
@@ -373,7 +373,7 @@ func TestLCTemplateSyncOfflineConflictAndDeleteReconnect(t *testing.T) {
 	}
 
 	// 删除后重新发布（新版本号）是合法的新内容；旧版本仍被墓碑拦住。
-	reborn, err := primaryWF.AppendPublishedVersion(ctx, kanban.WorkflowVersionAppend{
+	reborn, err := primaryWF.AppendPublishedVersion(ctx, mindfs.WorkflowVersionAppend{
 		WorkflowID: "wf-del", Name: "重生", Graph: lcTemplateSyncGraph("new version"), RequestID: "req-reborn",
 	}, "node:edge")
 	if err != nil {
@@ -392,7 +392,7 @@ func TestLCTemplateSyncOfflineConflictAndDeleteReconnect(t *testing.T) {
 	if err != nil || gotVersion.Graph.Nodes[0].Params["prompt"] != "new version" {
 		t.Fatalf("reborn version on edge = %+v err=%v", gotVersion, err)
 	}
-	if _, err := edgeWF.GetDraft(ctx, "wf-del"); !errors.Is(err, kanban.ErrDraftNotFound) {
+	if _, err := edgeWF.GetDraft(ctx, "wf-del"); !errors.Is(err, mindfs.ErrDraftNotFound) {
 		t.Fatalf("deleted draft came back with reborn version: %v", err)
 	}
 	// 墓碑之后的新版本可再次同步，重复导入字节不变。

@@ -97,7 +97,7 @@
 ### 5.2 接单（内置 refine）
 
 - **触发**：`user_message` 且任务还没有有效契约（首条留言），或用户明显改了目标。续聊、回答上一轮问题、追问细节不走完整 refine，最多一次确认。
-- **形态**：内置在 `server/internal/kanban/`，不参与共享 skill；依据现有 refine 裁剪，0–2 个高价值问题。
+- **形态**：内置在 `server/internal/mindfs/`，不参与共享 skill；依据现有 refine 裁剪，0–2 个高价值问题。
 - **判断**：有重要待办（答案会改变交付或验收、命中 B2、依赖用户偏好且无法推断）→ 用 `router_ask_user` 问；没有 → 写契约、直接开工。
 - **产出**：`task_contract` v1，写进任务卡；假设写进 `assumptions`，不假装已确认。
 - **与现有规则的关系**：refine 是规则 4 之前的第 0 步，只负责「想清楚要什么」；想清楚后仍按规则 4 选择 workflow / agent / ask。规则 5–9 不动。

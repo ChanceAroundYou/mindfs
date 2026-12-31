@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func (h *HTTPHandler) kanbanService(w http.ResponseWriter) (*kanban.Service, bool) {
+func (h *HTTPHandler) kanbanService(w http.ResponseWriter) (*mindfs.Service, bool) {
 	if h == nil || h.AppContext == nil {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("app context unavailable"))
 		return nil, false
@@ -23,11 +23,11 @@ func (h *HTTPHandler) kanbanService(w http.ResponseWriter) (*kanban.Service, boo
 	return svc, true
 }
 
-func (h *HTTPHandler) bindTaskSessionNames(ctx context.Context, rootID string, detail kanban.TaskDetail) {
+func (h *HTTPHandler) bindTaskSessionNames(ctx context.Context, rootID string, detail mindfs.TaskDetail) {
 	if h == nil || h.AppContext == nil {
 		return
 	}
-	name := kanban.TaskSessionName(detail.Task.Name, detail.Task.TaskNumber)
+	name := mindfs.TaskSessionName(detail.Task.Name, detail.Task.TaskNumber)
 	if strings.TrimSpace(name) == "" {
 		return
 	}
@@ -72,7 +72,7 @@ func (h *HTTPHandler) detachTaskFromSession(ctx context.Context, rootID string, 
 	}
 }
 
-func (h *HTTPHandler) broadcastTaskUpdated(rootID string, detail kanban.TaskDetail) {
+func (h *HTTPHandler) broadcastTaskUpdated(rootID string, detail mindfs.TaskDetail) {
 	if h == nil || h.AppContext == nil {
 		return
 	}

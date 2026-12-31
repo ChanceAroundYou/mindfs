@@ -162,7 +162,7 @@ attempt 的 `WorktreePath`（独立树时），否则依次回落到任务 workt
 
 ### 6.2 求值器
 
-新文件 `server/internal/kanban/workflow_completion.go`：
+新文件 `server/internal/mindfs/workflow_completion.go`：
 
 ```go
 type CompletionItemStatus struct {
@@ -217,7 +217,7 @@ func (s *Service) EvaluateCompletion(ctx context.Context, store *TaskStore,
 
 ### 6.4 应用路径与持久状态
 
-新文件 `server/internal/kanban/service_completion_apply.go`，只在 apply 阶段执行：
+新文件 `server/internal/mindfs/service_completion_apply.go`，只在 apply 阶段执行：
 
 ```
 applyCompleteTask(ctx, decision, action)

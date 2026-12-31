@@ -10,18 +10,18 @@ import (
 	"time"
 
 	rootfs "mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestTaskIndexIncludesArchivedWithoutEvents(t *testing.T) {
 	root := rootfs.NewRootInfo("root", "root", t.TempDir())
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
 	for _, id := range []string{"live", "archived"} {
-		_, err = store.CreateTask(context.Background(), kanban.Task{ID: id, RootID: root.ID, Status: kanban.StatusSuccess, CreatedAt: now, UpdatedAt: now}, kanban.TaskEvent{ID: "event-" + id, TaskID: id, Type: "task_created", Payload: `{"input":"private event content"}`, CreatedAt: now})
+		_, err = store.CreateTask(context.Background(), mindfs.Task{ID: id, RootID: root.ID, Status: mindfs.StatusSuccess, CreatedAt: now, UpdatedAt: now}, mindfs.TaskEvent{ID: "event-" + id, TaskID: id, Type: "task_created", Payload: `{"input":"private event content"}`, CreatedAt: now})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -32,7 +32,7 @@ func TestTaskIndexIncludesArchivedWithoutEvents(t *testing.T) {
 	if err = store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	h := (&HTTPHandler{AppContext: &AppContext{Kanban: kanban.NewService(strictRootProviderT{root: root})}}).Routes()
+	h := (&HTTPHandler{AppContext: &AppContext{Kanban: mindfs.NewService(strictRootProviderT{root: root})}}).Routes()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/tasks?root=root&projection=index", nil))
 	if rec.Code != http.StatusOK {
@@ -40,7 +40,7 @@ func TestTaskIndexIncludesArchivedWithoutEvents(t *testing.T) {
 	}
 	var body struct {
 		Projection string        `json:"projection"`
-		Items      []kanban.Task `json:"items"`
+		Items      []mindfs.Task `json:"items"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestTaskIndexPreservesOnlyOwnersPendingAsks(t *testing.T) {
 	}
 	ctx := context.Background()
 	now := time.Now().UTC()
-	_, err = store.CreateTask(ctx, kanban.Task{ID: "task-1", RootID: root.ID, Status: kanban.StatusSuccess, CreatedAt: now, UpdatedAt: now}, kanban.TaskEvent{ID: "event-1", TaskID: "task-1", Type: "task_created", Payload: `{}`, CreatedAt: now})
+	_, err = store.CreateTask(ctx, mindfs.Task{ID: "task-1", RootID: root.ID, Status: mindfs.StatusSuccess, CreatedAt: now, UpdatedAt: now}, mindfs.TaskEvent{ID: "event-1", TaskID: "task-1", Type: "task_created", Payload: `{}`, CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestTaskIndexPreservesOnlyOwnersPendingAsks(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/tasks?root=root-1&projection=index", nil))
 	var body struct {
-		Items []kanban.Task `json:"items"`
+		Items []mindfs.Task `json:"items"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK || len(body.Items) != 1 {
 		t.Fatalf("bad index: %s", rec.Body.String())

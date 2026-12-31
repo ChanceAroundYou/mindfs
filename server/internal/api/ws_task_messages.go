@@ -1,7 +1,7 @@
 package api
 
 import (
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 任务消息（message_queue 真值）的 WS 事件适配。task.activity.* 不再承载
@@ -14,7 +14,7 @@ import (
 type TaskMessagePayload struct {
 	RootID  string             `json:"root_id,omitempty"`
 	TaskID  string             `json:"task_id"`
-	Message kanban.TaskMessage `json:"message"`
+	Message mindfs.TaskMessage `json:"message"`
 }
 
 func (p TaskMessagePayload) asMap() map[string]any {
@@ -25,7 +25,7 @@ func (p TaskMessagePayload) asMap() map[string]any {
 	}
 }
 
-// taskMessageBroadcaster adapts kanban.TaskMessageBroadcaster onto the
+// taskMessageBroadcaster adapts mindfs.TaskMessageBroadcaster onto the
 // account's WebSocket hub. Same lazy-hub resolution as the activity adapter.
 type taskMessageBroadcaster struct {
 	app *AppContext
@@ -33,11 +33,11 @@ type taskMessageBroadcaster struct {
 
 // NewTaskMessageBroadcaster returns the production broadcaster for one
 // account. It is stateless and safe to share.
-func NewTaskMessageBroadcaster(app *AppContext) kanban.TaskMessageBroadcaster {
+func NewTaskMessageBroadcaster(app *AppContext) mindfs.TaskMessageBroadcaster {
 	return taskMessageBroadcaster{app: app}
 }
 
-func (b taskMessageBroadcaster) TaskMessageQueued(message kanban.TaskMessage) {
+func (b taskMessageBroadcaster) TaskMessageQueued(message mindfs.TaskMessage) {
 	if b.app == nil {
 		return
 	}
@@ -47,7 +47,7 @@ func (b taskMessageBroadcaster) TaskMessageQueued(message kanban.TaskMessage) {
 	})
 }
 
-func (b taskMessageBroadcaster) TaskMessageCancelled(message kanban.TaskMessage) {
+func (b taskMessageBroadcaster) TaskMessageCancelled(message mindfs.TaskMessage) {
 	if b.app == nil {
 		return
 	}

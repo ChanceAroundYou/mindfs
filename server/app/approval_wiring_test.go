@@ -7,20 +7,20 @@ import (
 	"testing"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestApprovalCreatorAdapterForwardsPreconditionAndDecisionConflict(t *testing.T) {
 	ctx := context.Background()
 	app, svc, _ := setupApprovalRecoveryApp(t)
-	store := kanban.NewPendingAskApprovalLifecycle(svc, app.RuntimeUserID)
+	store := mindfs.NewPendingAskApprovalLifecycle(svc, app.RuntimeUserID)
 	adapter := approvalCreatorAdapter{pending: store, app: app}
 	precondition := map[string]any{
 		"workflow_id":         "wf-1",
 		"scope":               "project",
 		"base_draft_revision": "rev-1",
 	}
-	id, err := adapter.CreateTaskApproval(ctx, kanban.TaskApprovalRequest{
+	id, err := adapter.CreateTaskApproval(ctx, mindfs.TaskApprovalRequest{
 		UserID:       "acct-1",
 		OriginNode:   "home",
 		OriginRootID: "root-1",
@@ -51,7 +51,7 @@ func TestApprovalCreatorAdapterForwardsPreconditionAndDecisionConflict(t *testin
 	}
 
 	// 同一 decision_id 换请求内容 → 透传 ErrApprovalDecisionConflict，旧行保持不变。
-	_, err = adapter.CreateTaskApproval(ctx, kanban.TaskApprovalRequest{
+	_, err = adapter.CreateTaskApproval(ctx, mindfs.TaskApprovalRequest{
 		UserID:       "acct-1",
 		OriginNode:   "home",
 		OriginRootID: "root-1",

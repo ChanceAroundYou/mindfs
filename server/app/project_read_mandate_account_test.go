@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/auth"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestLCProjectReadMandateDifferentWorkspaceAccount(t *testing.T) {
@@ -26,13 +26,13 @@ func TestLCProjectReadMandateDifferentWorkspaceAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = mgr.ApplyProjectReadMandate(ctx, other, ProjectReadMandateInput{
-		Action: ProjectReadMandateIssue, Ref: ref, ActorID: kanban.ProjectMainContextKey,
+		Action: ProjectReadMandateIssue, Ref: ref, ActorID: mindfs.ProjectMainContextKey,
 		ExpectedGeneration: 1, ExpiresAt: time.Now().Add(time.Hour),
 	})
 	if err == nil {
 		t.Fatal("different account issued mandate without its own main context")
 	}
-	_, ok, err := f.owners.WorkMandate(ref.ProjectID, kanban.ProjectMainContextKey, "router", "", "")
+	_, ok, err := f.owners.WorkMandate(ref.ProjectID, mindfs.ProjectMainContextKey, "router", "", "")
 	if err != nil || ok {
 		t.Fatalf("unexpected mandate: found=%v err=%v", ok, err)
 	}

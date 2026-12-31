@@ -13,16 +13,16 @@ import (
 	"github.com/go-chi/chi/v5"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
 type lcAPICanceller struct {
 	mu    sync.Mutex
-	calls []kanban.RunflowNode
+	calls []mindfs.RunflowNode
 }
 
-func (c *lcAPICanceller) CancelWorkflowNode(_ context.Context, nr kanban.RunflowNode) error {
+func (c *lcAPICanceller) CancelWorkflowNode(_ context.Context, nr mindfs.RunflowNode) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls = append(c.calls, nr)
@@ -37,14 +37,14 @@ func (c *lcAPICanceller) count() int {
 
 type lcDirectAPIFixture struct {
 	app        *AppContext
-	svc        *kanban.Service
-	store      *kanban.TaskStore
+	svc        *mindfs.Service
+	store      *mindfs.TaskStore
 	manager    *session.Manager
 	root       fs.RootInfo
 	taskID     string
 	sess       *session.Session
 	sessionKey string
-	node       kanban.RunflowNode
+	node       mindfs.RunflowNode
 	router     *chi.Mux
 	canceller  *lcAPICanceller
 }
@@ -64,7 +64,7 @@ func newLCDirectAPIFixture(t *testing.T, taskStatus string, withNode bool) *lcDi
 	}
 	app := &AppContext{Dirs: registry, Prober: testProberWithAgents("claude")}
 	app.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "acct-1")
-	app.Kanban = kanban.NewService(app)
+	app.Kanban = mindfs.NewService(app)
 	svc, err := app.GetKanbanService()
 	if err != nil {
 		t.Fatalf("GetKanbanService: %v", err)
@@ -83,9 +83,9 @@ func newLCDirectAPIFixture(t *testing.T, taskStatus string, withNode bool) *lcDi
 		}
 	})
 	taskID := "task-di-api"
-	if _, err := store.CreateTask(ctx, kanban.Task{
+	if _, err := store.CreateTask(ctx, mindfs.Task{
 		ID: taskID, RootID: root.ID, TaskNumber: 1, Name: "直接干预 API", Status: taskStatus,
-	}, kanban.TaskEvent{ID: "ev-" + taskID, TaskID: taskID, Type: "created"}); err != nil {
+	}, mindfs.TaskEvent{ID: "ev-" + taskID, TaskID: taskID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	created, err := (&usecase.Service{Registry: app}).CreateSession(ctx, usecase.CreateSessionInput{
@@ -112,19 +112,19 @@ func newLCDirectAPIFixture(t *testing.T, taskStatus string, withNode bool) *lcDi
 	return f
 }
 
-func (f *lcDirectAPIFixture) bindRunningNode(t *testing.T, sessionKey string) kanban.RunflowNode {
+func (f *lcDirectAPIFixture) bindRunningNode(t *testing.T, sessionKey string) mindfs.RunflowNode {
 	t.Helper()
 	ctx := context.Background()
-	graph := kanban.WorkflowDefinition{
-		Defaults: &kanban.WorkflowDefaults{Model: "sonnet"},
-		Nodes:    []kanban.WorkflowNode{{ID: "node-1", Name: "执行", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "执行"}}},
+	graph := mindfs.WorkflowDefinition{
+		Defaults: &mindfs.WorkflowDefaults{Model: "sonnet"},
+		Nodes:    []mindfs.WorkflowNode{{ID: "node-1", Name: "执行", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "执行"}}},
 	}
-	run := &kanban.Runflow{ID: "run-di-api", TaskID: f.taskID, Revision: 1, Graph: graph}
+	run := &mindfs.Runflow{ID: "run-di-api", TaskID: f.taskID, Revision: 1, Graph: graph}
 	if err := f.store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	claimed, won, err := f.store.ClaimRunflowNode(ctx, kanban.RunflowNode{
-		ID: "nr-di-api", RunID: run.ID, NodeID: "node-1", Status: kanban.RunflowNodePending,
+	claimed, won, err := f.store.ClaimRunflowNode(ctx, mindfs.RunflowNode{
+		ID: "nr-di-api", RunID: run.ID, NodeID: "node-1", Status: mindfs.RunflowNodePending,
 	})
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode won=%v err=%v", won, err)
@@ -156,7 +156,7 @@ func (f *lcDirectAPIFixture) waitTurn(t *testing.T, requestID string) {
 	}
 }
 
-func (f *lcDirectAPIFixture) interventions(t *testing.T) []kanban.DirectIntervention {
+func (f *lcDirectAPIFixture) interventions(t *testing.T) []mindfs.DirectIntervention {
 	t.Helper()
 	list, err := f.store.ProjectInterventions().List(context.Background(), f.root.ID, f.taskID)
 	if err != nil {

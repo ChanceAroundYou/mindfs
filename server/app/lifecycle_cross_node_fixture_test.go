@@ -16,7 +16,7 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
 )
@@ -24,13 +24,13 @@ import (
 type lifecycleCrossNodeFixture struct {
 	t             *testing.T
 	ctx           context.Context
-	svc           *kanban.Service
+	svc           *mindfs.Service
 	projects      *controlsync.ProjectMap
 	owners        *controlsync.ProjectOwnerIndex
 	primary       *httptest.Server
 	runner        *lifecycleRunner
-	store         *kanban.TaskStore
-	ownB          *kanban.ProjectOwnership
+	store         *mindfs.TaskStore
+	ownB          *mindfs.ProjectOwnership
 	refB          controlsync.ProjectRef
 	rootA         fs.RootInfo
 	rootB         fs.RootInfo
@@ -54,22 +54,22 @@ func newLifecycleCrossNodeFixture(t *testing.T) *lifecycleCrossNodeFixture {
 func newLifecycleFixture(t *testing.T, withRun bool) *lifecycleCrossNodeFixture {
 	t.Helper()
 	ctx := context.Background()
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	rootA := fs.NewRootInfo("root-a", "root-a", t.TempDir())
 	rootB := fs.NewRootInfo("root-b", "root-b", t.TempDir())
-	svc := kanban.NewService(lifecycleRootProvider{roots: map[string]fs.RootInfo{rootA.ID: rootA}})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStore(t.TempDir())
-	taskA, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootA.ID})
+	svc := mindfs.NewService(lifecycleRootProvider{roots: map[string]fs.RootInfo{rootA.ID: rootA}})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStore(t.TempDir())
+	taskA, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: rootA.ID})
 	if err != nil {
 		t.Fatalf("create task A: %v", err)
 	}
-	targetSvc := kanban.NewService(lifecycleRootProvider{roots: map[string]fs.RootInfo{rootB.ID: rootB}})
-	targetSvc.SetWriterGate(kanban.NewWriterGate())
-	targetSvc.Workflows = kanban.NewWorkflowStore(t.TempDir())
+	targetSvc := mindfs.NewService(lifecycleRootProvider{roots: map[string]fs.RootInfo{rootB.ID: rootB}})
+	targetSvc.SetWriterGate(mindfs.NewWriterGate())
+	targetSvc.Workflows = mindfs.NewWorkflowStore(t.TempDir())
 	runner := &lifecycleRunner{}
 	targetSvc.SetWorkflowNodeRunner(runner)
-	taskB, err := targetSvc.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootB.ID})
+	taskB, err := targetSvc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: rootB.ID})
 	if err != nil {
 		t.Fatalf("create task B: %v", err)
 	}
@@ -103,9 +103,9 @@ func newLifecycleFixture(t *testing.T, withRun bool) *lifecycleCrossNodeFixture 
 	t.Cleanup(func() { storeB.Close() })
 	t.Cleanup(func() { targetSvc.RouterServiceForRoot(rootB.ID).Close() })
 	if withRun {
-		run := &kanban.Runflow{ID: "run-b", TaskID: taskB.Task.ID, Revision: 1, Graph: kanban.WorkflowDefinition{
-			Defaults: &kanban.WorkflowDefaults{Model: "sonnet"},
-			Nodes:    []kanban.WorkflowNode{{ID: "work", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "isolated run"}}},
+		run := &mindfs.Runflow{ID: "run-b", TaskID: taskB.Task.ID, Revision: 1, Graph: mindfs.WorkflowDefinition{
+			Defaults: &mindfs.WorkflowDefaults{Model: "sonnet"},
+			Nodes:    []mindfs.WorkflowNode{{ID: "work", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "isolated run"}}},
 		}}
 		if err := storeB.CreateRunflowAndSetEngine(ctx, run); err != nil {
 			t.Fatal(err)
@@ -127,11 +127,11 @@ func newLifecycleFixture(t *testing.T, withRun bool) *lifecycleCrossNodeFixture 
 		t.Fatal(err)
 	}
 
-	ownB := kanban.NewProjectOwnership(storeB, "worker1", nil)
+	ownB := mindfs.NewProjectOwnership(storeB, "worker1", nil)
 	if _, err := ownB.PutProjectOwner(ctx, refB, "owner-1", 0); err != nil {
 		t.Fatalf("put owner: %v", err)
 	}
-	if _, err := ownB.WriteProjectDecision(ctx, refB, kanban.ProjectDecisionWrite{
+	if _, err := ownB.WriteProjectDecision(ctx, refB, mindfs.ProjectDecisionWrite{
 		RequestID: "dec-req-1", DecisionID: "dec-1", ExpectedVersion: 0,
 		Kind: "project_policy", PayloadJSON: `{"version":1}`,
 	}); err != nil {
@@ -154,18 +154,18 @@ func newLifecycleFixture(t *testing.T, withRun bool) *lifecycleCrossNodeFixture 
 	}
 	t.Cleanup(func() { storeA.Close() })
 	t.Cleanup(func() { svc.RouterServiceForRoot(rootA.ID).Close() })
-	primaryB := kanban.NewProjectOwnership(storeA, "worker1", nil)
+	primaryB := mindfs.NewProjectOwnership(storeA, "worker1", nil)
 	if _, err := primaryB.PutProjectOwner(ctx, refB, "owner-1", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := primaryB.WriteProjectDecision(ctx, refB, kanban.ProjectDecisionWrite{RequestID: "primary-1", DecisionID: "dec-1", Kind: "project_policy", PayloadJSON: `{"version":1}`}); err != nil {
+	if _, err := primaryB.WriteProjectDecision(ctx, refB, mindfs.ProjectDecisionWrite{RequestID: "primary-1", DecisionID: "dec-1", Kind: "project_policy", PayloadJSON: `{"version":1}`}); err != nil {
 		t.Fatal(err)
 	}
-	ownA := kanban.NewProjectOwnership(storeA, "home", nil)
+	ownA := mindfs.NewProjectOwnership(storeA, "home", nil)
 	if _, err := ownA.PutProjectOwner(ctx, refA, "owner-1", 0); err != nil {
 		t.Fatalf("put owner A: %v", err)
 	}
-	if _, err := ownA.WriteProjectDecision(ctx, refA, kanban.ProjectDecisionWrite{
+	if _, err := ownA.WriteProjectDecision(ctx, refA, mindfs.ProjectDecisionWrite{
 		RequestID: "dec-req-a1", DecisionID: "dec-a1", ExpectedVersion: 0,
 		Kind: "project_policy", PayloadJSON: `{"version":1}`,
 	}); err != nil {
@@ -278,13 +278,13 @@ func (f *lifecycleCrossNodeFixture) takeHookErr() error {
 
 type lifecycleRunner struct{ calls atomic.Int32 }
 
-func (r *lifecycleRunner) EnsureWorkflowNodeSession(_ context.Context, exec kanban.WorkflowNodeExecution) (string, error) {
+func (r *lifecycleRunner) EnsureWorkflowNodeSession(_ context.Context, exec mindfs.WorkflowNodeExecution) (string, error) {
 	return "isolated-" + exec.RunflowNode.ID, nil
 }
 
-func (r *lifecycleRunner) RunWorkflowNode(context.Context, kanban.WorkflowNodeExecution) (kanban.WorkflowNodeResult, error) {
+func (r *lifecycleRunner) RunWorkflowNode(context.Context, mindfs.WorkflowNodeExecution) (mindfs.WorkflowNodeResult, error) {
 	r.calls.Add(1)
-	return kanban.WorkflowNodeResult{Outcome: kanban.WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}, nil
+	return mindfs.WorkflowNodeResult{Outcome: mindfs.WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}, nil
 }
 
 func (f *lifecycleCrossNodeFixture) targetLaunchCount() int {

@@ -82,7 +82,7 @@ hash 相同且距上次不足 30 分钟 → 抑制。进程重启后内存表丢
 
 ## 验证
 
-- 定向：`go test ./server/internal/kanban/ -run 'Router|Summary|Excerpt|Inspection'`
+- 定向：`go test ./server/internal/mindfs/ -run 'Router|Summary|Excerpt|Inspection'`
 - 全量：`go test ./...`、`npx tsc -b --noEmit`、`npx vitest run`、`make check-upstream`
 - 变异：每条新断言都要证明「改坏就红」
 - 复现路径重跑：
@@ -156,6 +156,6 @@ S3 边界回退、S6 头尾保留）。
 验证：`tsc -b --noEmit` exit 0、`vitest run` 275 文件 / 974 通过 / 6 跳过。Go 侧
 `go test -count=1 ./...` 与随后单跑 kanban 各命中一次既有 TempDir 清理竞态
 （`TestCoordinatorTickReclaimsStaleClaims`：`directory not empty`，改前就存在，
-`-count=10` 单跑复现 1 次），重跑 `./server/internal/kanban/` `ok 318.5s`；
+`-count=10` 单跑复现 1 次），重跑 `./server/internal/mindfs/` `ok 318.5s`；
 其余包在这一轮全量里全绿。变异三处各自打红后还原（提示词标签行 → 内容守卫红；
 `summaryPlainText` 不去粗体 → 两条断言红；卡片 `title` 退回原文 → 源码契约红）。

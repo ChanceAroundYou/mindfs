@@ -60,7 +60,7 @@ T5–T10 接口在 T1 审计和 R0 结束后由工头定稿再派发，未定稿
 - [ ] 跟踪唯一活动节点 deliver 入口，判断是否被执行守卫提前挡住；给最小复现步骤。
 - [ ] 跟踪同任务排队 brief 的取值时机，判断状态是否会过期；给最小复现步骤。
 - [ ] 核对中断 applying 的准确恢复行为，禁止把标 failed 写成自动续做。
-- [ ] 运行 `GOMAXPROCS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 go test -p 1 ./server/internal/kanban -run 'TestRouterRoute|TestRouterStartupRecovery|TestRouterClaimAppliedSeq' -count=1`，保存退出码和完整日志路径。
+- [ ] 运行 `GOMAXPROCS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 go test -p 1 ./server/internal/mindfs -run 'TestRouterRoute|TestRouterStartupRecovery|TestRouterClaimAppliedSeq' -count=1`，保存退出码和完整日志路径。
 - [ ] 审阅本设计：指出不可执行、接口未定稿与权限冲突；分别标事实/推断/未验证。
 - [ ] 报告 DONE / DONE_WITH_CONCERNS / BLOCKED，附最小后续任务建议；不提交、不派子代理。
 
@@ -68,7 +68,7 @@ T5–T10 接口在 T1 审计和 R0 结束后由工头定稿再派发，未定稿
 
 ## Task 2: 钉住 R0 关键回归（R0，依赖 T1）
 
-**Files:** Create `server/internal/kanban/router_r0_audit_test.go`；必要 fixture 独立 test 文件。
+**Files:** Create `server/internal/mindfs/router_r0_audit_test.go`；必要 fixture 独立 test 文件。
 **Consumes:** T1 确认的路径和已有 route fixture；工头提供定稿 brief。
 **Produces:** 真实 Service/Store 集成测试，不仅是源码字符串断言。
 

@@ -1,0 +1,419 @@
+package mindfs
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"mindfs/server/internal/fs"
+)
+
+// 收尾要动真 git（merge / worktree remove / branch -d），所以这里用真仓库而不是
+// fakeRunner 造的空目录：那几个命令的行为（哪些退出码代表什么、什么时候留
+// MERGE_HEAD、什么时候拒绝删分支）全靠 git 自己，mock 掉就等于把要验的东西也 mock 掉了。
+
+func gitForTest(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return string(out)
+}
+
+// newGitRoot 建一个主 checkout，当前分支叫 main，落在 t.TempDir() 下。
+// 分支名显式设成 main：git init 的默认分支随版本变（master/main），不能在测试里赌。
+func newGitRoot(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not found")
+	}
+	root := t.TempDir()
+	gitForTest(t, root, "init", "-q")
+	gitForTest(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
+	gitForTest(t, root, "config", "user.email", "test@example.com")
+	gitForTest(t, root, "config", "user.name", "Test User")
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	gitForTest(t, root, "add", "note.txt")
+	gitForTest(t, root, "commit", "-qm", "initial")
+	return root
+}
+
+// finishFixture 建一个「任务在 worktree 里干活」的真实局面：主 checkout + 真
+// linked worktree + 一个钉着 WorktreePath/WorktreeBranch 的任务。
+func finishFixture(t *testing.T, edit string) (*Service, fs.RootInfo, string, string) {
+	t.Helper()
+	mainDir := newGitRoot(t)
+	worktreePath := filepath.Join(mainDir, ".worktree", "task-1")
+	gitForTest(t, mainDir, "worktree", "add", "-q", "-b", "task-1", worktreePath)
+	if edit != "" {
+		if err := os.WriteFile(filepath.Join(worktreePath, "note.txt"), []byte(edit), 0o644); err != nil {
+			t.Fatalf("edit in worktree: %v", err)
+		}
+		gitForTest(t, worktreePath, "add", "note.txt")
+		gitForTest(t, worktreePath, "commit", "-qm", "work")
+	}
+
+	root := fs.NewRootInfo("root", "root", mainDir)
+	svc := NewService(testRoots{root: root})
+	svc.SetWriterGate(NewWriterGate())
+	runner := &fakeRunner{}
+	svc.SetRunner(runner)
+	// 输入留空：建卡留言会派发内置 Runflow 把任务推成 running，收尾会被
+	// 「任务正在执行中」挡住；这些用例只测收尾，不测留言派发。
+	detail, err := svc.CreateTask(context.Background(), CreateTaskInput{
+		RootID:             root.ID,
+		CreateWorktree:     true,
+		WorktreeBranchMode: "existing",
+		WorktreeBranch:     "task-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	// 直接把 worktree 归属钉上：CreateTask 只在推进到 agent 段时才建树，而这里
+	// 要的局面是「树已经在了」，让被测逻辑面对的是真数据而不是空字段。
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	task, err := store.GetTask(context.Background(), detail.Task.ID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	pinWorktree(t, store, task, root.ID, worktreePath)
+	return svc, root, mainDir, worktreePath
+}
+
+// pinWorktree 把任务钉在某个 worktree 上。
+//
+// 必须走 SetWorktreeRefsAndTask 而不是 UpdateTask：归属那两列的唯一出口是它
+// （见 task_store.go 的 updateTaskCore 说明）。用 UpdateTask 钉的话，测试里
+// 「任务在 worktree 里」这个前提根本立不住 —— 字段静默不落库，收尾一律报
+// 「该任务还没有 worktree」，看起来像被测逻辑坏了。
+func pinWorktree(t *testing.T, store *TaskStore, task Task, rootID, path string) Task {
+	t.Helper()
+	task.WorktreeRootID = rootID
+	task.WorktreePath = path
+	task.UpdatedAt = time.Now().UTC()
+	if err := store.SetWorktreeRefsAndTask(context.Background(), task); err != nil {
+		t.Fatalf("pin worktree: %v", err)
+	}
+	return task
+}
+
+// 清归属不许抹掉「建过 worktree」这个事实（2026-10-01 加的字段存在的全部理由）。
+//
+// 丢了这个事实，客户端就分不出「还没建树」（首段还是 user 段）和「建过、目录已拆」，
+// 于是把一棵还在被人用的树显示成「已收尾」—— 2026-09-29 实测的正是这个。
+func TestClearingTheWorktreeRecordKeepsTheBuiltFact(t *testing.T) {
+	svc, root, _, _ := finishFixture(t, "work")
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	taskID := finishTaskID(t, svc, root.ID)
+	pinned := pinWorktree(t, store, mustGetTask(t, svc, root.ID, taskID), root.ID, "/tmp/pinned")
+
+	if !pinned.WorktreeBuilt {
+		t.Fatal("pinning a worktree must record that one was built")
+	}
+
+	if err := store.ClearWorktreeRefs(context.Background(), taskID); err != nil {
+		t.Fatalf("ClearWorktreeRefs: %v", err)
+	}
+	after := mustGetTask(t, svc, root.ID, taskID)
+	if strings.TrimSpace(after.WorktreePath) != "" || strings.TrimSpace(after.WorktreeRootID) != "" {
+		t.Fatalf("clearing must drop the path/root binding, got path=%q root=%q", after.WorktreePath, after.WorktreeRootID)
+	}
+	if !after.WorktreeBuilt {
+		t.Fatal("clearing the binding must NOT forget that a worktree was built: that is the only field telling \"not yet built\" apart from \"built and torn down\"")
+	}
+	// 界面靠这条组合判「已收尾」：清过归属（路径空）+ 建过 + 目录确实没了。
+	if !after.WorktreeBuilt || after.WorktreeMissingNow() {
+		t.Fatalf("a torn-down task must read as finished (built=true, missing=false), got built=%v missing=%v", after.WorktreeBuilt, after.WorktreeMissingNow())
+	}
+}
+
+func TestFinishTaskWorktreeMergesThenRemovesAndDeletesBranch(t *testing.T) {
+	ctx := context.Background()
+	svc, root, mainDir, worktreePath := finishFixture(t, "from worktree\n")
+
+	result, err := svc.FinishTaskWorktree(ctx, FinishWorktreeInput{
+		RootID:       root.ID,
+		TaskID:       mustTaskID(t, svc, root.ID),
+		DeleteBranch: true,
+		PruneOrphans: true,
+	})
+	if err != nil {
+		t.Fatalf("FinishTaskWorktree: %v", err)
+	}
+	if !result.Merged {
+		t.Fatalf("Merged = false, want true: %+v", result)
+	}
+	if !result.WorktreeRemoved {
+		t.Fatal("WorktreeRemoved = false, want true")
+	}
+	if !result.BranchDeleted {
+		t.Fatalf("BranchDeleted = false, want true (reason: %q)", result.BranchSkipReason)
+	}
+	// 内容真的到 main 上了 —— 顺序反了的话这里会空。
+	if body := gitForTest(t, mainDir, "show", "main:note.txt"); !strings.Contains(body, "from worktree") {
+		t.Fatalf("main did not receive the worktree content:\n%s", body)
+	}
+	if _, statErr := os.Stat(worktreePath); statErr == nil {
+		t.Fatal("the worktree directory should be gone")
+	}
+	if _, statErr := os.Stat(filepath.Join(mainDir, ".git", "refs", "heads", "task-1")); statErr == nil {
+		t.Fatal("the branch should be gone")
+	}
+	// 任务侧归属必须跟着清：前端 relatedWorktree 是任务优先，留着会让 git 面板去
+	// 展开一个已经没了的目录。
+	if result.Task.WorktreePath != "" || result.Task.WorktreeRootID != "" {
+		t.Fatalf("task still pins a dead worktree: %+v", result.Task)
+	}
+	stored, err := svc.GetTask(ctx, root.ID, mustTaskID(t, svc, root.ID))
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if stored.Task.WorktreePath != "" {
+		t.Fatalf("cleared worktree path not persisted: %q", stored.Task.WorktreePath)
+	}
+}
+
+func TestFinishTaskWorktreeRefusesASecondConcurrentFinish(t *testing.T) {
+	// 两个收尾不能并着跑：它们对着同一个 worktree 一起 merge / remove，
+	// 而且先完成的那个 release 会把还在跑的另一个的锁一起放开 ——
+	// 之后 RunTask 就能对着一个正在被拆的目录起来。
+	svc, root, _, _ := finishFixture(t, "from worktree\n")
+	taskID := mustTaskID(t, svc, root.ID)
+
+	release, err := svc.acquireTaskFinish(root.ID, taskID)
+	if err != nil {
+		t.Fatalf("first acquire: %v", err)
+	}
+	defer release()
+
+	if _, err := svc.acquireTaskFinish(root.ID, taskID); err == nil {
+		t.Fatal("a second concurrent finish must be refused")
+	}
+	// 重复发起收尾必须明确报「正在收尾」，而不是静默再跑一遍。执行端口只是占位
+	// （acquire 在它之前失败），不会真被调用。
+	svc.SetWorkflowNodeRunner(newRuntimeRunner(-1))
+	if _, err := svc.BeginFinishWorktree(context.Background(), BeginFinishInput{
+		RootID: root.ID, TaskID: taskID,
+	}); !errors.Is(err, ErrTaskFinishing) {
+		t.Fatalf("BeginFinishWorktree during finish = %v, want ErrTaskFinishing", err)
+	}
+
+	// 关键的一条：先完成的那个 release 不能放开锁。
+	release()
+	again, err := svc.acquireTaskFinish(root.ID, taskID)
+	if err != nil {
+		t.Fatalf("after every finish released, the lock must be re-acquirable: %v", err)
+	}
+	again()
+}
+
+func TestFinishTaskWorktreeStopsWhileMainCheckoutIsDirty(t *testing.T) {
+	ctx := context.Background()
+	svc, root, mainDir, _ := finishFixture(t, "from worktree\n")
+	taskID := mustTaskID(t, svc, root.ID)
+
+	// 主 checkout 里一个**已跟踪**文件有未提交改动时，合并会顶掉它 —— 收尾必须停。
+	// 用已跟踪文件而不是新写一个未跟踪文件：后者不再挡合并（见
+	// TestFinishTaskWorktreeIgnoresUntrackedFilesInTheMainCheckout），
+	// 拿它当「脏」的样本会让这条测试永远绿、却什么都没守住。
+	scratch := filepath.Join(mainDir, "uncommitted.txt")
+	if err := os.WriteFile(scratch, []byte("seed\n"), 0o644); err != nil {
+		t.Fatalf("seed dirty: %v", err)
+	}
+	gitForTest(t, mainDir, "add", "uncommitted.txt")
+	gitForTest(t, mainDir, "commit", "-qm", "seed tracked file")
+	if err := os.WriteFile(scratch, []byte("wip\n"), 0o644); err != nil {
+		t.Fatalf("modify dirty: %v", err)
+	}
+
+	_, err := svc.FinishTaskWorktree(ctx, FinishWorktreeInput{RootID: root.ID, TaskID: taskID, DeleteBranch: true})
+	if err == nil {
+		t.Fatal("finish must stop while the main checkout is dirty")
+	}
+	// 停在这里时 worktree 和分支都还在，什么都没丢。
+	if _, statErr := os.Stat(filepath.Join(mainDir, ".git", "refs", "heads", "task-1")); statErr != nil {
+		t.Fatalf("the branch must survive an aborted finish: %v", statErr)
+	}
+	// 冲突类型不该被误报 —— 那是「要人工解冲突」，这里是别的原因。
+	var conflict *FinishWorktreeConflict
+	if errors.As(err, &conflict) {
+		t.Fatalf("a dirty main checkout must not be reported as a conflict: %v", err)
+	}
+	// 报错必须点名那个文件，且清单**不进句子**（句子是给人读的，清单给 UI 列表渲染）。
+	var dirty *FinishWorktreeDirty
+	if !errors.As(err, &dirty) {
+		t.Fatalf("want *FinishWorktreeDirty, got %T: %v", err, err)
+	}
+	if len(dirty.Files) != 1 || dirty.Files[0] != "uncommitted.txt" {
+		t.Fatalf("dirty files = %v, want [uncommitted.txt]", dirty.Files)
+	}
+	if strings.Contains(dirty.Error(), "uncommitted.txt") {
+		t.Fatalf("the file list leaked into the sentence: %q", dirty.Error())
+	}
+}
+
+// 主 checkout 里的**未跟踪**文件不该挡住收尾 —— 2026-10-08 用户实测：task-37 的收尾
+// 被两个 e2e 探针脚本卡死在「主 checkout 有未提交改动」，而它们一个字节都不会丢。
+//
+// 真会覆盖同名未跟踪文件的情况由 git 自己拦（"untracked working tree files would
+// be overwritten by merge"），那条线由 gitview 的
+// TestMergeBranchLetsGitRefuseAnUntrackedCollision 钉住。
+func TestFinishTaskWorktreeIgnoresUntrackedFilesInTheMainCheckout(t *testing.T) {
+	ctx := context.Background()
+	svc, root, mainDir, _ := finishFixture(t, "from worktree\n")
+	taskID := mustTaskID(t, svc, root.ID)
+	probe := filepath.Join(mainDir, "e2e-pending-probe.mjs")
+	if err := os.WriteFile(probe, []byte("// probe\n"), 0o600); err != nil {
+		t.Fatalf("seed probe: %v", err)
+	}
+
+	result, err := svc.FinishTaskWorktree(ctx, FinishWorktreeInput{RootID: root.ID, TaskID: taskID, DeleteBranch: true})
+	if err != nil {
+		t.Fatalf("an untracked file must not block the finish: %v", err)
+	}
+	if !result.Merged {
+		t.Fatalf("Merged = false, want the branch merged")
+	}
+	// 别人的文件必须一字不少地还在。
+	data, err := os.ReadFile(probe)
+	if err != nil {
+		t.Fatalf("the probe must survive: %v", err)
+	}
+	if string(data) != "// probe\n" {
+		t.Fatalf("the probe was touched: %q", data)
+	}
+}
+
+func TestFinishTaskWorktreeRefusesTaskWithoutWorktree(t *testing.T) {
+	ctx := context.Background()
+	svc, root := newTestService(t, &fakeRunner{})
+	detail, err := svc.CreateTask(ctx, CreateTaskInput{
+		RootID: root.ID,
+		Input:  "no worktree here",
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if _, err := svc.FinishTaskWorktree(ctx, FinishWorktreeInput{RootID: root.ID, TaskID: detail.Task.ID}); err == nil {
+		t.Fatal("a task without a worktree must not be finishable")
+	}
+}
+
+// mustTaskID 取这个 root 下唯一那个任务的 id（这些用例都只建了一个任务）。
+func mustTaskID(t *testing.T, svc *Service, rootID string) string {
+	t.Helper()
+	tasks, err := svc.ListTasks(context.Background(), rootID, ListTasksOptions{})
+	if err != nil {
+		t.Fatalf("ListTasks: %v", err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("expected exactly one task, got %d", len(tasks))
+	}
+	return tasks[0].ID
+}
+
+func TestFinishTaskWorktreeDoesNotClobberConcurrentTaskFields(t *testing.T) {
+	// 第 4 步清 worktree 归属时如果拿开头的快照整行写回，会把合并那几秒里
+	// agent 写进来的任务字段一起覆盖掉（症状：明明报过错，任务上却是空的）。
+	// G-WTQ 后任务行只剩 last_error 一个易并发字段，用它替代旧 aux 旗验证。
+	ctx := context.Background()
+	svc, root, _, _ := finishFixture(t, "from worktree\n")
+	taskID := mustTaskID(t, svc, root.ID)
+	store, _ := svc.taskStore(root.ID)
+	if err := store.UpdateTaskLastError(ctx, taskID, "agent 报的错"); err != nil {
+		t.Fatalf("UpdateTaskLastError: %v", err)
+	}
+
+	if _, err := svc.FinishTaskWorktree(ctx, FinishWorktreeInput{RootID: root.ID, TaskID: taskID}); err != nil {
+		t.Fatalf("FinishTaskWorktree: %v", err)
+	}
+	after, err := svc.GetTask(ctx, root.ID, taskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if after.Task.LastError != "agent 报的错" {
+		t.Fatalf("concurrent last_error was clobbered: %q", after.Task.LastError)
+	}
+	if after.Task.WorktreePath != "" {
+		t.Fatalf("worktree path should still be cleared, got %q", after.Task.WorktreePath)
+	}
+}
+
+func TestFinishTaskWorktreeDoesNotReportAnAlreadyDeletedBranchAsAWarning(t *testing.T) {
+	// 重复收尾时分支必然已经没了，git 的原话是 "branch 'task-1' not found."。
+	// 透出去的话一次**成功**的收尾会显示成红色报错。
+	ctx := context.Background()
+	svc, root, mainDir, worktreePath := finishFixture(t, "from worktree\n")
+	taskID := mustTaskID(t, svc, root.ID)
+	// 先合再删：合过的分支删掉之后，重跑走的是「已合并 → 幂等跳过」那条路，
+	// 才轮得到 branch -d 去面对一个不存在的分支（分支从没合过的话，merge 那步
+	// 就会先报「分支不存在」，测不到 branch -d 那一段）。
+	if _, err := svc.FinishTaskWorktree(ctx, FinishWorktreeInput{RootID: root.ID, TaskID: taskID}); err != nil {
+		t.Fatalf("first finish: %v", err)
+	}
+	// 把路径放回去，重跑才走得到 branch -d 那一段（重复点两次的真实情形）。
+	store, _ := svc.taskStore(root.ID)
+	task, _ := store.GetTask(ctx, taskID)
+	pinWorktree(t, store, task, task.WorktreeRootID, worktreePath)
+	// 第一次收尾已经把 worktree 拆掉了，这里只需要把分支删掉。
+	gitForTest(t, mainDir, "branch", "-D", "task-1")
+	result, err := svc.FinishTaskWorktree(ctx, FinishWorktreeInput{RootID: root.ID, TaskID: taskID, DeleteBranch: true})
+	if err != nil {
+		t.Fatalf("FinishTaskWorktree: %v", err)
+	}
+	if result.BranchSkipReason != "" {
+		t.Fatalf("an absent branch is not a warning, got %q", result.BranchSkipReason)
+	}
+}
+
+// finishTaskID 返回 fixture 里唯一那张任务的 id。
+// 收尾夹具每个只建一张卡，按列表取第一张即可。
+func finishTaskID(t *testing.T, svc *Service, rootID string) string {
+	t.Helper()
+	details, err := svc.ListTaskDetails(context.Background(), rootID, ListTasksOptions{})
+	if err != nil {
+		t.Fatalf("ListTaskDetails: %v", err)
+	}
+	if len(details) == 0 {
+		t.Fatal("fixture has no task")
+	}
+	return details[0].Task.ID
+}
+
+func mustGetTask(t *testing.T, svc *Service, rootID, taskID string) Task {
+	t.Helper()
+	detail, err := svc.GetTask(context.Background(), rootID, taskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	return detail.Task
+}
+
+// parkAtWaitingUser 把任务停在「等用户回话」——收尾的合法前提之一。
+func parkAtWaitingUser(t *testing.T, svc *Service, rootID, taskID string) Task {
+	t.Helper()
+	store, err := svc.taskStore(rootID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	if err := store.UpdateTaskStatus(context.Background(), taskID, StatusPending, false); err != nil {
+		t.Fatalf("park waiting_user: %v", err)
+	}
+	return mustGetTask(t, svc, rootID, taskID)
+}

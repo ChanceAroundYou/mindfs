@@ -39,12 +39,12 @@
 
 ## 文件
 
-- `server/internal/kanban/router_task_name.go`（新增：工具、单位计数、归一化）
-- `server/internal/kanban/router_types.go`（`RouterActionRenameTask` + `TaskName`）
-- `server/internal/kanban/router_tools_specs.go`（注册工具）
-- `server/internal/kanban/router_tools.go`（跨动作校验：单轮一次、名字合法）
-- `server/internal/kanban/activity_route_apply.go`（仅空名字时写入，best-effort）
-- `server/internal/kanban/router_prompt.md`（规则 22 与工具说明）
+- `server/internal/mindfs/router_task_name.go`（新增：工具、单位计数、归一化）
+- `server/internal/mindfs/router_types.go`（`RouterActionRenameTask` + `TaskName`）
+- `server/internal/mindfs/router_tools_specs.go`（注册工具）
+- `server/internal/mindfs/router_tools.go`（跨动作校验：单轮一次、名字合法）
+- `server/internal/mindfs/activity_route_apply.go`（仅空名字时写入，best-effort）
+- `server/internal/mindfs/router_prompt.md`（规则 22 与工具说明）
 - `web/src/app/appTask.ts`、`web/src/app/useTaskComposer.ts`（删除前端命名）
 - `web/tests/task-create-panel.test.mjs`（钉住「前端不再自动命名」）
 - 删除：`web/tests/task-default-name.test.mjs`、
@@ -52,8 +52,8 @@
 
 ## 验证
 
-- 定向：`go test ./server/internal/kanban/ -run '…Rename…'` 全绿。
-- 全量 kanban：`go test ./server/internal/kanban/... -count=1` 全绿（约 590s）。
+- 定向：`go test ./server/internal/mindfs/ -run '…Rename…'` 全绿。
+- 全量 kanban：`go test ./server/internal/mindfs/... -count=1` 全绿（约 590s）。
 - 全量 Go：`make test` 仅 `TestRouterRouteKeepsExplicitWorkflowChoiceOnLegacyPath`
   因 TempDir cleanup 与后台 drive 的既有竞态失败（known flake），单跑即绿；
   其余包全绿。

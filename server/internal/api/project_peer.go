@@ -13,7 +13,7 @@ import (
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // projectPeerCommand carries one receipt-bound request bound to a verified project.
@@ -26,7 +26,7 @@ type projectPeerCommand struct {
 	Root         string                   `json:"root"`
 	Action       agentgw.ActionKind       `json:"action"`
 	Receipt      string                   `json:"receipt,omitempty"`
-	Write        *kanban.ProjectPeerWrite `json:"write,omitempty"`
+	Write        *mindfs.ProjectPeerWrite `json:"write,omitempty"`
 	Ref          controlsync.ProjectRef   `json:"project_ref"`
 }
 
@@ -71,9 +71,9 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusForbidden, errInvalidRequest("verified project reference unavailable"))
 		return
 	}
-	var write *kanban.ProjectPeerWrite
+	var write *mindfs.ProjectPeerWrite
 	if action != agentgw.ActionProjectRouterStatus {
-		write = &kanban.ProjectPeerWrite{}
+		write = &mindfs.ProjectPeerWrite{}
 		if !decodeProjectCommand(w, r, write) {
 			return
 		}
@@ -192,11 +192,11 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 // ReadProjectPeerForTurn is wired only by the controller to its own Kanban
 // service. The live turn, source profile and both project bindings are
 // server-owned; the tool supplies only the destination node and root.
-func (h *HTTPHandler) ReadProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, sourceReadCheck func(context.Context) error) ([]byte, error) {
+func (h *HTTPHandler) ReadProjectPeerForTurn(ctx context.Context, turn *mindfs.ProjectContextTurn, node, root string, sourceReadCheck func(context.Context) error) ([]byte, error) {
 	return h.runProjectPeerForTurn(ctx, turn, node, root, nil, sourceReadCheck)
 }
 
-func (h *HTTPHandler) WriteProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, write kanban.ProjectPeerWrite, check func(context.Context) error) ([]byte, error) {
+func (h *HTTPHandler) WriteProjectPeerForTurn(ctx context.Context, turn *mindfs.ProjectContextTurn, node, root string, write mindfs.ProjectPeerWrite, check func(context.Context) error) ([]byte, error) {
 	if turn == nil || (!turn.LiveProjectOwner(ctx) && (write.Document != nil || !turn.CanCreateProjectTask())) || write.Action() == "" {
 		return nil, errors.New("project peer write unavailable for this identity")
 	}
@@ -205,7 +205,7 @@ func (h *HTTPHandler) WriteProjectPeerForTurn(ctx context.Context, turn *kanban.
 	}
 	return h.runProjectPeerForTurn(ctx, turn, node, root, &write, check)
 }
-func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, write *kanban.ProjectPeerWrite, sourceReadCheck func(context.Context) error) ([]byte, error) {
+func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *mindfs.ProjectContextTurn, node, root string, write *mindfs.ProjectPeerWrite, sourceReadCheck func(context.Context) error) ([]byte, error) {
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || sourceReadCheck == nil || h.ProjectRefs == nil || h.ProjectPeerStatusRecheck == nil {
 		return nil, errors.New("project peer authority unavailable")
 	}
@@ -228,7 +228,7 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.Pr
 	if err != nil || source != turn.Ref {
 		return nil, errors.New("source project binding changed")
 	}
-	path := kanban.ProjectPeerReadPathFromContext(ctx)
+	path := mindfs.ProjectPeerReadPathFromContext(ctx)
 	if path != "" && write != nil {
 		return nil, errors.New("project file read unavailable")
 	}

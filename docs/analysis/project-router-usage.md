@@ -65,8 +65,8 @@
 在包含专项测试的提交上，从仓库根运行。使用 Go 1.26.5 和本地依赖缓存。第一条查看逐组结果，第二条覆盖专项及相关增量、消费、事件、读取、撤权和换绑恢复测试。
 
 ```bash
-GOPROXY=off go test ./server/internal/kanban -count=1 -run '^TestProjectRouterUsage$' -v
-GOPROXY=off go test ./server/internal/kanban -count=1 -run '^(TestProjectRouterUsage|TestLCProjectDialogDelta|TestLCProjectDialogConsume(EdgeCases)?|TestLCProjectTaskEvent|TestLCDialogReadTurn(RevokeDuringTurn)?|TestProjectDialogRecoveryChangedBinding)$'
+GOPROXY=off go test ./server/internal/mindfs -count=1 -run '^TestProjectRouterUsage$' -v
+GOPROXY=off go test ./server/internal/mindfs -count=1 -run '^(TestProjectRouterUsage|TestLCProjectDialogDelta|TestLCProjectDialogConsume(EdgeCases)?|TestLCProjectTaskEvent|TestLCDialogReadTurn(RevokeDuringTurn)?|TestProjectDialogRecoveryChangedBinding)$'
 ```
 
 分词复现使用 Node.js 22.22.3 和本地可解析的 `js-tiktoken@1.0.21`（含词表）。输出各事件及每组总计，列顺序为提示词 token、工具返回 token、两者合计、工具数、合计字节。
@@ -75,7 +75,7 @@ GOPROXY=off go test ./server/internal/kanban -count=1 -run '^(TestProjectRouterU
 set -o pipefail
 # 本机已有离线依赖。若当前项目已可解析该版本，可略过下一行。
 export NODE_PATH="$HOME/.local/share/hermes-web-ui/node_modules${NODE_PATH:+:$NODE_PATH}"
-MINDFS_USAGE_303=1 GOPROXY=off go test ./server/internal/kanban -count=1 -run '^TestProjectRouterUsage$' -v |
+MINDFS_USAGE_303=1 GOPROXY=off go test ./server/internal/mindfs -count=1 -run '^TestProjectRouterUsage$' -v |
 node -e '
 const enc = require("js-tiktoken").getEncoding("o200k_base")
 const n = s => enc.encode(s).length
@@ -93,4 +93,4 @@ for (const [mode, a] of Object.entries(rows)) {
 }'
 ```
 
-本次专项及关联测试均通过。四组提示词和工具返回的总字节依次为 74,871、47,886、46,661、46,472。交付文件为 `server/internal/kanban/project_router_usage_test.go` 和 `docs/analysis/project-router-usage.md`。可用 `git log -1 --format=%H -- docs/analysis/project-router-usage.md` 核对报告版本。
+本次专项及关联测试均通过。四组提示词和工具返回的总字节依次为 74,871、47,886、46,661、46,472。交付文件为 `server/internal/mindfs/project_router_usage_test.go` 和 `docs/analysis/project-router-usage.md`。可用 `git log -1 --format=%H -- docs/analysis/project-router-usage.md` 核对报告版本。

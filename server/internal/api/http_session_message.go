@@ -10,7 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -68,7 +68,7 @@ func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Re
 	// 不受此限。
 	if input.Sender != nil && strings.TrimSpace(current.TaskID) != "" {
 		respondJSON(w, http.StatusConflict, map[string]any{
-			"error":   "target session is bound to a kanban task; use mindfs task message instead",
+			"error":   "target session is bound to a mindfs task; use mindfs task message instead",
 			"code":    "target_is_task_session",
 			"task_id": current.TaskID,
 			"hint":    "mindfs task message",
@@ -108,7 +108,7 @@ func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Re
 		var apiErr *directInterventionAPIError
 		outcome, apiErr = applySessionDirectIntervention(r.Context(), h.AppContext, directInterventionAPIInput{
 			RootID: input.RootID, SessionKey: key, Content: content,
-			Source: kanban.DirectInterventionSourceHTTP, Kind: input.InterventionKind,
+			Source: mindfs.DirectInterventionSourceHTTP, Kind: input.InterventionKind,
 			RequestID: requestID, At: time.Now().UTC(),
 		})
 		if apiErr != nil {

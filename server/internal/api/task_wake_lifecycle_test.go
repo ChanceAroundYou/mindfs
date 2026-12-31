@@ -13,7 +13,7 @@ import (
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -59,7 +59,7 @@ func TestLCTaskWakeLifecycle(t *testing.T) {
 	defer app.Agents.CloseAll()
 
 	app.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "local"}, "acct")
-	app.Kanban = kanban.NewService(app)
+	app.Kanban = mindfs.NewService(app)
 	// Complete/Fail 提交后经 Runner.TaskUpdated → signalTaskWake 真实驱动循环。
 	app.Kanban.SetRunner(app)
 
@@ -89,7 +89,7 @@ func TestLCTaskWakeLifecycle(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.handleKanbanTaskCreate(rec, req)
 
-		var d kanban.TaskDetail
+		var d mindfs.TaskDetail
 		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &d) != nil || d.Task.ID == "" {
 			t.Fatalf("建卡失败 code=%d body=%s", rec.Code, rec.Body.String())
 		}
@@ -135,12 +135,12 @@ func TestLCTaskWakeLifecycle(t *testing.T) {
 	hub.SetPendingReply(root, chat.Key, "Control")
 
 	// 真实服务触发：A 成功、B 失败。两次 TaskUpdated 信号在 cap=1 的通道上合并。
-	if _, err := app.Kanban.Complete(parentCtx, kanban.MoveInput{
+	if _, err := app.Kanban.Complete(parentCtx, mindfs.MoveInput{
 		RootID: root, TaskID: taskA, Reason: "done",
 	}); err != nil {
 		t.Fatalf("Complete A: %v", err)
 	}
-	if _, err := app.Kanban.Fail(parentCtx, kanban.MoveInput{
+	if _, err := app.Kanban.Fail(parentCtx, mindfs.MoveInput{
 		RootID: root, TaskID: taskB, Reason: "boom",
 	}); err != nil {
 		t.Fatalf("Fail B: %v", err)
@@ -231,7 +231,7 @@ func TestLCTaskWakeLifecycle(t *testing.T) {
 	app2 := &AppContext{Dirs: app.Dirs}
 	app2.Agents = app.Agents
 	app2.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "local"}, "acct")
-	app2.Kanban = kanban.NewService(app2)
+	app2.Kanban = mindfs.NewService(app2)
 	app2.Kanban.SetRunner(app2)
 
 	loop2Ctx, cancelLoop2 := context.WithCancel(parentCtx)

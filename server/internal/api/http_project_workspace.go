@@ -11,18 +11,18 @@ import (
 	"strconv"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type ProjectTaskSummary struct {
-	Review *kanban.ProjectReviewSummary `json:"review,omitempty"`
+	Review *mindfs.ProjectReviewSummary `json:"review,omitempty"`
 	TaskID string                       `json:"task_id"`
 }
 
 type ProjectWorkspace struct {
 	Tools map[string][]projectToolCall `json:"tools,omitempty"`
-	kanban.ProjectPlan
-	kanban.WorkspacePage
+	mindfs.ProjectPlan
+	mindfs.WorkspacePage
 	Activity string `json:"activity,omitempty"`
 
 	Agents       []projectAgentOption  `json:"agents"`
@@ -39,8 +39,8 @@ type ProjectWorkspace struct {
 	Model        string                `json:"model"`
 	Effort       string                `json:"effort"`
 	FastService  string                `json:"fast_service,omitempty"`
-	Main         kanban.ProjectContext `json:"-"`
-	Store        *kanban.TaskStore     `json:"-"`
+	Main         mindfs.ProjectContext `json:"-"`
+	Store        *mindfs.TaskStore     `json:"-"`
 	Access       PilotSnapshot         `json:"-"`
 }
 
@@ -161,8 +161,8 @@ func (h *HTTPHandler) handleProjectWorkspace(w http.ResponseWriter, r *http.Requ
 			conflict()
 			return
 		}
-		var posted kanban.ProjectDialogMessage
-		posted, _, err = svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root, Ref: v.Main.Ref, ContextKey: v.Main.ContextKey, OwnerID: v.Main.OwnerID, Origin: kanban.ProjectDialogOriginUser, Timeline: "project-main", Source: "workspace", ClientMessageID: "workspace-" + cmd.ID, Body: body})
+		var posted mindfs.ProjectDialogMessage
+		posted, _, err = svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: root, Ref: v.Main.Ref, ContextKey: v.Main.ContextKey, OwnerID: v.Main.OwnerID, Origin: mindfs.ProjectDialogOriginUser, Timeline: "project-main", Source: "workspace", ClientMessageID: "workspace-" + cmd.ID, Body: body})
 		if err == nil {
 			w.Header().Set("X-Project-Message-ID", posted.ID)
 		}
@@ -199,7 +199,7 @@ func (h *HTTPHandler) selectWorkspaceRouter(ctx context.Context, c *PilotControl
 
 // Web 支持未选项目时沿用原流程。CLI 显式接管调用方必须将 false 作为失败处理。
 // Explicit workflows retain their existing dispatch semantics.
-func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
+func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request, in mindfs.CreateTaskInput, explicit bool) bool {
 	if lifecycleForwarded(r) {
 		return false
 	}
@@ -207,10 +207,10 @@ func (h *HTTPHandler) createWorkspaceTask(w http.ResponseWriter, r *http.Request
 }
 
 // Called after verifying a direct origin or the authenticated project peer.
-func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Request, in kanban.CreateTaskInput, explicit bool) bool {
+func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Request, in mindfs.CreateTaskInput, explicit bool) bool {
 	c := h.AppContext.ProjectPilotControl
-	specifiedWorkflow := in.WorkflowChoice == kanban.CommentWorkflowChoiceSpecified
-	unsupported := !specifiedWorkflow && (in.WorkflowVersionID != "" || in.WorkflowChoice != "" && in.WorkflowChoice != kanban.CommentWorkflowChoiceEmpty && in.WorkflowChoice != kanban.CommentWorkflowChoiceDisabled)
+	specifiedWorkflow := in.WorkflowChoice == mindfs.CommentWorkflowChoiceSpecified
+	unsupported := !specifiedWorkflow && (in.WorkflowVersionID != "" || in.WorkflowChoice != "" && in.WorkflowChoice != mindfs.CommentWorkflowChoiceEmpty && in.WorkflowChoice != mindfs.CommentWorkflowChoiceDisabled)
 	if c == nil || c.Workspace == nil || unsupported || strings.TrimSpace(in.Input) == "" {
 		return false
 	}
@@ -261,7 +261,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 		_ = svc.SyncBoundProjectTaskIndex(ctx, v.Main, detail.Task.ID)
 		h.broadcastTaskUpdated(in.RootID, detail)
 		respondJSON(w, 200, struct {
-			kanban.TaskDetail
+			mindfs.TaskDetail
 			Pending bool `json:"project_handoff_pending"`
 		}{detail, true})
 		return true
@@ -276,7 +276,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		h.broadcastTaskUpdated(in.RootID, detail)
 		respondJSON(w, 200, struct {
-			kanban.TaskDetail
+			mindfs.TaskDetail
 			Pending bool `json:"project_handoff_pending"`
 		}{detail, true})
 		return true
@@ -288,7 +288,7 @@ func (h *HTTPHandler) createBoundWorkspaceTask(w http.ResponseWriter, r *http.Re
 	return true
 }
 
-func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v ProjectWorkspace, id string, in kanban.CreateTaskInput) error {
+func (c *PilotControl) takeNewTask(ctx context.Context, svc *mindfs.Service, v ProjectWorkspace, id string, in mindfs.CreateTaskInput) error {
 	root := v.RootID
 	err := svc.SyncBoundProjectTaskIndex(ctx, v.Main, id)
 	if err != nil {
@@ -305,7 +305,7 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 		return nil
 	}
 	if in.ProjectQueueRequired() {
-		_, err := svc.RunNow(ctx, kanban.MoveInput{RootID: root, TaskID: id})
+		_, err := svc.RunNow(ctx, mindfs.MoveInput{RootID: root, TaskID: id})
 		return err
 	}
 	access, err := c.Snapshot(ctx, binding)
@@ -314,7 +314,7 @@ func (c *PilotControl) takeNewTask(ctx context.Context, svc *kanban.Service, v P
 	}
 	selection, _ := json.Marshal(map[string]string{"agent": in.Agent, "model": in.Model, "effort": in.Effort, "fast_service": in.FastService, "mode": in.Mode})
 	proposal := in.Input
-	if split, ok := kanban.ProjectTaskSplitFromContext(ctx); ok && split.Goal != "" {
+	if split, ok := mindfs.ProjectTaskSplitFromContext(ctx); ok && split.Goal != "" {
 		proposal += "\n\n本项交付范围（项目负责人拆分）\n" + split.Goal
 	}
 	instruction := proposal + "\n执行配置（空值沿用默认） " + string(selection)
@@ -357,11 +357,11 @@ func (c *PilotControl) prepareWorkspace(ctx context.Context, v ProjectWorkspace)
 // DialogTaskIntake reuses the same primary workspace lock and cutover as Web/CLI.
 // The model supplies a title and optional delivery goal; the workspace binds the project, actor and worker.
 // A tool callback cannot undo an explicit revocation.
-func (c *PilotControl) DialogTaskIntake(app *AppContext) kanban.ProjectTaskIntake {
+func (c *PilotControl) DialogTaskIntake(app *AppContext) mindfs.ProjectTaskIntake {
 	return c.projectTaskIntake(app, false)
 }
-func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) kanban.ProjectTaskIntake {
-	return func(ctx context.Context, main kanban.ProjectContext, name, body string, recheck func() error) (string, error) {
+func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) mindfs.ProjectTaskIntake {
+	return func(ctx context.Context, main mindfs.ProjectContext, name, body string, recheck func() error) (string, error) {
 		denied := errors.New("project task creation unavailable")
 		if c == nil || c.Snapshot == nil || c.Workspace == nil || app.ProjectPilotControl != c || recheck == nil {
 			return "", denied
@@ -376,8 +376,8 @@ func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) kanban.Proj
 		if err = recheck(); err != nil {
 			return "", err
 		}
-		split, _ := kanban.ProjectTaskSplitFromContext(ctx)
-		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body, CreateWorktree: tree || split.CreateWorktree, Agent: split.Agent, Model: split.Model, Effort: split.Effort}
+		split, _ := mindfs.ProjectTaskSplitFromContext(ctx)
+		in := mindfs.CreateTaskInput{RootID: main.RootID, Name: name, Input: body, CreateWorktree: tree || split.CreateWorktree, Agent: split.Agent, Model: split.Model, Effort: split.Effort}
 		detail, replay, complete, err := svc.CreateBoundProjectTaskOnce(ctx, in, main)
 		if err != nil {
 			if detail.Task.ID != "" {
@@ -392,7 +392,7 @@ func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) kanban.Proj
 				return id, errors.New("project intake binding unavailable")
 			}
 			pre, err := svc.ProjectTaskRoute(ctx, main.RootID, id)
-			if err != nil || pre.Owner != kanban.ProjectCutoverSideProject || !pre.Eligible {
+			if err != nil || pre.Owner != mindfs.ProjectCutoverSideProject || !pre.Eligible {
 				return id, errors.New("project intake authorization unavailable")
 			}
 			return id, nil

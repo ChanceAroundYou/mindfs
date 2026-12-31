@@ -37,10 +37,10 @@ MindFS 同一份二进制有两个角色（`server/internal/nodeinfo/role.go`）
 | 账号存 `<configDir>/users.json`（0600，bcrypt，无明文），主账户 `PrimaryUserID`，其余账户数据在 `baseDir/<userID>` | `server/internal/auth/auth.go`、`server/app/workspace_build.go` | 离线要能登录 ⇒ 必须复制 password hash；账户 id 跨机必须一致 |
 | 偏好 `preferences.json`、节点表 `nodes.json`、WebPush 订阅、工作流库都是**进程级共享一份**，不按账户分 | `server/app/server.go:201-218` | 这三个域全局同步，不按账户拆 |
 | 置顶 `session_pins.json`、提示词 `prompts.json` 按账户各一份 | `server/app/workspace_build.go`、`server/internal/api/usecase/prompts.go` | 这两个域按账户目录逐个同步 |
-| 工作流库是单个 `workflows.json`（temp + rename 原子写），草稿按 revision CAS，发布拒绝 stale | `server/internal/kanban/workflow_store.go` | 版本是追加型、草稿是 CAS 型，冲突语义要分开 |
+| 工作流库是单个 `workflows.json`（temp + rename 原子写），草稿按 revision CAS，发布拒绝 stale | `server/internal/mindfs/workflow_store.go` | 版本是追加型、草稿是 CAS 型，冲突语义要分开 |
 | 节点表在客户端**只在内存**，服务端才是真相；节点 id 由前端 `genId()` 随机生成 | `web/src/services/net/nodeRegistry.ts` | 两台 control 各自生成 id 必然漂移；同步键必须换成 URL，不能是 id |
 | 服务端已记录 `request_id → session key` 24 小时去重，但只在内存 | `server/internal/api/ws_broadcast.go` | 控制面不能复用它做幂等，需要自己的持久 change id |
-| 服务端有持久 outbox（`continue_requests` / `node_runs` / `outbox_items`），`unknown` 永不自动重放 | `server/internal/kanban/service_outbox.go` | 可复用的语义范本：不确定就不动，交给人 |
+| 服务端有持久 outbox（`continue_requests` / `node_runs` / `outbox_items`），`unknown` 永不自动重放 | `server/internal/mindfs/service_outbox.go` | 可复用的语义范本：不确定就不动，交给人 |
 | Service Worker 只缓存壳与静态资源；`/api/`、`/ws`、`/health` 显式绕过；导航 network-first，失败回落 precache 的 `index.html` | `web/vite.config.ts` | 离线能打开旧壳；API 不会假装成功 |
 | Windows 安装器与发布 zip 已经带 `web/`；`deploy-pcwin.sh` 只换 exe | `scripts/install.ps1`、`scripts/build-all.sh`、`scripts/deploy-pcwin.sh` | 「初始版本」不用新建打包链，只需把镜像更新接上 |
 | 没有任何控制面复制、leader election、分布式锁、版本向量或冲突解决 | 全仓 | 这套机制要新建，不能指望现有 CAS 跨机生效 |

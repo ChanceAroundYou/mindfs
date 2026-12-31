@@ -6,7 +6,7 @@
 
 **Architecture:** Workflow executor 只通过 Kanban Service 的明确生命周期端口 ensure/close/merge，不直接执行 git。节点启动前按节点参数与 D10 策略选择主工作树或独立工作树；每个 NodeRun 持久记录 worktree 身份；成功节点按策略合并，失败/取消/unknown 分别按确认后的保留语义处置。所有 merge target 在 run 创建时解析并快照，不允许运行时隐式落到字符串 `main`。
 
-**Tech Stack:** Go module declares `go 1.25.0`, project toolchain is Go 1.26.5; `server/internal/kanban`, `gitview`, SQLite task-node DB.
+**Tech Stack:** Go module declares `go 1.25.0`, project toolchain is Go 1.26.5; `server/internal/mindfs`, `gitview`, SQLite task-node DB.
 
 **Spec:** `docs/superpowers/specs/2026-11-09-kanban-first-agent-workflows-design.md`；总路线图：`docs/superpowers/plans/2026-11-10-kanban-workflow-runtime-roadmap.md`；依赖 [Runtime Executor](2026-11-10-kanban-workflow-runtime-executor.md)。
 
@@ -41,11 +41,11 @@
 
 ## Files / ownership
 
-- Modify `server/internal/kanban/service_worktree_noderun.go`：通过已实现 Ensure/Close API 提供幂等 NodeRun 生命周期。
-- Modify `server/internal/kanban/service_worktree_merge.go`：传入已解析 integration branch；若禁止隐式默认，移除 `"main"` fallback，并在 workflow run 创建校验中要求 branch 已解析。
-- Modify `server/internal/kanban/writer_gate.go` / `service.go`：WriterGate 当前未由 Service 持有，也无生产 Acquire caller；由 app 层决定/注入共享 gate registry，key 规范化 physical worktree path + branch。G-KU anchors/tests 如需改变，需登记互斥边界变更。
-- Modify `server/internal/kanban/task_store_workflow_runs.go` or a dedicated association table：持久化 NodeRun 与 WorktreeEntry 关联；当前 workflow_node_runs schema 无 worktree_id/path，不可假设字段已存在。
-- Modify `server/internal/kanban/worktree_registry.go`：同 branch 被不同活动 NodeRun 声明时明确 conflict，不可 `ON CONFLICT` 静默重写 owner。
+- Modify `server/internal/mindfs/service_worktree_noderun.go`：通过已实现 Ensure/Close API 提供幂等 NodeRun 生命周期。
+- Modify `server/internal/mindfs/service_worktree_merge.go`：传入已解析 integration branch；若禁止隐式默认，移除 `"main"` fallback，并在 workflow run 创建校验中要求 branch 已解析。
+- Modify `server/internal/mindfs/writer_gate.go` / `service.go`：WriterGate 当前未由 Service 持有，也无生产 Acquire caller；由 app 层决定/注入共享 gate registry，key 规范化 physical worktree path + branch。G-KU anchors/tests 如需改变，需登记互斥边界变更。
+- Modify `server/internal/mindfs/task_store_workflow_runs.go` or a dedicated association table：持久化 NodeRun 与 WorktreeEntry 关联；当前 workflow_node_runs schema 无 worktree_id/path，不可假设字段已存在。
+- Modify `server/internal/mindfs/worktree_registry.go`：同 branch 被不同活动 NodeRun 声明时明确 conflict，不可 `ON CONFLICT` 静默重写 owner。
 - Modify workflow executor integration：传入 run-pinned branch 和 NodeRun↔WorktreeEntry 关联。与 Executor 子计划共享文件，须在同一集成波次指定单一文件 owner。
 - Tests: `writer_gate_test.go`（保留/迁移当前不同 task key 独立获取 gate 的既有行为）、`service_worktree_multi_test.go`, `service_worktree_merge_test.go`, new `workflow_worktree_lifecycle_test.go`。
 
@@ -59,7 +59,7 @@
 - [x] Step 2: 测试不同账户/Task Service 对同一 physical worktree 的并发请求；决策 D15 必须规定 gate owner/key 和 durable/跨进程范围。
 - [x] Step 3: Existing `task_worktrees.node_run_id` already stores owner, but `UpsertWorktreeEntry` currently overwrites it on `ON CONFLICT(task_id,worktree_id)`. Add a failing concurrent same-branch test; assert second NodeRun receives owner conflict and existing row remains unchanged (no new column is assumed).
 - [x] Step 4: 对比现有 `writer_gate_test.go` 的语义和 G-KU anchors；若 key/ownership 改动，明确迁移现有 tests/anchors 并注册 G-LF，不能破坏当前 documented task-scoped semantics 无说明。
-- [x] Step 5: `go test ./server/internal/kanban -run 'WriterGate|Workflow.*Writer' -count=1`; Expected: RED 来自新 workflow production integration/跨 Service test，而不是重写既有已绿单测。
+- [x] Step 5: `go test ./server/internal/mindfs -run 'WriterGate|Workflow.*Writer' -count=1`; Expected: RED 来自新 workflow production integration/跨 Service test，而不是重写既有已绿单测。
 - [x] Step 6: 依据批准的 D15 把 gate 注入 app-shared Kanban Service dependencies；若只能单进程，跨进程必须明确不支持/检测冲突并 fail closed，不能宣称 durable per-Task semantics 已满足。
 
 ### Task 2：NodeRun start/finish 接线 Ensure/Close
@@ -84,7 +84,7 @@
 - [x] **Step 4: Test dirty main checkout**: no stash/abort/overwrite/delete; explicit actionable error.
 - [x] **Step 5: Test merge success + close failure**: record merge success durably, close can retry without invoking a second merge.
 - [x] **Step 6: Add failing tests before connecting `AutoMergeWorktree`**; `IntegrationBranch` must be provided from Run snapshot and never fallback to implicit `main`.
-- [x] **Step 7: `go test ./server/internal/kanban -run 'Workflow.*(Merge|Conflict|Dirty)' -count=1`; Expected PASS.
+- [x] **Step 7: `go test ./server/internal/mindfs -run 'Workflow.*(Merge|Conflict|Dirty)' -count=1`; Expected PASS.
 
 
 ### Task 4：节点生命周期端到端集成
@@ -94,7 +94,7 @@
 - [x] Step 1: Fake Agent workflow: queued→running→success→merge→close，断言 NodeRun、registry、commit target 与 Task status 一致。
 - [x] Step 2: Fake merge conflict: assert both branches remain and user-attention activity is queryable.
 - [x] **Step 3: Restart between NodeRun success and merge**: resume merge without re-running Agent and without duplicate merge commit.
-- [x] **Step 4: Run `go test -race ./server/internal/kanban`**; Expected: PASS.
+- [x] **Step 4: Run `go test -race ./server/internal/mindfs`**; Expected: PASS.
 - [x] **Step 5: Check upstream boundaries** — G-KU explicitly covers only in-process task/worktree gate; G-KV's registered title/why includes NodeRun owner lifecycle and merge, so verify whether this is truly a new boundary or an extension of G-KV. Durable cross-account physical locking exceeds the existing G-KU boundary and must use G-LF; record the selected group and anchors in YAML.
 - **Step 6: Future implementation commits use the confirmed Scope; this planning request authorizes no commit.**
 
@@ -128,7 +128,7 @@
 **Task 4 证据**
 - `TestWorkflowNodeRestartAfterAgentDoneResumesMergeOnce`：`node_agent_done` 账本事件 + 模拟进程死在 git merge 之后；恢复路径续 merge、不重跑 Agent、无第二个 merge commit。
 - `TestWorkflowRecoveryResumeMergeWakesDownstream`：重启续 merge 把 NodeRun 推进成功后必须唤醒 driver，否则下游节点永远停在未开始；先以 RED 复现（下游 NodeRun 不存在），修 `recoverWorkflowRunsOnStartup` 在 resume 分支置 wake（暂停任务不唤醒），并用禁用 wake 的变异验证会红。
-- `go test -race ./server/internal/kanban -count=1`：`ok mindfs/server/internal/kanban 118.158s`，无 `DATA RACE` / `--- FAIL`。
+- `go test -race ./server/internal/mindfs -count=1`：`ok mindfs/server/internal/mindfs 118.158s`，无 `DATA RACE` / `--- FAIL`。
 - 变异验证：禁用重启恢复分支 → resume plan 为空、测试红。
 
 **Known residual risk**：树已创建但 `BindWorkflowNodeWorktree` 失败时，registry 会留下活跃行；当前不删目录（可能被外部引用），靠 owner 查找恢复。未在本 tranche 做自动回收，已保留为显式风险。
@@ -146,10 +146,10 @@
 **第三轮独立评审修复（2026-11-10）**
 - **取消不再被主 checkout gate 拖死**：`AutoMergeWorktree` 拆成 `prepareAutoMerge`（只读解析：幂等状态、branch、mainDir、integration target）与 `executeAutoMerge`（调用方保证已持有 gate）。Workflow 收尾与重启续 merge 都改为「锁外 prepare + 等 gate → 锁内重读 running → 锁内 merge/CAS」，因此收尾锁不会被无关写者的长回合无限占用；取消仍与 merge 互斥，且取消先赢时绝不补 merge。`executeAutoMerge` 不再自行取 gate，避免非重入 gate 自锁。
 - 幂等关闭路径（state 已是 `merged`、重试关闭）现在同样在 gate 内执行；已 `closed` 的行不加锁直接返回。
-- 验证：`TestAutoMergeWorktreeWaitsForMainCheckoutGate` 仍绿；`TestWorkflowNodeCancelWinsAgainstMergeFinalize` 走生产取消路径，持有主 gate 时取消 2s 内返回、释放后零 merge commit；把收尾锁挪回 gate 等待之外会红。`go test ./...` 与 `go test -race ./server/internal/kanban` 全绿。
+- 验证：`TestAutoMergeWorktreeWaitsForMainCheckoutGate` 仍绿；`TestWorkflowNodeCancelWinsAgainstMergeFinalize` 走生产取消路径，持有主 gate 时取消 2s 内返回、释放后零 merge commit；把收尾锁挪回 gate 等待之外会红。`go test ./...` 与 `go test -race ./server/internal/mindfs` 全绿。
 
 **第四轮独立评审修复（2026-11-11）**
 - **gate 错误路径不得返回 nil release**：`AcquireWorkspace` 在 `ErrWorkflowWriterGateUnavailable` / identity 缺失 / `ctx.Err()` 上都返回 `nil, err`。第三轮 executor/recovery 把返回值直接赋给 no-op release，错误分支调用即 panic。新增 `Service.acquireWorkflowMergeGate` 统一返回非 nil no-op release，`MergeWorkflowNodeWorktree` / `AutoMergeWorktree` 仍走各自「错误先返回、成功才 defer」的安全形状。`TestAcquireWorkflowMergeGateReturnsUsableReleaseOnCanceledWait` 变异验证（恢复直接赋值即红）。
 - **取消等待 gate 不写失败终态**：driver ctx 在 gate 等待中被取消时，按 `workflowDriverStopped` 处理 —— executor 重读当前行返回，不落 fail；recovery 不写终态也不重排，留给下次启动按 `node_agent_done` 续 merge。`TestWorkflowFinalizeCancelDuringMergeGateWaitDoesNotPanic` 走真实收尾 + 生产取消路径，断言不 panic、cancelled、零 merge。
 - 收尾锁表改为引用计数并在归零后摘除（`TestWorkflowFinishLockTracksWaitersAndPrunes`），避免长期进程按 NodeRun 无限增长。
-- 复跑：`go test ./server/internal/kanban -count=1`、`go test -race ./server/internal/kanban -count=1`、`go test ./... -count=1` 全绿；独立复核未发现 CONFIRMED 问题（overlay 变异复现旧 panic，gate→finish 锁序无倒置）。未提交、未部署、未重启任何服务。
+- 复跑：`go test ./server/internal/mindfs -count=1`、`go test -race ./server/internal/mindfs -count=1`、`go test ./... -count=1` 全绿；独立复核未发现 CONFIRMED 问题（overlay 变异复现旧 panic，gate→finish 锁序无倒置）。未提交、未部署、未重启任何服务。

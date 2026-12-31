@@ -9,7 +9,7 @@ import (
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Never relay a caller-supplied path, origin, workflow or model.
@@ -107,7 +107,7 @@ func (h *HTTPHandler) serveChatProjectMessage(w http.ResponseWriter, r *http.Req
 	ref, m := v.Main.Ref, cmd.Message
 	if err != nil || !v.Enabled || !v.Active || !v.Ready || v.RootID != cmd.Root || v.Store == nil ||
 		ref.RootID != cmd.Root || ref.NodeID != h.NodeID || ref.ProjectID == "" || ref.ProjectID != v.Main.ProjectID ||
-		ref.RootInstance == "" || ref.Revision <= 0 || v.Main.ContextKey != kanban.ProjectMainContextKey ||
+		ref.RootInstance == "" || ref.Revision <= 0 || v.Main.ContextKey != mindfs.ProjectMainContextKey ||
 		cmd.Ref != (controlsync.ProjectRef{}) && cmd.Ref != ref ||
 		!slices.ContainsFunc(v.ManagedTasks, func(t ProjectTaskSummary) bool { return t.TaskID == m.Task }) {
 		denied()
@@ -124,7 +124,7 @@ func (h *HTTPHandler) serveChatProjectMessage(w http.ResponseWriter, r *http.Req
 		respondTaskMessageError(w, err)
 		return
 	}
-	msg, queued, err := activity.PostTaskMessage(ctx, kanban.TaskMessageInput{RootID: cmd.Root, TaskID: m.Task, Body: m.Body, ClientMessageID: m.Key, Source: "managed-chat"})
+	msg, queued, err := activity.PostTaskMessage(ctx, mindfs.TaskMessageInput{RootID: cmd.Root, TaskID: m.Task, Body: m.Body, ClientMessageID: m.Key, Source: "managed-chat"})
 	if err != nil {
 		respondTaskMessageError(w, err)
 		return

@@ -40,7 +40,7 @@ Plan 2026-11-24。承只读诊断结论：agent 在 wsl（worker）为「冰晶�
   `make check-upstream` 2674 delta / 390 组全绿。
 - 本组改动已提交（Scope: G-QL），只含本组 7 个文件；**未 push、未部署、未重启、
   未改任何节点配置或数据库**。共享工作区里另一条会话的
-  `server/internal/kanban/{activity_route_apply.go,router_inspection_turn_test.go}` 未动。
+  `server/internal/mindfs/{activity_route_apply.go,router_inspection_turn_test.go}` 未动。
 
 ## 针对性测试
 

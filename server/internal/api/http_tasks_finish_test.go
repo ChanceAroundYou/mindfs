@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 这里跑的是真路由 + 真 handler + 真 git 仓库，不用 mock：收尾的失败分类
@@ -41,7 +41,7 @@ type fixedRunner struct {
 	mainDir string
 }
 
-func (r fixedRunner) CreateTaskWorktree(_ context.Context, rootID, name, branchMode, branch string) (kanban.WorktreeInfo, error) {
+func (r fixedRunner) CreateTaskWorktree(_ context.Context, rootID, name, branchMode, branch string) (mindfs.WorktreeInfo, error) {
 	r.t.Helper()
 	// 和 usecase.CreateGitWorktree 同一个规则：new 模式且没给分支名时用目录名当分支名。
 	// 少了这一步就会拿空字符串去 `git worktree add -b` ——
@@ -51,7 +51,7 @@ func (r fixedRunner) CreateTaskWorktree(_ context.Context, rootID, name, branchM
 		branch = name
 	}
 	if strings.TrimSpace(branch) == "" {
-		return kanban.WorktreeInfo{}, errors.New("branch required")
+		return mindfs.WorktreeInfo{}, errors.New("branch required")
 	}
 	path := filepath.Join(r.mainDir, ".worktree", name)
 	// `git worktree add` 的两种形态不一样：-b <branch> <path>（建新分支）vs
@@ -64,10 +64,10 @@ func (r fixedRunner) CreateTaskWorktree(_ context.Context, rootID, name, branchM
 		args = []string{"worktree", "add", "-q", path, branch}
 	}
 	gitForAPITest(r.t, r.mainDir, args...)
-	return kanban.WorktreeInfo{RootID: rootID, Path: path}, nil
+	return mindfs.WorktreeInfo{RootID: rootID, Path: path}, nil
 }
 
-func (fixedRunner) TaskUpdated(string, kanban.TaskDetail) {}
+func (fixedRunner) TaskUpdated(string, mindfs.TaskDetail) {}
 
 func gitForAPITest(t *testing.T, dir string, args ...string) {
 	t.Helper()
@@ -77,7 +77,7 @@ func gitForAPITest(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// newFinishTaskHandler 建一个带真 kanban service 的 handler，root 指向一个
+// newFinishTaskHandler 建一个带真 mindfs service 的 handler，root 指向一个
 // 「主 checkout + 一个已建好的 worktree」的真仓库。
 func newFinishTaskHandler(t *testing.T, edit string) (http.Handler, fs.RootInfo, string) {
 	t.Helper()
@@ -88,7 +88,7 @@ func newFinishTaskHandler(t *testing.T, edit string) (http.Handler, fs.RootInfo,
 // newFinishTaskHandlerFull 与 newFinishTaskHandler 同一套 fixture，但把 service 也
 // 交出来 —— 测 FinishWorktreeAndRepoint 这类「编排层」的行为时，光有 handler 拿不到
 // service，就只能从 HTTP 响应外面猜。
-func newFinishTaskHandlerFull(t *testing.T, edit string) (http.Handler, *kanban.Service, fs.RootInfo, string) {
+func newFinishTaskHandlerFull(t *testing.T, edit string) (http.Handler, *mindfs.Service, fs.RootInfo, string) {
 	t.Helper()
 	mainDir := t.TempDir()
 	gitForAPITest(t, mainDir, "init", "-q")
@@ -100,13 +100,13 @@ func newFinishTaskHandlerFull(t *testing.T, edit string) (http.Handler, *kanban.
 	gitForAPITest(t, mainDir, "commit", "-qm", "initial")
 
 	root := fs.NewRootInfo("root", "root", mainDir)
-	svc := kanban.NewService(singleRootProvider{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
+	svc := mindfs.NewService(singleRootProvider{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
 	// 树建在 mainDir/.worktree/<name> 下，名字由 service 的 renderWorktreeName 决定，
 	// 所以 runner 按同一个拼法算路径（task-{number}）。
 	svc.SetRunner(fixedRunner{t: t, mainDir: mainDir})
 
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{
 		RootID: root.ID,
 		// 首段必须是 user 段（createTask 的硬约束），第二段才是 agent 段。		Input:              "fix it",
 		CreateWorktree:     true,
@@ -118,7 +118,7 @@ func newFinishTaskHandlerFull(t *testing.T, edit string) (http.Handler, *kanban.
 	_ = detail
 
 	// 建树：走 service 自己的入口（RebuildTaskWorktree），这样归属由 service 落库。
-	if _, err := svc.RebuildTaskWorktree(context.Background(), kanban.MoveInput{
+	if _, err := svc.RebuildTaskWorktree(context.Background(), mindfs.MoveInput{
 		RootID: root.ID, TaskID: mustTaskID(t, svc, root.ID),
 	}); err != nil {
 		t.Fatalf("RebuildTaskWorktree: %v", err)
@@ -136,9 +136,9 @@ func newFinishTaskHandlerFull(t *testing.T, edit string) (http.Handler, *kanban.
 	return (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes(), svc, root, taskID
 }
 
-func mustTaskID(t *testing.T, svc *kanban.Service, rootID string) string {
+func mustTaskID(t *testing.T, svc *mindfs.Service, rootID string) string {
 	t.Helper()
-	details, err := svc.ListTaskDetails(context.Background(), rootID, kanban.ListTasksOptions{})
+	details, err := svc.ListTaskDetails(context.Background(), rootID, mindfs.ListTasksOptions{})
 	if err != nil {
 		t.Fatalf("ListTaskDetails: %v", err)
 	}
@@ -148,7 +148,7 @@ func mustTaskID(t *testing.T, svc *kanban.Service, rootID string) string {
 	return details[0].Task.ID
 }
 
-func mustWorktreePath(t *testing.T, svc *kanban.Service, rootID, taskID string) string {
+func mustWorktreePath(t *testing.T, svc *mindfs.Service, rootID, taskID string) string {
 	t.Helper()
 	detail, err := svc.GetTask(context.Background(), rootID, taskID)
 	if err != nil {

@@ -18,7 +18,7 @@ import (
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
@@ -145,7 +145,7 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 
 	dest.AppContext.Kanban.SetApprovalCreator(&recordingApprovalCreator{})
 	dest.AppContext.Kanban.SetApprovalUserProvider(func() string { return acct })
-	main, err := dest.AppContext.Kanban.EnsureProjectContext(t.Context(), kanban.EnsureProjectContextInput{RootID: "root", Ref: refs["dest"], OwnerID: "owner", ContextKey: kanban.ProjectMainContextKey})
+	main, err := dest.AppContext.Kanban.EnsureProjectContext(t.Context(), mindfs.EnsureProjectContextInput{RootID: "root", Ref: refs["dest"], OwnerID: "owner", ContextKey: mindfs.ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 		Workspace: func(context.Context, string) (ProjectWorkspace, error) {
 			return ProjectWorkspace{Main: main, RootID: "root", Ready: true, Enabled: true, Active: !inactive.Load()}, nil
 		},
-		Snapshot: func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+		Snapshot: func(context.Context, mindfs.ProjectTaskRoute) (PilotSnapshot, error) {
 			return PilotSnapshot{}, errors.New("offline handoff")
 		},
 	}
@@ -182,7 +182,7 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 	}
 	stop.Store(false)
 	docWrite := projectPeerCommand{Ref: refs["worker"], Account: acct, Target: "dest", Root: "root", Action: agentgw.ActionProjectRouterEditDocument,
-		Write: &kanban.ProjectPeerWrite{RequestID: "original-request", Document: &kanban.ProjectPeerDocument{Path: "peer.md", Version: fmt.Sprintf("%x", sha256.Sum256([]byte("target text"))), Old: "target text", New: "updated text"}}}
+		Write: &mindfs.ProjectPeerWrite{RequestID: "original-request", Document: &mindfs.ProjectPeerDocument{Path: "peer.md", Version: fmt.Sprintf("%x", sha256.Sum256([]byte("target text"))), Old: "target text", New: "updated text"}}}
 	checks = 0
 	if _, err = worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error {
 		checks++
@@ -219,7 +219,7 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 		write := projectPeerCommand{Ref: refs["worker"], Account: acct, Target: "dest", Root: "root", Action: agentgw.ActionProjectRouterEditDocument,
-			Write: &kanban.ProjectPeerWrite{RequestID: scenario, Document: &kanban.ProjectPeerDocument{Path: name, Version: fmt.Sprintf("%x", sha256.Sum256([]byte("before"))), Old: "before", New: "after"}}}
+			Write: &mindfs.ProjectPeerWrite{RequestID: scenario, Document: &mindfs.ProjectPeerDocument{Path: name, Version: fmt.Sprintf("%x", sha256.Sum256([]byte("before"))), Old: "before", New: "after"}}}
 		original := refs["dest"]
 		checks := 0
 		_, err := worker.forwardOwnerProject(t.Context(), write, func(context.Context) error {
@@ -248,7 +248,7 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 			t.Fatalf("%s published: %s %v", scenario, data, readErr)
 		}
 	}
-	write := &kanban.ProjectPeerWrite{RequestID: "stable", Sequence: 1, Name: "remote", Input: "verify result"}
+	write := &mindfs.ProjectPeerWrite{RequestID: "stable", Sequence: 1, Name: "remote", Input: "verify result"}
 	cmd := projectPeerCommand{Ref: refs["worker"], Account: acct, Target: "dest", Root: "root", Write: write, Action: agentgw.ActionProjectRouterCreate}
 	var first string
 	for range 2 {

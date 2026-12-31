@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"errors"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"net/http"
 	"sort"
 	"strconv"
@@ -196,13 +196,13 @@ func (h *HTTPHandler) localAgentApprovalsWait(w http.ResponseWriter, r *http.Req
 	}
 }
 
-func ownedAction(a kanban.PendingAsk, user string) bool {
-	return user != "" && a.UserID == user && a.Kind == kanban.PendingAskKindApproval && a.Source == kanban.PendingAskSourceActionGate
+func ownedAction(a mindfs.PendingAsk, user string) bool {
+	return user != "" && a.UserID == user && a.Kind == mindfs.PendingAskKindApproval && a.Source == mindfs.PendingAskSourceActionGate
 }
 
 func (h *HTTPHandler) localApproval(ctx context.Context, user, id string) (agentgw.Approval, error) {
 	a, err := h.pendingAskApprovalLifecycle().GetTaskApproval(ctx, id)
-	if errors.Is(err, kanban.ErrPendingAskNotFound) || err == nil && !ownedAction(a, user) {
+	if errors.Is(err, mindfs.ErrPendingAskNotFound) || err == nil && !ownedAction(a, user) {
 		return agentgw.Approval{}, agentgw.ErrApprovalNotFound
 	}
 	if err != nil {
@@ -212,7 +212,7 @@ func (h *HTTPHandler) localApproval(ctx context.Context, user, id string) (agent
 }
 
 // Preserve CLI response fields without exposing a claim token or action payload.
-func localApprovalView(a kanban.PendingAsk) agentgw.Approval {
+func localApprovalView(a mindfs.PendingAsk) agentgw.Approval {
 	node, _ := a.ActionTarget["node_id"].(string)
 	root, _ := a.ActionTarget["root_id"].(string)
 	row := agentgw.Approval{ID: a.ID, UserID: a.UserID, OriginNode: a.OriginNode, OriginRootID: a.RootID, OriginTaskID: a.TaskID, OriginSession: a.SessionKey,

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // TestLCRouter228HTTPMessages 覆盖 /api/tasks/{id}/messages 的 2b 扩展：
@@ -22,7 +22,7 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 			"root_id": rootID, "body": raw, "scope": "project", "client_message_id": "http-proj-1",
 			"reply_id": "http-reply-1", "source": "desktop", "origin": "user_input", "timeline": "main",
 			"project_id": "proj_api_2b", "node_id": "node-local", "root_instance": "ri-api", "revision": 2,
-			"attachments": []kanban.ProjectDialogAttachment{
+			"attachments": []mindfs.ProjectDialogAttachment{
 				{Order: 8, Kind: "image", Name: "图二", Source: "desktop", Ref: "att-b"},
 				{Order: 3, Kind: "file", Name: "文件一", Source: "desktop", Ref: "att-a"},
 			},
@@ -32,18 +32,18 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 			t.Fatalf("project post status=%d body=%s", rec.Code, rec.Body.String())
 		}
 		var resp struct {
-			Message kanban.ProjectDialogMessage `json:"message"`
+			Message mindfs.ProjectDialogMessage `json:"message"`
 			Queued  bool                        `json:"queued"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("decode project post: %v body=%s", err, rec.Body.String())
 		}
 		if !resp.Queued || resp.Message.Body != raw || resp.Message.ProjectID != "proj_api_2b" ||
-			resp.Message.ContextKey != kanban.ProjectMainContextKey || resp.Message.OwnerID != kanban.ProjectMainContextKey {
+			resp.Message.ContextKey != mindfs.ProjectMainContextKey || resp.Message.OwnerID != mindfs.ProjectMainContextKey {
 			t.Fatalf("project post response = %+v", resp)
 		}
 		if resp.Message.ReplyID != "http-reply-1" || resp.Message.Source != "desktop" ||
-			resp.Message.Origin != kanban.ProjectDialogOriginUser || resp.Message.Timeline != "main" ||
+			resp.Message.Origin != mindfs.ProjectDialogOriginUser || resp.Message.Timeline != "main" ||
 			resp.Message.Sequence != 1 {
 			t.Fatalf("project message metadata = %+v", resp.Message)
 		}
@@ -65,7 +65,7 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 			t.Fatalf("idempotent project post status=%d body=%s", rec.Code, rec.Body.String())
 		}
 		var dupe struct {
-			Message kanban.ProjectDialogMessage `json:"message"`
+			Message mindfs.ProjectDialogMessage `json:"message"`
 			Queued  bool                        `json:"queued"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &dupe); err != nil {
@@ -83,7 +83,7 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 			t.Fatalf("second project post status=%d body=%s", rec.Code, rec.Body.String())
 		}
 		var same struct {
-			Message kanban.ProjectDialogMessage `json:"message"`
+			Message mindfs.ProjectDialogMessage `json:"message"`
 			Queued  bool                        `json:"queued"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &same); err != nil || !same.Queued ||
@@ -100,12 +100,12 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 		}
 		// GET 复用同一入口：project_id 查询参数 + 默认 project-main 上下文。
 		rec = doReq(t, h, http.MethodGet, "/api/tasks/"+taskID+"/messages?root_id="+rootID+
-			"&project_id=proj_api_2b&context_key="+kanban.ProjectMainContextKey, "")
+			"&project_id=proj_api_2b&context_key="+mindfs.ProjectMainContextKey, "")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("project list status=%d body=%s", rec.Code, rec.Body.String())
 		}
 		var list struct {
-			Messages []kanban.ProjectDialogMessage `json:"messages"`
+			Messages []mindfs.ProjectDialogMessage `json:"messages"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Messages) != 2 ||
 			list.Messages[0].Body != raw || list.Messages[1].Body != raw {
@@ -133,7 +133,7 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 			"root_id": rootID, "body": raw, "client_message_id": "http-task-1",
 			"reply_id": "task-reply-1", "reply_to_id": "task-reply-0",
 			"source": "desktop", "origin": "user_input", "timeline": taskID,
-			"attachments": []kanban.ProjectDialogAttachment{
+			"attachments": []mindfs.ProjectDialogAttachment{
 				{Order: 7, Kind: "file", Name: "证据", Ref: "att-task-1"},
 			},
 		})
@@ -142,7 +142,7 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 			t.Fatalf("task post status=%d body=%s", rec.Code, rec.Body.String())
 		}
 		var resp struct {
-			Message kanban.TaskMessage `json:"message"`
+			Message mindfs.TaskMessage `json:"message"`
 			Queued  bool               `json:"queued"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
@@ -163,36 +163,36 @@ func TestLCRouter228HTTPMessages(t *testing.T) {
 	t.Run("router_runtime_validates_envelope_before_session", func(t *testing.T) {
 		_, svc, rootID, taskID := activitiesHandler(t)
 		app := &AppContext{Kanban: svc}
-		env := kanban.RouterPromptEnvelope{
-			Version: 2, Kind: kanban.RouterPromptKindUser, MessageID: "m-api", TurnID: "turn-api",
+		env := mindfs.RouterPromptEnvelope{
+			Version: 2, Kind: mindfs.RouterPromptKindUser, MessageID: "m-api", TurnID: "turn-api",
 			RawInput: "当前用户输入原文",
-			Backgrounds: []kanban.RouterPromptBackground{
-				{Source: "worker", Origin: kanban.ProjectDialogOriginSourceBackground, Body: "带来源背景"},
+			Backgrounds: []mindfs.RouterPromptBackground{
+				{Source: "worker", Origin: mindfs.ProjectDialogOriginSourceBackground, Body: "带来源背景"},
 			},
 		}
-		rendered := kanban.RenderRouterPromptEnvelope(env)
+		rendered := mindfs.RenderRouterPromptEnvelope(env)
 		mutated := strings.Replace(rendered, "当前用户输入原文", "当前用户输入篡改", 1)
 		if mutated == rendered {
 			t.Fatal("test failed to mutate envelope body")
 		}
-		req := kanban.RouterAgentRequest{
+		req := mindfs.RouterAgentRequest{
 			RootID: rootID, TaskID: taskID, SessionKey: "sess-api-2b",
 			Prompt: mutated, DeveloperInstructions: "dev",
 		}
 		if _, err := app.RunRouterTurn(context.Background(), req); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
 			t.Fatalf("task RunRouterTurn corrupted envelope error = %v, want digest mismatch", err)
 		}
-		turn := &kanban.ProjectContextTurn{
-			ProjectID: "proj_api_2b", ContextKey: kanban.ProjectMainContextKey,
-			OwnerID: kanban.ProjectMainContextKey, SessionKey: "sess-proj-2b", RootID: rootID,
+		turn := &mindfs.ProjectContextTurn{
+			ProjectID: "proj_api_2b", ContextKey: mindfs.ProjectMainContextKey,
+			OwnerID: mindfs.ProjectMainContextKey, SessionKey: "sess-proj-2b", RootID: rootID,
 		}
-		projCtx := kanban.WithProjectContextTurn(context.Background(), turn)
+		projCtx := mindfs.WithProjectContextTurn(context.Background(), turn)
 		req.RootID = rootID
 		if _, err := app.RunRouterTurn(projCtx, req); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
 			t.Fatalf("project RunRouterTurn corrupted envelope error = %v, want digest mismatch", err)
 		}
 		// 旧非封套提示词仍透传（校验只拒绝损坏的新封套，不破坏兼容入口）。
-		if _, _, structured, err := kanban.SplitRouterPromptForRuntime("plain legacy prompt", "legacy dev"); err != nil || structured {
+		if _, _, structured, err := mindfs.SplitRouterPromptForRuntime("plain legacy prompt", "legacy dev"); err != nil || structured {
 			t.Fatalf("legacy prompt split = structured:%v err=%v", structured, err)
 		}
 	})

@@ -5,18 +5,18 @@ import (
 	"fmt"
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/api"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 按工作区读取池的当前定义。旧全局替身仅供替换了 RouterAgent 的测试使用。
 type workspaceClaudeCapability struct {
 	pool    *agent.Pool
-	service *kanban.Service
+	service *mindfs.Service
 	test    bool
 }
 
-func (w workspaceClaudeCapability) resolve(ctx context.Context, req kanban.ProjectDialogReadGrantRequest) (kanban.RouterReadCapability, error) {
-	var empty kanban.RouterReadCapability
+func (w workspaceClaudeCapability) resolve(ctx context.Context, req mindfs.ProjectDialogReadGrantRequest) (mindfs.RouterReadCapability, error) {
+	var empty mindfs.RouterReadCapability
 	if req.Adapter != "claude" && req.Adapter != "codex" {
 		return empty, fmt.Errorf("unsupported adapter %q", req.Adapter)
 	}

@@ -47,7 +47,7 @@
 在任务树根执行，以下为命令与结果原行节选。修前只加隔离用例，六个子例失败。扩展混合批次断言后用同一命令还发现，待答解除会把被裁掉的卡重新放回旧消息。
 
 ```text
-$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakeItem(Parked|Plan)$' -v
+$ GOMAXPROCS=3 go test ./server/internal/mindfs -count=1 -run '^TestProjectWakeItem(Parked|Plan)$' -v
     project_wake_item_test.go:73: unchanged parked gen7: messages=1 want=2 calls=0
     project_wake_item_test.go:73: unchanged parked gen7: messages=1 want=2 calls=1
     --- FAIL: TestProjectWakeItemParked/skipped (0.56s)
@@ -60,18 +60,18 @@ $ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakeI
     --- FAIL: TestProjectWakeItemPlan/skipped/old_error (0.64s)
     --- FAIL: TestProjectWakeItemPlan/mixed/clean (0.44s)
     --- FAIL: TestProjectWakeItemPlan/mixed/old_error (0.95s)
-FAIL	mindfs/server/internal/kanban	7.514s
-$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakeItem(Parked|Plan)$' -v
+FAIL	mindfs/server/internal/mindfs	7.514s
+$ GOMAXPROCS=3 go test ./server/internal/mindfs -count=1 -run '^TestProjectWakeItem(Parked|Plan)$' -v
     project_wake_item_test.go:90: history reintroduced filtered parked item or dropped its sibling
     --- FAIL: TestProjectWakeItemParked/mixed (0.50s)
     --- FAIL: TestProjectWakeItemParked/unconfirmed (0.70s)
-FAIL	mindfs/server/internal/kanban	9.604s
+FAIL	mindfs/server/internal/mindfs	9.604s
 ```
 
 修后用临时 SQLite、实际任务更新与审批执行、项目收件、消费和单卡读取核对调用与原回执。旧格式测试按消费前后调用差计数，创建提案自身占一次回合。相邻回归含前台优先、换代、换绑、权限、暂停停止、主动延迟、归档和冻结收尾。
 
 ```text
-$ set -o pipefail; GOMAXPROCS=3 go test -count=1 ./server/internal/kanban -run '^Test(Project(Wake(Item.*|Plan.*|Parked.*|PartialBatchBeforeInbox|ChangedBeforeInbox|RechecksObservedAttemptAtPost|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation.*|AcceptanceWakeWithoutPendingSweep|TaskEvent(TerminalProjection|Late.*)|RouterMultitask.*)|LateEventUsesOriginalOutcome|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProject(Wake(Route|Drain)|TaskEvent|DialogConsume.*))$' -v | awk '/^--- PASS:|^ok[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^        [^ ]*\.go:[0-9]+:/ {print;fflush()} /^--- PASS:/{n++} END{print "passed_top_level="n}'
+$ set -o pipefail; GOMAXPROCS=3 go test -count=1 ./server/internal/mindfs -run '^Test(Project(Wake(Item.*|Plan.*|Parked.*|PartialBatchBeforeInbox|ChangedBeforeInbox|RechecksObservedAttemptAtPost|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation.*|AcceptanceWakeWithoutPendingSweep|TaskEvent(TerminalProjection|Late.*)|RouterMultitask.*)|LateEventUsesOriginalOutcome|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProject(Wake(Route|Drain)|TaskEvent|DialogConsume.*))$' -v | awk '/^--- PASS:|^ok[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^        [^ ]*\.go:[0-9]+:/ {print;fflush()} /^--- PASS:/{n++} END{print "passed_top_level="n}'
     project_cancellation_history_test.go:66: cancel seq17 (gen2) → queued/retried seq19/20 → cancel seq21 (gen3), approval=execution_unknown claim=unknown
 --- PASS: TestLCProjectTaskEvent (0.91s)
 --- PASS: TestProjectOwnerBlockLatestNode (0.43s)
@@ -93,31 +93,31 @@ $ set -o pipefail; GOMAXPROCS=3 go test -count=1 ./server/internal/kanban -run '
     project_wake_item_test.go:193: ready processed skipped=false calls=1 ready_seen=true
 --- PASS: TestProjectWakeItemPlan (19.83s)
 --- PASS: TestProjectWakeTaskProjectionLag (15.08s)
-ok  	mindfs/server/internal/kanban	192.843s
+ok  	mindfs/server/internal/mindfs	192.843s
 passed_top_level=92
 ```
 
 首轮竞态中，多卡中断用例等待回执超时，随后整包达到 25 分钟上限。将同一组 59 项拆为 36 项和 23 项，保留用例的两秒等待和全部断言。36 项中投影用例有一次等待超时，单独复跑全部九种时序通过。没有数据竞争报告。
 
 ```text
-$ GOMAXPROCS=2 go test -race -count=1 -timeout=25m ./server/internal/kanban -run '^Test(Project(Wake(Item.*|Plan(Error.*|Reopen.*|Unknown|ReadConfirmation|StaleInFlight|RevalidateBeforePost|DeferredInitial|Guards)|Parked.*|PartialBatchBeforeInbox|ChangedBeforeInbox|RechecksObservedAttemptAtPost|StopScope|TaskProjectionLag|LateTurnToAction)|CancellationHistory|OwnerBlockLatestNode|TaskWake.*|TaskEvent(TerminalProjection|Late.*)|RouterMultitask(ArchiveReceipt|InterruptionAndGeneration))|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProject(Wake(Route|Drain)|TaskEvent))$'
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=25m ./server/internal/mindfs -run '^Test(Project(Wake(Item.*|Plan(Error.*|Reopen.*|Unknown|ReadConfirmation|StaleInFlight|RevalidateBeforePost|DeferredInitial|Guards)|Parked.*|PartialBatchBeforeInbox|ChangedBeforeInbox|RechecksObservedAttemptAtPost|StopScope|TaskProjectionLag|LateTurnToAction)|CancellationHistory|OwnerBlockLatestNode|TaskWake.*|TaskEvent(TerminalProjection|Late.*)|RouterMultitask(ArchiveReceipt|InterruptionAndGeneration))|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProject(Wake(Route|Drain)|TaskEvent))$'
 --- FAIL: TestProjectRouterMultitaskInterruptionAndGeneration (15.25s)
     project_router_multitask_test.go:342: waitForCondition: timeout
 panic: test timed out after 25m0s
-FAIL	mindfs/server/internal/kanban	1502.379s
-$ set -o pipefail; GOMAXPROCS=2 go test -race -count=1 -timeout=45m ./server/internal/kanban -run '^Test(Project(Wake(Item.*|Plan(Error.*|Reopen.*|Unknown|ReadConfirmation|StaleInFlight|RevalidateBeforePost|DeferredInitial|Guards)|Parked.*|PartialBatchBeforeInbox|ChangedBeforeInbox|RechecksObservedAttemptAtPost|StopScope|TaskProjectionLag|LateTurnToAction)|CancellationHistory|OwnerBlockLatestNode|TaskWake.*|TaskEvent(TerminalProjection|Late.*)|RouterMultitask(ArchiveReceipt|InterruptionAndGeneration))|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProject(Wake(Route|Drain)|TaskEvent))$' -skip '^TestProjectWakePlan' -v | awk '/^--- PASS:|^ok[[:space:]]|WARNING: DATA RACE|FAIL|panic:|^# |timeout|^    [^ ]*\.go:[0-9]+: / {print;fflush()} /^--- PASS:/{n++} END{print "passed_top_level="n}'
+FAIL	mindfs/server/internal/mindfs	1502.379s
+$ set -o pipefail; GOMAXPROCS=2 go test -race -count=1 -timeout=45m ./server/internal/mindfs -run '^Test(Project(Wake(Item.*|Plan(Error.*|Reopen.*|Unknown|ReadConfirmation|StaleInFlight|RevalidateBeforePost|DeferredInitial|Guards)|Parked.*|PartialBatchBeforeInbox|ChangedBeforeInbox|RechecksObservedAttemptAtPost|StopScope|TaskProjectionLag|LateTurnToAction)|CancellationHistory|OwnerBlockLatestNode|TaskWake.*|TaskEvent(TerminalProjection|Late.*)|RouterMultitask(ArchiveReceipt|InterruptionAndGeneration))|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProject(Wake(Route|Drain)|TaskEvent))$' -skip '^TestProjectWakePlan' -v | awk '/^--- PASS:|^ok[[:space:]]|WARNING: DATA RACE|FAIL|panic:|^# |timeout|^    [^ ]*\.go:[0-9]+: / {print;fflush()} /^--- PASS:/{n++} END{print "passed_top_level="n}'
 --- PASS: TestProjectRouterMultitaskInterruptionAndGeneration (5.71s)
     project_wake_recovery_test.go:265: waitForCondition: timeout
 --- FAIL: TestProjectWakeTaskProjectionLag (85.43s)
-FAIL	mindfs/server/internal/kanban	521.103s
+FAIL	mindfs/server/internal/mindfs	521.103s
 passed_top_level=35
-$ set -o pipefail; GOMAXPROCS=2 go test -race -count=1 -timeout=45m ./server/internal/kanban -run '^TestProjectWakePlan(Error.*|Reopen.*|Unknown|ReadConfirmation|StaleInFlight|RevalidateBeforePost|DeferredInitial|Guards)$' -v | awk '/^--- PASS:|^ok[[:space:]]|WARNING: DATA RACE|FAIL|panic:|^# |timeout|^    [^ ]*\.go:[0-9]+: / {print;fflush()} /^--- PASS:/{n++} END{print "passed_top_level="n}'
-ok  	mindfs/server/internal/kanban	594.166s
+$ set -o pipefail; GOMAXPROCS=2 go test -race -count=1 -timeout=45m ./server/internal/mindfs -run '^TestProjectWakePlan(Error.*|Reopen.*|Unknown|ReadConfirmation|StaleInFlight|RevalidateBeforePost|DeferredInitial|Guards)$' -v | awk '/^--- PASS:|^ok[[:space:]]|WARNING: DATA RACE|FAIL|panic:|^# |timeout|^    [^ ]*\.go:[0-9]+: / {print;fflush()} /^--- PASS:/{n++} END{print "passed_top_level="n}'
+ok  	mindfs/server/internal/mindfs	594.166s
 passed_top_level=23
-$ GOMAXPROCS=2 go test -race -count=1 -timeout=25m ./server/internal/kanban -run '^TestProjectWakeTaskProjectionLag$' -v
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=25m ./server/internal/mindfs -run '^TestProjectWakeTaskProjectionLag$' -v
 --- PASS: TestProjectWakeTaskProjectionLag (56.95s)
     --- PASS: TestProjectWakeTaskProjectionLag/pending/processed (7.60s)
-ok  	mindfs/server/internal/kanban	58.843s
+ok  	mindfs/server/internal/mindfs	58.843s
 ```
 
 随后原样重跑上面的 36 项命令，退出码为 0。两组通过的顶层用例合计 59 个，逐名核对无重叠。超时原因未单独证实。
@@ -127,7 +127,7 @@ ok  	mindfs/server/internal/kanban	58.843s
 --- PASS: TestProjectWakeItemParked (34.77s)
 --- PASS: TestProjectWakeItemPlan (159.43s)
 --- PASS: TestProjectWakeTaskProjectionLag (88.65s)
-ok  	mindfs/server/internal/kanban	549.876s
+ok  	mindfs/server/internal/mindfs	549.876s
 passed_top_level=36
 ```
 
@@ -135,9 +135,9 @@ passed_top_level=36
 
 ```text
 $ set -o pipefail; GOMAXPROCS=2 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
-ok  	mindfs/server/internal/kanban	841.309s
+ok  	mindfs/server/internal/mindfs	841.309s
 packages_ok=56 no_test_files=11
-$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/mindfs ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
 --- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
 --- PASS: TestProjectRouterPromptContract (0.00s)
 --- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
@@ -170,7 +170,7 @@ home
 以下是任务树根执行的命令和原行节选。第一组只加测试，第二组已区分两种事实，尚未修复过期项误推进游标。第一组最后一项只收到 `task_error`，缺少就绪提醒。
 
 ```text
-$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakePlanError(First|After|Cleared|Coalesced)$' -v
+$ GOMAXPROCS=3 go test ./server/internal/mindfs -count=1 -run '^TestProjectWakePlanError(First|After|Cleared|Coalesced)$' -v
     project_wake_plan_error_test.go:65: reason=task_error plan=false blocked=false calls=1 receipt=processed error_preserved=true runs=0
     project_wake_plan_error_test.go:68: dependent wake count=1 want=2
 --- FAIL: TestProjectWakePlanErrorFirst (0.27s)
@@ -180,8 +180,8 @@ $ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakeP
 --- FAIL: TestProjectWakePlanErrorCleared (0.46s)
     project_wake_plan_error_test.go:146: wrong or unredacted notice, expected dependencies_ready
 --- FAIL: TestProjectWakePlanErrorCoalesced (0.19s)
-FAIL	mindfs/server/internal/kanban	1.807s
-$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakePlanError(Stale|Unknown|Concurrent)$' -v
+FAIL	mindfs/server/internal/mindfs	1.807s
+$ GOMAXPROCS=3 go test ./server/internal/mindfs -count=1 -run '^TestProjectWakePlanError(Stale|Unknown|Concurrent)$' -v
     project_wake_plan_error_delivery_test.go:76: dependent wake count=1 want=2
     project_wake_plan_error_delivery_test.go:76: dependent wake count=2 want=3
 --- FAIL: TestProjectWakePlanErrorStale (1.85s)
@@ -189,7 +189,7 @@ $ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakeP
     --- FAIL: TestProjectWakePlanErrorStale/changed (0.33s)
     --- FAIL: TestProjectWakePlanErrorStale/mixed (0.36s)
     --- FAIL: TestProjectWakePlanErrorStale/old_error (0.40s)
-FAIL	mindfs/server/internal/kanban	3.356s
+FAIL	mindfs/server/internal/mindfs	3.356s
 ```
 
 首轮全量发现独立错误的在途收尾回归。冻结或归档后，已入箱的独立 `task_error` 被当成过期计划，原回合无法取得应有的回执。首轮竞态还记录了一次成功投影的 `waitForCondition` 超时。保留原两秒等待和断言，在后续竞态中复跑。
@@ -199,14 +199,14 @@ $ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go 
 --- FAIL: TestProjectRouterMultitaskArchiveReceipt (1.38s)
 --- FAIL: TestProjectRouterMultitaskInterruptionAndGeneration (0.59s)
 --- FAIL: TestNativeProjectWakeFrozenReceiptAfterRestart (0.30s)
-FAIL	mindfs/server/internal/kanban	317.046s
+FAIL	mindfs/server/internal/mindfs	317.046s
 packages_ok=55 no_test_files=11
-$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation|AcceptanceWakeWithoutPendingSweep)|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProjectWake(Route|Drain))$'
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/mindfs -run '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation|AcceptanceWakeWithoutPendingSweep)|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProjectWake(Route|Drain))$'
 --- FAIL: TestNativeProjectWakeFrozenReceiptAfterRestart (4.39s)
 --- FAIL: TestProjectWakeTaskProjectionLag (104.36s)
     --- FAIL: TestProjectWakeTaskProjectionLag/success/processed (11.06s)
         project_wake_recovery_test.go:237: waitForCondition: timeout
-FAIL	mindfs/server/internal/kanban	959.635s
+FAIL	mindfs/server/internal/mindfs	959.635s
 ```
 
 `d9ffa17c7` 只在原请求、项目、任务、版本和代次匹配时允许在途独立错误完成冻结或归档收尾。含计划版本的提醒即使以 `task_error` 为主也不适用，其他请求不能借用。活动卡的错误若在消费前改变，或此时新计划已就绪，旧消息跳过，当前事实只处理一次。
@@ -214,7 +214,7 @@ FAIL	mindfs/server/internal/kanban	959.635s
 隔离 SQLite 测试执行人工批准的计划更新，经项目收件和 `dispatchProjectDialog` 进入回合，再用 `project_tasks` 读取单卡。主复现路径只保留依赖方的订阅。第一项前置成功不增发，最后一项成功后 `blocked` 从真变假。另测错误后到、变化、清除再出现、前置重开再成功、首扫已就绪、并发、重开库、入箱前中断、消费中过期和多卡过滤。审批未执行、执行未确认、认领或账号不符均不能证明计划。覆盖换绑、已启动、暂停、停止、归档、主动延迟和待答。
 
 ```text
-$ GOMAXPROCS=2 go test ./server/internal/kanban -count=1 -run '^Test(Project(Wake(Plan(Error.*|ReopenBetweenSweeps|Unknown|ReopenUnknown|ReadConfirmation)|TaskProjectionLag|LateTurnToAction)|CancellationHistory|OwnerBlockLatestNode|RouterMultitask(ArchiveReceipt|InterruptionAndGeneration))|NativeProjectWakeFrozenReceiptAfterRestart)$' -v
+$ GOMAXPROCS=2 go test ./server/internal/mindfs -count=1 -run '^Test(Project(Wake(Plan(Error.*|ReopenBetweenSweeps|Unknown|ReopenUnknown|ReadConfirmation)|TaskProjectionLag|LateTurnToAction)|CancellationHistory|OwnerBlockLatestNode|RouterMultitask(ArchiveReceipt|InterruptionAndGeneration))|NativeProjectWakeFrozenReceiptAfterRestart)$' -v
     project_cancellation_history_test.go:66: cancel seq17 (gen2) → queued/retried seq19/20 → cancel seq21 (gen3), approval=execution_unknown claim=unknown
 --- PASS: TestProjectRouterMultitaskArchiveReceipt (4.00s)
 --- PASS: TestProjectRouterMultitaskInterruptionAndGeneration (1.03s)
@@ -238,20 +238,20 @@ $ GOMAXPROCS=2 go test ./server/internal/kanban -count=1 -run '^Test(Project(Wak
 --- PASS: TestProjectWakePlanErrorGuards (3.80s)
 --- PASS: TestProjectWakePlanErrorApproval (3.28s)
 --- PASS: TestProjectWakeTaskProjectionLag (7.05s)
-ok  	mindfs/server/internal/kanban	49.185s
-$ GOMAXPROCS=3 go test ./server/internal/kanban -count=10 -run '^TestProjectWakePlanErrorConcurrent$'
-ok  	mindfs/server/internal/kanban	7.171s
+ok  	mindfs/server/internal/mindfs	49.185s
+$ GOMAXPROCS=3 go test ./server/internal/mindfs -count=10 -run '^TestProjectWakePlanErrorConcurrent$'
+ok  	mindfs/server/internal/mindfs	7.171s
 ```
 
 修后 Go 全量通过。竞态扩大到 71 个顶层用例，含首次超时的投影用例和冻结、归档收尾。原等待和断言均未调整。三路并发补扫的用例连续十次通过。定制清单只检查已提交的差异，提交前三个新增文件未计入，提交后通过。只读合入预检没有冲突，列目标仅返回 `home`。
 
 ```text
 $ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
-ok  	mindfs/server/internal/kanban	368.140s
+ok  	mindfs/server/internal/mindfs	368.140s
 packages_ok=56 no_test_files=11
-$ GOMAXPROCS=2 go test -race -count=1 -timeout=25m ./server/internal/kanban -run '^Test(Project(RouterMultitask(ArchiveReceipt|InterruptionAndGeneration)|Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation|AcceptanceWakeWithoutPendingSweep)|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProjectWake(Route|Drain))$'
-ok  	mindfs/server/internal/kanban	853.256s
-$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=25m ./server/internal/mindfs -run '^Test(Project(RouterMultitask(ArchiveReceipt|InterruptionAndGeneration)|Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation|AcceptanceWakeWithoutPendingSweep)|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProjectWake(Route|Drain))$'
+ok  	mindfs/server/internal/mindfs	853.256s
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/mindfs ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
 --- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
 --- PASS: TestProjectRouterPromptContract (0.00s)
 --- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
@@ -282,13 +282,13 @@ home
 以下是任务树根执行的原行节选。测试通过隔离 SQLite 和实际 `project_tasks` 读取单卡。重开数据库后，两类通知仍显示未确认。用原回合结果确认后，提示解除，新的就绪事实只处理一次。混合批次之外的卡没有继承阻塞。覆盖换绑、账号变化、状态变化、暂停及主动延迟。测试使用受控模型，不推断生产卡的未知动作结果，也不替旧回合补回执。
 
 ```text
-$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakePlan(Unknown|ReopenUnknown)$' -v
+$ GOMAXPROCS=3 go test ./server/internal/mindfs -count=1 -run '^TestProjectWakePlan(Unknown|ReopenUnknown)$' -v
     project_wake_plan_guard_test.go:215: planning.blocked=false reason="" next=inspect_task wait_sources=0
 --- FAIL: TestProjectWakePlanUnknown (0.30s)
     project_wake_plan_reopen_test.go:145: planning.blocked=false reason="" next=inspect_task wait_sources=0
 --- FAIL: TestProjectWakePlanReopenUnknown (0.33s)
-FAIL	mindfs/server/internal/kanban	0.850s
-$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProject(Wake(Plan(Unknown|ReopenUnknown|Read.*|DeferredInitial|StaleInFlight)|ParkedUnknownAfterCrash)|Followthrough(WaitProof|Paused))$' -v
+FAIL	mindfs/server/internal/mindfs	0.850s
+$ GOMAXPROCS=3 go test ./server/internal/mindfs -count=1 -run '^TestProject(Wake(Plan(Unknown|ReopenUnknown|Read.*|DeferredInitial|StaleInFlight)|ParkedUnknownAfterCrash)|Followthrough(WaitProof|Paused))$' -v
     project_wake_plan_guard_test.go:215: planning.blocked=false reason="wake_consumed_unconfirmed" next=inspect_action wait_sources=0
 === RUN   TestProjectWakePlanReadConfirmation/plan_updated
     project_wake_plan_read_test.go:135: processed original receipt, cleared unknown, new readiness calls=1, runs=0
@@ -299,18 +299,18 @@ $ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProject(Wake
 --- PASS: TestProjectWakePlanReadMixedBatch (1.35s)
     project_wake_plan_reopen_test.go:145: planning.blocked=false reason="wake_consumed_unconfirmed" next=inspect_action wait_sources=0
 --- PASS: TestProjectWakeParkedUnknownAfterCrash (1.51s)
-ok  	mindfs/server/internal/kanban	30.519s
+ok  	mindfs/server/internal/mindfs	30.519s
 ```
 
 本轮 Go 全量和 54 个顶层竞态用例均通过。只读预检时 main 已包含上一版，本轮未改变发布目标。下列为门禁原行节选。
 
 ```text
-$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation)|DeferredBatchDoesNotBlockAnotherTask)$'
-ok  	mindfs/server/internal/kanban	668.136s
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/mindfs -run '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation)|DeferredBatchDoesNotBlockAnotherTask)$'
+ok  	mindfs/server/internal/mindfs	668.136s
 $ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
-ok  	mindfs/server/internal/kanban	493.642s
+ok  	mindfs/server/internal/mindfs	493.642s
 packages_ok=56 no_test_files=11
-$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/mindfs ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
 --- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
 --- PASS: TestProjectRouterPromptContract (0.00s)
 --- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
@@ -341,7 +341,7 @@ home
 
 ### 修前与修后原行
 
-在 `server/internal/kanban` 执行，节选保留各次运行的原始行号。修前用例运行在基线代码上，随后增加了对调用次数、旧事件与无关卡的断言。
+在 `server/internal/mindfs` 执行，节选保留各次运行的原始行号。修前用例运行在基线代码上，随后增加了对调用次数、旧事件与无关卡的断言。
 
 ```text
 $ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakePlanReopenBetweenSweeps$' -v
@@ -354,13 +354,13 @@ $ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakePlanReopenBetweenSweeps$
     project_wake_plan_reopen_test.go:46: previous readiness skipped, model calls=0
     project_wake_plan_reopen_test.go:56: dependent wake count=1 want=2
 --- FAIL: TestProjectWakePlanReopenBetweenSweeps (1.45s)
-FAIL	mindfs/server/internal/kanban	1.836s
+FAIL	mindfs/server/internal/mindfs	1.836s
 $ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakePlanReopen(MixedBatch|Unknown|Partial|Atomic)$' -v
     project_wake_plan_reopen_test.go:107: dependent wake count=2 want=3
 --- FAIL: TestProjectWakePlanReopenMixedBatch (0.35s)
     project_wake_plan_reopen_test.go:172: unrecorded transition: <nil>
 --- FAIL: TestProjectWakePlanReopenAtomic (0.07s)
-FAIL	mindfs/server/internal/kanban	1.692s
+FAIL	mindfs/server/internal/mindfs	1.692s
 $ GOMAXPROCS=3 go test . -count=1 -run '^Test(ProjectWakePlan(Reopen.*|NoOldApprovalAfterReopen)|ReopenTerminalTaskReturnsToReview|ReopenIsIdempotentOutsideTerminalStates)$' -v
 --- PASS: TestProjectWakePlanNoOldApprovalAfterReopen (1.51s)
 === RUN   TestProjectWakePlanReopenBetweenSweeps/skipped
@@ -382,7 +382,7 @@ $ GOMAXPROCS=3 go test . -count=1 -run '^Test(ProjectWakePlan(Reopen.*|NoOldAppr
 --- PASS: TestProjectWakePlanReopenAtomic (0.11s)
 --- PASS: TestReopenTerminalTaskReturnsToReview (0.03s)
 --- PASS: TestReopenIsIdempotentOutsideTerminalStates (0.03s)
-ok  	mindfs/server/internal/kanban	12.125s
+ok  	mindfs/server/internal/mindfs	12.125s
 ```
 
 ### 第二次独审后的仓库门禁
@@ -390,24 +390,24 @@ ok  	mindfs/server/internal/kanban	12.125s
 在原独立树执行，以下三组测试均退出 0。竞态筛选覆盖 57 个顶层用例，包括本轮回归、暂停与主动延迟、审批与账户、混合收件、#304、#315 及任务头投影。全量输出保留关键包原行和全部包计数。
 
 ```text
-$ set -o pipefail; GOMAXPROCS=2 go test ./server/internal/kanban -list '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen)|Reopen.*|Terminal(ScopeLateConfirmationCannotResealReopenedTask|SealOnlyExplicitReopenReauthorizes)|DeferredBatchDoesNotBlockAnotherTask)$' | awk '/^Test/ {n++} END {print "selected_tests="n}'
+$ set -o pipefail; GOMAXPROCS=2 go test ./server/internal/mindfs -list '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen)|Reopen.*|Terminal(ScopeLateConfirmationCannotResealReopenedTask|SealOnlyExplicitReopenReauthorizes)|DeferredBatchDoesNotBlockAnotherTask)$' | awk '/^Test/ {n++} END {print "selected_tests="n}'
 selected_tests=57
-$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen)|Reopen.*|Terminal(ScopeLateConfirmationCannotResealReopenedTask|SealOnlyExplicitReopenReauthorizes)|DeferredBatchDoesNotBlockAnotherTask)$'
-ok  	mindfs/server/internal/kanban	559.462s
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/mindfs -run '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen)|Reopen.*|Terminal(ScopeLateConfirmationCannotResealReopenedTask|SealOnlyExplicitReopenReauthorizes)|DeferredBatchDoesNotBlockAnotherTask)$'
+ok  	mindfs/server/internal/mindfs	559.462s
 $ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
 go test ./...
 ok  	mindfs/cli/cmd	2.242s
 ok  	mindfs/internal/agentskills	(cached)
 ok  	mindfs/server/app	77.787s
 ok  	mindfs/server/internal/api	212.281s
-ok  	mindfs/server/internal/kanban	423.116s
+ok  	mindfs/server/internal/mindfs	423.116s
 packages_ok=56 no_test_files=11
-$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/mindfs ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
 --- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
 ok  	mindfs/cli/cmd	0.021s
 --- PASS: TestProjectRouterPromptContract (0.00s)
 --- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
-ok  	mindfs/server/internal/kanban	0.419s
+ok  	mindfs/server/internal/mindfs	0.419s
 --- PASS: TestAllGoFilesStayBelowTheHardLine (0.23s)
 ok  	mindfs/server/internal/api	0.747s
 ```
@@ -461,7 +461,7 @@ go run ./scripts/check-upstream
 
 ### 修前命令与原行
 
-以下在 `server/internal/kanban` 中先加失败用例。无 Run 用例最初使用兼容路由夹具，修后改用现行项目路由并显式关闭前置卡的通知。原行保留各次运行时的行号。
+以下在 `server/internal/mindfs` 中先加失败用例。无 Run 用例最初使用兼容路由夹具，修后改用现行项目路由并显式关闭前置卡的通知。原行保留各次运行时的行号。
 
 ```text
 $ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakeTaskProjectionLag$' -v
@@ -474,13 +474,13 @@ $ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakeTaskProjectionLag$' -v
 === RUN   TestProjectWakeTaskProjectionLag/pending/inbox
     project_wake_recovery_test.go:254: superseded lag alert reached model
 --- FAIL: TestProjectWakeTaskProjectionLag (2.81s)
-FAIL	mindfs/server/internal/kanban	3.052s
+FAIL	mindfs/server/internal/mindfs	3.052s
 $ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakePlan(Update|Dependencies)$' -v
     project_wake_plan_test.go:117: dependent wake count=0 want=1
 --- FAIL: TestProjectWakePlanUpdate (0.16s)
     project_wake_plan_test.go:137: dependent wake count=0 want=1
 --- FAIL: TestProjectWakePlanDependencies (0.23s)
-FAIL	mindfs/server/internal/kanban	0.614s
+FAIL	mindfs/server/internal/mindfs	0.614s
 $ GOMAXPROCS=3 go test . -count=1 -run '^Test(ProjectWake(TaskProjectionLag|PlanBetweenSweeps)|TaskWakeGenerationLegacyCursorMigration)$' -v
     project_wake_plan_test.go:163: dependent wake count=0 want=1
 --- FAIL: TestProjectWakePlanBetweenSweeps (0.13s)
@@ -493,7 +493,7 @@ $ GOMAXPROCS=3 go test . -count=1 -run '^Test(ProjectWake(TaskProjectionLag|Plan
 `37268c6f5` 包含第二项修复。以下命令从仓库根执行。前置重开、回执状态矛盾、原请求项目错配和消费时账户变化的追加反例也先在中间版复现，再逐项修复。审批决定和实际效果分开检查。计划替换后只看新依赖。入箱前中断、提示生成后换绑、已启动、暂停、停止、归档、主动延迟及已消费未知均有独立用例。
 
 ```text
-$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProject(Wake(TaskProjectionLag|Plan.*|LateTurnToAction)|CancellationHistory)$' -v
+$ GOMAXPROCS=3 go test ./server/internal/mindfs -count=1 -run '^TestProject(Wake(TaskProjectionLag|Plan.*|LateTurnToAction)|CancellationHistory)$' -v
     project_cancellation_history_test.go:66: cancel seq17 (gen2) → queued/retried seq19/20 → cancel seq21 (gen3), approval=execution_unknown claim=unknown
 --- PASS: TestProjectCancellationHistory (0.44s)
     project_wake_fact_test.go:238: users=1, gen7 turn_settled processed → seq35 node_blocked → wakes=1, scheduled_check=1, turns=3
@@ -534,7 +534,7 @@ $ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProject(Wake
 === RUN   TestProjectWakeTaskProjectionLag/pending/inbox
     project_wake_recovery_test.go:278: gen7 inbox: messages=2 turns=1 next=project_request_repair
 --- PASS: TestProjectWakeTaskProjectionLag (12.48s)
-ok  	mindfs/server/internal/kanban	38.552s
+ok  	mindfs/server/internal/mindfs	38.552s
 ```
 
 ### 本轮仓库门禁
@@ -548,18 +548,18 @@ ok  	mindfs/cli/cmd	2.402s
 ok  	mindfs/internal/agentskills	(cached)
 ok  	mindfs/server/app	88.698s
 ok  	mindfs/server/internal/api	174.981s
-ok  	mindfs/server/internal/kanban	392.531s
+ok  	mindfs/server/internal/mindfs	392.531s
 packages_ok=56 no_test_files=11
-$ GOMAXPROCS=2 go test ./server/internal/kanban -list '^Test(Project(Wake(Plan.*|Parked.*|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|AcceptanceWakeWithoutPendingSweep|BackgroundDoesNotBlockWorkspace|InterruptedRepairRecovery|ReviewOutboxKeepsOtherDeliveries|Observation)|TaskWakeGenerationLegacyCursorMigration|DeferredBatchDoesNotBlockAnotherTask)$' | awk '/^Test/ {n++} END {print "selected_tests="n}'
+$ GOMAXPROCS=2 go test ./server/internal/mindfs -list '^Test(Project(Wake(Plan.*|Parked.*|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|AcceptanceWakeWithoutPendingSweep|BackgroundDoesNotBlockWorkspace|InterruptedRepairRecovery|ReviewOutboxKeepsOtherDeliveries|Observation)|TaskWakeGenerationLegacyCursorMigration|DeferredBatchDoesNotBlockAnotherTask)$' | awk '/^Test/ {n++} END {print "selected_tests="n}'
 selected_tests=48
-$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Plan.*|Parked.*|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|AcceptanceWakeWithoutPendingSweep|BackgroundDoesNotBlockWorkspace|InterruptedRepairRecovery|ReviewOutboxKeepsOtherDeliveries|Observation)|TaskWakeGenerationLegacyCursorMigration|DeferredBatchDoesNotBlockAnotherTask)$'
-ok  	mindfs/server/internal/kanban	485.446s
-$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/mindfs -run '^Test(Project(Wake(Plan.*|Parked.*|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|AcceptanceWakeWithoutPendingSweep|BackgroundDoesNotBlockWorkspace|InterruptedRepairRecovery|ReviewOutboxKeepsOtherDeliveries|Observation)|TaskWakeGenerationLegacyCursorMigration|DeferredBatchDoesNotBlockAnotherTask)$'
+ok  	mindfs/server/internal/mindfs	485.446s
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/mindfs ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
 --- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
 ok  	mindfs/cli/cmd	0.031s
 --- PASS: TestProjectRouterPromptContract (0.00s)
 --- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
-ok  	mindfs/server/internal/kanban	0.792s
+ok  	mindfs/server/internal/mindfs	0.792s
 --- PASS: TestAllGoFilesStayBelowTheHardLine (0.21s)
 ok  	mindfs/server/internal/api	0.594s
 ```
@@ -634,7 +634,7 @@ home
 先在原实现跑新增回归，确认失败路径。下列行号属于当时的测试版本。
 
 ```text
-$ cd server/internal/kanban
+$ cd server/internal/mindfs
 $ go test . -run '^TestProjectCancellationHistory$' -count=1 -v
     project_cancellation_history_test.go:46: seq17→19/20→21: [] 当前任务还在执行中，请等这一轮结束后再发: unsettled_action (ask_7241e7eb8f1984c5): target_events_after_cancellation
 $ go test . -count=1 -run '^TestProjectWake(Parked|LateTurn)' -v
@@ -644,7 +644,7 @@ $ go test . -count=1 -run '^TestProjectWake(Parked|LateTurn)' -v
 修复后，以下用例使用临时磁盘任务库和受控 Router。用户输入、工具绑定、策略、返修、结算、认领、入箱、消费和预约都进入生产代码。`TestProjectWakeLateTurnToAction` 用一次既有卡指令触发真实返修，从第 6 代进入第 7 代。测试控制 Worker 返回顺序，显式驱动补扫，不等待真实的一个小时。三次回合分别处理用户、早到答复和晚到阻塞。已登记一条合法等待，不推断到期后的外部结果。
 
 ```text
-$ cd server/internal/kanban
+$ cd server/internal/mindfs
 $ GOMAXPROCS=3 go test . -count=1 -run '^TestProject(Followthrough.*|Observation|ReviewOutboxKeepsOtherDeliveries|WakeParkedUnknownAfterCrash|OwnerBlockLatestNode|WakeLateTurnToAction|CancellationHistory)$' -v
     project_cancellation_history_test.go:66: cancel seq17 (gen2) → queued/retried seq19/20 → cancel seq21 (gen3), approval=execution_unknown claim=unknown
 --- PASS: TestProjectCancellationHistory (0.32s)
@@ -659,7 +659,7 @@ $ GOMAXPROCS=3 go test . -count=1 -run '^TestProject(Followthrough.*|Observation
 --- PASS: TestProjectWakeLateTurnToAction (0.49s)
 --- PASS: TestProjectWakeParkedUnknownAfterCrash (0.40s)
 PASS
-ok  	mindfs/server/internal/kanban	2.681s
+ok  	mindfs/server/internal/mindfs	2.681s
 ```
 
 | 独立检查 | 覆盖与反例 |
@@ -685,9 +685,9 @@ $ git rev-parse main
 e7017257da073a4eefbb14ae47cfecde1a0f362a
 $ git merge-base main afb80f520
 17a559bc9e946f09a6062f33184dc5a09b8c6210
-$ git diff --name-only 17a559bc9 main -- server/internal/kanban
-server/internal/kanban/project_action_selection.go
-server/internal/kanban/router_project_retirement_test.go
+$ git diff --name-only 17a559bc9 main -- server/internal/mindfs
+server/internal/mindfs/project_action_selection.go
+server/internal/mindfs/router_project_retirement_test.go
 $ git merge-tree --write-tree --name-only main afb80f520
 e764de21f6d21cd01e3537af8252bdf6fa82ec03
 $ git diff --check 17a559bc9..HEAD && echo 'range diff check passed'
@@ -703,27 +703,27 @@ go run ./scripts/check-upstream
 在 `afb80f520` 上运行。全量命令保留测试原有的缓存策略，输出中节选关键包并统计全部包。定向竞态测试覆盖 26 个顶层用例，显式禁用测试结果缓存。复核通知的回归用例还等待实际入箱和异步处理结束，以免断言完成时就关闭数据库。
 
 ```text
-$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Parked.*|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|AcceptanceWakeWithoutPendingSweep|BackgroundDoesNotBlockWorkspace|InterruptedRepairRecovery|ReviewOutboxKeepsOtherDeliveries|Observation)|DeferredBatchDoesNotBlockAnotherTask)$'
-ok  	mindfs/server/internal/kanban	113.739s
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/mindfs -run '^Test(Project(Wake(Parked.*|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|AcceptanceWakeWithoutPendingSweep|BackgroundDoesNotBlockWorkspace|InterruptedRepairRecovery|ReviewOutboxKeepsOtherDeliveries|Observation)|DeferredBatchDoesNotBlockAnotherTask)$'
+ok  	mindfs/server/internal/mindfs	113.739s
 $ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
 go test ./...
 ok  	mindfs/cli/cmd	(cached)
 ok  	mindfs/internal/agentskills	(cached)
 ok  	mindfs/server/app	(cached)
 ok  	mindfs/server/internal/api	(cached)
-ok  	mindfs/server/internal/kanban	262.798s
+ok  	mindfs/server/internal/mindfs	262.798s
 packages_ok=56 no_test_files=11
 ```
 
 ### 工具与提示约定
 
 ```text
-$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/mindfs ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
 --- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
 ok  	mindfs/cli/cmd	0.017s
 --- PASS: TestProjectRouterPromptContract (0.00s)
 --- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
-ok  	mindfs/server/internal/kanban	0.371s
+ok  	mindfs/server/internal/mindfs	0.371s
 --- PASS: TestAllGoFilesStayBelowTheHardLine (0.10s)
 ok  	mindfs/server/internal/api	0.378s
 ```

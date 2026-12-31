@@ -50,7 +50,7 @@ S3 已交付，S2（并行执行）另立计划
 
 ## 验收
 
-- `go test ./server/internal/kanban -count=1` 全绿。
+- `go test ./server/internal/mindfs -count=1` 全绿。
 - `npx vitest run` 全绿（含新增 `web/tests/activity-quiet-default.test.mjs`）。
 - 任务卡投影测试：更晚、severity 更高的诊断行不顶掉 needs_you 提醒。
 - 完成判定测试：隐式契约 + unverified 停 `needs_you`，不写 blocked、不触发补做。

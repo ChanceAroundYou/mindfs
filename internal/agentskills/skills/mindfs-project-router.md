@@ -30,7 +30,7 @@ description: 仅供 MindFS 项目负责人在主对话、任务事件、预约�
 
 ## 按结果收尾
 
-- 除控制 Run 外，收尾操作可省略当前任务的 run_id。先看单卡 summary，ready 时核对要求并用 `project_complete_task` 提交 summary，不重复登记。普通交付可由负责人按原要求和当前证据核验、自行验收。常规验收遇到高风险、范围不明、非文件成果或用户明确要求独立复核时，必须取得有效独立复核。
+- 除控制 Run 外，收尾操作可省略当前任务的 run_id。核对原要求与实物，独审通过也要核实用户指定的凭据。缺证不完成。单卡 summary 就绪后用 `project_complete_task` 提交 summary，不重复登记。普通交付可由负责人按原要求和当前证据核验、自行验收。常规验收遇到高风险、范围不明、非文件成果或用户明确要求独立复核时，必须取得有效独立复核。
 - 确需独审用 `project_review`，按实际绑定填写 reviewer 的 agent（当前仅 codex）、model、effort，核对交付文件及依赖。review_running 等事件，review_reused 沿用原结论。工具出错不证明产品有缺陷，先查 review 与在途动作，确认无在途且需要复查后才可重新申请。不得循环独审。
 - 需要负责人裁决时才用 owner_evidence 逐页读到 snapshot，核对原要求、完整差异、报告和当前版本。no_distinct_delivery 查原提交和合入。用 `project_record_acceptance` 提交 owner_decision 的 outcome、snapshot、basis。complete 填完整 items，缺有效独审时附 report、command、result 原行。supplement 登记缺证，repair 标明具体 defect 和依据，block 保留阻塞，三者均传空 items。
 - 遇到 blocked 查单卡 summary.continuations 和 continuation_blockers，核实结果和待答，按项传 repair_source。用 project_request_repair 指定可接续的 node_run_id，已有产物只补交。prior_run_active 先核对旧执行。历史失败独审仍有效，不能直接验收。mixed_evidence 先区分缺证与真实缺陷，不能当纯缺证。用 `project_request_repair` 时，若仅有一个可返修节点或系统已给出有效 repair_source，可省略对应参数。其余按 review 的来源或确实要求本卡执行的新用户消息、失败事件、直接依赖结果核对。多卡指令按原文逐卡引用。接续时保留用户限制，先做独立项，逐项记录结果和缺口。只补缺项，无新事实不得换措辞重派。

@@ -8,15 +8,15 @@ import (
 	"testing"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func authoringHandler(t *testing.T, respond func(workflowAuthoringRequest) (string, error)) (http.Handler, *kanban.Service, string) {
+func authoringHandler(t *testing.T, respond func(workflowAuthoringRequest) (string, error)) (http.Handler, *mindfs.Service, string) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStoreAt(t.TempDir())
 	app := &AppContext{Kanban: svc}
 	app.workflowAuthoringOverride = func(_ context.Context, req workflowAuthoringRequest) (string, error) {
 		return respond(req)
@@ -169,7 +169,7 @@ func TestWorkflowCreateAuthoringProposalDoesNotCreateDraft(t *testing.T) {
 	if body["dry_run"] == nil || len(body["diff"].(map[string]any)["operations"].([]any)) != 2 {
 		t.Fatalf("candidate review missing: %s", rec.Body.String())
 	}
-	if _, err := svc.Workflows.GetDraft(context.Background(), "new-wf"); !errors.Is(err, kanban.ErrDraftNotFound) {
+	if _, err := svc.Workflows.GetDraft(context.Background(), "new-wf"); !errors.Is(err, mindfs.ErrDraftNotFound) {
 		t.Fatalf("proposal created a draft: err=%v", err)
 	}
 }
@@ -191,7 +191,7 @@ func TestWorkflowCreateAuthoringValidateDoesNotCreateDraft(t *testing.T) {
 	if body["dry_run"] == nil || len(body["diff"].(map[string]any)["operations"].([]any)) != 2 {
 		t.Fatalf("validate body = %s", rec.Body.String())
 	}
-	if _, err := svc.Workflows.GetDraft(context.Background(), "new-wf"); !errors.Is(err, kanban.ErrDraftNotFound) {
+	if _, err := svc.Workflows.GetDraft(context.Background(), "new-wf"); !errors.Is(err, mindfs.ErrDraftNotFound) {
 		t.Fatalf("validate created a draft: err=%v", err)
 	}
 }
@@ -246,7 +246,7 @@ func TestWorkflowCreateAuthoringApplyRejectsInvalidSubset(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid subset status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if _, err := svc.Workflows.GetDraft(context.Background(), "new-wf"); !errors.Is(err, kanban.ErrDraftNotFound) {
+	if _, err := svc.Workflows.GetDraft(context.Background(), "new-wf"); !errors.Is(err, mindfs.ErrDraftNotFound) {
 		t.Fatalf("invalid subset created a draft: err=%v", err)
 	}
 }

@@ -296,7 +296,7 @@ PR55 独立推进。上表是产品验收范围，不能按 55 个编号再派�
 
 **第二轮预演。** 本线 `acf26b8e` 的 55 个定向测试通过。独立分支 `pr-1227-preview` 的 `d996fc22` 以 PR55 `1ad57caf` 为基线，71 个顶层定向测试通过。预演专属测试 `7d9ce52e` 使用 PR55 的建卡接口，待接口合入后再单独引入此测试。它模拟一条消息拆成两卡，仅第二张完成登记时关闭原数据库，重开后按逆序取回原卡，校验完成标记、变更冲突和建卡事件数。两个分支的测试有重叠，不能累加为覆盖数。
 
-**本线回归。** 取消修复前的 `fd41573d` 通过 `go test -p=1 -count=1 ./server/internal/kanban`，共 1,928 个顶层测试。随后增加取消反例，修复前空闲目录错误授锁，修复后独占和共享请求都返回取消，父目录无残留锁。最终版本另通过 `server/internal/api` 与 `server/app` 的 8 个定向测试，覆盖审批恢复、收尾、模拟 CLI 的 SDK 回合及主对话派发。
+**本线回归。** 取消修复前的 `fd41573d` 通过 `go test -p=1 -count=1 ./server/internal/mindfs`，共 1,928 个顶层测试。随后增加取消反例，修复前空闲目录错误授锁，修复后独占和共享请求都返回取消，父目录无残留锁。最终版本另通过 `server/internal/api` 与 `server/app` 的 8 个定向测试，覆盖审批恢复、收尾、模拟 CLI 的 SDK 回合及主对话派发。
 
 **首批证据边界。** 按消息查询的 `actions` 仅说明该回合已有可核实的工作流动作，`started` 与 `run_id` 只证明启动。原回合仍为 `consumed` 时保持待答，不能据此宣告已交付。冻结恢复核对的是处理回执，缺证继续阻断。旧库演练覆盖 `27beafa4` 的八张表和归档触发器，核对的是附件引用及原文，文件实体和真实设备迁移仍待验证。
 
@@ -313,7 +313,7 @@ PR55 独立推进。上表是产品验收范围，不能按 55 个编号再派�
 
 **恢复语义。** 补答明确列出已核实启动的 Run。处理状态只说明启动回执已持久化，用户是否已读需另查。原模型丢失的文字、后续业务决策、任务完成和验收均需另查。缺少原始证据时禁止重派。派发器启动时对账，遇到 SQLite 锁冲突，在新消息处理完毕后最多退避重试三次。注入暂时写锁后，新消息先得到答复，解除故障后原消息无需重启即可结算。持续锁冲突会保留原记录并写日志，等下次启动再核对。
 
-**第三轮联合预演。** 加入进程登记事务与双卡返修样本后，`server/internal/kanban` 全包通过 1,936 个顶层测试，新增路径通过 8 个 `-race` 定向测试。随后增加临时锁退避和返修恢复计划断言。最终 Go 版本 `09b4a43b` 通过本线 72 项、API 和应用层 13 项定向测试，Windows amd64 包交叉编译通过。基于 PR55 `1ad57caf` 的预演提交 `70499955` 通过 89 项定向测试，含单条原消息拆卡后重启防重。两树本批 Go 文件逐一相同，测试范围有重叠。预演树不合入主线。
+**第三轮联合预演。** 加入进程登记事务与双卡返修样本后，`server/internal/mindfs` 全包通过 1,936 个顶层测试，新增路径通过 8 个 `-race` 定向测试。随后增加临时锁退避和返修恢复计划断言。最终 Go 版本 `09b4a43b` 通过本线 72 项、API 和应用层 13 项定向测试，Windows amd64 包交叉编译通过。基于 PR55 `1ad57caf` 的预演提交 `70499955` 通过 89 项定向测试，含单条原消息拆卡后重启防重。两树本批 Go 文件逐一相同，测试范围有重叠。预演树不合入主线。
 
 #### 第四轮联合预演与旧客户端修复
 
@@ -430,7 +430,7 @@ PR55 独立推进。上表是产品验收范围，不能按 55 个编号再派�
 
 P0–P8 保留完整范围。涉及试点期限、手工移交、单卡限制、重复批准和跨节点主体的早期约束，由文首 PR55 验收表取代。旧试点验收记录仅说明对应版本的结果。
 
-路径简写：K = `server/internal/kanban`，A = `server/internal/api`。每步先用隔离夹具复现，再改实现，重跑原输入及改动包全套。下列是目标断言，不是已通过的结果。每步独立提交，迁移由一条线串行接入，未通过不得切换实际调度入口。
+路径简写：K = `server/internal/mindfs`，A = `server/internal/api`。每步先用隔离夹具复现，再改实现，重跑原输入及改动包全套。下列是目标断言，不是已通过的结果。每步独立提交，迁移由一条线串行接入，未通过不得切换实际调度入口。
 
 - [x] **P0 隔离与基线（旧 T0）。** 对比实施时的 main 与本分支，逐项核对暂停的权限、消息、迁移改动，不直接整批合入。用独立 HOME、XDG、临时库、回环端口、假时钟与假 Harness，禁止生产凭据、线上探针和付费调用。先复核 `e2e/test_lifecycle_isolation.py`、`TestLCIsolation`，再复跑四项 `TestLCBaseline`。拆分 `lcFlipToTarget`，只在对应修复时翻转各自断言。恢复跨包编译、权限映射、迁移计数和定制锚点检查。
 - [ ] **P1 项目身份与管理权（T1、T10；R01、R02、R06、R08）。** 从 K/workflow_store.go 的 scope、现有根映射和迁移演练出发，先在副本建立稳定项目关联，再让 Router 和模板共用。保留原 Task、会话、运行快照和来源。统一 agentgw、A、CLI、MCP、远端转发验权。验收同名异项目隔离、跨节点同项目唯一负责人、重复迁移零增量、归属不明不扩权、普通会话接管不产生第二负责人；保留旧绑定供回退核对。
@@ -965,7 +965,7 @@ P0–P8 保留完整范围。涉及试点期限、手工移交、单卡限制、
 <summary>第二轮统一任务书</summary>
 
 ```text
-在 /workspace 独立完成 MindFS Project Router 4b「观察与崩溃恢复」，提交可验收的隔离实现。核对 pwd、git status、分支 feat/router-4b-1224 和起点 0f266ec3。K 表示 server/internal/kanban。
+在 /workspace 独立完成 MindFS Project Router 4b「观察与崩溃恢复」，提交可验收的隔离实现。核对 pwd、git status、分支 feat/router-4b-1224 和起点 0f266ec3。K 表示 server/internal/mindfs。
 
 第一步先复现一个真实业务错误。读 AGENTS.md、docs/agent/rules/backend 相关规则、docs/plans/2026-12-23-task-lifecycle.md 的 4b 与 8a 段和 docs/project-router.md 对应条款。只定位眼下要验证的代码。首个测试可直接复用 K/workflow_node_holds_test.go 的 newHoldFixture 和 K/workflow_node_quota_hold_test.go 的 loadHoldsUsed、TestHoldsUsedSurvivesReload。先在 K/responsibility_gap_test.go 写 TestLCResponsibilityGapQuotaReplay，模拟一笔挂起已记账但确认丢失，重开临时库后重放同一动作，断言 holds_used 仍为 1。先通过测试适配函数调用现有 IncrementRunflowHolds，跑到断言实际失败，保留这条失败证据。然后再实现并改接真实恢复入口。每次补读围绕下一条未通过的断言展开。
 
@@ -976,7 +976,7 @@ P0–P8 保留完整范围。涉及试点期限、手工移交、单卡限制、
 4. 扫描未结委托和到期未处理项。普通会话回原授权会话，项目责任缺口交项目 Router 核实，不跨权接管。无变化时模型调用为零。
 
 只写 K/router_event_store.go、service_turn_settled.go、workflow_node_quota_hold.go、新增 project_observe*、project_recovery*、responsibility_gap* 及对应测试，在 docs/upstream-customizations.yaml 登记 G-WTQ。保留既有测试与公共接口。共享迁移总入口和跨线接线留给主控。仅本树、隔离 HOME、临时库、假时钟和假 Harness，禁止外联、真实凭据、操作服务、改权限、另派任务、另建树、合并推送部署。
-运行 go test -p 1 -count=1 ./server/internal/kanban -run '^TestLCResponsibilityGap'、定向 -race 和相关回归。确认有用例命中。Go 文件每个不超过 500 行，显式路径中文 Conventional Commit，尾注 Scope: G-WTQ。外部验收器另跑整包回归和上游差异检查。交付时简报提交、首次断言失败、四项实测结果、退出码与剩余缺口。
+运行 go test -p 1 -count=1 ./server/internal/mindfs -run '^TestLCResponsibilityGap'、定向 -race 和相关回归。确认有用例命中。Go 文件每个不超过 500 行，显式路径中文 Conventional Commit，尾注 Scope: G-WTQ。外部验收器另跑整包回归和上游差异检查。交付时简报提交、首次断言失败、四项实测结果、退出码与剩余缺口。
 ```
 
 </details>
@@ -1040,7 +1040,7 @@ P0–P8 保留完整范围。涉及试点期限、手工移交、单卡限制、
 
 ## 验证与交付
 
-逐步运行 `go test -count=1 ./server/internal/kanban -run '^TestLC' -v` 和对应包测试；集成运行 `go test -count=1 ./server/internal/{agentgw,api,controlsync,kanban} ./cli/cmd`、`npm --prefix web test`、隔离实例的 `.venv/bin/python -m pytest -q e2e/test_lifecycle_isolation.py e2e/test_kanban_archive.py` 及新增场景。核对实际用例数、事件与副作用次数。变更工具面同步两份 surface golden、文档与定制清单，提交后跑 `make check-upstream`。逐项核销旧 §18–19、§23–24 和下方 T0–T15 的验收覆盖，更新源码引用后再归档旧计划。回退先封调度并核对在途副作用，不重放旧指令，不回滚用户成果。
+逐步运行 `go test -count=1 ./server/internal/mindfs -run '^TestLC' -v` 和对应包测试；集成运行 `go test -count=1 ./server/internal/{agentgw,api,controlsync,kanban} ./cli/cmd`、`npm --prefix web test`、隔离实例的 `.venv/bin/python -m pytest -q e2e/test_lifecycle_isolation.py e2e/test_mindfs_archive.py` 及新增场景。核对实际用例数、事件与副作用次数。变更工具面同步两份 surface golden、文档与定制清单，提交后跑 `make check-upstream`。逐项核销旧 §18–19、§23–24 和下方 T0–T15 的验收覆盖，更新源码引用后再归档旧计划。回退先封调度并核对在途副作用，不重放旧指令，不回滚用户成果。
 
 ---
 
@@ -1087,13 +1087,13 @@ P0–P8 保留完整范围。涉及试点期限、手工移交、单卡限制、
 | 并行线 | T11 保存、T12 同步、T13 复用 | T1+T10→T11；T11+T6→T12；T11+T5→T13 |
 | 集成 | T14 全入口、T15 全链路 | 普通任务线与 Workflow 线均通过后汇合 |
 
-以下 `K` = `server/internal/kanban/`，`A` = `server/internal/api/`，`C` = `server/internal/controlsync/`，`W` = `web/src/components/task/`。接口名为拟新增或收敛的内部契约，不要求复制已有同义实现。
+以下 `K` = `server/internal/mindfs/`，`A` = `server/internal/api/`，`C` = `server/internal/controlsync/`，`W` = `web/src/components/task/`。接口名为拟新增或收敛的内部契约，不要求复制已有同义实现。
 
-**每个 T 的执行规则**：先在所列主包的 `lifecycle_<主题>_test.go` 新增所列测试，跨包另测真实入口；再运行 `go test -count=1 ./server/internal/kanban -run '^TestLC' -v`，其他包替换为对应包路径。确认目标断言先红，已有能力先绿则记录复用并补缺口，不故意破坏。最小实现后重跑同一测试和改动包全套，必须看见目标测试执行且 PASS。Web 每项在 `web/tests/` 增加对应主题的 Vitest 用例，运行 `cd web && npm test -- <测试文件>`。每项绿后记录测试、提交和剩余问题，显式路径独立提交，中文 Conventional Commits + `Scope: G-WTQ`，同步登记新增路径与回归锚点。不得以命令退出 0 但无匹配用例代替验证。
+**每个 T 的执行规则**：先在所列主包的 `lifecycle_<主题>_test.go` 新增所列测试，跨包另测真实入口；再运行 `go test -count=1 ./server/internal/mindfs -run '^TestLC' -v`，其他包替换为对应包路径。确认目标断言先红，已有能力先绿则记录复用并补缺口，不故意破坏。最小实现后重跑同一测试和改动包全套，必须看见目标测试执行且 PASS。Web 每项在 `web/tests/` 增加对应主题的 Vitest 用例，运行 `cd web && npm test -- <测试文件>`。每项绿后记录测试、提交和剩余问题，显式路径独立提交，中文 Conventional Commits + `Scope: G-WTQ`，同步登记新增路径与回归锚点。不得以命令退出 0 但无匹配用例代替验证。
 
 ### T0 基线与隔离｜S0、S2、S11
 
-- [ ] 跑 `go test -count=1 ./server/internal/kanban -run 'Test(TaskHealthSweep|RecordRouterStep|RouterArchiveCurrentTask|LegacyMigrationDrill|RunflowPatchCondition)' -v`。按旧矩阵 A–E、G 标出已覆盖、失败、缺测；检查当前分支与 main 差异，不重复开发已有修复。
+- [ ] 跑 `go test -count=1 ./server/internal/mindfs -run 'Test(TaskHealthSweep|RecordRouterStep|RouterArchiveCurrentTask|LegacyMigrationDrill|RunflowPatchCondition)' -v`。按旧矩阵 A–E、G 标出已覆盖、失败、缺测；检查当前分支与 main 差异，不重复开发已有修复。
 - [ ] `K/legacy_migration_drill_test.go`、`K/router_s1_lifecycle_test.go`：补 `TestLCIsolation`，断言源库只读、禁止生产路径、重复执行无新增残留。隔离 HOME/XDG、端口、临时根和凭据，关闭 DB、监听和后台协程后再释放夹具。
 - [ ] 用合成事件复现：结算误中断、重启重算、pending 假阻塞、未合并反复阻塞。保留模拟时钟、虚拟作业和调用计数，后续用同一输入复测。基线失败与新回归分列。
 
@@ -1188,11 +1188,11 @@ P0–P8 保留完整范围。涉及试点期限、手工移交、单卡限制、
 
 - [ ] `TestLCSurfaceParity`：同组授权、恢复、消息、保存和批量用例通过 Web API、CLI、MCP、Router、远端转发比较实际效果。覆盖无 TTY、过期身份、占位工具名、废弃参数及越权目标。
 - [ ] `cli/cmd/agent_cli_task.go`、`cli/cmd/agent_cli_workflow.go`、`K/router_tools_specs.go`、`K/router_prompt.md`、`W/WorkflowDraftEditor.tsx`、`W/WorkflowOptionList.tsx`：同步新契约、内嵌 skill 与帮助，普通任务隐藏内置执行细节；用户只见保存、另存、使用及两级范围。更新两份 surface golden，审查差异后移除旧运行入口。
-- [ ] `go test -count=1 ./cli/cmd ./server/internal/kanban -run 'Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|LCSurfaceParity)' -v` 三项均实际执行通过。
+- [ ] `go test -count=1 ./cli/cmd ./server/internal/mindfs -run 'Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|LCSurfaceParity)' -v` 三项均实际执行通过。
 
 ### T15 集成验收与交付｜S11、S12
 
 - [ ] 在隔离实例按旧 §19 全部六组逐行核销，A04 以 running 为准，B04 只恢复有效消息，E 组不默认要求合并。记录每个编号对应测试、结果、阻碍，不能仅凭单测推断跨端通过。
 - [ ] 新增 `e2e/test_task_lifecycle.py`，逐例独立执行：模糊目标拆解完成、动态改图续接、多节点只问一个业务问题、重开原节点原会话修复、成功流程跨任务复用。另测跨会话接管→纠偏中断→重启禁重算→验收→批量归档恢复，检查真实消息顺序、会话 ID、作业次数、任务状态和 Git 事实。
-- [ ] `go test -race -count=1 ./server/internal/kanban ./server/internal/controlsync -run TestLC`；`go test -count=1 ./...`；`cd web && npx tsc --noEmit && npm test`；仓库根 `python3 -m pytest e2e/test_task_lifecycle.py`、`git diff --check`、`make check-upstream`。逐项检查退出码、跳过及失败，复跑原复现路径，核对临时空间无持续增长。
+- [ ] `go test -race -count=1 ./server/internal/mindfs ./server/internal/controlsync -run TestLC`；`go test -count=1 ./...`；`cd web && npx tsc --noEmit && npm test`；仓库根 `python3 -m pytest e2e/test_task_lifecycle.py`、`git diff --check`、`make check-upstream`。逐项检查退出码、跳过及失败，复跑原复现路径，核对临时空间无持续增长。
 - [ ] 汇总 S0–S12 和 R01–R19 的提交与验收证据。仍有实现缺口保留 Active；实现全部完成后按目录约定归档，更新路径、锚点及 PLAN_HISTORY。生产迁移、部署与 `e2e/live/` 线上核对单列授权，隔离结果不等于线上生效。

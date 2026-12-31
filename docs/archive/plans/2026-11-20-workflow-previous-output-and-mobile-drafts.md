@@ -18,7 +18,7 @@
 
 ### 1. `{previous_output}`（后端）
 
-- 新文件 `server/internal/kanban/workflow_node_previous_output.go`：`workflowPreviousOutputPrompt` 解析上游节点产出。
+- 新文件 `server/internal/mindfs/workflow_node_previous_output.go`：`workflowPreviousOutputPrompt` 解析上游节点产出。
   - 数据源优先 `run.NodeOutputs` 投影（与 human_gate 审批卡的 `upstreamOutputSummaries` 同源），投影缺行时回落 `workflow_node_runs` 行（崩溃恢复场景）。
   - Loop 内部用 `workflowLoopGraph` + `workflowLoopIterationRun` 取**当前 iteration** 的子投影。
   - 单上游直接给摘要；多上游按节点名分节（`「<name>」的产出：`）；单父 12000 字节 / 合计 24000 字节截断。
@@ -72,7 +72,7 @@
 同时把「AI 生成 / 提案」拆成 `WorkflowAuthoringPanel.tsx`（守 500 行硬线）：手机上去掉内圈框和底色、融入外框，桌面端在输入框上方加回这一行标题。
 
 验证：
-- 前端全量 `npx vitest run` 772 通过 / 6 跳过，`tsc -b --noEmit` clean；后端 `go test ./server/internal/kanban/` 与 `go build ./server/... ./cli/...` 通过。
+- 前端全量 `npx vitest run` 772 通过 / 6 跳过，`tsc -b --noEmit` clean；后端 `go test ./server/internal/mindfs/` 与 `go build ./server/... ./cli/...` 通过。
 - 隔离实例（临时 `XDG_CONFIG_HOME` + 新端口 + `MINDFS_STATIC_DIR=web/dist`，端口随机、不碰 7331）真实 Chromium：
   - 桌面 1440×900 逐条 11/11 PASS —— 列表标题、首行顺序、保存/还原在画布行、无发布按钮、三个开关（`Plan`/`New session`/`Worktree`）、写入开关已删、点 Plan 出脏标记、保存后脏标记消失（服务端日志 `PUT /api/workflows/{id}` 后紧跟 `POST /api/workflows/{id}/publish`）、**重开编辑器焦点停在 BODY**；
   - 手机 390×844（从移动壳的 Board 进入）6/6 PASS —— 抽屉默认展开、新建后自动收起、点外面收起、左缘把手可见、把手在自己那一列的竖向中点、点把手再展开。

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type workspaceDispatchAgent struct {
@@ -20,16 +20,16 @@ type workspaceDispatchAgent struct {
 }
 
 func (*workspaceDispatchAgent) CloseRouterSession(context.Context, string, string) error { return nil }
-func (a *workspaceDispatchAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
-	if turn, ok := kanban.ProjectContextTurnFromContext(ctx); ok && turn.RuntimeSessionKey() != turn.SessionKey {
-		return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "后台事件已核对"}, nil
+func (a *workspaceDispatchAgent) RunRouterTurn(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
+	if turn, ok := mindfs.ProjectContextTurnFromContext(ctx); ok && turn.RuntimeSessionKey() != turn.SessionKey {
+		return mindfs.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "后台事件已核对"}, nil
 	}
 	a.turns <- a.check(ctx, req)
-	return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "已处理"}, nil
+	return mindfs.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "已处理"}, nil
 }
 
-func (a *workspaceDispatchAgent) check(ctx context.Context, req kanban.RouterAgentRequest) error {
-	tools := map[string]kanban.RouterToolSpec{}
+func (a *workspaceDispatchAgent) check(ctx context.Context, req mindfs.RouterAgentRequest) error {
+	tools := map[string]mindfs.RouterToolSpec{}
 	for _, tool := range req.Tools {
 		tools[tool.Name] = tool
 	}
@@ -144,7 +144,7 @@ func checkProjectDialogDispatch(t *testing.T, immediate bool) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{root.ID, "unrelated"} {
-		_, err = store.CreateTask(ctx, kanban.Task{ID: "old-" + id, Name: id, TaskNumber: 294, Status: kanban.StatusSuccess, RootID: id}, kanban.TaskEvent{ID: "evt-" + id, TaskID: "old-" + id, Type: "created", CreatedAt: time.Now()})
+		_, err = store.CreateTask(ctx, mindfs.Task{ID: "old-" + id, Name: id, TaskNumber: 294, Status: mindfs.StatusSuccess, RootID: id}, mindfs.TaskEvent{ID: "evt-" + id, TaskID: "old-" + id, Type: "created", CreatedAt: time.Now()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +174,7 @@ func checkProjectDialogDispatch(t *testing.T, immediate bool) {
 	if !v.Enabled || !v.Active {
 		t.Fatal("project unavailable without an explicit grant")
 	}
-	message, _, err := ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: v.Main.ContextKey, Source: "workspace", Timeline: "project-main", Origin: kanban.ProjectDialogOriginUser, ClientMessageID: "workspace-test", Body: "implement from workspace"})
+	message, _, err := ws.Kanban.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: v.Main.ContextKey, Source: "workspace", Timeline: "project-main", Origin: mindfs.ProjectDialogOriginUser, ClientMessageID: "workspace-test", Body: "implement from workspace"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func checkProjectDialogDispatch(t *testing.T, immediate bool) {
 				t.Fatal(err)
 			}
 			if immediate && i == 0 {
-				_, _, err = ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: v.Main.ContextKey, Source: "workspace", Timeline: "project-main", Origin: kanban.ProjectDialogOriginUser, ClientMessageID: "workspace-check", Body: "verify first dispatch"})
+				_, _, err = ws.Kanban.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: v.Main.Ref, OwnerID: v.Main.OwnerID, ContextKey: v.Main.ContextKey, Source: "workspace", Timeline: "project-main", Origin: mindfs.ProjectDialogOriginUser, ClientMessageID: "workspace-check", Body: "verify first dispatch"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -198,7 +198,7 @@ func checkProjectDialogDispatch(t *testing.T, immediate bool) {
 	if err != nil || len(v.ManagedTasks) != 1 || v.ManagedTasks[0].TaskID != a.task {
 		t.Fatalf("managed tasks: %+v %v", v.ManagedTasks, err)
 	}
-	rows, err := store.ListTasks(ctx, kanban.ListTasksOptions{ExcludeArchived: true})
+	rows, err := store.ListTasks(ctx, mindfs.ListTasksOptions{ExcludeArchived: true})
 	if err != nil || len(rows) != 1 || rows[0].ID != a.task || rows[0].RunflowID == "" || !rows[0].ProjectManaged {
 		t.Fatalf("unexpected dispatch %+v %v", rows, err)
 	}
@@ -209,7 +209,7 @@ func checkProjectDialogDispatch(t *testing.T, immediate bool) {
 	if immediate {
 		return
 	}
-	intakeCtx := kanban.WithProjectTaskSplit(ctx, kanban.ProjectTaskSplit{MessageID: message.ID, Sequence: 1, Goal: "another task"})
+	intakeCtx := mindfs.WithProjectTaskSplit(ctx, mindfs.ProjectTaskSplit{MessageID: message.ID, Sequence: 1, Goal: "another task"})
 	second, err := ws.ProjectPilotControl.DialogTaskIntake(ws)(intakeCtx, v.Main, "another task", message.Body, func() error { return nil })
 	if err != nil || second == "" || second == a.task {
 		t.Fatalf("second intake: %q %v", second, err)
@@ -218,7 +218,7 @@ func checkProjectDialogDispatch(t *testing.T, immediate bool) {
 	if err != nil || !pre.Eligible {
 		t.Fatalf("second pilot: %+v %v", pre, err)
 	}
-	rows, err = store.ListTasks(ctx, kanban.ListTasksOptions{ExcludeArchived: true})
+	rows, err = store.ListTasks(ctx, mindfs.ListTasksOptions{ExcludeArchived: true})
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("task count: %+v %v", rows, err)
 	}

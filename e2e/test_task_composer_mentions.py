@@ -16,7 +16,7 @@
 任务用 REST API 建、`start_immediately=false` 停在待开始（非终态才有输入框），
 不依赖真实 Agent，也不碰本机 7331。
 
-登录后先 reload 一次：与 test_kanban_archive.py 同一个首屏竞态
+登录后先 reload 一次：与 test_mindfs_archive.py 同一个首屏竞态
 （登录首轮 `protectedAPIReady()` 为 false，看板加载被静默挡掉）。
 """
 

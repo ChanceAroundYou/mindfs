@@ -6,22 +6,22 @@ import (
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
-func (h *HTTPHandler) activeReviewWorker(ctx context.Context, rootID, taskID, sessionKey string) (kanban.RunflowNode, bool) {
+func (h *HTTPHandler) activeReviewWorker(ctx context.Context, rootID, taskID, sessionKey string) (mindfs.RunflowNode, bool) {
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || taskID == "" || sessionKey == "" {
-		return kanban.RunflowNode{}, false
+		return mindfs.RunflowNode{}, false
 	}
 	boundTask, node, found, active, err := h.AppContext.Kanban.ProjectSessionReviewWorkerBinding(ctx, rootID, sessionKey)
 	return node, err == nil && found && active && boundTask == taskID && ctx.Err() == nil
 }
 
-func sameReviewWorker(a, b kanban.RunflowNode) bool {
+func sameReviewWorker(a, b mindfs.RunflowNode) bool {
 	return a.ID == b.ID && a.RunID == b.RunID && a.SessionKey == b.SessionKey &&
 		a.ExecutionGen == b.ExecutionGen && a.BindingVersion == b.BindingVersion &&
-		b.Status == kanban.RunflowNodeRunning
+		b.Status == mindfs.RunflowNodeRunning
 }
 
 type projectSessionReviewReceipt struct {
@@ -62,7 +62,7 @@ func projectSessionReviewRequestBody(requestID, input string) string {
 // "closed" or an error (ErrDeliveryOutcomeUnknown when the outcome cannot be
 // established). A submitted result is never counted as delivered.
 func (s *AppContext) DeliverProjectSessionReview(ctx context.Context, rootID, sessionKey, taskID string,
-	worker kanban.RunflowNode, requestID, body string) (string, error) {
+	worker mindfs.RunflowNode, requestID, body string) (string, error) {
 	if rootID == "" || sessionKey == "" || requestID == "" || body == "" {
 		return "", errors.New("project session review: incomplete delivery identity")
 	}
@@ -149,7 +149,7 @@ func (s *AppContext) DeliverProjectSessionReview(ctx context.Context, rootID, se
 }
 
 func (s *AppContext) steerProjectSessionReview(ctx context.Context, rootID, sessionKey, taskID string,
-	worker kanban.RunflowNode, body string) (string, error) {
+	worker mindfs.RunflowNode, body string) (string, error) {
 	if !s.reviewWorkerActive(ctx, rootID, taskID, sessionKey, worker) {
 		return "closed", nil
 	}
@@ -183,7 +183,7 @@ func (s *AppContext) steerProjectSessionReview(ctx context.Context, rootID, sess
 	return "", session.ErrDeliveryOutcomeUnknown
 }
 
-func (s *AppContext) reviewWorkerActive(ctx context.Context, rootID, taskID, sessionKey string, expected kanban.RunflowNode) bool {
+func (s *AppContext) reviewWorkerActive(ctx context.Context, rootID, taskID, sessionKey string, expected mindfs.RunflowNode) bool {
 	if s == nil || s.Kanban == nil || taskID == "" || sessionKey == "" {
 		return false
 	}

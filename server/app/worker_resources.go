@@ -6,17 +6,17 @@ import (
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // The source is a live workflow on this service. Scope resolution only uses
 // locally registered roots of the same account and the current owner index.
 func (r *lifecycleAuthorityResolver) workerResourceTarget(ctx context.Context, source controlsync.ProjectRef, project string) (controlsync.ProjectRef, error) {
 	var target controlsync.ProjectRef
-	if r == nil || r.kanban == nil || r.kanban.Roots == nil || r.projects == nil || r.recheckPeerStatus(ctx, source) != nil {
+	if r == nil || r.mindfs == nil || r.mindfs.Roots == nil || r.projects == nil || r.recheckPeerStatus(ctx, source) != nil {
 		return target, actionclass.ErrOwnershipUnavailable
 	}
-	for _, root := range r.kanban.Roots.ListRoots() {
+	for _, root := range r.mindfs.Roots.ListRoots() {
 		candidate, ok, err := r.projects.Resolve(source.NodeID, root.ID)
 		if err != nil {
 			return target, err
@@ -35,7 +35,7 @@ func (r *lifecycleAuthorityResolver) workerResourceTarget(ctx context.Context, s
 	return target, nil
 }
 
-func (r *lifecycleAuthorityResolver) workerResourceResolver(h *api.HTTPHandler) kanban.WorkerResourceResolver {
+func (r *lifecycleAuthorityResolver) workerResourceResolver(h *api.HTTPHandler) mindfs.WorkerResourceResolver {
 	return func(ctx context.Context, src controlsync.ProjectRef, id string) (controlsync.ProjectRef, error) {
 		ref, err := r.workerResourceTarget(ctx, src, id)
 		if err != nil {
@@ -43,7 +43,7 @@ func (r *lifecycleAuthorityResolver) workerResourceResolver(h *api.HTTPHandler) 
 		}
 		a := h.AppContext
 		denied := actionclass.ErrOwnershipUnavailable
-		if a == nil || a.Auth == nil || a.ProjectPilotControl == nil || a.ProjectPilotControl.Observe == nil || a.RuntimeUserID() == "" || a.RuntimeUserID() != r.kanban.ApprovalUser() {
+		if a == nil || a.Auth == nil || a.ProjectPilotControl == nil || a.ProjectPilotControl.Observe == nil || a.RuntimeUserID() == "" || a.RuntimeUserID() != r.mindfs.ApprovalUser() {
 			return ref, denied
 		}
 		user, err := a.Auth.Get(a.RuntimeUserID())

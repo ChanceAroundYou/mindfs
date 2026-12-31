@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestLifecycleGrantUnsupportedReturnsProjectRecovery(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	writeLifecycleGateError(recorder, kanban.ErrProjectGrantUnsupported)
+	writeLifecycleGateError(recorder, mindfs.ErrProjectGrantUnsupported)
 	var body map[string]any
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)

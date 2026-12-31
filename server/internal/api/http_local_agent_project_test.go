@@ -18,7 +18,7 @@ import (
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
@@ -27,7 +27,7 @@ func TestLocalAgentProject(t *testing.T) {
 	app := f.handler.AppContext
 	app.runtimeUserID = "u1"
 	ref := controlsync.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "instance-1", ProjectID: "p", Revision: 1}
-	main, err := f.svc.EnsureProjectContext(t.Context(), kanban.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, OwnerID: "owner", ContextKey: kanban.ProjectMainContextKey})
+	main, err := f.svc.EnsureProjectContext(t.Context(), mindfs.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, OwnerID: "owner", ContextKey: mindfs.ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestLocalAgentProject(t *testing.T) {
 			}
 			return ProjectWorkspace{Main: main, RootID: root, ProjectID: ref.ProjectID, Model: "codex gpt-6.3-astra", Token: "hidden", Active: true, Enabled: true, Ready: true, SessionKey: "hidden"}, nil
 		},
-		Snapshot: func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+		Snapshot: func(context.Context, mindfs.ProjectTaskRoute) (PilotSnapshot, error) {
 			t.Fatal("unexpected dispatch while approvals are offline")
 			return PilotSnapshot{}, nil
 		},
@@ -52,12 +52,12 @@ func TestLocalAgentProject(t *testing.T) {
 	// Check the pending receipt so a queued card cannot pass as a started Run.
 	rec := f.do(t, "POST", gateway+"/tasks?root=root", f.chatTok, `{"input":"execute"}`)
 	var queued struct {
-		Task    kanban.Task `json:"task"`
+		Task    mindfs.Task `json:"task"`
 		Pending bool        `json:"project_handoff_pending"`
 	}
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &queued) != nil || !queued.Pending ||
 		queued.Task.ID == "" || queued.Task.ID == f.taskID || queued.Task.RootID != f.root.ID ||
-		queued.Task.Status != kanban.StatusPending || queued.Task.RunflowID != "" {
+		queued.Task.Status != mindfs.StatusPending || queued.Task.RunflowID != "" {
 		t.Fatalf("expected new pending project card without a Run: %d %s", rec.Code, rec.Body)
 	}
 	bound, ok, err := f.svc.ProjectContextForTask(t.Context(), f.root.ID, queued.Task.ID)
@@ -270,7 +270,7 @@ func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 	ownership.manage = true
 	target.svc.SetApprovalCreator(&recordingApprovalCreator{})
 	target.svc.SetApprovalUserProvider(func() string { return "u1" })
-	main, err := target.svc.EnsureProjectContext(t.Context(), kanban.EnsureProjectContextInput{RootID: "root", Ref: ref, OwnerID: "owner", ContextKey: kanban.ProjectMainContextKey})
+	main, err := target.svc.EnsureProjectContext(t.Context(), mindfs.EnsureProjectContextInput{RootID: "root", Ref: ref, OwnerID: "owner", ContextKey: mindfs.ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 		Workspace: func(context.Context, string) (ProjectWorkspace, error) {
 			return ProjectWorkspace{Main: main, RootID: "root", Ready: true, Enabled: true, Active: true}, nil
 		},
-		Snapshot: func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+		Snapshot: func(context.Context, mindfs.ProjectTaskRoute) (PilotSnapshot, error) {
 			return PilotSnapshot{}, errors.New("offline handoff")
 		}}
 	cli := filepath.Join(t.TempDir(), "codex")
@@ -339,7 +339,7 @@ for line in sys.stdin:
 }
 
 func TestProjectStatusSafeDispatchSummary(t *testing.T) {
-	info := projectDialogSummary(kanban.WorkspaceExchange{ID: "internal", Sequence: 91, State: "consumed", Phase: "unknown", FailureCode: "tool_binding", Body: "private", Answer: "private", StartedAt: "start"})
+	info := projectDialogSummary(mindfs.WorkspaceExchange{ID: "internal", Sequence: 91, State: "consumed", Phase: "unknown", FailureCode: "tool_binding", Body: "private", Answer: "private", StartedAt: "start"})
 	encoded, err := json.Marshal(info)
 	if err != nil || strings.Contains(string(encoded), "private") || strings.Contains(string(encoded), "internal") || info["phase"] != "unknown" || info["failure_code"] != "tool_binding" || info["started_at"] != "start" {
 		t.Fatalf("summary %s: %v", encoded, err)

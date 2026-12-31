@@ -12,7 +12,7 @@ import (
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/notify"
 	"mindfs/server/internal/notifyscript"
 	"mindfs/server/internal/session"
@@ -189,9 +189,9 @@ func TestEndSessionTurnNotificationKeepsTailWhenTooLong(t *testing.T) {
 
 func TestTaskTerminalCompletionEntersLedgerOnce(t *testing.T) {
 	app := &AppContext{}
-	detail := kanban.TaskDetail{Task: kanban.Task{
+	detail := mindfs.TaskDetail{Task: mindfs.Task{
 		ID: "task-1", RootID: "root-1", TaskNumber: 7, Name: "看板任务",
-		Status: kanban.StatusSuccess,
+		Status: mindfs.StatusSuccess,
 	}}
 	app.TaskUpdated("root-1", detail)
 	app.TaskUpdated("root-1", detail) // 同一终态重复刷新不能再次提醒
@@ -232,9 +232,9 @@ func TestNotificationConsistencyReproPath(t *testing.T) {
 	appendPendingSummary(app, child.Key, "子代理续轮跑完了")
 	app.EndSessionTurn(rootID, child.Key, "req-repro-child", turnID)
 
-	app.TaskUpdated(rootID, kanban.TaskDetail{Task: kanban.Task{
+	app.TaskUpdated(rootID, mindfs.TaskDetail{Task: mindfs.Task{
 		ID: "repro-task", RootID: rootID, TaskNumber: 7, Name: "复现任务",
-		Status: kanban.StatusSuccess, ResultSummary: "复现完成",
+		Status: mindfs.StatusSuccess, ResultSummary: "复现完成",
 	}})
 
 	handler := &HTTPHandler{AppContext: app}

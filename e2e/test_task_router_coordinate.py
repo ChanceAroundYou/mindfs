@@ -7,7 +7,7 @@
     python3 e2e/test_task_router_coordinate.py \
         --base http://127.0.0.1:7433/mindfs \
         --user <隔离账户 id> --root proj \
-        --db /tmp/mindfs-r1-t10/config/mindfs/users/<uid>/meta/proj/tasks/task-kanban.db \
+        --db /tmp/mindfs-r1-t10/config/mindfs/users/<uid>/meta/proj/tasks/mindfs-tasks.db \
         --out /tmp/mindfs-r1-t10/t10-result.json \
         --scenarios A,B,C,D
 
@@ -131,7 +131,7 @@ def main(argv=None):
     parser.add_argument("--base", required=True, help="隔离实例 base，如 http://127.0.0.1:7433/mindfs")
     parser.add_argument("--user", required=True, help="隔离账户 id")
     parser.add_argument("--root", required=True, help="隔离 root id")
-    parser.add_argument("--db", required=True, help="隔离 root 的 task-kanban.db（只读打开）")
+    parser.add_argument("--db", required=True, help="隔离 root 的 mindfs-tasks.db（只读打开）")
     parser.add_argument("--out", default="", help="结果 JSON 输出路径")
     parser.add_argument("--scenarios", default="A,B,C,D", help="要跑的场景，逗号分隔")
     parser.add_argument("--iso-root", default="", help="隔离根（场景 D 重启用，如 /tmp/mindfs-r1-t10）")

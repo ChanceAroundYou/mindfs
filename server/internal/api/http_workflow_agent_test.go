@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func decodeBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
@@ -130,8 +130,8 @@ func TestWorkflowAgentNotFoundStatuses(t *testing.T) {
 func TestWorkflowAgentPatchPayloadAndOperationLimits(t *testing.T) {
 	h, _, _ := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"limit-wf","graph":`+wfGraphJSON+`}`)
-	ops := make([]map[string]any, 0, kanban.WorkflowPatchMaxOperations+1)
-	for i := 0; i <= kanban.WorkflowPatchMaxOperations; i++ {
+	ops := make([]map[string]any, 0, mindfs.WorkflowPatchMaxOperations+1)
+	for i := 0; i <= mindfs.WorkflowPatchMaxOperations; i++ {
 		ops = append(ops, map[string]any{"id": "op", "op": "add_node", "node": map[string]any{"id": "n", "kind": "notify"}})
 	}
 	b, _ := json.Marshal(map[string]any{"base_revision": "r1", "operations": ops})
@@ -154,4 +154,3 @@ func TestWorkflowAgentPatchPayloadAndOperationLimits(t *testing.T) {
 		t.Fatalf("trailing oversized payload status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
-

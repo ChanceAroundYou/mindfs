@@ -14,8 +14,8 @@
 A docs/analysis/project-router-owner-evidence-verification-tests.txt
 A docs/analysis/project-router-owner-evidence-verification.md
 A server/app/project_owner_evidence_test.go
-A server/internal/kanban/project_closeout_owner_binding_test.go
-M server/internal/kanban/project_closeout_owner_evidence.go
+A server/internal/mindfs/project_closeout_owner_binding_test.go
+M server/internal/mindfs/project_closeout_owner_evidence.go
 ```
 
 三份 server 文件与 #313 来源逐文件 `git diff --exit-code` 退出 0；基线与候选 `web` tree 均为 `b714da699a0b593357ab9129e568bf8856654e03`，`git diff --exit-code fc7d4bdb HEAD -- web` 退出 0。基线到候选的三方合并保留基线后续修改。
@@ -56,7 +56,7 @@ Tests  1 failed | 3 passed (4)
 
 以下是对上述历史记录的增补，不改写原时点结论。受测提交 `20b0b5512b3b244a9b28934641e65acb73726c8c`，tree `aa618bb95061ab2ec86872c02ff6cde18ed736c8`，父提交为原报告 `c2bf7e92d38e9fe951c15ee6c9ced84bf3e721d6`。受测时以 `fc7d4bdbf01d15d30499dc488c3d6c625e06cf19` 为 main 基线，完整差异为原报告五文件，加本报告、`docs/upstream-customizations.yaml`、`web/tests/css-entry-hub.test.mjs`，共 8 路径、969 行新增、19 行删除。server tree `865aaf892407658619b6dc179e6716eaeb560de7`，web tree `c2a754cbd79f2201e5d62895fe9072d3a8992d3a`。
 
-`6a6a7182`、`55798cd6`、`32c4f833` 的 server tree 同为 `37b0f289209c835a61b20f6fa5098dac6f669bf8`；受测候选的 server tree 不同，因为保留了基线后来对 `server/internal/api/stream_hub_queue.go`、`stream_hub_steer.go`、`stream_hub_steer_test.go`、`stream_hub_types.go`、`ws_session_message.go`、`ws_session_steer.go`、`ws_session_steer_test.go` 的变更。`git diff --exit-code 6a6a7182 20b0b551 -- server/app/project_owner_evidence_test.go server/internal/kanban/project_closeout_owner_binding_test.go server/internal/kanban/project_closeout_owner_evidence.go` 退出 0；这三文件的 blob 依次为 `a2eac7f067cf1a3e822fc25044407ed4364e864a`、`a55daf11aba628489b491b0e23451873c51d5b15`、`721a88dceedcfe7206a20b403da733530e387701`，与来源一致。
+`6a6a7182`、`55798cd6`、`32c4f833` 的 server tree 同为 `37b0f289209c835a61b20f6fa5098dac6f669bf8`；受测候选的 server tree 不同，因为保留了基线后来对 `server/internal/api/stream_hub_queue.go`、`stream_hub_steer.go`、`stream_hub_steer_test.go`、`stream_hub_types.go`、`ws_session_message.go`、`ws_session_steer.go`、`ws_session_steer_test.go` 的变更。`git diff --exit-code 6a6a7182 20b0b551 -- server/app/project_owner_evidence_test.go server/internal/mindfs/project_closeout_owner_binding_test.go server/internal/mindfs/project_closeout_owner_evidence.go` 退出 0；这三文件的 blob 依次为 `a2eac7f067cf1a3e822fc25044407ed4364e864a`、`a55daf11aba628489b491b0e23451873c51d5b15`、`721a88dceedcfe7206a20b403da733530e387701`，与来源一致。
 
 CSS 历史取样 `dac4071b3ccebed17d4ce3bf53dde6d372b8504f`，原期望 48210 字节，展开实际 48266 字节，完整差异是 meadow 的 `--menu-solid-bg: #fffdf7;` 和 moss 的 `--menu-solid-bg: #f6f8f1;` 两行。`git blame` 将两行定位到主干 `94ab4bc7fe88cae9b5e191b132f6e03bc3356e09`；该提交同时将项目选择菜单背景改用此变量。受测提交固定插入两行并断言两个锚点唯一，保留历史取样与逐字节比较。独立单字节扰动验证输出 `fixed expected matches; one-byte unexpected change rejected`。
 
@@ -72,11 +72,11 @@ go run ./scripts/check-upstream  # exit 0
 
 (cd web && ./node_modules/.bin/tsc --noEmit -p tsconfig.json)  # exit 0，无输出
 
-go test ./server/app ./server/internal/kanban -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$' -count=1 -v  # exit 0
+go test ./server/app ./server/internal/mindfs -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$' -count=1 -v  # exit 0
 --- PASS: TestProjectOwnerEvidenceWorkspace (10.67s)
 ok  mindfs/server/app  11.230s
 --- PASS: TestProjectOwnerEvidenceReadBinding (13.15s)
-ok  mindfs/server/internal/kanban  13.775s
+ok  mindfs/server/internal/mindfs  13.775s
 ```
 
 绑定测试的 workspace、timed_registration、delegated 正例，以及 wrong_account、wrong_owner、no_owner_proof、static_claim、delegated_mismatch、expired、revoked、unavailable、reissued、decision_changed、root_rebound、capability_lost 均通过。隔离工作台测试两任务分别连续读取 3 页与 4 页，重复读取的各自 snapshot 一致、两任务 snapshot 不同；也检查错 Run、分页中版本变化、撤权和分支不匹配。上述是 fixture 结果。
@@ -132,9 +132,9 @@ M docs/upstream-customizations.yaml
 
 两个 #313 原始验证文档和本报告按具体路径登记于 G-WTQ，未改产品代码或主干 CSS 测试。受测提交 server tree `b812df759f4f39e7ee2383bc0498a5e6e37e14ea`、web tree `3c4cdf1d418bac6b8971eaf9d1effc1e35cf2210`，均与基线相同。定向测试在提交前开始，执行期间仅新增上述文档与清单，server/web 对象未变；全量测试、构建在受测提交上运行。
 
-来源 `55798cd62cfd9bc4e1d045dee15adc47c8f0f189` 到基线的目标三文件逐项对照：`server/internal/kanban/project_closeout_owner_evidence.go` blob 均为 `721a88dceedcfe7206a20b403da733530e387701`；`server/internal/kanban/project_closeout_owner_binding_test.go` 均为 `a55daf11aba628489b491b0e23451873c51d5b15`；`server/app/project_owner_evidence_test.go` 由 `a2eac7f067cf1a3e822fc25044407ed4364e864a` 改为 `0ee51a667b5543f8cf53ca9ff050829821a5d794`，保留双卡工具读取、分页与快照、错 Run 和错分支，改用原生归属并以换账户拒绝替代旧逐卡控制接口。受测提交这三 blob 与基线相同。#313 来源并非基线祖先；此处是对象及测试语义对照，不宣称全服务器树相同。新模型依赖原生项目上下文、当前账户与负责人索引、任务路由、Run 与工作树，旧表仅作迁移输入；具体边界由以下测试及缺口说明区分。
+来源 `55798cd62cfd9bc4e1d045dee15adc47c8f0f189` 到基线的目标三文件逐项对照：`server/internal/mindfs/project_closeout_owner_evidence.go` blob 均为 `721a88dceedcfe7206a20b403da733530e387701`；`server/internal/mindfs/project_closeout_owner_binding_test.go` 均为 `a55daf11aba628489b491b0e23451873c51d5b15`；`server/app/project_owner_evidence_test.go` 由 `a2eac7f067cf1a3e822fc25044407ed4364e864a` 改为 `0ee51a667b5543f8cf53ca9ff050829821a5d794`，保留双卡工具读取、分页与快照、错 Run 和错分支，改用原生归属并以换账户拒绝替代旧逐卡控制接口。受测提交这三 blob 与基线相同。#313 来源并非基线祖先；此处是对象及测试语义对照，不宣称全服务器树相同。新模型依赖原生项目上下文、当前账户与负责人索引、任务路由、Run 与工作树，旧表仅作迁移输入；具体边界由以下测试及缺口说明区分。
 
-定向命令及非敏感结果原行（`GOMAXPROCS=3 go test -p=2 ./server/app ./server/internal/kanban -run '^(TestProjectOwnerEvidenceWorkspace|TestProjectOwnerEvidenceReadBinding|TestNativeProjectTasksNeedNoRegistration|TestNativeMigrationPreservesStopsAndReceipts|TestNativeRouteIsolation|TestNativeMigratedPauseAndTimedReceipt|TestNativeQueueDoesNotRestartStoppedTask|TestProjectRepairFactSurvivesRestart|TestTerminalScopeStartupReconcilesInterruptedCompletion|TestProjectRetiredEntryReplayAfterProcessingAndRestart)$' -count=1 -v`，exit 0）：
+定向命令及非敏感结果原行（`GOMAXPROCS=3 go test -p=2 ./server/app ./server/internal/mindfs -run '^(TestProjectOwnerEvidenceWorkspace|TestProjectOwnerEvidenceReadBinding|TestNativeProjectTasksNeedNoRegistration|TestNativeMigrationPreservesStopsAndReceipts|TestNativeRouteIsolation|TestNativeMigratedPauseAndTimedReceipt|TestNativeQueueDoesNotRestartStoppedTask|TestProjectRepairFactSurvivesRestart|TestTerminalScopeStartupReconcilesInterruptedCompletion|TestProjectRetiredEntryReplayAfterProcessingAndRestart)$' -count=1 -v`，exit 0）：
 
 ```text
 --- PASS: TestProjectOwnerEvidenceWorkspace (2.95s)
@@ -148,7 +148,7 @@ ok  mindfs/server/app  3.333s
 --- PASS: TestProjectRepairFactSurvivesRestart (0.07s)
 --- PASS: TestProjectRetiredEntryReplayAfterProcessingAndRestart (0.24s)
 --- PASS: TestTerminalScopeStartupReconcilesInterruptedCompletion (0.08s)
-ok  mindfs/server/internal/kanban  4.656s
+ok  mindfs/server/internal/mindfs  4.656s
 ```
 
 绑定子测试 workspace、wrong_account、wrong_owner、no_owner_proof、static_claim、timed_registration、delegated、delegated_mismatch、expired、revoked、unavailable、reissued、decision_changed、root_rebound、capability_lost 均通过。工具入口 fixture 覆盖当前账户和负责人、两任务各自的绑定树、连续分页至末页及重读 snapshot、错 Run、变更版本后的后续页、错分支及换账户后首页拒绝。原生迁移测试覆盖两次迁移保留显式停止、旧表后来反向改写不复活停止，路由测试覆盖跨项目和主上下文解绑，调度与恢复测试覆盖停止任务不重新准入、部分终态恢复及返修事实跨重启防重。这些是隔离库结果；停止事实与读取资格分别判断。
@@ -162,7 +162,7 @@ GOMAXPROCS=3 go test -p=2 -timeout=25m ./...  # exit 1
 --- FAIL: TestProjectToolPersistentHistory (0.55s)
     project_tool_progress_persistent_test.go:57: live: []api.projectToolCall(nil)
 FAIL    mindfs/server/internal/api  112.840s
-ok      mindfs/server/internal/kanban  435.378s
+ok      mindfs/server/internal/mindfs  435.378s
 FAIL
 
 GOMAXPROCS=2 go test -p=1 ./server/internal/api -run '^TestProjectToolPersistentHistory$' -count=1  # exit 0
@@ -213,7 +213,7 @@ ui-manifest: web/dist/ui-manifest.json files=289 build=v0.5.7-6000-1148-g27953fd
 保留原生工作台，另以临时库构造两张旧限时登记卡，旧账户与当前账户不同。重建路由时要求代次 7 和当前资格，校验真实绑定的 project_inspect 工具连续读取双卡、末页快照和重读隔离。页间分别换当前账户、改本地 owner 记录、使任务上下文键失配、改项目、改根实例。前两项要求错误且无输出，后三项依 project_observation.go 的作用域查询要求仅有 view、state=not_found、project_id、root_id、as_of。初次误按全部返回 Go 错误测试，后三项返回 147 字节，核实协议后逐字段断言，不接受正文、快照或游标。每次还原后重新读完并比快照。旧撤销和冻结由停止及调度测试独立验证。
 
 ```text
-GOMAXPROCS=3 go test -p=2 -count=1 -v ./server/app ./server/internal/kanban -run '^Test(ProjectOwnerEvidence.*|NativeMigrationPreservesStopsAndReceipts|NativeMigratedPauseAndTimedReceipt|NativeQueueDoesNotRestartStoppedTask|ProjectRepairFactSurvivesRestart|ProjectRetiredEntryReplayAfterProcessingAndRestart|TerminalScopeStartupReconcilesInterruptedCompletion)$'  # exit 0
+GOMAXPROCS=3 go test -p=2 -count=1 -v ./server/app ./server/internal/mindfs -run '^Test(ProjectOwnerEvidence.*|NativeMigrationPreservesStopsAndReceipts|NativeMigratedPauseAndTimedReceipt|NativeQueueDoesNotRestartStoppedTask|ProjectRepairFactSurvivesRestart|ProjectRetiredEntryReplayAfterProcessingAndRestart|TerminalScopeStartupReconcilesInterruptedCompletion)$'  # exit 0
 --- PASS: TestProjectOwnerEvidenceWorkspace (4.19s)
     --- PASS: TestProjectOwnerEvidenceWorkspace/account (0.06s)
     --- PASS: TestProjectOwnerEvidenceWorkspace/owner (0.11s)
@@ -234,7 +234,7 @@ ok  	mindfs/server/app	8.740s
 --- PASS: TestProjectRepairFactSurvivesRestart (0.31s)
 --- PASS: TestProjectRetiredEntryReplayAfterProcessingAndRestart (0.81s)
 --- PASS: TestTerminalScopeStartupReconcilesInterruptedCompletion (0.27s)
-ok  	mindfs/server/internal/kanban	14.527s
+ok  	mindfs/server/internal/mindfs	14.527s
 ```
 
 ### 旧库回退与再升级
@@ -265,7 +265,7 @@ new2.test 28a5d1405ddf48847f00e02feab9f9caa1c6b408a69f18792284c613e195b1ed
 rehearsal_test.go 1bea2bb8d6fdf2801e91bf676dd8fa10c80b1e6707a6739724b790301d4a2ba2
 ```
 
-复现时在受测树根目录执行。把后附 Go 用例保存到旧源码目录的 server/internal/kanban/rehearsal_test.go。新端只通过 overlay 编译同一用例。旧源码分两次导出，补齐本地 SDK 依赖。
+复现时在受测树根目录执行。把后附 Go 用例保存到旧源码目录的 server/internal/mindfs/rehearsal_test.go。新端只通过 overlay 编译同一用例。旧源码分两次导出，补齐本地 SDK 依赖。
 
 ```bash
 set -e
@@ -273,9 +273,9 @@ d=$(mktemp -d /var/tmp/317check.XXXXXXXX)
 git archive 7f210228 server internal go.mod go.sum | tar -x -C "$d"
 git archive 7f210228 third_party | tar -x -C "$d"
 # 在此保存下方 Go 代码
-printf '{"Replace":{"%s/server/internal/kanban/rehearsal_test.go":"%s/server/internal/kanban/rehearsal_test.go"}}' "$PWD" "$d" > "$d/overlay.json"
-GOPROXY=off GOMAXPROCS=2 go -C "$d" test -c -o "$d/old2.test" ./server/internal/kanban
-GOPROXY=off GOMAXPROCS=2 go test -overlay="$d/overlay.json" -c -o "$d/new2.test" ./server/internal/kanban
+printf '{"Replace":{"%s/server/internal/mindfs/rehearsal_test.go":"%s/server/internal/mindfs/rehearsal_test.go"}}' "$PWD" "$d" > "$d/overlay.json"
+GOPROXY=off GOMAXPROCS=2 go -C "$d" test -c -o "$d/old2.test" ./server/internal/mindfs
+GOPROXY=off GOMAXPROCS=2 go test -overlay="$d/overlay.json" -c -o "$d/new2.test" ./server/internal/mindfs
 for phase in seed up back again
 do
   bin=new2
@@ -371,7 +371,7 @@ func Test317RoundTrip(t *testing.T) {
 ```text
 TMPDIR=/dev/shm GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./...  # exit 0
 --- PASS: TestProjectToolPersistentHistory (0.46s)
-ok  	mindfs/server/internal/kanban	303.321s
+ok  	mindfs/server/internal/mindfs	303.321s
 
 npm --prefix web test -- --maxWorkers=1 --minWorkers=1  # exit 0
  Test Files  413 passed | 5 skipped (418)
@@ -406,7 +406,7 @@ mindfs/server/internal/agent/proxy TestAgyGatewayEndToEnd
 mindfs/server/internal/agent/proxy TestCodexProviderSwitchItemIDsLive
 mindfs/server/internal/api/usecase TestSessionNameRunnerRealAgent
 mindfs/server/internal/api TestTaskCodexRouterProviderSmoke
-mindfs/server/internal/kanban TestProjectRegisteredWorktree
+mindfs/server/internal/mindfs TestProjectRegisteredWorktree
  ↓ tests/e2e-message-behavior.test.mjs (1 test | 1 skipped)
  ↓ tests/e2e-pending-indicators.test.mjs (2 tests | 2 skipped)
  ↓ tests/e2e-pending-signal.test.mjs (1 test | 1 skipped)
@@ -498,8 +498,8 @@ A	docs/analysis/project-router-owner-evidence-verification-tests.txt
 A	docs/analysis/project-router-owner-evidence-verification.md
 M	docs/upstream-customizations.yaml
 M	server/app/project_owner_evidence_test.go
-M	server/internal/kanban/project_native.go
-M	server/internal/kanban/project_native_test.go
+M	server/internal/mindfs/project_native.go
+M	server/internal/mindfs/project_native_test.go
 7 files changed, 1099 insertions(+), 6 deletions(-)
 ```
 
@@ -508,21 +508,21 @@ M	server/internal/kanban/project_native_test.go
 先扩展 TestNativeMigrationPreservesStopsAndReceipts，第一次升级保留原清理断言，随后模拟旧版登记初始化，确认触发器重建，再次升级并重复打开。反转旧表标志后仍检查原代次、回执和停止状态。归档断言使用已成功的合成任务。修复在同一条只读查询中检查路由与触发器。路由已存在时仅在发现触发器并确认视图有原生 receipt_revision 字段时清理，直接返回，不重导入旧行。首次升级仍在原事务清理。
 
 ```text
-GOMAXPROCS=3 go test -count=1 -run '^TestNativeMigrationPreservesStopsAndReceipts$' -v ./server/internal/kanban
+GOMAXPROCS=3 go test -count=1 -run '^TestNativeMigrationPreservesStopsAndReceipts$' -v ./server/internal/mindfs
 # 修复前 exit 1
 === RUN   TestNativeMigrationPreservesStopsAndReceipts
     project_native_test.go:76: old trigger after pass 1: <nil> count=1
 --- FAIL: TestNativeMigrationPreservesStopsAndReceipts (0.07s)
 FAIL
-FAIL	mindfs/server/internal/kanban	0.276s
+FAIL	mindfs/server/internal/mindfs	0.276s
 FAIL
 # 初版 cc0135ad 对应工作区 exit 0
 === RUN   TestNativeMigrationPreservesStopsAndReceipts
 --- PASS: TestNativeMigrationPreservesStopsAndReceipts (0.10s)
 PASS
-ok  	mindfs/server/internal/kanban	0.334s
+ok  	mindfs/server/internal/mindfs	0.334s
 
-GOMAXPROCS=2 go test -p=1 -count=1 -v ./server/app ./server/internal/kanban -run '^Test(ProjectOwnerEvidence.*|NativeMigrationPreservesStopsAndReceipts|NativeMigratedPauseAndTimedReceipt|NativeQueueDoesNotRestartStoppedTask|ProjectRepairFactSurvivesRestart|ProjectRetiredEntryReplayAfterProcessingAndRestart|TerminalScopeStartupReconcilesInterruptedCompletion)$'  # exit 0
+GOMAXPROCS=2 go test -p=1 -count=1 -v ./server/app ./server/internal/mindfs -run '^Test(ProjectOwnerEvidence.*|NativeMigrationPreservesStopsAndReceipts|NativeMigratedPauseAndTimedReceipt|NativeQueueDoesNotRestartStoppedTask|ProjectRepairFactSurvivesRestart|ProjectRetiredEntryReplayAfterProcessingAndRestart|TerminalScopeStartupReconcilesInterruptedCompletion)$'  # exit 0
 --- PASS: TestProjectOwnerEvidenceWorkspace (4.91s)
     --- PASS: TestProjectOwnerEvidenceWorkspace/account (0.05s)
     --- PASS: TestProjectOwnerEvidenceWorkspace/owner (0.06s)
@@ -543,7 +543,7 @@ ok  	mindfs/server/app	9.660s
 --- PASS: TestProjectRepairFactSurvivesRestart (0.09s)
 --- PASS: TestProjectRetiredEntryReplayAfterProcessingAndRestart (0.38s)
 --- PASS: TestTerminalScopeStartupReconcilesInterruptedCompletion (0.11s)
-ok  	mindfs/server/internal/kanban	5.367s
+ok  	mindfs/server/internal/mindfs	5.367s
 ```
 
 初版在 TMPDIR=/dev/shm GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./... 下退出 1。有两处失败。
@@ -577,7 +577,7 @@ ok  	mindfs/server/internal/kanban	5.367s
 本次目录 d=/var/tmp/317fix.bb7Cf2NI。按前节生成 overlay.json，替换目标为 $d/round.go。四条命令均退出 0。每阶段检查两条路由，旧端核对代次 7、owner_revision 77 和撤销位，新端核对代次 7、receipt_revision 77 及 active/frozen。再次升级后通过 SetTaskArchived 归档，验证旧表未撤权。
 
 ```text
-GOPROXY=off GOMAXPROCS=2 go test -overlay="$d/overlay.json" -c -o "$d/final.test" ./server/internal/kanban
+GOPROXY=off GOMAXPROCS=2 go test -overlay="$d/overlay.json" -c -o "$d/final.test" ./server/internal/mindfs
 ROUND_DIR="$d/finaldb" ROUND_PHASE=seed /var/tmp/317check.cfbU4tMh/old2.test -test.run '^Test317RoundTrip$' -test.v
 phase=seed routes=2 trigger=1 processed=true run=run-fake-1 executions=1
 ROUND_DIR="$d/finaldb" ROUND_PHASE=up "$d/final.test" -test.run '^Test317RoundTrip$' -test.v
@@ -652,7 +652,7 @@ mindfs/server/app TestSessionLinkWorkerCLI
 mindfs/server/app TestSessionLinkRegisteredSenderCLI
 mindfs/server/internal/api/usecase TestSessionNameRunnerRealAgent
 mindfs/server/internal/api TestTaskCodexRouterProviderSmoke
-mindfs/server/internal/kanban TestProjectRegisteredWorktree
+mindfs/server/internal/mindfs TestProjectRegisteredWorktree
 
 # web 目录
 npm test -- --maxWorkers=1 --minWorkers=1  # exit 1
@@ -735,8 +735,8 @@ A docs/analysis/project-router-owner-evidence-verification-tests.txt
 A docs/analysis/project-router-owner-evidence-verification.md
 M docs/upstream-customizations.yaml
 M server/app/project_owner_evidence_test.go
-M server/internal/kanban/project_native.go
-M server/internal/kanban/project_native_test.go
+M server/internal/mindfs/project_native.go
+M server/internal/mindfs/project_native_test.go
 M web/tests/selection-containment.test.mjs
 A web/tests/session-scroll-intent-checks.ts
 M web/tests/session-virtualization.tsx
@@ -836,7 +836,7 @@ a062cc887fd68451d9e08315ec73b47dc4154716917b8b4f14ef28f20aca4d47  web/dist/ui-ma
 
 ## 最终对账时主干增量
 
-最终对账时本地 main 已从测试基线 `dbfa69c99cd4ae227737504bc7687a88aa322a23` 前移到 `44554adaf0c73d49cde60d82a545ec8ec7c60dc6`，tree `c8c21cc567d05f251f21bd3c03f8df62565ed40f`。新增提交 `44554ada` 的父提交为 `dbfa69c9`，仅添加 `server/internal/kanban/project_intake_split_recovery_test.go`（55 行）和在 `docs/upstream-customizations.yaml` 登记两行；总差异 2 路径、57 行新增。候选 `538b2aad` 没有这个测试，不能声称覆盖该主干增量。远端 main 在最终对账时仍为 `7f21022878d49f18aa4d9d3b97d676a9ddf6cc36`，是本地 main 祖先。按本轮“记录增量、不循环追赶”的范围，未将 `44554ada` 混入候选；它是独立复核与后续重集成需要明确纳入的增量。
+最终对账时本地 main 已从测试基线 `dbfa69c99cd4ae227737504bc7687a88aa322a23` 前移到 `44554adaf0c73d49cde60d82a545ec8ec7c60dc6`，tree `c8c21cc567d05f251f21bd3c03f8df62565ed40f`。新增提交 `44554ada` 的父提交为 `dbfa69c9`，仅添加 `server/internal/mindfs/project_intake_split_recovery_test.go`（55 行）和在 `docs/upstream-customizations.yaml` 登记两行；总差异 2 路径、57 行新增。候选 `538b2aad` 没有这个测试，不能声称覆盖该主干增量。远端 main 在最终对账时仍为 `7f21022878d49f18aa4d9d3b97d676a9ddf6cc36`，是本地 main 祖先。按本轮“记录增量、不循环追赶”的范围，未将 `44554ada` 混入候选；它是独立复核与后续重集成需要明确纳入的增量。
 
 最终复核中的分支仍为 `task-317-f26b9ff9`。最终报告 HEAD 以包含本节的独立文档提交为准，直接父提交是报告收尾提交 `88e5141e824a2a3d6c3de5a82e104d5240682d15`；build commit 是 `6c402e891a10bea433c73dadf6b2fbc2461132f3`，受测代码候选是 `538b2aad70ae7314d570d1f8ee0336875ec97acc`。报告和受测代码相对该候选的变化只在报告文件。最终隔离工作树无未提交源码变更。最终 `check-upstream` 退出 0，覆盖 5013 个 delta 文件、669 组。
 
@@ -875,7 +875,7 @@ app 压力复跑沿用 tmpfs 作为快速重复诊断；最终完整门禁使用
 GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./...  # exit 0
 server/app: pass, 49.323s
 server/internal/agent/claude: pass, 2.949s
-server/internal/kanban: pass, 318.785s
+server/internal/mindfs: pass, 318.785s
 JSON package events: 56 pass, 11 no-test-files
 JSON test events: 8612 pass, 18 skip, 0 fail
 ```
@@ -900,7 +900,7 @@ cbe68525e1cc763882915caf71d82852c9de99dc4bdc30dfa55f7dfbaa604038  web/dist/ui-ma
 
 按最新已提交 main `b8f2fc9fe63fdf48817cc454c36bffbae67ec36f`（tree `39cfb455cd6cab8932a4ce45c2a0096fbaec4030`）把新增两个测试对象及清单登记合入候选。合并候选 `c1fa7c043a2e9aece0d0bb30f860128d439f16b0` 的 tree 为 `2673c6fe64caae74c98d6a72cce46691cc872d4b`，父提交为修复候选 `6daf9181ff5cd78e61a13e698cbddbaf278eb21b` 和 main `b8f2fc9fe63fdf48817cc454c36bffbae67ec36f`。
 
-相对最新 main 的差异包含已登记的 owner-evidence 测试、项目修复和 Web 滚动测试；main 本轮新增的 `server/internal/kanban/project_attachment_test.go` 与 `server/internal/kanban/project_intake_split_recovery_test.go` 均保留。相对修复候选新增路径仅为 main 带来的上述 split recovery 测试、附件测试和清单两行。`web` tree 与上一轮全量 Web 通过的对象完全一致。
+相对最新 main 的差异包含已登记的 owner-evidence 测试、项目修复和 Web 滚动测试；main 本轮新增的 `server/internal/mindfs/project_attachment_test.go` 与 `server/internal/mindfs/project_intake_split_recovery_test.go` 均保留。相对修复候选新增路径仅为 main 带来的上述 split recovery 测试、附件测试和清单两行。`web` tree 与上一轮全量 Web 通过的对象完全一致。
 
 固定 c1fa7c04 的 Go 全量在不覆盖系统 TMPDIR 的配置下通过：
 
@@ -908,7 +908,7 @@ cbe68525e1cc763882915caf71d82852c9de99dc4bdc30dfa55f7dfbaa604038  web/dist/ui-ma
 GOMAXPROCS=3 go test -count=1 -p=2 -json -timeout=25m ./...  # exit 0
 server/app: pass, 38.717s
 server/internal/agent/claude: pass, 2.853s
-server/internal/kanban: pass, 334.681s
+server/internal/mindfs: pass, 334.681s
 JSON package events: 56 pass, 11 no-test-files
 JSON test events: 8610 pass, 18 skip, 0 fail
 ```

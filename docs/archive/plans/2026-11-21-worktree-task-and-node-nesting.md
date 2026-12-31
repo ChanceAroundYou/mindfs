@@ -82,7 +82,7 @@ Plan 2026-11-21，用户直接下令：「按你上一轮分析里『需要做�
   落 `waiting_user`，属正常拒绝空提交，不是挂起。
 
 限制：claude 账户额度 429（`usage_limit_reached`），实测改用 codex；隔离实例不触碰线上 7331。
-门禁：`go build ./...`、`go vet`、kanban 定向用例、`go test ./server/internal/kanban/ -count=1`
+门禁：`go build ./...`、`go vet`、kanban 定向用例、`go test ./server/internal/mindfs/ -count=1`
 （401s）全绿。
 
 ## 未做 / 边界

@@ -33,21 +33,21 @@ const REMOVED_ORCHESTRATION = [
   "server/internal/api/http_task_orchestration.go",
   "server/internal/api/http_task_orchestration_test.go",
   "server/internal/api/task_group_runner.go",
-  "server/internal/kanban/group_messages_test.go",
-  "server/internal/kanban/group_reopen_test.go",
-  "server/internal/kanban/groups.go",
-  "server/internal/kanban/groups_test.go",
-  "server/internal/kanban/orchestration.go",
-  "server/internal/kanban/orchestration_execution.go",
-  "server/internal/kanban/orchestration_store.go",
-  "server/internal/kanban/orchestration_test.go",
-  "server/internal/kanban/plan.go",
-  "server/internal/kanban/recovery.go",
-  "server/internal/kanban/session_cleanup.go",
-  "server/internal/kanban/session_cleanup_test.go",
-  "server/internal/kanban/task_messages.go",
-  "server/internal/kanban/task_messages_test.go",
-  "server/internal/kanban/task_pagination_test.go",
+  "server/internal/mindfs/group_messages_test.go",
+  "server/internal/mindfs/group_reopen_test.go",
+  "server/internal/mindfs/groups.go",
+  "server/internal/mindfs/groups_test.go",
+  "server/internal/mindfs/orchestration.go",
+  "server/internal/mindfs/orchestration_execution.go",
+  "server/internal/mindfs/orchestration_store.go",
+  "server/internal/mindfs/orchestration_test.go",
+  "server/internal/mindfs/plan.go",
+  "server/internal/mindfs/recovery.go",
+  "server/internal/mindfs/session_cleanup.go",
+  "server/internal/mindfs/session_cleanup_test.go",
+  "server/internal/mindfs/task_messages.go",
+  "server/internal/mindfs/task_messages_test.go",
+  "server/internal/mindfs/task_pagination_test.go",
   "web/src/components/TaskGroupPanel.tsx",
 ];
 
@@ -108,16 +108,16 @@ for (const p of [...walk(path.join(root, "web/src")), ...walk(path.join(root, "s
 // 3) 替代实现必须在位，被替换的模型必须真的不在了。
 // 上游编排体系先被「任务自带流水」替代，2026-11 又整体换成「一条对话流 + router」——
 // 所以这里反过来钉两件事：阶段类型不得复活，会话模型必须还在。
-const kanbanTypes = fs.readFileSync(path.join(root, "server/internal/kanban/types.go"), "utf8");
-assert.ok(!/type StageTemplate struct|Stages\s+\[\]StageTemplate|current_stage_index/.test(kanbanTypes), "阶段模型不得复活");
-assert.ok(/type TaskActivity struct/.test(kanbanTypes), "会话式任务的 activity 模型丢失");
+const mindfsTypes = fs.readFileSync(path.join(root, "server/internal/mindfs/types.go"), "utf8");
+assert.ok(!/type StageTemplate struct|Stages\s+\[\]StageTemplate|current_stage_index/.test(mindfsTypes), "阶段模型不得复活");
+assert.ok(/type TaskActivity struct/.test(mindfsTypes), "会话式任务的 activity 模型丢失");
 
 // 新建任务只接收一条消息；阶段流水载荷不得回到请求里。
-const createTaskInput = fs.readFileSync(path.join(root, "server/internal/kanban/service.go"), "utf8");
+const createTaskInput = fs.readFileSync(path.join(root, "server/internal/mindfs/service.go"), "utf8");
 assert.ok(/type CreateTaskInput struct \{[\s\S]*?\n\s*Input\s+string/.test(createTaskInput), "CreateTaskInput 必须接收用户留言");
 assert.ok(!/type CreateTaskInput struct \{[\s\S]*?Stages\s/.test(createTaskInput), "CreateTaskInput 不得再接收阶段流水");
 
-const worktreeFinish = fs.readFileSync(path.join(root, "server/internal/kanban/worktree_finish.go"), "utf8");
+const worktreeFinish = fs.readFileSync(path.join(root, "server/internal/mindfs/worktree_finish.go"), "utf8");
 assert.ok(worktreeFinish.includes("FinishTaskWorktree"), "worktree 收尾（替代上游 recovery/session_cleanup）丢失");
 
 // 上游的 task_groups REST 路由不得被重新注册

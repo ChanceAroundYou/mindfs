@@ -10,7 +10,7 @@ import (
 
 	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Simulate a cold store opening slower than the history write budget.
@@ -23,23 +23,23 @@ func (p coldToolRoot) GetRoot(id string) (fs.RootInfo, error) {
 
 func TestProjectToolPersistentHistory(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"} {
 		t.Setenv(key, dir)
 	}
 	root := fs.NewRootInfo("history", "history", dir)
-	svc := kanban.NewService(coldToolRoot{singleRootProviderT{root: root}})
+	svc := mindfs.NewService(coldToolRoot{singleRootProviderT{root: root}})
 	account := "alice"
 	svc.SetApprovalUserProvider(func() string { return account })
 	ref := projectref.ProjectRef{ProjectID: "p", RootID: root.ID, NodeID: "n", RootInstance: "instance", Revision: 1}
-	turn := &kanban.ProjectContextTurn{RootID: root.ID, ProjectID: "p", OwnerID: "owner", ContextKey: kanban.ProjectMainContextKey, SessionKey: "s", TurnID: "dialog:m", Ref: ref}
-	binding := kanban.ProjectContext{RootID: root.ID, ProjectID: "p", OwnerID: "owner", ContextKey: kanban.ProjectMainContextKey, SessionKey: "s", Ref: ref}
-	messages := []kanban.WorkspaceExchange{{ID: "m", State: "consumed"}}
+	turn := &mindfs.ProjectContextTurn{RootID: root.ID, ProjectID: "p", OwnerID: "owner", ContextKey: mindfs.ProjectMainContextKey, SessionKey: "s", TurnID: "dialog:m", Ref: ref}
+	binding := mindfs.ProjectContext{RootID: root.ID, ProjectID: "p", OwnerID: "owner", ContextKey: mindfs.ProjectMainContextKey, SessionKey: "s", Ref: ref}
+	messages := []mindfs.WorkspaceExchange{{ID: "m", State: "consumed"}}
 	var p projectToolProgress
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
 	done := make(chan struct{}, 2)
-	handler := p.instrument(turn, []kanban.RouterToolSpec{{Name: "inspect", Handler: func(context.Context, json.RawMessage) (string, error) {
+	handler := p.instrument(turn, []mindfs.RouterToolSpec{{Name: "inspect", Handler: func(context.Context, json.RawMessage) (string, error) {
 		started <- struct{}{}
 		<-release
 		return "secret result", errors.New("secret failure")
@@ -61,7 +61,7 @@ func TestProjectToolPersistentHistory(t *testing.T) {
 	if len(recovered) != 2 || recovered[0].Status != "unknown" || recovered[0].ID != live[0].ID {
 		t.Fatalf("recovered: %#v", recovered)
 	}
-	for _, mutate := range []func(*kanban.ProjectContext){func(c *kanban.ProjectContext) { c.Ref.Revision++ }, func(c *kanban.ProjectContext) { c.Ref.NodeID = "other" }, func(c *kanban.ProjectContext) { c.OwnerID = "other" }, func(c *kanban.ProjectContext) { c.SessionKey = "other" }} {
+	for _, mutate := range []func(*mindfs.ProjectContext){func(c *mindfs.ProjectContext) { c.Ref.Revision++ }, func(c *mindfs.ProjectContext) { c.Ref.NodeID = "other" }, func(c *mindfs.ProjectContext) { c.OwnerID = "other" }, func(c *mindfs.ProjectContext) { c.SessionKey = "other" }} {
 		other := binding
 		mutate(&other)
 		if len(p.snapshot(other, messages, svc)) != 0 {
@@ -73,7 +73,7 @@ func TestProjectToolPersistentHistory(t *testing.T) {
 		t.Fatal("account leak")
 	}
 	account = "alice"
-	if len(p.snapshot(binding, []kanban.WorkspaceExchange{{ID: "m", State: "received"}}, svc)) != 0 {
+	if len(p.snapshot(binding, []mindfs.WorkspaceExchange{{ID: "m", State: "received"}}, svc)) != 0 {
 		t.Fatal("invisible message leak")
 	}
 	close(release)

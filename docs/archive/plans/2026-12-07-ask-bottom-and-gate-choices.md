@@ -37,7 +37,7 @@
 - 服务端排序：早期创建、仍 `waiting_user` 的 question / human_gate 排在所有后续活动之后；收口后不再沉底。
 - 前端：首拉、WS 增量、乐观合并经 `sortTaskActivities` 后与刷新同序；打开卡片最后、关闭卡片按原时间落位。
 - 提示词与工具描述包含收尾选择转提问规则。
-- `go test ./server/internal/kanban/`、`go vet`、`tsc --noEmit`、全量 vitest、`make check-upstream` 通过。
+- `go test ./server/internal/mindfs/`、`go vet`、`tsc --noEmit`、全量 vitest、`make check-upstream` 通过。
 
 ## 执行记录
 
@@ -45,5 +45,5 @@
 - 前端：新增 `activityPinnedToBottom`，`sortTaskActivities` 先按是否沉底分组，再按时间与传入顺序稳定排序；`activity-order-consistency.test.mjs` 两处期望改为「提问卡最后」，并新增打开 human_gate 沉底、已收口提问卡不沉底的用例。
 - 提示词与工具：规则 18 增加「worker 收尾时给出的选择（回合摘录 / 节点 `summary` / `gate_waiting` 原因）必须转成 `router_ask_user`，整理成 2–4 个具体选项，不得只当陈述转述、不得替用户选」；`router_ask_user` 描述同步写明。新增 `TestRouterPromptConvertsWorkerClosingChoicesIntoAsk`。
 - 未改动作归一与 Seq 合同：「先讲解再 ask」仍由 `normalizeRouterActionOrder` 与 say 先占占位保证，既有 `router_action_turn_shape_test.go` 覆盖。
-- 结果：`go test ./server/internal/kanban/ -count=1` 通过（346.3s，0 失败）；`go vet ./server/internal/kanban/` 干净；`tsc --noEmit` 干净；全量 vitest 1289 passed / 1 失败（既有 `agent-docs.test.mjs`：HEAD 的 AGENTS.md 超过 8 KiB 预算，与本次无关）。
+- 结果：`go test ./server/internal/mindfs/ -count=1` 通过（346.3s，0 失败）；`go vet ./server/internal/mindfs/` 干净；`tsc --noEmit` 干净；全量 vitest 1289 passed / 1 失败（既有 `agent-docs.test.mjs`：HEAD 的 AGENTS.md 超过 8 KiB 预算，与本次无关）。
 - 边界：未 push、未部署、未重启；未回填历史活动。

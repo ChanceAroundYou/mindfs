@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web web-deps build-web build build-android build-ios install uninstall build-all start start-server test test-all test-affected test-fast test-mindfs test-mindfs-sharded test-kanban test-kanban-sharded test-changed test-web test-web-changed router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
+.PHONY: help dev dev-backend dev-web web-deps build-web build build-android build-ios install uninstall build-all start start-server test test-all test-affected test-fast test-mindfs test-mindfs-sharded test-changed test-web test-web-changed router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
 
 GO ?= go
 NPM ?= npm
@@ -110,7 +110,7 @@ start-server:
 	$(GO) run ./server/cmd/mindfs-server -addr $(ADDR)
 
 test:
-	$(GO) test ./...
+	@bash scripts/test.sh full
 
 test-all:
 	@$(MAKE) -j2 test test-web
@@ -120,15 +120,13 @@ test-affected:
 	@$(MAKE) test-web-changed BASE="$(BASE)"
 
 # 分层测试（见 docs/agent/rules/backend/testing.md）。
-# test 是全量发布门禁，以下仅用于开发反馈。旧命令保留为别名。
+# test 是全量发布门禁，以下仅用于开发反馈。
 test-fast:
 	@bash scripts/test.sh fast
 
-test-kanban: test-mindfs
 test-mindfs:
 	@bash scripts/test.sh mindfs
 
-test-kanban-sharded: test-mindfs-sharded
 test-mindfs-sharded:
 	@bash scripts/test.sh mindfs-sharded
 
@@ -139,6 +137,7 @@ test-changed:
 # 先 typecheck 再跑测试 —— vite build 用 esbuild 不做类型检查，import 改错的唯一
 # 自动防线就是 tsc，必须进这道门。
 test-web: web-deps
+	python3 scripts/prepare_web_deps_test.py
 	python3 -m unittest scripts/test_web_scope_test.py
 	python3 scripts/e2e_web_build_cache_test.py
 	cd $(WEB_DIR) && $(NPM) run typecheck
@@ -146,6 +145,7 @@ test-web: web-deps
 
 # 本地前端快反馈：测试文件改动走 Vitest 影响筛选；源码、配置、依赖或未跟踪 Web 文件改动走完整门禁。
 test-web-changed: web-deps
+	python3 scripts/prepare_web_deps_test.py
 	python3 -m unittest scripts/test_web_scope_test.py
 	python3 scripts/e2e_web_build_cache_test.py
 	@python3 scripts/test_web_scope.py "$(BASE)" --run --npm "$(NPM)"

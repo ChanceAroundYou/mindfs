@@ -11,7 +11,7 @@ import (
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // ProjectRefResolver 由服务端把目标节点与根解析为 1a 项目引用。
@@ -172,8 +172,8 @@ func (h *HTTPHandler) authorizeLocalAgent(r *http.Request, in agentgw.PolicyInpu
 	}
 	// CAS approved -> executing 是防重放的最终闸门：并发/重复请求只有一个能继续。
 	if _, err := lifecycle.ClaimTaskApprovalExecution(r.Context(), approvalID, req.Actor.UserID, "local_agent_gateway", ""); err != nil {
-		if errors.Is(err, kanban.ErrPendingAskAlreadyClaimed) || errors.Is(err, kanban.ErrPendingAskExecutionUnknown) ||
-			errors.Is(err, kanban.ErrPendingAskNotOpen) {
+		if errors.Is(err, mindfs.ErrPendingAskAlreadyClaimed) || errors.Is(err, mindfs.ErrPendingAskExecutionUnknown) ||
+			errors.Is(err, mindfs.ErrPendingAskNotOpen) {
 			return h.denyLocalAgent(actionclass.CodeApprovalReplayed, "approval already consumed")
 		}
 		return h.denyLocalAgent(actionclass.CodeApprovalInvalid, "approval claim failed: "+err.Error())
@@ -181,7 +181,7 @@ func (h *HTTPHandler) authorizeLocalAgent(r *http.Request, in agentgw.PolicyInpu
 	return second, agentgw.PolicyDecision{}, true
 }
 
-func matchApprovalAsk(ask kanban.PendingAsk, req actionclass.Request) (actionclass.Code, string) {
+func matchApprovalAsk(ask mindfs.PendingAsk, req actionclass.Request) (actionclass.Code, string) {
 	if ask.ActionKind != string(req.Action) {
 		return actionclass.CodeApprovalActionMismatch, "approval bound to another action"
 	}
@@ -212,15 +212,15 @@ func matchApprovalAsk(ask kanban.PendingAsk, req actionclass.Request) (actioncla
 	return "", ""
 }
 
-func approvalAskStatus(ask kanban.PendingAsk, now func() time.Time) (actionclass.Code, string) {
+func approvalAskStatus(ask mindfs.PendingAsk, now func() time.Time) (actionclass.Code, string) {
 	switch ask.Status {
-	case kanban.PendingAskStatusApproved:
-	case kanban.PendingAskStatusPending:
+	case mindfs.PendingAskStatusApproved:
+	case mindfs.PendingAskStatusPending:
 		return actionclass.CodeApprovalInvalid, "approval has not been decided"
-	case kanban.PendingAskStatusExpired:
+	case mindfs.PendingAskStatusExpired:
 		return actionclass.CodeApprovalExpired, "approval expired"
-	case kanban.PendingAskStatusExecuting, kanban.PendingAskStatusExecutionUnknown,
-		kanban.PendingAskStatusExecuted, kanban.PendingAskStatusFailed:
+	case mindfs.PendingAskStatusExecuting, mindfs.PendingAskStatusExecutionUnknown,
+		mindfs.PendingAskStatusExecuted, mindfs.PendingAskStatusFailed:
 		return actionclass.CodeApprovalReplayed, "approval already consumed"
 	default:
 		return actionclass.CodeApprovalInvalid, "approval is not usable in status " + string(ask.Status)
@@ -238,7 +238,7 @@ func approvalAskStatus(ask kanban.PendingAsk, now func() time.Time) (actionclass
 	return "", ""
 }
 
-func buildApprovalBinding(ask kanban.PendingAsk, req actionclass.Request, first actionclass.Decision) (*actionclass.ApprovalBinding, actionclass.Code, string) {
+func buildApprovalBinding(ask mindfs.PendingAsk, req actionclass.Request, first actionclass.Decision) (*actionclass.ApprovalBinding, actionclass.Code, string) {
 	digest, err := actionclass.ParamsDigest(req.Parameters)
 	if err != nil {
 		return nil, actionclass.CodeApprovalInvalid, "cannot digest request parameters"
@@ -261,7 +261,7 @@ func buildApprovalBinding(ask kanban.PendingAsk, req actionclass.Request, first 
 	return binding, "", ""
 }
 
-func approvalVersionCheck(ask kanban.PendingAsk, first actionclass.Decision) (actionclass.Code, string) {
+func approvalVersionCheck(ask mindfs.PendingAsk, first actionclass.Decision) (actionclass.Code, string) {
 	if raw, ok := ask.ActionPrecondition["decision_version"]; ok {
 		if v := anyInt64(raw); v != first.DecisionVersion {
 			return actionclass.CodeApprovalVersionMismatch, "approval bound to another decision version"
@@ -309,7 +309,7 @@ func (h *HTTPHandler) ApprovalConsumed(ctx context.Context, approvalID string) (
 		return false, err
 	}
 	switch ask.Status {
-	case kanban.PendingAskStatusPending, kanban.PendingAskStatusApproved:
+	case mindfs.PendingAskStatusPending, mindfs.PendingAskStatusApproved:
 		return false, nil
 	default:
 		return true, nil

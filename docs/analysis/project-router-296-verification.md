@@ -32,13 +32,13 @@
 
 主对话于 **17:41:33.348667908 UTC** 查询 `project_inspect(usage)`（不带 task），来源 `project_router_turns`；其提供的后两轮 request 均为 `codex/gpt-6.3-astra/high`，分别 `finished_at=17:39:05.176144497Z`、`17:39:24.529729819Z`，`tool_calls=25/5`，`output_tokens=1092/269`，`provider_model_state=not_reported`。这是项目级请求记录，不是按 task 的供应商回执；此处按摘录时间列出，不凭时间单独断言消息与 usage 的唯一关联。
 
-字段语义与可复查入口：`server/internal/kanban/project_observation.go` 的 `projectInspect` 提供 wake 视图；`project_dialog_event.go` 的 `PostProjectTaskEvent` 把事件消息及 received 收据事务写入，`confirmProjectTaskEventProcessed` 在回合返回并核验绑定、回合与收据后记 processed；`project_dialog_dispatch.go` 的 `ServeProjectDialog` 派发并避免重派已 consumed 请求。`router_coordinate_project_event.go` 的 `forwardCoordinateProjectEvent` 用 `router-event:<event.ID>` 作为幂等请求号，转为 `TaskWakeBatch`；`project_wake_route.go` 处理任务唤醒路由。`project_usage.go` 的 `recordProjectUsage` 从回合配置保存 request，从报告的 usage 元数据取 token，`projectMeterTools` 统计工具处理器调用，记录完成时间；`projectTurnEvidence` 的无 task usage 返回 `source=project_router_turns`，并明确 `provider_model_state=not_reported`。这些真实记录支持事件接续和请求已记录，不证明在线切档或供应商实际使用的模型。
+字段语义与可复查入口：`server/internal/mindfs/project_observation.go` 的 `projectInspect` 提供 wake 视图；`project_dialog_event.go` 的 `PostProjectTaskEvent` 把事件消息及 received 收据事务写入，`confirmProjectTaskEventProcessed` 在回合返回并核验绑定、回合与收据后记 processed；`project_dialog_dispatch.go` 的 `ServeProjectDialog` 派发并避免重派已 consumed 请求。`router_coordinate_project_event.go` 的 `forwardCoordinateProjectEvent` 用 `router-event:<event.ID>` 作为幂等请求号，转为 `TaskWakeBatch`；`project_wake_route.go` 处理任务唤醒路由。`project_usage.go` 的 `recordProjectUsage` 从回合配置保存 request，从报告的 usage 元数据取 token，`projectMeterTools` 统计工具处理器调用，记录完成时间；`projectTurnEvidence` 的无 task usage 返回 `source=project_router_turns`，并明确 `provider_model_state=not_reported`。这些真实记录支持事件接续和请求已记录，不证明在线切档或供应商实际使用的模型。
 
 ## 在途档位时序修复（本次）
 
 基线 `02ae29cf5fb5b8c6b1c61bedb7abd00eaf9095d5`，工作区干净。此前复核记录仅覆盖后端直接保存，没有覆盖浏览器在途排队；旧浏览器测试明确要求 `writes=[]`。在旧实现上将其改为等待保存后运行 `.venv/bin/python web/tests/project_router_browser.py`，结果退出 1，`Page.wait_for_function: Timeout 3000ms exceeded`，复现同模型 `codex/astra` 从 `high` 选 `medium` 在 pending 时未发写入。
 
-修改 `web/src/components/task/useProjectWorkspace.ts` 的 `selectNext`：当 effort 参数存在且所选 Agent/模型与已生效配置相同时立即调用已有保存接口（包括空模型与空档位）；跨模型或跨 Agent 仍按原逻辑等待空闲，保存成功后刷新回显，失败沿用错误与刷新处理。服务端工作台快照令牌覆盖当前选型，过期请求被拒绝；`server/internal/kanban/project_router_selection.go` 的回合开始快照保证已开始请求不变。实际事件若在保存成功**之前**已取快照，仍用该快照旧值。
+修改 `web/src/components/task/useProjectWorkspace.ts` 的 `selectNext`：当 effort 参数存在且所选 Agent/模型与已生效配置相同时立即调用已有保存接口（包括空模型与空档位）；跨模型或跨 Agent 仍按原逻辑等待空闲，保存成功后刷新回显，失败沿用错误与刷新处理。服务端工作台快照令牌覆盖当前选型，过期请求被拒绝；`server/internal/mindfs/project_router_selection.go` 的回合开始快照保证已开始请求不变。实际事件若在保存成功**之前**已取快照，仍用该快照旧值。
 
 双视口隔离浏览器用例 `web/tests/project_router_browser.py` 与 `project-router-browser.mjs`、`project-router-browser.tsx` 使用假数据服务：首轮 `codex/astra/high` pending 时发出 `select_agent(codex, astra, medium)`，保存后在 UI 持续 pending 的情况下模拟事件续轮快照为 `codex/astra/medium`；默认模型 `codex/""/high` 同样写入 `medium`，保存后模拟下一轮快照为 `codex/""/medium`，再验证恢复默认发送空 effort。并验证模拟其他客户端先改配置导致旧 token 被拒、错误提示、他人配置保留；跨模型排队的附带档位、取消、空闲后应用，以及绑定变化丢弃队列。浏览器的下一轮快照是夹具模拟，不是对 Go 服务的端到端调用。
 
@@ -46,7 +46,7 @@
 
 - `.venv/bin/python web/tests/project_router_browser.py`：双视口 `390x844 passed`、`1280x800 passed`，退出 0。
 - `web/`: `npm run typecheck` 通过；`npm test -- project-workspace-layout.test.mjs project-workspace.test.ts agent-selector-menu-layout.test.mjs`：28 通过，0 失败。
-- `server/`: `go test -count=1 -v ./internal/kanban -run '^(TestProjectRouterSelection|TestProjectEffortNextTurn|TestProjectEffortUpgrade|TestProjectDefaultModelEffortEventContinuation)$'`：4 通过；`go test -count=1 -v ./internal/api -run '^TestProjectEffortCatalog$'`：1 通过。假适配器输出：`first=claude/""/low next=claude/""/high same_session=true; event=task-a/run-a/success processed; calls=2`。
+- `server/`: `go test -count=1 -v ./internal/mindfs -run '^(TestProjectRouterSelection|TestProjectEffortNextTurn|TestProjectEffortUpgrade|TestProjectDefaultModelEffortEventContinuation)$'`：4 通过；`go test -count=1 -v ./internal/api -run '^TestProjectEffortCatalog$'`：1 通过。假适配器输出：`first=claude/""/low next=claude/""/high same_session=true; event=task-a/run-a/success processed; calls=2`。
 
 前端保存和 Go 假适配器分别验证，未联合真实服务或供应商；真实接管回执仍由项目主对话核对。下文保留先前基线和当时的测试范围。
 
@@ -58,7 +58,7 @@
 
 | 报告 | 命令与结果 |
 |---|---|
-| [Go kanban JSON](project-router-296-go-kanban.txt) | `server/`: `go test -json -count=1 -v ./internal/kanban -run '^(TestProjectRouterSelection|TestProjectEffortNextTurn|TestProjectEffortUpgrade|TestProjectDefaultModelEffortEventContinuation)$'`；退出 0，4 通过、0 失败 |
+| [Go kanban JSON](project-router-296-go-kanban.txt) | `server/`: `go test -json -count=1 -v ./internal/mindfs -run '^(TestProjectRouterSelection|TestProjectEffortNextTurn|TestProjectEffortUpgrade|TestProjectDefaultModelEffortEventContinuation)$'`；退出 0，4 通过、0 失败 |
 | [Go API JSON](project-router-296-go-api.txt) | `server/`: `go test -json -count=1 -v ./internal/api -run '^TestProjectEffortCatalog$'`；退出 0，1 通过、0 失败 |
 | [Vitest 输出](project-router-296-vitest.txt) | `web/`: `npm test -- project-workspace-layout.test.mjs project-workspace.test.ts agent-selector-menu-layout.test.mjs`；退出 0，28 通过、0 失败 |
 | [浏览器输出](project-router-296-browser.txt) | 根目录：`.venv/bin/python web/tests/project_router_browser.py`；退出 0，390×844 和 1280×800 两个视口通过 |
@@ -86,7 +86,7 @@
 在 `server/`：
 
 ```sh
-go test -count=1 -v ./internal/kanban -run '^(TestProjectRouterSelection|TestProjectEffortNextTurn|TestProjectEffortUpgrade|TestProjectDefaultModelEffortEventContinuation)$'
+go test -count=1 -v ./internal/mindfs -run '^(TestProjectRouterSelection|TestProjectEffortNextTurn|TestProjectEffortUpgrade|TestProjectDefaultModelEffortEventContinuation)$'
 go test -count=1 -v ./internal/api -run '^TestProjectEffortCatalog$'
 ```
 
@@ -103,7 +103,7 @@ go test -count=1 -v ./internal/api -run '^TestProjectEffortCatalog$'
     project_router_selection_test.go:186: simulated requests: first=claude/""/low next=claude/""/high same_session=true; event=task-a/run-a/success processed; calls=2
 --- PASS: TestProjectDefaultModelEffortEventContinuation (0.12s)
 PASS
-ok  mindfs/server/internal/kanban  0.763s
+ok  mindfs/server/internal/mindfs  0.763s
 === RUN   TestProjectEffortCatalog
 --- PASS: TestProjectEffortCatalog (0.00s)
 PASS
@@ -127,9 +127,9 @@ npm test -- project-workspace-layout.test.mjs project-workspace.test.ts agent-se
 
 - 契约：`docs/project-router.md` 项目选型段。
 - 前端：`web/src/components/task/ProjectWorkspace.tsx` 的 `projectAgent`；`web/src/components/task/useProjectWorkspace.ts` 的 `selectNext`、`apply`、排队 effect；`web/src/components/action/ActionBarControls.tsx` 的项目 `AgentSelector`；`web/src/components/agent/AgentSelector.tsx`、`useAgentSelector.ts` 的默认模型/档位选择，以及 `agentSelectorUtils.ts` 的 `hasAgentOptions`。
-- API 与配置：`server/internal/api/project_router_selection.go` 的 `projectModelCatalog`、`validProjectSelection`；`server/internal/api/http_project_workspace.go` 的 `selectWorkspaceRouter`；`server/internal/kanban/project_router_selection.go` 的 `ProjectRouterConfig`、`selectProjectRouter`、`turnRouterConfig`。
-- 事件与请求：`server/internal/kanban/project_dialog_event.go` 的 `PostProjectTaskEvent`；`project_dialog_dispatch.go` 的 `ServeProjectDialog`；`project_context_turns.go` 的配置快照和 `RunRouterTurn` 调用。
-- 夹具：`server/internal/kanban/project_router_selection_test.go` 的 `TestProjectDefaultModelEffortEventContinuation`；`project_dialog_event_fixture_test.go` 的 `lcTaskEventAgent`、`lcStartServe`；`server/internal/api/project_router_selection_test.go` 的 `TestProjectEffortCatalog`。浏览器夹具为 `web/tests/project-router-browser.mjs`、`project-router-browser.tsx` 和 `project_router_browser.py`。
+- API 与配置：`server/internal/api/project_router_selection.go` 的 `projectModelCatalog`、`validProjectSelection`；`server/internal/api/http_project_workspace.go` 的 `selectWorkspaceRouter`；`server/internal/mindfs/project_router_selection.go` 的 `ProjectRouterConfig`、`selectProjectRouter`、`turnRouterConfig`。
+- 事件与请求：`server/internal/mindfs/project_dialog_event.go` 的 `PostProjectTaskEvent`；`project_dialog_dispatch.go` 的 `ServeProjectDialog`；`project_context_turns.go` 的配置快照和 `RunRouterTurn` 调用。
+- 夹具：`server/internal/mindfs/project_router_selection_test.go` 的 `TestProjectDefaultModelEffortEventContinuation`；`project_dialog_event_fixture_test.go` 的 `lcTaskEventAgent`、`lcStartServe`；`server/internal/api/project_router_selection_test.go` 的 `TestProjectEffortCatalog`。浏览器夹具为 `web/tests/project-router-browser.mjs`、`project-router-browser.tsx` 和 `project_router_browser.py`。
 
 ## 历史边界（修复前基线）
 

@@ -10,12 +10,12 @@ import (
 
 	at "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // worker_files is an opt-in request for the restricted tool set. A graph
 // author can request access, never grant it. Fail closed on malformed lists.
-func workflowWorkerFiles(run *kanban.Runflow, nodeID string) ([]string, error) {
+func workflowWorkerFiles(run *mindfs.Runflow, nodeID string) ([]string, error) {
 	for _, node := range run.Graph.Nodes {
 		if node.ID != nodeID {
 			continue
@@ -62,9 +62,9 @@ func (s *AppContext) WorkflowBoundary(ctx context.Context, id agentgw.CallerIden
 		return nil, at.ErrWorkerBoundaryRevoked
 	}
 	delegation := "wf-" + rand.Text()
-	life := kanban.NewPendingAskApprovalLifecycle(s.Kanban, s.RuntimeUserID)
+	life := mindfs.NewPendingAskApprovalLifecycle(s.Kanban, s.RuntimeUserID)
 	scope := map[string]any{"files": files, "workspace": workspace, "run": node.RunID, "node": node.ID, "generation": node.ExecutionGen, "delegation": delegation}
-	ask, _, err := life.CreateOrReplayTaskApproval(ctx, kanban.TaskApprovalRequest{
+	ask, _, err := life.CreateOrReplayTaskApproval(ctx, mindfs.TaskApprovalRequest{
 		UserID: id.UserID, OriginRootID: id.RootID, OriginTaskID: id.TaskID, OriginNode: id.NodeName, OriginSession: id.SessionKey,
 		CallerAgent: id.Agent, CallerRole: string(id.Role), ActionKind: "worker_files", DecisionID: delegation,
 		Summary: fmt.Sprintf("本次执行允许 Worker 读取并覆盖 %s 中的 %s", workspace, strings.Join(files, "、")),
@@ -76,10 +76,10 @@ func (s *AppContext) WorkflowBoundary(ctx context.Context, id agentgw.CallerIden
 	timer := time.NewTicker(time.Second)
 	defer timer.Stop()
 	approved := func() bool {
-		return ask.Status == kanban.PendingAskStatusApproved && ask.DecidedBy == kanban.PendingAskActorUser && ask.DecisionID == delegation && ask.UserID == id.UserID
+		return ask.Status == mindfs.PendingAskStatusApproved && ask.DecidedBy == mindfs.PendingAskActorUser && ask.DecisionID == delegation && ask.UserID == id.UserID
 	}
 	for !approved() {
-		if ask.Status != kanban.PendingAskStatusPending || !active() {
+		if ask.Status != mindfs.PendingAskStatusPending || !active() {
 			return nil, at.ErrWorkerBoundaryRevoked
 		}
 		select {
@@ -98,7 +98,7 @@ func (s *AppContext) WorkflowBoundary(ctx context.Context, id agentgw.CallerIden
 	if !active() {
 		return nil, at.ErrWorkerBoundaryRevoked
 	}
-	source := kanban.WorkerResourceSource{Workspace: workspace, RootID: id.RootID, TaskID: id.TaskID, SessionKey: id.SessionKey, NodeRunID: node.ID, UserID: id.UserID, DelegationID: delegation, ApprovalID: ask.ID}
+	source := mindfs.WorkerResourceSource{Workspace: workspace, RootID: id.RootID, TaskID: id.TaskID, SessionKey: id.SessionKey, NodeRunID: node.ID, UserID: id.UserID, DelegationID: delegation, ApprovalID: ask.ID}
 	resourceActive := func() bool {
 		if s.Auth == nil || s.RuntimeUserID() != id.UserID {
 			return false
@@ -111,7 +111,7 @@ func (s *AppContext) WorkflowBoundary(ctx context.Context, id agentgw.CallerIden
 			return false
 		}
 		latest, e := life.GetTaskApproval(ctx, ask.ID)
-		return e == nil && latest.Status == kanban.PendingAskStatusApproved && latest.DecidedBy == kanban.PendingAskActorUser && latest.DecisionID == delegation && latest.UserID == id.UserID
+		return e == nil && latest.Status == mindfs.PendingAskStatusApproved && latest.DecidedBy == mindfs.PendingAskActorUser && latest.DecisionID == delegation && latest.UserID == id.UserID
 	}
 	return &at.WorkerBoundary{Duty: at.WorkerDutyWrite, Actor: id.SessionKey, WorkspaceRoot: workspace, Files: files, DelegationID: delegation,
 		ResourceHandler: func(c context.Context, op at.WorkerResourceOperation) (string, error) {
@@ -122,7 +122,7 @@ func (s *AppContext) WorkflowBoundary(ctx context.Context, id agentgw.CallerIden
 				return at.WorkerApprovalDeny, at.ErrWorkerBoundaryRevoked
 			}
 			latest, e := life.GetTaskApproval(c, ask.ID)
-			if e != nil || latest.Status != kanban.PendingAskStatusApproved || latest.DecisionID != delegation {
+			if e != nil || latest.Status != mindfs.PendingAskStatusApproved || latest.DecisionID != delegation {
 				return at.WorkerApprovalDeny, e
 			}
 			return at.WorkerApprovalAllow, nil

@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // GET /api/tasks/{id}/completion 是完成证据清单的读口：没有记录时 completion 为
 // null，有记录时把报告条目、补做预算与复核结论一起交出去。
 func TestTaskCompletionRoute(t *testing.T) {
 	handler, _, root, taskID := kanbanHTTPFixture(t)
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
@@ -38,18 +38,18 @@ func TestTaskCompletionRoute(t *testing.T) {
 	}
 
 	// ② 有记录（缺证据被驳回）：条目按编号给出，复核结论为空。
-	report := kanban.CompletionReport{
+	report := mindfs.CompletionReport{
 		Contract: true,
-		Items: []kanban.CompletionItemStatus{
-			{ID: "build-done", Label: "构建通过", Kind: kanban.CompletionKindNodeDone, Pass: false, Detail: "节点没有产出 build 键"},
-			{ID: "all-done", Label: "全部节点收尾", Kind: kanban.CompletionKindAllNodesTerminal, Pass: true},
+		Items: []mindfs.CompletionItemStatus{
+			{ID: "build-done", Label: "构建通过", Kind: mindfs.CompletionKindNodeDone, Pass: false, Detail: "节点没有产出 build 键"},
+			{ID: "all-done", Label: "全部节点收尾", Kind: mindfs.CompletionKindAllNodesTerminal, Pass: true},
 		},
 	}
 	raw, _ := json.Marshal(report)
-	if err := store.UpsertTaskCompletion(ctx, kanban.TaskCompletion{
+	if err := store.UpsertTaskCompletion(ctx, mindfs.TaskCompletion{
 		TaskID:      taskID,
 		RunID:       "run-1",
-		Status:      kanban.CompletionStatusBlocked,
+		Status:      mindfs.CompletionStatusBlocked,
 		ReportJSON:  string(raw),
 		DecisionID:  "dec-1",
 		RepairsUsed: 1,
@@ -84,7 +84,7 @@ func TestTaskCompletionRoute(t *testing.T) {
 		t.Fatalf("blocked body %s err=%v", body, err)
 	}
 	got := blocked.Completion
-	if !got.Present || got.Status != kanban.CompletionStatusBlocked || got.Passed {
+	if !got.Present || got.Status != mindfs.CompletionStatusBlocked || got.Passed {
 		t.Fatalf("completion = %+v, want present/blocked/not passed", *got)
 	}
 	if got.RepairsUsed != 1 || got.RepairsMax != 2 {
@@ -102,12 +102,12 @@ func TestTaskCompletionRoute(t *testing.T) {
 	}
 
 	// ③ 复核收尾：verifier_verdict 必须原样交出去（前端据此标注「模型判定」）。
-	if err := store.UpsertTaskCompletion(ctx, kanban.TaskCompletion{
+	if err := store.UpsertTaskCompletion(ctx, mindfs.TaskCompletion{
 		TaskID:          taskID,
-		Status:          kanban.CompletionStatusCompleted,
+		Status:          mindfs.CompletionStatusCompleted,
 		ReportJSON:      string(raw),
 		VerifierKey:     "verify-abc",
-		VerifierVerdict: kanban.CompletionVerdictPass,
+		VerifierVerdict: mindfs.CompletionVerdictPass,
 		DecisionID:      "dec-2",
 		UpdatedAt:       time.Now().UTC(),
 	}); err != nil {
@@ -120,7 +120,7 @@ func TestTaskCompletionRoute(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &blocked); err != nil || blocked.Completion == nil {
 		t.Fatalf("completed body %s err=%v", body, err)
 	}
-	if blocked.Completion.Status != kanban.CompletionStatusCompleted || blocked.Completion.VerifierVerdict != kanban.CompletionVerdictPass {
+	if blocked.Completion.Status != mindfs.CompletionStatusCompleted || blocked.Completion.VerifierVerdict != mindfs.CompletionVerdictPass {
 		t.Fatalf("completion = %+v, want completed/pass", *blocked.Completion)
 	}
 

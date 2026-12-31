@@ -51,7 +51,7 @@
 
 ## 验证
 
-- 新增 `server/internal/kanban/router_brief_active_execution_test.go` 四条：
+- 新增 `server/internal/mindfs/router_brief_active_execution_test.go` 四条：
   ① #88 形状（全 success + 任务 waiting_user）→ 无 `ActiveExecution`、`run_workflow` 被接受；
   ② gate 停在 waiting_user → 仍有 `ActiveExecution`、`run_workflow` 仍被拒；
   ③ 未写投影的新 Run + 任务 running → 仍是活动执行；
@@ -61,7 +61,7 @@
 - 用线上任务库的**只读副本**（复制到 t.TempDir 再 `NewTaskStore`）跑一次修复后的
   `buildSituationBrief`：#88 的 brief 现在 `active_execution=<nil>`、`run_workflow` 被接受、
   `latest_run` 仍是 `waiting_user` / `success:4` / `waiting_user_nodes: []`（临时测试跑完即删）。
-- `go test -count=1 ./server/internal/kanban/` 全绿。
+- `go test -count=1 ./server/internal/mindfs/` 全绿。
 
 ## 未做 / 残留
 

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 
 	"github.com/go-chi/chi/v5"
@@ -28,13 +28,13 @@ const (
 type routerDecisionSummary struct {
 	ID                    string                      `json:"id"`
 	TaskID                string                      `json:"task_id"`
-	TriggerKind           kanban.RouterTriggerKind    `json:"trigger_kind"`
+	TriggerKind           mindfs.RouterTriggerKind    `json:"trigger_kind"`
 	TriggerRef            string                      `json:"trigger_ref,omitempty"`
 	UserActivityID        string                      `json:"user_activity_id,omitempty"`
 	PlaceholderActivityID string                      `json:"placeholder_activity_id,omitempty"`
-	Status                kanban.RouterDecisionStatus `json:"status"`
+	Status                mindfs.RouterDecisionStatus `json:"status"`
 	Agreement             string                      `json:"agreement,omitempty"`
-	ActionKinds           []kanban.RouterActionKind   `json:"action_kinds,omitempty"`
+	ActionKinds           []mindfs.RouterActionKind   `json:"action_kinds,omitempty"`
 	LegacyKind            string                      `json:"legacy_kind,omitempty"`
 	Error                 string                      `json:"error,omitempty"`
 	LatencyMS             int                         `json:"latency_ms"`
@@ -49,8 +49,8 @@ type routerDecisionDetail struct {
 	TurnID           string                     `json:"turn_id"`
 	BriefHash        string                     `json:"brief_hash,omitempty"`
 	Brief            json.RawMessage            `json:"brief,omitempty"`
-	Actions          []kanban.RouterAction      `json:"actions,omitempty"`
-	LegacyAction     *kanban.RouterLegacyAction `json:"legacy_action,omitempty"`
+	Actions          []mindfs.RouterAction      `json:"actions,omitempty"`
+	LegacyAction     *mindfs.RouterLegacyAction `json:"legacy_action,omitempty"`
 	AppliedSeq       int                        `json:"applied_seq"`
 	UpdatedAt        time.Time                  `json:"updated_at"`
 }
@@ -170,7 +170,7 @@ func (h *HTTPHandler) handleTaskRouterSessionTranscript(w http.ResponseWriter, r
 		return
 	}
 	if record == nil || strings.TrimSpace(record.SessionKey) == "" {
-		respondError(w, http.StatusNotFound, kanban.ErrRouterDecisionNotFound)
+		respondError(w, http.StatusNotFound, mindfs.ErrRouterDecisionNotFound)
 		return
 	}
 	limit := queryInt(r, "limit", routerDecisionDefaultLimit)
@@ -191,7 +191,7 @@ func (h *HTTPHandler) handleTaskRouterSessionTranscript(w http.ResponseWriter, r
 	}
 	if window == nil || window.Type != session.TypeRouter {
 		// 任务路由只允许读 Router 会话；绝不能借这个入口读普通会话。
-		respondError(w, http.StatusNotFound, kanban.ErrRouterDecisionNotFound)
+		respondError(w, http.StatusNotFound, mindfs.ErrRouterDecisionNotFound)
 		return
 	}
 	turns := routerTranscriptTurns(r, uc, rootID, record.SessionKey, window.Exchanges)
@@ -217,7 +217,7 @@ func (h *HTTPHandler) handleRouterStatus(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-func summarizeRouterDecision(decision *kanban.RouterDecision) routerDecisionSummary {
+func summarizeRouterDecision(decision *mindfs.RouterDecision) routerDecisionSummary {
 	summary := routerDecisionSummary{}
 	if decision == nil {
 		return summary
@@ -238,8 +238,8 @@ func summarizeRouterDecision(decision *kanban.RouterDecision) routerDecisionSumm
 	if decision.LegacyAction != nil {
 		summary.LegacyKind = decision.LegacyAction.Kind
 	}
-	kinds := make([]kanban.RouterActionKind, 0, len(decision.Actions))
-	seen := make(map[kanban.RouterActionKind]bool, len(decision.Actions))
+	kinds := make([]mindfs.RouterActionKind, 0, len(decision.Actions))
+	seen := make(map[mindfs.RouterActionKind]bool, len(decision.Actions))
 	for _, action := range decision.Actions {
 		if seen[action.Kind] {
 			continue
@@ -251,7 +251,7 @@ func summarizeRouterDecision(decision *kanban.RouterDecision) routerDecisionSumm
 	return summary
 }
 
-func detailRouterDecision(decision *kanban.RouterDecision) routerDecisionDetail {
+func detailRouterDecision(decision *mindfs.RouterDecision) routerDecisionDetail {
 	detail := routerDecisionDetail{
 		routerDecisionSummary: summarizeRouterDecision(decision),
 	}
@@ -331,7 +331,7 @@ func routerTranscriptTurns(r *http.Request, uc *usecase.Service, rootID, key str
 		// 修复指令），前端只把 user_message 当对话展示。字段是增量，
 		// 旧字段全部保留。
 		if exchange.Role == "user" {
-			if kanban.RouterTurnIsInternalPrompt(body) {
+			if mindfs.RouterTurnIsInternalPrompt(body) {
 				turn["kind"] = "internal_prompt"
 			} else {
 				turn["kind"] = "user_message"
@@ -396,7 +396,7 @@ func queryInt(r *http.Request, name string, fallback int) int {
 
 func respondRouterError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, kanban.ErrRouterDecisionNotFound):
+	case errors.Is(err, mindfs.ErrRouterDecisionNotFound):
 		respondError(w, http.StatusNotFound, err)
 	case strings.Contains(strings.ToLower(err.Error()), "not found"),
 		strings.Contains(strings.ToLower(err.Error()), "no rows"):

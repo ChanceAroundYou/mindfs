@@ -130,7 +130,7 @@ Plan 2026-11-21。用户报告三件事（`/refine`）：
 `TestExplicitSettleSummaryWinsOverLastSay`（含「显式 summary 之前的进度汇报保持
 progress」断言）、`TestFailedEventProgressSayDoesNotBecomeSummary`。三处变异各自打红后
 还原：禁用提升 → A 红；去掉「Run 真的存在且成功」这道闸 → 行为 12 红；兜底忽略显式
-summary → B 红。`go test ./server/internal/kanban/` 全绿（`TestRouterShadow…` 的 sqlite
+summary → B 红。`go test ./server/internal/mindfs/` 全绿（`TestRouterShadow…` 的 sqlite
 readonly 单跑即过，属既有 flake）。**未部署、未重启任何节点。**
 
 **2026-11-22 四端部署**：`738d9a5c`（有真实成功结算 Run 的 `run_settled` 回合，最后一条 say 就是

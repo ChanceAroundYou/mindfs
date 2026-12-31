@@ -39,7 +39,7 @@ type SessionAuxFlags struct {
 }
 
 // SessionAuxFlagsPatch 是 UpdateSessionAuxFlags 的部分更新：nil = 不动。
-// （跨域同义不同包，usecase 禁直调别域存储，所以镜像一份而不是 import kanban
+// （跨域同义不同包，usecase 禁直调别域存储，所以镜像一份而不是 import mindfs
 // —— 见 layering.md 分层铁律。）
 type SessionAuxFlagsPatch struct {
 	AskUserWaiting  *bool

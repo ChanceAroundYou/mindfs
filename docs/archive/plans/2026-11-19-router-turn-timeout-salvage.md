@@ -65,7 +65,7 @@
 
 ## 测试与验证
 
-`server/internal/kanban/router_timeout_salvage_test.go`：
+`server/internal/mindfs/router_timeout_salvage_test.go`：
 
 | 测试 | 钉住什么 |
 |---|---|
@@ -83,7 +83,7 @@
 4. 救回分支的告知行退回无条件调用 → `...NonTimeoutSalvageKeepsActionsWithoutTimeoutNotice`
    红：CLI 崩溃被写成「调度回合超过 90 秒未完成」（2026-11-19 收尾复验发现并修掉）。
 
-回归：`go test ./server/internal/kanban/ -count=1` 全绿（含既有的
+回归：`go test ./server/internal/mindfs/ -count=1` 全绿（含既有的
 `TestRouterDeliverToolRejectsWithoutSingleActiveNode`、`TestRouterRouteRefreshesQueuedBrief`、
 `TestRouterRunningAgentMessageReachesRouter`、`TestRouterApplyRechecksStateAfterModel`
 ——它们正是「投影落后于任务行」方向的反向守卫）。
@@ -156,7 +156,7 @@ add --detach HEAD`）与隔离实例上重新跑出来：
   触发启动扫描，日志 `[kanban/archive] auto-archived=1` 且库里 `archived_at` 真被写入；
   再取消归档 → 二次重启不再被抓走（库里 `archived_at=''`、`archive_dismissed_at` 有戳、
   `completed_at` 未被改动）。
-- **浏览器端到端**：新增 `e2e/test_kanban_archive.py`（隔离后端 + Playwright，跑两遍均
+- **浏览器端到端**：新增 `e2e/test_mindfs_archive.py`（隔离后端 + Playwright，跑两遍均
   PASS，单遍 ~13 s）——归档键与删除键同排、点归档后卡片落进「已结束 → 归档」、工作台
   看不到、取消归档回到「完成」子组。**注**：用例在登录后显式 reload 一次，绕开一个与
   本功能无关的首屏竞态（登录后 `protectedAPIReady()` 仍为 false，看板/工作台加载 effect
@@ -273,7 +273,7 @@ WSL / fn / pc-win 未分发（下次 `deploy-all` 自然带上这个提交）。
 
 **测试（都做了变异验证）**：
 
-- `server/internal/kanban/task_store_incremental_sync_test.go`：单给 `ArchivedAfter` 能取到行；
+- `server/internal/mindfs/task_store_incremental_sync_test.go`：单给 `ArchivedAfter` 能取到行；
   与 `After` 同给时 OR（变异：删 OR 分支 → `combined rows = []` 红）。
 - `service_archive_test.go` `TestSweepAutoArchivedTasksBroadcastsTaskUpdated`：到期任务归档后
   广播恰一条、年轻任务不广播、第二拍不重复广播（变异：删 `broadcastArchive` 调用 → 红）。
@@ -282,7 +282,7 @@ WSL / fn / pc-win 未分发（下次 `deploy-all` 自然带上这个提交）。
   老 meta 补纪元（变异：去掉补拉 → 红）；`archivedAfter` → `archived_after`（变异：去掉参数 → 红）；
   `task.updated` 归档翻转才重拉、普通更新不重拉（变异：去掉闸门 → 红）。
 
-**门禁（2026-11-20）**：`go build ./...`、`go test ./server/internal/kanban/ ./server/internal/api/ -count=1`
+**门禁（2026-11-20）**：`go build ./...`、`go test ./server/internal/mindfs/ ./server/internal/api/ -count=1`
 全绿；`tsc -b --noEmit` clean；web 全量里三处红（`session-task-group`、`workflow-editor-mobile`、
 `workflow-ui-style`）经干净 HEAD worktree 复跑 **全绿**，确认来自同工作区另一条会话在飞的
 会话列表 / 工作流编辑器改动，与本轮无关。登记并入 G-NB。

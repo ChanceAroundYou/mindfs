@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -231,7 +231,7 @@ func TestWireApprovalLedgerWiresGatewayApprovalCreator(t *testing.T) {
 	if h.ApprovalCreator == nil || svc.ApprovalCreator() == nil {
 		t.Fatal("missing native creator")
 	}
-	if _, err := h.ApprovalCreator.CreateTaskApproval(context.Background(), kanban.TaskApprovalRequest{UserID: "other", OriginRootID: "root-1"}); err == nil {
+	if _, err := h.ApprovalCreator.CreateTaskApproval(context.Background(), mindfs.TaskApprovalRequest{UserID: "other", OriginRootID: "root-1"}); err == nil {
 		t.Fatal("accepted foreign owner")
 	}
 }

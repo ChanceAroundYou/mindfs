@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"mindfs/internal/agentskills"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Enable optional production paths without a provider, network or a live account.
@@ -21,33 +21,33 @@ func (fullProjectModel) ProjectCompactEnabled(string) bool { return true }
 
 type projectSurfaceReader struct{}
 
-func (projectSurfaceReader) ReadSessionBlocks(context.Context, string, string) ([]kanban.RouterTranscriptBlock, error) {
+func (projectSurfaceReader) ReadSessionBlocks(context.Context, string, string) ([]mindfs.RouterTranscriptBlock, error) {
 	return nil, nil
 }
 
-func bindOptionalOwnerTools(svc *kanban.Service) {
+func bindOptionalOwnerTools(svc *mindfs.Service) {
 	svc.SetRouterTranscriptReader(projectSurfaceReader{})
-	svc.SetProjectPeerStatusReader(func(context.Context, *kanban.ProjectContextTurn, string, string, func(context.Context) error) ([]byte, error) {
+	svc.SetProjectPeerStatusReader(func(context.Context, *mindfs.ProjectContextTurn, string, string, func(context.Context) error) ([]byte, error) {
 		return nil, nil
 	})
-	svc.SetProjectPeerWriter(func(context.Context, *kanban.ProjectContextTurn, string, string, kanban.ProjectPeerWrite, func(context.Context) error) ([]byte, error) {
+	svc.SetProjectPeerWriter(func(context.Context, *mindfs.ProjectContextTurn, string, string, mindfs.ProjectPeerWrite, func(context.Context) error) ([]byte, error) {
 		return nil, nil
 	})
 }
 
 // Pin what survives filtering and reaches the project turn. The legacy task
 // registry cannot catch a missing owner handler or a changed tool class.
-func checkOwnerSurface(t *testing.T, req kanban.RouterAgentRequest) {
+func checkOwnerSurface(t *testing.T, req mindfs.RouterAgentRequest) {
 	t.Helper()
-	data, err := os.ReadFile("../kanban/testdata/project_router_surface.json")
+	data, err := os.ReadFile("../mindfs/testdata/project_router_surface.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]kanban.RouterToolClass{}
+	want := map[string]mindfs.RouterToolClass{}
 	if err := json.Unmarshal(data, &want); err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]kanban.RouterToolClass{}
+	got := map[string]mindfs.RouterToolClass{}
 	for _, spec := range req.Tools {
 		got[spec.Name] = spec.Class
 		if spec.Handler == nil || spec.InputSchema["type"] != "object" {

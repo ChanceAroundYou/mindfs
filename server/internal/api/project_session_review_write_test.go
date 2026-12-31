@@ -16,7 +16,7 @@ import (
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/session"
 )
@@ -35,8 +35,8 @@ func (r reviewRefResolver) ResolveProjectRef(nodeID, rootID string) (controlsync
 type projectSessionReviewWriteFixture struct {
 	t          *testing.T
 	h          *HTTPHandler
-	svc        *kanban.Service
-	turn       *kanban.ProjectContextTurn
+	svc        *mindfs.Service
+	turn       *mindfs.ProjectContextTurn
 	ctx        context.Context
 	account    string
 	root       fs.RootInfo
@@ -47,7 +47,7 @@ type projectSessionReviewWriteFixture struct {
 	probeCalls   int
 	recheckCalls int
 
-	deliver func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error)
+	deliver func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error)
 	probe   func(context.Context, string, string, string) (string, bool, error)
 }
 
@@ -63,7 +63,7 @@ func newProjectSessionReviewWriteFixture(t *testing.T) *projectSessionReviewWrit
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	store, err := auth.EnsureStoreAt(filepath.Join(parent, "users.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -88,8 +88,8 @@ func newProjectSessionReviewWriteFixture(t *testing.T) *projectSessionReviewWrit
 	account := store.PrimaryUserID()
 	h.AppContext.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home", Registry: reg}, account)
 	ctx := context.Background()
-	main, err := svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{
-		RootID: root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey,
+	main, err := svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{
+		RootID: root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey,
 	})
 	if err != nil {
 		t.Fatalf("ensure project context: %v", err)
@@ -103,7 +103,7 @@ func newProjectSessionReviewWriteFixture(t *testing.T) *projectSessionReviewWrit
 		t.Fatalf("begin turn: %v", err)
 	}
 	t.Cleanup(func() { _ = rs.FinishProjectContextTurn(context.Background(), turn) })
-	ctx = kanban.WithProjectContextTurn(ctx, turn)
+	ctx = mindfs.WithProjectContextTurn(ctx, turn)
 	manager, err := h.AppContext.GetSessionManager(root.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func newProjectSessionReviewWriteFixture(t *testing.T) *projectSessionReviewWrit
 		f.recheckCalls++
 		return nil
 	}
-	h.ProjectSessionReviewDeliver = func(ctx context.Context, rootID, sessionKey, taskID string, worker kanban.RunflowNode, requestID, body string) (string, error) {
+	h.ProjectSessionReviewDeliver = func(ctx context.Context, rootID, sessionKey, taskID string, worker mindfs.RunflowNode, requestID, body string) (string, error) {
 		f.deliverCalls++
 		return f.deliver(ctx, rootID, sessionKey, taskID, worker, requestID, body)
 	}
@@ -128,7 +128,7 @@ func newProjectSessionReviewWriteFixture(t *testing.T) *projectSessionReviewWrit
 		f.probeCalls++
 		return f.probe(ctx, rootID, sessionKey, requestID)
 	}
-	f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+	f.deliver = func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error) {
 		return "submitted", nil
 	}
 	f.probe = func(context.Context, string, string, string) (string, bool, error) { return "", false, nil }
@@ -137,7 +137,7 @@ func newProjectSessionReviewWriteFixture(t *testing.T) *projectSessionReviewWrit
 
 func (f *projectSessionReviewWriteFixture) write(input string) projectSessionReviewReceipt {
 	f.t.Helper()
-	out, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, kanban.ProjectSessionReviewWrite{
+	out, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, mindfs.ProjectSessionReviewWrite{
 		Node: "home", Root: f.root.ID, Session: f.sessionKey, Input: input,
 	}, "msg-1", func(context.Context) error { return nil })
 	if err != nil {
@@ -150,7 +150,7 @@ func (f *projectSessionReviewWriteFixture) write(input string) projectSessionRev
 	return receipt
 }
 
-func (f *projectSessionReviewWriteFixture) status(state string) kanban.ProjectSessionReviewStatus {
+func (f *projectSessionReviewWriteFixture) status(state string) mindfs.ProjectSessionReviewStatus {
 	f.t.Helper()
 	got, err := f.svc.ProjectSessionReviewStatus(context.Background(), f.root.ID, f.requestID)
 	if err != nil {
@@ -228,16 +228,16 @@ func TestProjectSessionReviewWriterBindsCurrentWorkerTarget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := tasks.CreateTask(ctx, kanban.Task{ID: "task-review-target", RootID: f.root.ID, Status: kanban.StatusRunning},
-				kanban.TaskEvent{ID: "event-review-target", TaskID: "task-review-target", Type: "created"}); err != nil {
+			if _, err := tasks.CreateTask(ctx, mindfs.Task{ID: "task-review-target", RootID: f.root.ID, Status: mindfs.StatusRunning},
+				mindfs.TaskEvent{ID: "event-review-target", TaskID: "task-review-target", Type: "created"}); err != nil {
 				t.Fatal(err)
 			}
-			if err := tasks.CreateRunflowAndSetEngine(ctx, &kanban.Runflow{ID: "run-review-target", TaskID: "task-review-target", Revision: 1,
-				Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "review", Kind: kanban.NodeKindAgent, Params: params}}}}); err != nil {
+			if err := tasks.CreateRunflowAndSetEngine(ctx, &mindfs.Runflow{ID: "run-review-target", TaskID: "task-review-target", Revision: 1,
+				Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "review", Kind: mindfs.NodeKindAgent, Params: params}}}}); err != nil {
 				t.Fatal(err)
 			}
-			node, _, err := tasks.ClaimRunflowNode(ctx, kanban.RunflowNode{
-				ID: "node-review-target", RunID: "run-review-target", NodeID: "review", Status: kanban.RunflowNodePending,
+			node, _, err := tasks.ClaimRunflowNode(ctx, mindfs.RunflowNode{
+				ID: "node-review-target", RunID: "run-review-target", NodeID: "review", Status: mindfs.RunflowNodePending,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -257,7 +257,7 @@ func TestProjectSessionReviewWriterBindsCurrentWorkerTarget(t *testing.T) {
 			}
 			f.sessionKey = "sess-worker-target"
 			if mode == "files" {
-				_, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, kanban.ProjectSessionReviewWrite{Node: "home", Root: f.root.ID, Session: f.sessionKey, Input: "verify"}, "msg-1", func(context.Context) error { return nil })
+				_, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, mindfs.ProjectSessionReviewWrite{Node: "home", Root: f.root.ID, Session: f.sessionKey, Input: "verify"}, "msg-1", func(context.Context) error { return nil })
 				if err == nil || !strings.Contains(err.Error(), "no managed reply") || f.deliverCalls != 0 {
 					t.Fatalf("restricted session delivery %v calls=%d", err, f.deliverCalls)
 				}
@@ -282,7 +282,7 @@ func TestProjectSessionReviewWriterBindsCurrentWorkerTarget(t *testing.T) {
 // a synchronous confirmed delivery reports delivered in both receipt and row.
 func TestProjectSessionReviewWriteFirstSuccessDelivered(t *testing.T) {
 	f := newProjectSessionReviewWriteFixture(t)
-	f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+	f.deliver = func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error) {
 		return "delivered", nil
 	}
 	got := f.write("review the candidate change")
@@ -301,7 +301,7 @@ func TestProjectSessionReviewWriteFirstSuccessDelivered(t *testing.T) {
 func TestProjectSessionReviewWriteUnknownAndConcurrentReply(t *testing.T) {
 	t.Run("unknown-outcome-no-replay", func(t *testing.T) {
 		f := newProjectSessionReviewWriteFixture(t)
-		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+		f.deliver = func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error) {
 			return "", session.ErrDeliveryOutcomeUnknown
 		}
 		got := f.write("review the candidate change")
@@ -350,7 +350,7 @@ func TestProjectSessionReviewWriteUnknownAndConcurrentReply(t *testing.T) {
 			t.Fatalf("setup receipt=%+v deliver=%d", got, f.deliverCalls)
 		}
 		// A concurrent reply lands while the request is submitted.
-		if _, created, err := f.svc.RecordProjectSessionReviewReply(context.Background(), f.root.ID, kanban.ProjectSessionReviewReply{
+		if _, created, err := f.svc.RecordProjectSessionReviewReply(context.Background(), f.root.ID, mindfs.ProjectSessionReviewReply{
 			RequestID: f.requestID, AccountID: f.account, NodeID: "home", SessionKey: f.sessionKey, Body: "keep the change; tests pass",
 		}); err != nil || !created {
 			t.Fatalf("record reply: created=%v err=%v", created, err)
@@ -375,7 +375,7 @@ func TestProjectSessionReviewWriteUnknownAndConcurrentReply(t *testing.T) {
 // and only the successful attempt counts as a delivery.
 func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 	f := newProjectSessionReviewWriteFixture(t)
-	f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+	f.deliver = func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error) {
 		return "busy", nil
 	}
 	busy := f.write("review the candidate change")
@@ -386,7 +386,7 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 		t.Fatalf("busy persisted=%+v", st)
 	}
 	// Retry under the same request number delivers; the second attempt settles.
-	f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+	f.deliver = func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error) {
 		return "submitted", nil
 	}
 	retry := f.write("review the candidate change")
@@ -396,7 +396,7 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 
 	t.Run("closed", func(t *testing.T) {
 		f := newProjectSessionReviewWriteFixture(t)
-		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+		f.deliver = func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error) {
 			return "closed", nil
 		}
 		got := f.write("review the candidate change")
@@ -407,10 +407,10 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 
 	t.Run("unexpected-state-is-an-error", func(t *testing.T) {
 		f := newProjectSessionReviewWriteFixture(t)
-		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+		f.deliver = func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error) {
 			return "weird", nil
 		}
-		if _, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, kanban.ProjectSessionReviewWrite{
+		if _, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, mindfs.ProjectSessionReviewWrite{
 			Node: "home", Root: f.root.ID, Session: f.sessionKey, Input: "review",
 		}, "msg-1", func(context.Context) error { return nil }); err == nil {
 			t.Fatal("unexpected delivery state accepted")
@@ -422,10 +422,10 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 
 	t.Run("known-error-stays-registered", func(t *testing.T) {
 		f := newProjectSessionReviewWriteFixture(t)
-		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+		f.deliver = func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error) {
 			return "", errors.New("injection failed before side effect")
 		}
-		if _, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, kanban.ProjectSessionReviewWrite{
+		if _, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, mindfs.ProjectSessionReviewWrite{
 			Node: "home", Root: f.root.ID, Session: f.sessionKey, Input: "review",
 		}, "msg-1", func(context.Context) error { return nil }); err == nil {
 			t.Fatal("known delivery error masked")
@@ -434,7 +434,7 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 			t.Fatalf("known error left row=%+v", st)
 		}
 		// Retry after a known failure reuses the same request number.
-		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+		f.deliver = func(context.Context, string, string, string, mindfs.RunflowNode, string, string) (string, error) {
 			return "submitted", nil
 		}
 		if got := f.write("review"); got.State != "submitted" || f.deliverCalls != 2 {
@@ -449,7 +449,7 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 func TestProjectSessionReviewWriteRequestBodyCarriesReplyCommand(t *testing.T) {
 	f := newProjectSessionReviewWriteFixture(t)
 	var body string
-	f.deliver = func(_ context.Context, _, _, _ string, _ kanban.RunflowNode, _, b string) (string, error) {
+	f.deliver = func(_ context.Context, _, _, _ string, _ mindfs.RunflowNode, _, b string) (string, error) {
 		body = b
 		return "submitted", nil
 	}

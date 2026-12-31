@@ -234,7 +234,7 @@
 - **shadow 预演（2026-11-19 补，§12.6「观测」）**：shadow 原来只挂观测、`gate` 恒为 `unmeasured`，Step 9 的准入判据（`gate=fold` 次数、`est_after/est_before`）无从统计。现在 shadow（以及 `on` 但无存档）在请求路径执行 `previewFold`：复用同一份 `collectFoldCandidates` + `decideFoldBudget` 算出决策与「本请求会折掉多少 token」，写进 `[live-compact] <mode>` 日志的 `gate=` / `would_fold_tokens=`；`fold` 行补 `gate=`。预演不渲染指针、不碰 `pointerCache`、不写存档、不改 body，但会把「本请求会提交的块」记进同一个 `foldCommits` —— 否则每轮都像没折过、门禁每轮都触发，预演的不是 `on` 实际执行的政策。`planFoldCommit` 的 gate 也回填 `would_fold_tokens`（`on` 下等于本次实际折掉的）。测试 `live_compact_shadow_preview_test.go` 4 条（预演不改 body / 不写存档、提交后低于 rail 仍计入 sticky、巨型块低于 rail 也触发、日志字段）；变异：关掉 shadow 预演 → 前 3 条红；预演不写提交集 → sticky 那条红。
 - **配套**：`server/cmd/mindfs-server/main.go`（独立 server 二进制的重复 config 解析）补上 5 个新键，与 `cli/cmd` 同管线；只读改文件，不加 CLI flag。
 - **变异验证**：去掉提交集 → 3 条 I8 红；关掉 rail 比较 → 同上；去掉 `min_fold_bytes` / `max_fold_bytes` / `large_block` 分支 → 各钉红对应用例；长读豁免三处变异见上条；还原后全绿。
-- **门禁**：`go test -count=1 ./...` 除 `server/internal/api` 的 `TestWorkflowNodeAdapterSessionReusePolicies` 外全绿（28 包 ok，含 `server/internal/kanban`）；`go test -race ./server/internal/agent/proxy/` 绿、`make build` 成功。该 api 失败属同工作区另一条会话的在飞改动：未跟踪的 `server/internal/kanban/workflow_session_name.go` + 修改中的 `appcontext_workflow.go` 把会话名改成「任务名 / #编号 · 节点」，测试仍期望旧名，不在本任务范围。
+- **门禁**：`go test -count=1 ./...` 除 `server/internal/api` 的 `TestWorkflowNodeAdapterSessionReusePolicies` 外全绿（28 包 ok，含 `server/internal/mindfs`）；`go test -race ./server/internal/agent/proxy/` 绿、`make build` 成功。该 api 失败属同工作区另一条会话的在飞改动：未跟踪的 `server/internal/mindfs/workflow_session_name.go` + 修改中的 `appcontext_workflow.go` 把会话名改成「任务名 / #编号 · 节点」，测试仍期望旧名，不在本任务范围。
 
 **Step 8 结果（2026-11-19）：FAIL，未在任何节点开 `mode=on`。**
 

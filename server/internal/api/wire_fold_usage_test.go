@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"mindfs/server/internal/agent"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-// 适配层只做一件事：把 agent 层的读数换成 kanban 的端口类型。它最容易出的错是
+// 适配层只做一件事：把 agent 层的读数换成 mindfs 的端口类型。它最容易出的错是
 // 字段错位（Input 与 Output 写反）—— 那样数字还在、看着合理，只是全错。
 
 type fakeFoldUsageSource struct {
@@ -53,5 +53,5 @@ func TestFoldUsageAdapterPropagatesErrors(t *testing.T) {
 }
 
 func TestFoldUsageAdapterIsAReader(t *testing.T) {
-	var _ kanban.FoldUsageReader = foldUsageAdapter{}
+	var _ mindfs.FoldUsageReader = foldUsageAdapter{}
 }

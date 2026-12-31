@@ -37,7 +37,7 @@
 - 现有共享主树串行/并发/总开关测试保持全绿。
 - 新增测试钉住：参数解析与回落、同任务双 opt-in 并发、opt-in 与默认节点混用语义、
   kill switch 优先级、独占写者互斥、取消等待不泄漏许可。
-- `go test -race ./server/internal/kanban`、`make test`、`make check-upstream` 通过。
+- `go test -race ./server/internal/mindfs`、`make test`、`make check-upstream` 通过。
 - 更新 `docs/upstream-customizations.yaml` 的 G-MB 条目与新增 Scope 组登记，
   更新节点参数文档及 patch-apply 使用说明。
 

@@ -29,10 +29,10 @@ Command: git rev-parse f6a0e2a9^
 
 Command: git ls-tree f6a0e2a9 -- <paths>
 100644 blob 1b0982aa10d00021e8ad3e37673a230276ddc1cf	server/internal/api/project_router_selection_test.go
-100644 blob ae1468a602c4904414561c232be437a71c2ff183	server/internal/kanban/project_dialog_dispatch.go
-100644 blob d0df0bf269100902dda7ac4c0ac16ead92e5ed10	server/internal/kanban/project_dialog_event.go
-100644 blob 767978627e516ca3f630125cda931425424926c3	server/internal/kanban/project_router_selection_test.go
-100644 blob 6c29039fcb3f5c1e194ea89c3b3226a6b2efe2a2	server/internal/kanban/project_usage.go
+100644 blob ae1468a602c4904414561c232be437a71c2ff183	server/internal/mindfs/project_dialog_dispatch.go
+100644 blob d0df0bf269100902dda7ac4c0ac16ead92e5ed10	server/internal/mindfs/project_dialog_event.go
+100644 blob 767978627e516ca3f630125cda931425424926c3	server/internal/mindfs/project_router_selection_test.go
+100644 blob 6c29039fcb3f5c1e194ea89c3b3226a6b2efe2a2	server/internal/mindfs/project_usage.go
 100644 blob 963996dbb916d83910b78311c61256f5c08dba70	web/src/components/task/useProjectWorkspace.ts
 100644 blob 90986d376b03465bf9670a079a7339e6a352ab0e	web/tests/agent-selector-menu-layout.test.mjs
 100644 blob bcaa6463784c5d4950df20482261b1f5fa7db302	web/tests/project-router-browser.mjs

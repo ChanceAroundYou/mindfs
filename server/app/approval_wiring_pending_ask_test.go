@@ -11,7 +11,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type approvalWiringRootProvider struct {
@@ -31,9 +31,9 @@ func (p approvalWiringRootProvider) ListRoots() []fs.RootInfo {
 
 func TestWireApprovalLedgerCreatesOnlyPendingAsks(t *testing.T) {
 	ctx := context.Background()
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	root := fs.NewRootInfo("root-1", "root-1", t.TempDir())
-	svc := kanban.NewService(approvalWiringRootProvider{root: root})
+	svc := mindfs.NewService(approvalWiringRootProvider{root: root})
 	if _, err := svc.TaskStoreForRoot(root.ID); err != nil {
 		t.Fatalf("TaskStoreForRoot: %v", err)
 	}
@@ -48,11 +48,11 @@ func TestWireApprovalLedgerCreatesOnlyPendingAsks(t *testing.T) {
 		t.Fatalf("legacy database opened: %v", err)
 	}
 	if svc.ApprovalCreator() == nil {
-		t.Fatal("kanban approval creator not wired")
+		t.Fatal("mindfs approval creator not wired")
 	}
 
 	precondition := map[string]any{"revision": "rev-1"}
-	id, err := handler.ApprovalCreator.CreateTaskApproval(ctx, kanban.TaskApprovalRequest{
+	id, err := handler.ApprovalCreator.CreateTaskApproval(ctx, mindfs.TaskApprovalRequest{
 		OriginNode:    "home",
 		OriginRootID:  "root-1",
 		OriginTaskID:  "task-1",
@@ -71,7 +71,7 @@ func TestWireApprovalLedgerCreatesOnlyPendingAsks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTaskApproval: %v", err)
 	}
-	lifecycle := kanban.NewPendingAskApprovalLifecycle(svc, nil)
+	lifecycle := mindfs.NewPendingAskApprovalLifecycle(svc, nil)
 	pending, err := lifecycle.GetTaskApproval(ctx, id)
 	if err != nil {
 		t.Fatalf("pending Get: %v", err)
@@ -89,7 +89,7 @@ func TestWireApprovalLedgerCreatesOnlyPendingAsks(t *testing.T) {
 	if pending.ExpiresAt == nil || !pending.ExpiresAt.After(pending.CreatedAt) {
 		t.Fatal("expiry missing")
 	}
-	again, err := handler.ApprovalCreator.CreateTaskApproval(ctx, kanban.TaskApprovalRequest{
+	again, err := handler.ApprovalCreator.CreateTaskApproval(ctx, mindfs.TaskApprovalRequest{
 		OriginNode:    "home",
 		OriginRootID:  "root-1",
 		OriginTaskID:  "task-1",
@@ -108,7 +108,7 @@ func TestWireApprovalLedgerCreatesOnlyPendingAsks(t *testing.T) {
 	if err != nil || again != id {
 		t.Fatalf("replay = %q, %v; want %q", again, err, id)
 	}
-	if _, err := handler.ApprovalCreator.CreateTaskApproval(ctx, kanban.TaskApprovalRequest{
+	if _, err := handler.ApprovalCreator.CreateTaskApproval(ctx, mindfs.TaskApprovalRequest{
 		OriginNode: "home", OriginRootID: "root-1", OriginTaskID: "task-1",
 		CallerRole: "router", TargetNode: "home", TargetRootID: "root-1",
 		ActionKind: "workflow.publish", Summary: "different", DecisionID: "dec-1",

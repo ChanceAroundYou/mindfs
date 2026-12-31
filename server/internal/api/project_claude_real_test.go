@@ -26,7 +26,7 @@ import (
 	"mindfs/server/internal/agent/types"
 	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestLCProjectClaudeRealSDKRead(t *testing.T) {
@@ -165,28 +165,28 @@ func TestLCProjectClaudeRealSDKRead(t *testing.T) {
 	defer pool.CloseAll()
 	app := &AppContext{Dirs: dirs, Agents: pool, AccountDir: dir}
 	defer app.ReleaseRootResources(root.ID)
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	app.Kanban = svc
 	svc.SetRouterAgent(app)
 	seedObservedTask(t, svc, root.ID)
-	svc.ProjectTaskIntake = func(context.Context, kanban.ProjectContext, string, string, func() error) (string, error) {
+	svc.ProjectTaskIntake = func(context.Context, mindfs.ProjectContext, string, string, func() error) (string, error) {
 		panic("unexpected write")
 	}
-	svc.SetRouterConfig(kanban.RouterConfig{Agent: "claude", Model: "sonnet", Mode: kanban.RouterModeRoute})
+	svc.SetRouterConfig(mindfs.RouterConfig{Agent: "claude", Model: "sonnet", Mode: mindfs.RouterModeRoute})
 	defer svc.RouterServiceForRoot(root.ID).Close()
 	ref := projectref.ProjectRef{ProjectID: "proj_claude", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
-	cap, err := app.ProjectClaudeReadCapability(kanban.ProjectDialogReadGrantRequest{Adapter: "claude", ProjectID: ref.ProjectID, ContextKey: kanban.ProjectMainContextKey, RootPath: root.RootPath})
+	cap, err := app.ProjectClaudeReadCapability(mindfs.ProjectDialogReadGrantRequest{Adapter: "claude", ProjectID: ref.ProjectID, ContextKey: mindfs.ProjectMainContextKey, RootPath: root.RootPath})
 	if err != nil || !cap.Verified || calls.Load() != 0 {
 		t.Fatalf("offline capability: %+v err=%v calls=%d", cap, err, calls.Load())
 	}
-	svc.SetProjectDialogReadGrant(&kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
+	svc.SetProjectDialogReadGrant(&mindfs.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
 	for i := 1; i <= 3; i++ {
-		msg, queued, err := svc.PostProjectDialogMessage(t.Context(), kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: fmt.Sprintf("read-%d", i)})
+		msg, queued, err := svc.PostProjectDialogMessage(t.Context(), mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: mindfs.ProjectDialogOriginUser, Source: "test", ClientMessageID: fmt.Sprintf("read-%d", i)})
 		if err != nil || !queued {
 			t.Fatalf("post: %v", err)
 		}
 		if i == 2 {
-			c, ok, err := svc.ResolveProjectContext(t.Context(), root.ID, ref.ProjectID, kanban.ProjectMainContextKey)
+			c, ok, err := svc.ResolveProjectContext(t.Context(), root.ID, ref.ProjectID, mindfs.ProjectMainContextKey)
 			if err != nil || !ok {
 				t.Fatal(err)
 			}

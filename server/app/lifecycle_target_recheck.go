@@ -9,7 +9,7 @@ import (
 
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // lifecycleTargetRecheck 是目标端实际启动前的复核：项目关联、负责人、
@@ -18,8 +18,8 @@ import (
 type lifecycleTargetRecheck struct {
 	projects     *controlsync.ProjectMap
 	owners       *controlsync.ProjectOwnerIndex
-	kanban       *kanban.Service
-	link         kanban.ProjectPrimaryLink
+	mindfs       *mindfs.Service
+	link         mindfs.ProjectPrimaryLink
 	now          func() time.Time
 	primaryCheck func(context.Context, actionclass.GrantRecord, string) error
 }
@@ -27,18 +27,18 @@ type lifecycleTargetRecheck struct {
 func newLifecycleTargetRecheck(
 	projects *controlsync.ProjectMap,
 	owners *controlsync.ProjectOwnerIndex,
-	svc *kanban.Service,
-	link kanban.ProjectPrimaryLink,
+	svc *mindfs.Service,
+	link mindfs.ProjectPrimaryLink,
 ) *lifecycleTargetRecheck {
 	return &lifecycleTargetRecheck{
-		projects: projects, owners: owners, kanban: svc, link: link,
+		projects: projects, owners: owners, mindfs: svc, link: link,
 		now: func() time.Time { return time.Now().UTC() },
 	}
 }
 
 // Recheck 可直接挂到 actionclass.TargetGate.SetRecheck。
 func (r *lifecycleTargetRecheck) Recheck(ctx context.Context, rec actionclass.GrantRecord) error {
-	if r == nil || r.projects == nil || r.owners == nil || r.kanban == nil {
+	if r == nil || r.projects == nil || r.owners == nil || r.mindfs == nil {
 		return fmt.Errorf("%w: target recheck dependencies missing", actionclass.ErrGrantRecheck)
 	}
 	ref := controlsync.ProjectRef{
@@ -48,11 +48,11 @@ func (r *lifecycleTargetRecheck) Recheck(ctx context.Context, rec actionclass.Gr
 	if err := r.projects.VerifyRef(ref); err != nil {
 		return fmt.Errorf("%w: project ref: %v", actionclass.ErrGrantRecheck, err)
 	}
-	store, err := r.kanban.TaskStoreForRoot(ref.RootID)
+	store, err := r.mindfs.TaskStoreForRoot(ref.RootID)
 	if err != nil {
 		return fmt.Errorf("%w: task store unavailable", actionclass.ErrGrantRecheck)
 	}
-	own := kanban.NewProjectOwnership(store, ref.NodeID, r.link)
+	own := mindfs.NewProjectOwnership(store, ref.NodeID, r.link)
 	if r.primaryCheck == nil && !own.PrimaryAvailable() {
 		return fmt.Errorf("%w: primary link unavailable", actionclass.ErrGrantRecheck)
 	}
@@ -79,7 +79,7 @@ func (r *lifecycleTargetRecheck) Recheck(ctx context.Context, rec actionclass.Gr
 		}
 	}
 	if err := own.CheckProjectActionScopes(ctx, ref, rec.ActionID, rec.Scopes); err != nil {
-		if errors.Is(err, kanban.ErrProjectActionStopped) {
+		if errors.Is(err, mindfs.ErrProjectActionStopped) {
 			return fmt.Errorf("%w: %v", actionclass.ErrGrantProhibited, err)
 		}
 		return fmt.Errorf("%w: %v", actionclass.ErrGrantRecheck, err)

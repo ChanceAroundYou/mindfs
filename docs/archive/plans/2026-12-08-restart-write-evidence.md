@@ -89,7 +89,7 @@ func (s *Service) nodeRunWorkspaceWritesSinceStart(ctx context.Context, store *T
   「done + 缺省 true + 零写」时打提示，说明显式声明 `writes_workspace=true` 或检查执行者。
   表驱动测试覆盖显式 true/false/缺省、有写/零写、blocked/silent；集成测试钉住未声明节点保留 done
   且日志含 `writes_workspace`。
-- 验证：`go test ./server/internal/kanban/ -count=1` 全绿（331s）；`go test ./server/internal/api/`
+- 验证：`go test ./server/internal/mindfs/ -count=1` 全绿（331s）；`go test ./server/internal/api/`
   除既有 `server/app/workspace.go: 506 > 500` 行数棘轮外全绿（该文件本次未触碰）。
 
 ## 边界

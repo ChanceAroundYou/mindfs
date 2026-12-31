@@ -69,7 +69,7 @@ type Session struct {
 	WorkDir string `json:"work_dir,omitempty"`
 	// Aux 是会话行的内容徽标数据源（G-AD）：ask_user/approval/plan/todo/task/last_error。
 	// 按会话落盘 —— 无 task_id 的普通聊天会话也有这份数据。任务行的同名徽标已随
-	// kanban.TaskAuxFlags 退役（G-WTQ）：worker ask 的真值源是 pending_asks，
+	// mindfs.TaskAuxFlags 退役（G-WTQ）：worker ask 的真值源是 pending_asks，
 	// 任务错误只留 last_error 一处。
 	Aux               SessionAuxFlags          `json:"aux_flags"`
 	LastContextWindow agenttypes.ContextWindow `json:"last_context_window,omitempty"`

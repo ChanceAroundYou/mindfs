@@ -16,7 +16,7 @@ import (
 
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/channels/feishu"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodes"
 )
 
@@ -94,9 +94,9 @@ func (c *feishuTaskClient) appendLocal(ctx context.Context, target feishu.Target
 	if err != nil {
 		return err
 	}
-	if _, _, err := activitySvc.PostTaskMessage(ctx, kanban.TaskMessageInput{
+	if _, _, err := activitySvc.PostTaskMessage(ctx, mindfs.TaskMessageInput{
 		RootID: target.RootID, TaskID: target.TaskID, Body: input,
-		WorkflowChoice: kanban.CommentWorkflowChoiceEmpty,
+		WorkflowChoice: mindfs.CommentWorkflowChoiceEmpty,
 	}); err != nil {
 		if taskGone(err) {
 			return fmt.Errorf("%w: %v", feishu.ErrTargetStale, err)
@@ -124,7 +124,7 @@ func (c *feishuTaskClient) listLocal(ctx context.Context, nodeID, rootID, keywor
 	if err != nil {
 		return nil, err
 	}
-	opts := kanban.ListTasksOptions{Limit: 50}
+	opts := mindfs.ListTasksOptions{Limit: 50}
 	if n, ok := feishuTaskNumber(keyword); ok {
 		opts.TaskNumber = n
 	}
@@ -269,20 +269,20 @@ func taskGoneBody(raw []byte) bool {
 }
 
 func taskGone(err error) bool {
-	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, kanban.ErrActivityNotFound) {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, mindfs.ErrActivityNotFound) {
 		return true
 	}
 	lower := strings.ToLower(err.Error())
 	return strings.Contains(lower, "no rows") || strings.Contains(lower, "not found")
 }
 
-// feishuReviewClassifier matches a message against the kanban default review
-// categories. The feishu package cannot import kanban, so the matcher is
+// feishuReviewClassifier matches a message against the mindfs default review
+// categories. The feishu package cannot import mindfs, so the matcher is
 // injected here and carried on the confirmation card as a warning.
 func feishuReviewClassifier(text string) []string {
 	lower := strings.ToLower(text)
 	var hits []string
-	for _, category := range kanban.ReviewCategories {
+	for _, category := range mindfs.ReviewCategories {
 		if strings.Contains(lower, strings.ToLower(category)) {
 			hits = append(hits, category)
 		}

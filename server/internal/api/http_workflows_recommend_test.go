@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Task 2 (Phase 1): /api/workflows/available and /api/workflows/recommend.
@@ -24,14 +24,14 @@ func (f fakeWorkflowLLM) Call(context.Context, string) (string, error) {
 	return f.response, f.err
 }
 
-func seedWorkflowMetas(t *testing.T, store *kanban.WorkflowStore) {
+func seedWorkflowMetas(t *testing.T, store *mindfs.WorkflowStore) {
 	t.Helper()
 	ctx := context.Background()
-	var graph kanban.WorkflowDefinition
+	var graph mindfs.WorkflowDefinition
 	if err := json.Unmarshal([]byte(wfGraphJSON), &graph); err != nil {
 		t.Fatalf("decode wfGraphJSON: %v", err)
 	}
-	metas := []*kanban.WorkflowMeta{
+	metas := []*mindfs.WorkflowMeta{
 		{
 			ID:                "workflow-debug",
 			Name:              "调试工作流",
@@ -105,9 +105,9 @@ func TestWorkflowAPI_ListAvailable(t *testing.T) {
 
 func TestWorkflowAPI_ListAvailableWithUserInput(t *testing.T) {
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStoreAt(t.TempDir())
 	seedWorkflowMetas(t, svc.Workflows)
 
 	// Inject fake LLM so recommender can select a workflow.
@@ -138,9 +138,9 @@ func TestWorkflowAPI_ListAvailableWithUserInput(t *testing.T) {
 
 func TestWorkflowAPI_AvailableUsesInjectedLLM(t *testing.T) {
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStoreAt(t.TempDir())
 	seedWorkflowMetas(t, svc.Workflows)
 	h := &HTTPHandler{
 		AppContext:  &AppContext{Kanban: svc},
@@ -163,9 +163,9 @@ func TestWorkflowAPI_AvailableUsesInjectedLLM(t *testing.T) {
 
 func TestWorkflowAPI_Recommend(t *testing.T) {
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStoreAt(t.TempDir())
 	seedWorkflowMetas(t, svc.Workflows)
 
 	h := &HTTPHandler{
@@ -178,7 +178,7 @@ func TestWorkflowAPI_Recommend(t *testing.T) {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
 	var body struct {
-		Recommended *kanban.WorkflowRecommendation `json:"recommended"`
+		Recommended *mindfs.WorkflowRecommendation `json:"recommended"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode body %q: %v", rec.Body.String(), err)
@@ -206,7 +206,7 @@ func TestWorkflowAPI_RecommendValidation(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("no workflows status = %d, want 404 (body=%s)", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), kanban.ErrNoAvailableWorkflows.Error()) {
-		t.Fatalf("body = %q, want %q", rec.Body.String(), kanban.ErrNoAvailableWorkflows.Error())
+	if !strings.Contains(rec.Body.String(), mindfs.ErrNoAvailableWorkflows.Error()) {
+		t.Fatalf("body = %q, want %q", rec.Body.String(), mindfs.ErrNoAvailableWorkflows.Error())
 	}
 }

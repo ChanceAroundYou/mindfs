@@ -7,7 +7,7 @@ import (
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Exercise both production gates. Owner discovery does not itself authorize a write.
@@ -48,7 +48,7 @@ func TestWorkerReportPreservesProjectStop(t *testing.T) {
 	if r := f.messageB("", f.reg.Issue(id)); r.Code != http.StatusForbidden {
 		t.Fatal("cross-project report")
 	}
-	if _, err := f.ownB.RequestProjectStop(f.ctx, f.refB, kanban.ProjectStopRequest{RequestID: "stop-report", ActionID: "report", TargetNodeID: "home", TargetRootID: f.rootB.ID, Reachable: true}); err != nil {
+	if _, err := f.ownB.RequestProjectStop(f.ctx, f.refB, mindfs.ProjectStopRequest{RequestID: "stop-report", ActionID: "report", TargetNodeID: "home", TargetRootID: f.rootB.ID, Reachable: true}); err != nil {
 		t.Fatal(err)
 	}
 	if r := f.messageBWithQuery("action_id=report", token); r.Code != http.StatusForbidden {

@@ -210,7 +210,7 @@ type ActivityNodeAnswerer interface {
 
 ### 门禁
 
-- `gofmt -l server/internal/kanban` → 空。
+- `gofmt -l server/internal/mindfs` → 空。
 - `go test -count=1 ./...` → 28 包全绿（首轮 kanban 出现一次既有 flaky 失败
   （sqlite I/O），单包复跑与全量复跑均绿）。
 - 定向新用例：`TestRouterAnswerWaitingNodeToolGate`、`TestAnswerWaitingNodeRetriesWithAnswer`、

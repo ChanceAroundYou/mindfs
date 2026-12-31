@@ -6,10 +6,10 @@ import (
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func (s *AppContext) checkCodexTaskRouter(req kanban.RouterAgentRequest) error {
+func (s *AppContext) checkCodexTaskRouter(req mindfs.RouterAgentRequest) error {
 	if s.Agents == nil {
 		return errors.New("Codex router requires an agent pool")
 	}
@@ -29,7 +29,7 @@ func (s *AppContext) checkCodexTaskRouter(req kanban.RouterAgentRequest) error {
 			if i == 1 {
 				want = "router_read_nonfile_delivery"
 			}
-			if tool.Name != want || "router_"+tool.Action != want || tool.Object != kanban.RouterToolTask || tool.Class != kanban.RouterToolRead || tool.Mutability != kanban.RouterToolReadOnly || tool.Handler == nil {
+			if tool.Name != want || "router_"+tool.Action != want || tool.Object != mindfs.RouterToolTask || tool.Class != mindfs.RouterToolRead || tool.Mutability != mindfs.RouterToolReadOnly || tool.Handler == nil {
 				return errors.New("Codex verifier requires scoped task readers")
 			}
 		}
@@ -38,7 +38,7 @@ func (s *AppContext) checkCodexTaskRouter(req kanban.RouterAgentRequest) error {
 }
 
 // The task and verifier share the turn validation mechanism, never their handlers.
-func (s *AppContext) bindCodexTaskTools(ctx context.Context, root, key string, specs []kanban.RouterToolSpec) ([]types.ToolSpec, func()) {
+func (s *AppContext) bindCodexTaskTools(ctx context.Context, root, key string, specs []mindfs.RouterToolSpec) ([]types.ToolSpec, func()) {
 	// 旧 Claude 句柄按任务 key 现查，不能让它们找到 Codex 新一轮的 collector。
 	key = "codex-turn:" + key
 	b := s.projectRouterToolBindings(root, key)

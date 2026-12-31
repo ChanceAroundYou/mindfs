@@ -5,13 +5,13 @@ import (
 	"errors"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
 type interruptAfterReceipt struct{ app *AppContext }
 
-func (s interruptAfterReceipt) SendWorkflowComment(ctx context.Context, exec kanban.WorkflowNodeExecution, body string) error {
+func (s interruptAfterReceipt) SendWorkflowComment(ctx context.Context, exec mindfs.WorkflowNodeExecution, body string) error {
 	if err := s.app.SendWorkflowComment(ctx, exec, body); err != nil {
 		return err
 	}
@@ -25,7 +25,7 @@ func TestWorkflowQueueRecoveryAfterReceipt(t *testing.T) {
 	if !ok {
 		t.Fatal("missing root")
 	}
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,9 +37,9 @@ func TestWorkflowQueueRecoveryAfterReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := kanban.WorkflowNode{ID: "n", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "claude", "model": "sonnet"}}
-	exec := workflowAdapterExec(rootID, kanban.Task{ID: "t", TaskNumber: 1, Name: "queue"}, node, kanban.RunflowNode{ID: "nr", RunID: "r", NodeID: "n", SessionKey: created.Key})
-	msg := kanban.QueuedMessage{TaskID: "t", RootID: rootID, RunflowID: "r", NodeID: "n", TargetKind: kanban.MessageTargetNode, TargetSessionKey: created.Key, BindingVersion: 1, Body: "queue test", IdempotencyKey: "cmd"}
+	node := mindfs.WorkflowNode{ID: "n", Kind: mindfs.NodeKindAgent, Params: map[string]any{"agent": "claude", "model": "sonnet"}}
+	exec := workflowAdapterExec(rootID, mindfs.Task{ID: "t", TaskNumber: 1, Name: "queue"}, node, mindfs.RunflowNode{ID: "nr", RunID: "r", NodeID: "n", SessionKey: created.Key})
+	msg := mindfs.QueuedMessage{TaskID: "t", RootID: rootID, RunflowID: "r", NodeID: "n", TargetKind: mindfs.MessageTargetNode, TargetSessionKey: created.Key, BindingVersion: 1, Body: "queue test", IdempotencyKey: "cmd"}
 	q := store.MessageQueue()
 	first, _, err := q.Enqueue(ctx, msg)
 	if err != nil {
@@ -63,7 +63,7 @@ func TestWorkflowQueueRecoveryAfterReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer manager.Shutdown()
-	store, err = kanban.NewTaskStore(root)
+	store, err = mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
