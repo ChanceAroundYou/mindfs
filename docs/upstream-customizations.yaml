@@ -25690,6 +25690,7 @@ groups:
       - server/internal/agent/codex/router_wire_filter_test.go
       - server/internal/api/http_task_project_pilot_test.go
       - server/internal/api/project_context_capability_test.go
+      - server/internal/api/project_context_codex_real_test.go
       - server/internal/mindfs/project_action_intent_test.go
       - server/internal/mindfs/project_action_resume_test.go
       - server/internal/mindfs/project_control_node.go
@@ -26649,6 +26650,7 @@ groups:
       # SDK 只在进程启动时登记 MCP。复用旧句柄会漏掉新授权，或让迟到调用使用新授权。
       - server/internal/api/project_dialog_sdk_test.go
       - server/internal/api/project_context_capability_test.go
+      - server/internal/api/project_context_codex_real_test.go
       # 运行提示词、常规派发档、执行行、显式覆盖和旧任务重试。
       - server/internal/mindfs/worker_dispatch_policy_test.go
       - server/internal/mindfs/workflow_default_model_test.go
@@ -27525,7 +27527,7 @@ groups:
       - 'server/internal/mindfs/project_dialog_tasks_test.go:func TestProjectIntakeBoundaries('
       - 'server/internal/api/http_project_workspace.go:func (c *PilotControl) DialogTaskIntake('
       - 'server/app/project_dialog_dispatch_test.go:func TestProjectDialogDispatch('
-      - 'server/internal/api/project_context_capability_test.go:func TestProjectCloseoutToolWhitelist('
+      - 'server/internal/api/project_context_codex_real_test.go:func TestProjectCloseoutToolWhitelist('
       # 登记、工作台与执行须用同一证据门。归档不能消耗邻卡、其他根或未处理的认领。
       - 'server/internal/mindfs/project_closeout_acceptance.go:func checkProjectAcceptance('
       - 'server/internal/mindfs/project_closeout_tiered_test.go:func TestProjectCloseoutTieredRoutineDocsClose('
