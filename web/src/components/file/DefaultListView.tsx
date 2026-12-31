@@ -22,7 +22,7 @@ import { CompactUploadProgress } from "./CompactUploadProgress";
 
 export type { DirectorySortControlValue } from "./DirectorySortMenu";
 import type { DirectorySortControlValue } from "./DirectorySortMenu";
-export type MainContentViewMode = "task-kanban" | "file-browser";
+export type MainContentViewMode = "mindfs-tasks" | "file-browser";
 
 const sortLabelKeys: Partial<Record<DirectorySortControlValue, MessageKey>> = {
   "name-asc": "sort.nameAsc",
@@ -104,7 +104,7 @@ export function DefaultListView({
   onSwitchWorktree,
   onRemoveWorktree,
   onOpenScheduledAgentTasks,
-  currentViewMode = "task-kanban",
+  currentViewMode = "mindfs-tasks",
   workspaceMode = false,
   workspaceProjectCount = 0,
   menuOverlay = null,
@@ -137,7 +137,7 @@ export function DefaultListView({
     sortMode === "size-desc" ||
     sortMode === "size-asc";
   const isRootView = !!root && (!path || path === root || path === ".");
-  const showTaskKanban = currentViewMode === "task-kanban";
+  const showTaskKanban = currentViewMode === "mindfs-tasks";
   const showFileBrowser = currentViewMode === "file-browser";
   // 桌面沿用列表外边距和行内留白，手机顶栏右侧另有 28px 侧栏开关和 2px 留白。
   const fileMenuInset = React.useContext(MobileSidebarToggleContext)?.isMobile ? 30 : 27;

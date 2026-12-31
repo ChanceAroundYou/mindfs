@@ -352,7 +352,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     : undefined;
   // 主区内容派生：workspace/board 走看板容器，files 走文件列表；chat 由会话视图占据主区。
   const currentMainContentView: MainContentViewMode =
-    mainView === "files" ? "file-browser" : "task-kanban";
+    mainView === "files" ? "file-browser" : "mindfs-tasks";
   // 跨项目工作台是「模式」，不再是「没有打开项目」的副产物（后者会被自动选根冲掉）。
   // task.updated 的处理器要按这个放行跨项目推送（板态只收当前项目），
   // 而它是被 useRealtimeEvents 消费的——只能走 ref，不能直接传值。

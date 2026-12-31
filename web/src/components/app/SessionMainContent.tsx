@@ -393,7 +393,7 @@ export function SessionMainContent(props: Omit<SessionPaneProps, "sessionView" |
           path={selectedDir || ""}
           entries={currentMainContentView === "file-browser" ? visibleMainEntries : []}
           errorMessage={currentMainContentView === "file-browser" ? mainDirectoryError : ""}
-          topContent={currentMainContentView === "task-kanban" ? kanbanTaskPanel : null}
+          topContent={currentMainContentView === "mindfs-tasks" ? kanbanTaskPanel : null}
           showHiddenFiles={showHiddenFiles}
           sortMode={currentDirectorySortMode}
           sortControlValue={currentDirectorySortOverride || "inherit"}
