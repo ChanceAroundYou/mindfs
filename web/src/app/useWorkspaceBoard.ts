@@ -170,42 +170,55 @@ export function useWorkspaceBoard(params: {
       //    挂起由 protectedJSON 的 10s deadline 兜底（见 services/api.ts），
       //    不然 Promise.all 会被一个节点拖住，本机数据也提交不上去。
       const failedNodeIds: string[] = [];
+      const partialResults: WorkspaceTaskItem[][] = Array.from({ length: targets.length }, () => []);
+      let settled = 0;
+      let hasSuccessfulNode = false;
+      const publish = () => {
+        if (cancelled || (!hasSuccessfulNode && settled < targets.length)) return;
+        // 3) 去重：键里带 nodeId，同名项目在两台机器上各算一条
+        const byKey = new Map<string, WorkspaceTaskItem>();
+        for (const item of partialResults.flat()) {
+          if (!item?.task?.id || !item.root_id) continue;
+          const key = `${item.nodeId}::${item.root_id}::${item.task.id}`;
+          const prev = byKey.get(key);
+          if (!prev || String(item.task.updated_at || "") > String(prev.task.updated_at || "")) byKey.set(key, item);
+        }
+        setItems(Array.from(byKey.values()));
+        setUnreachableNodes(
+          failedNodeIds
+            .map((nid) => getNodes().find((n: any) => String(n?.id || "") === nid))
+            .filter((n): n is any => !!n)
+            .map((n: any) => ({ id: String(n.id), name: String(n.name || n.id) })),
+        );
+        setLoading(false);
+      };
       const results = await Promise.all(
         targets.map(async (nid) => {
+          const index = targets.indexOf(nid);
           try {
             const list = await request(nid, () => fetchTasksOverview(nid || undefined));
-            // 打两个标：nodeId 给分组用，_nodeId 给**卡片动作**用（完成/删除/暂停都按
-            // 它选节点）。只打 nodeId 的话，动作层拿到的是一个不认识节点的 task，
-            // 只能按 rootId 反查 —— 同名项目在多节点上时必错派（fn 的 `docs` 卡被派到
-            // pc，回 no rows，卡永远消不掉）。
-            return list.map((item) => ({
+            // 每个节点完成后都发布当前快照，慢节点不会挡住已经返回的任务。
+            partialResults[index] = list.map((item) => ({
               ...item,
               nodeId: nid,
               task: nid ? { ...item.task, _nodeId: (item.task as any)?._nodeId || nid } : item.task,
             })) as WorkspaceTaskItem[];
+            hasSuccessfulNode = true;
+            settled += 1;
+            publish();
+            return partialResults[index];
           } catch {
             failedNodeIds.push(nid);
+            settled += 1;
+            publish();
             return [] as WorkspaceTaskItem[];
           }
         }),
       );
       if (cancelled) return;
       batch.current.finish(!cfg.managedRootIds.length && cfg.managedRootIds === initialRoots.current);
-      // 3) 去重：键里带 nodeId，同名项目在两台机器上各算一条
-      const byKey = new Map<string, WorkspaceTaskItem>();
-      for (const item of results.flat()) {
-        if (!item?.task?.id || !item.root_id) continue;
-        const key = `${item.nodeId}::${item.root_id}::${item.task.id}`;
-        const prev = byKey.get(key);
-        if (!prev || String(item.task.updated_at || "") > String(prev.task.updated_at || "")) byKey.set(key, item);
-      }
-      setItems(Array.from(byKey.values()));
-      setUnreachableNodes(
-        failedNodeIds
-          .map((nid) => getNodes().find((n: any) => String(n?.id || "") === nid))
-          .filter((n): n is any => !!n)
-          .map((n: any) => ({ id: String(n.id), name: String(n.name || n.id) })),
-      );
+      // 所有节点完成后再发布一次，确保失败节点和最后一批任务都落入同一快照。
+      publish();
       if (failedNodeIds.length > 0) {
         nodeRetry.schedule(() => setLocalToken((n) => n + 1));
       } else {

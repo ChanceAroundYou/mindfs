@@ -30,6 +30,9 @@ assert.match(
   /setUnreachableNodes\(/,
   "unreachable nodes must be surfaced to the view layer",
 );
+assert.match(board, /const partialResults: WorkspaceTaskItem\[\]\[\] = Array\.from/, "each node response must have an incremental snapshot slot");
+assert.match(board, /partialResults\[index\] = list\.map/, "a completed node must publish its own result before peers finish");
+assert.match(board, /const publish = \(\) =>/, "incremental fan-out updates must share one deduplicating publisher");
 
 // 2) 节点清单必须来自 getNodes()，并与 managedRootIds 解析出的节点取并集
 //    （getNodes() 初始化竞态下可能还是空；反过来本地当前节点也可能还没进 getNodes()）
