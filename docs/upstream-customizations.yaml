@@ -598,21 +598,21 @@ groups:
       - server/internal/api/task_group_runner.go
       # 被**删除**的上游文件（status=D）。刻意用精确路径而不是只靠上面的目录前缀：
       # 前缀在文件复活时仍会被同目录其它文件命中，报不出来；写死路径才能让断言 2 当场红。
-      - server/internal/mindfs/groups.go
-      - server/internal/mindfs/groups_test.go
-      - server/internal/mindfs/group_messages_test.go
-      - server/internal/mindfs/group_reopen_test.go
-      - server/internal/mindfs/orchestration.go
-      - server/internal/mindfs/orchestration_execution.go
-      - server/internal/mindfs/orchestration_store.go
-      - server/internal/mindfs/orchestration_test.go
-      - server/internal/mindfs/plan.go
-      - server/internal/mindfs/recovery.go
-      - server/internal/mindfs/session_cleanup.go
-      - server/internal/mindfs/session_cleanup_test.go
-      - server/internal/mindfs/task_messages.go
-      - server/internal/mindfs/task_messages_test.go
-      - server/internal/mindfs/task_pagination_test.go
+      - server/internal/kanban/groups.go
+      - server/internal/kanban/groups_test.go
+      - server/internal/kanban/group_messages_test.go
+      - server/internal/kanban/group_reopen_test.go
+      - server/internal/kanban/orchestration.go
+      - server/internal/kanban/orchestration_execution.go
+      - server/internal/kanban/orchestration_store.go
+      - server/internal/kanban/orchestration_test.go
+      - server/internal/kanban/plan.go
+      - server/internal/kanban/recovery.go
+      - server/internal/kanban/session_cleanup.go
+      - server/internal/kanban/session_cleanup_test.go
+      - server/internal/kanban/task_messages.go
+      - server/internal/kanban/task_messages_test.go
+      - server/internal/kanban/task_pagination_test.go
       - task_template.json
       - web/src/components/task/TaskBoardView.tsx
       - web/src/components/task/TaskCardRows.tsx
@@ -25838,12 +25838,12 @@ groups:
       - docs/analysis/project-router-296-blobs.txt
       - docs/analysis/project-router-296-browser.txt
       - docs/analysis/project-router-296-go-api.txt
-      - docs/analysis/project-router-296-go-mindfs.txt
+      - docs/analysis/project-router-296-go-kanban.txt
       - docs/analysis/project-router-296-identity.txt
       - docs/analysis/project-router-296-postfix-api.txt
       - docs/analysis/project-router-296-postfix-browser.txt
       - docs/analysis/project-router-296-postfix-git.txt
-      - docs/analysis/project-router-296-postfix-mindfs.txt
+      - docs/analysis/project-router-296-postfix-kanban.txt
       - docs/analysis/project-router-296-postfix-task.txt
       - docs/analysis/project-router-296-postfix-typecheck.txt
       - docs/analysis/project-router-296-postfix-vitest.txt
