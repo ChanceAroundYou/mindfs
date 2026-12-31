@@ -56,8 +56,8 @@ assert.equal(taskActionNodeId({}, "", () => "pc"), undefined, "没有 rootId 不
 const workspace = read("src/app/useWorkspaceBoard.ts");
 assert.match(
   workspace,
-  /task:\s*nid\s*\?\s*\{\s*\.\.\.item\.task,\s*_nodeId:/,
-  "扇出拉回的每个 item 都要在自己的 task 上打 _nodeId —— 动作层只认这一处",
+  /task:\s*\{\s*\.\.\.item\.task,\s*_nodeId:\s*item\.task\._nodeId\s*\|\|\s*nid\s*\}/,
+  "fanout should preserve an explicit task node and otherwise tag it with the responding node",
 );
 
 // —— 就地更新（taskDetailsById 覆盖）不能把 _nodeId 弄丢 ——

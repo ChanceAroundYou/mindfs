@@ -16,7 +16,7 @@ test("useNodeRetry 在卸载时清掉未执行的重试", () => {
 test("工作台扇出失败后自动重试，成功即清", () => {
   const board = read("../src/app/useWorkspaceBoard.ts");
   assert.match(board, /useNodeRetry/);
-  assert.match(board, /failedNodeIds\.length > 0[\s\S]{0,200}?\.schedule\(/, "仍有失败节点时要排下一次重试");
+  assert.match(board, /if \(failures\.current\.size\) \{[\s\S]{0,100}?nodeRetry\.schedule\(/, "仍有失败节点时要排下一次重试");
   assert.match(board, /\.reset\(\)/, "全部成功要重置退避节奏");
   assert.match(board, /setLocalToken/, "重试通过重跑扇出实现");
 });

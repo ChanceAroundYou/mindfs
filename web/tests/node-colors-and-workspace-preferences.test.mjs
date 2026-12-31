@@ -40,7 +40,8 @@ const fileViewer = read("components/file/FileViewer.tsx");
 assert.match(fileViewer, /<Breadcrumbs kind="file"[^>]*rootColor=\{rootColor\}/);
 assert.match(
   read("components/file/Breadcrumbs.tsx"),
-  /<button[\s\S]*onClick=\{\(\) => onPathClick\?\.\("\."\)\}[\s\S]*rootBadgeButtonStyle[\s\S]*background: "var\(--node-badge-bg\)"[\s\S]*color: String\(rootColor \|\| ""\)\.trim\(\) \|\|/,
+  /kind === "diff"[\s\S]*<ProjectChatBadge rootId=\{root\} rootDisplayName=\{rootDisplayName \|\| root\} rootColor=\{rootColor\} \/>/,
+  "file and directory project names should reuse the direct ProjectChatBadge link while diff breadcrumbs remain a label",
 );
 assert.doesNotMatch(
   fileViewer,

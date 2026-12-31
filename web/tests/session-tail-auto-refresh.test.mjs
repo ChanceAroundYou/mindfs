@@ -39,14 +39,15 @@ test("session-tail-auto-refresh", () => {
   assert.match(block, /window\.setTimeout\(\(\) => \{/);
   assert.match(
     block,
-    /if \(!shouldStickToBottomRef\.current \|\| isPrependingRef\.current\) return;/,
+    /if \(!shouldStickToBottomRef\.current \|\| isPrependingRef\.current\) \{\s*reconnectRead\.current = undefined;\s*reconnectReset\.current = undefined;\s*return;/,
     "用户上翻历史或前插未收工时不许自动补尾部",
   );
   assert.match(block, /setRefreshToken\(\(value\) => value \+ 1\)/);
 
   const eventStart = source.indexOf("sessionService.dispatcher.subscribeEvents", start);
   assert.ok(eventStart > start, "必须订阅会话实时事件");
-  const eventBlock = source.slice(eventStart, eventStart + 1200);
+  const eventEnd = source.indexOf("});\n    window.addEventListener", eventStart);
+  const eventBlock = source.slice(eventStart, eventEnd > eventStart ? eventEnd : eventStart + 2200);
   assert.match(eventBlock, /event\.sessionKey && event\.sessionKey !== sessionKey/);
   assert.match(eventBlock, /session\.done/);
   assert.match(eventBlock, /session\.stream\.reset/);
