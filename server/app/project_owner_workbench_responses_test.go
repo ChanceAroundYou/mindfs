@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -133,6 +134,12 @@ func (s *ownerWorkbenchResponses) next(ctx context.Context, raw []byte, names ma
 		default:
 			return "", fmt.Errorf("unexpected reviewer request")
 		}
+	}
+	// Only the initial user turn (including its tool result) can edit.
+	// The remaining owner requests are triggered by background events.
+	wantEdit := runtime.GOOS == "linux" && s.phase < 2
+	if names["project_edit_document"] != wantEdit {
+		return "", fmt.Errorf("unexpected project_edit_document binding in phase %d", s.phase)
 	}
 	switch s.phase {
 	case 0:

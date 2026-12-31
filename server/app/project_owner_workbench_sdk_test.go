@@ -63,7 +63,7 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 			available[tool.Name] = true
 		}
 		if !complete || available["project_create_task"] {
-			for _, name := range []string{"project_create_task", "project_review", "project_complete_task", "project_archive_task", "router_read_file", "project_edit_document", "router_readonly_shell"} {
+			for _, name := range []string{"project_create_task", "project_review", "project_complete_task", "project_archive_task", "router_read_file", "router_readonly_shell"} {
 				if !available[name] {
 					t.Errorf("workspace owner tool %s missing from real SDK request", name)
 				}

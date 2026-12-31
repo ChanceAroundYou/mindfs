@@ -50,7 +50,16 @@ func runOwnerModel(t *testing.T, parent context.Context, root, binary, model, po
 	// This adapter only accepts model text. Remove command tools before the
 	// request as well as rejecting non-message items in the response.
 	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "unified_exec", "-c", `mcp_servers={}`, "-m", model, "--json"}
-	effort := "low"
+	// Keep the Low baseline available for comparisons. Do not change the
+	// independently selected review effort or any production model profile.
+	effort := os.Getenv("MINDFS_TEST_OWNER_EFFORT")
+	switch effort {
+	case "":
+		effort = "low"
+	case "low", "high":
+	default:
+		return "", fmt.Errorf("MINDFS_TEST_OWNER_EFFORT must be low or high")
+	}
 	if schema := agenttypes.RouterOutputSchemaFromContext(parent); len(schema) > 0 {
 		// Forward the actual review contract, including its requested reasoning level.
 		path := filepath.Join(root, "review-schema.json")
@@ -99,7 +108,7 @@ func runOwnerModel(t *testing.T, parent context.Context, root, binary, model, po
 				return "", fmt.Errorf("unexpected model item %s", event.Item.Type)
 			}
 		case "turn.completed":
-			t.Logf("model=%s elapsed=%v snapshot_bytes=%d input=%d output=%d decision=%q", model, time.Since(start), len(raw), event.Usage.Input, event.Usage.Output, answer)
+			t.Logf("model=%s effort=%s elapsed=%v snapshot_bytes=%d input=%d output=%d decision=%q", model, effort, time.Since(start), len(raw), event.Usage.Input, event.Usage.Output, answer)
 		}
 	}
 	return answer, nil
