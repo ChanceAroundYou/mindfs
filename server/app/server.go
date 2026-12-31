@@ -379,6 +379,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	}
 	workspaces.SetHandlerDefaults(staticDir, func() string { return localCLIToken })
 	workspaces.SetControlSync(controlSync)
+	workspaces.startSessionWakeRecovery(ctx)
 	// 前端版本在运行期可变：边缘镜像到新构建后立刻出那一版，不需要重启进程
 	// （用户的要求是「在线无感更新」，重启才生效就不叫无感了）。
 	applyUIMirrorStaticDir(workspaces, controlSync)

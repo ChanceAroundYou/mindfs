@@ -148,6 +148,7 @@ func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {
 			r.Delete("/roots", h.handleLocalAgentRoots)
 			r.HandleFunc("/sessions", h.handleLocalAgentSessions)
 			r.HandleFunc("/sessions/*", h.handleLocalAgentSessions)
+			r.HandleFunc("/session-wake", h.handleLocalAgentSessionWake)
 			r.Get("/project", h.handleLocalProjectStatus)
 			r.Post("/project/select", h.handleLocalProjectSelect)
 			r.Post("/project/tasks", h.handleLocalProjectTask)

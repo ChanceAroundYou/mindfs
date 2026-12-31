@@ -96,11 +96,13 @@ func openSessionMetaDB(dbFile string) (db *sql.DB, err error) {
 	// 多读连接：列表/搜索等读操作可并发，写仍由 SQLite 锁 + busy_timeout 保证串行。
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
-	if _, err := db.Exec(`PRAGMA journal_mode=WAL`); err != nil {
+	// Set the timeout before changing journal mode: a discovery reader can
+	// already hold a shared lock when this connection first opens the database.
+	if _, err := db.Exec(`PRAGMA busy_timeout=5000`); err != nil {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(`PRAGMA busy_timeout=5000`); err != nil {
+	if _, err := db.Exec(`PRAGMA journal_mode=WAL`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -121,6 +123,10 @@ func openSessionMetaDB(dbFile string) (db *sql.DB, err error) {
 		return nil, err
 	}
 	if _, err := db.Exec(chatSteerJournalSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(sessionWakeSchema); err != nil {
 		db.Close()
 		return nil, err
 	}

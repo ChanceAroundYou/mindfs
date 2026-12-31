@@ -96,6 +96,8 @@ type AppContext struct {
 	// 多次调用（卡面刷新、aux 更新），只按 (任务, 状态, 时间戳) 弹一次。
 	taskTerminalNotified map[string]string
 	taskWakeChanges      chan struct{}
+	sessionWakeChanges   chan struct{}
+	sessionWakeActive    map[string]sessionWakeRef
 	// routerTools 按任务缓存注册给 CLI 的 Router 工具句柄。Router 会话长期
 	// 存活且只注册一次工具，句柄必须按名字路由到当前轮实现（见 routerToolBindings）。
 	routerTools map[string]*routerToolBindings

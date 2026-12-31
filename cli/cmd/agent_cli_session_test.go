@@ -31,7 +31,7 @@ func TestAgentCLISessionUsageListsSubcommands(t *testing.T) {
 	var stdout, stderr strings.Builder
 	agentCLISession([]string{"--help"}, &agentCLIClient{}, &stdout, &stderr)
 	out := stdout.String() + stderr.String()
-	for _, sub := range []string{"list", "get", "read", "create", "send", "fork", "compact", "archive", "delete", "repoint", "diagnose"} {
+	for _, sub := range []string{"list", "get", "read", "create", "send", "fork", "compact", "archive", "delete", "repoint", "diagnose", "wake"} {
 		if !strings.Contains(out, sub) {
 			t.Errorf("session usage missing subcommand %q:\n%s", sub, out)
 		}

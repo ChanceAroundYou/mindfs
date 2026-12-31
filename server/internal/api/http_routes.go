@@ -64,6 +64,8 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/prompts", h.handlePromptSave)
 	r.Delete("/api/prompts", h.handlePromptDelete)
 	r.Get("/api/sessions", h.handleSessions)
+	r.Get("/api/session-wakes/{key}", h.handleSessionWakeWeb)
+	r.Delete("/api/session-wakes/{key}", h.handleSessionWakeWeb)
 	// 跨节点派发（方案 C 最小闭环）：默认关闭，未启用时按 404 处理，与旧二进制一致。
 	r.Post("/api/dispatch/jobs", h.handleDispatchJobSubmit)
 	r.Get("/api/dispatch/jobs/{job}", h.handleDispatchJobGet)

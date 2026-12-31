@@ -31232,8 +31232,50 @@ groups:
     symptom: "普通聊天结束后无法自主预约回到原会话检查结果。"
     why: "工作流和任务预约不能保留普通聊天的执行目标。保留原节点调度、用户优先和稳定投递号，避免忙时抢占或重启后重复执行。"
     files:
-      - docs/plans/2026-12-31-session-wake.md
+      - docs/plans/PLAN_HISTORY.md
+      - docs/archive/plans/2026-12-31-session-wake.md
+      - cli/cmd/agent_cli_core.go
+      - cli/cmd/agent_cli_session.go
+      - cli/cmd/agent_cli_session_wake.go
+      - internal/agentskills/skills/mindfs-core.md
+      - server/app/server.go
+      - server/app/session_wake_restore.go
+      - server/app/workspace_build.go
+      - server/internal/api/appcontext.go
+      - server/internal/api/http_local.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/http_session_wake.go
+      - server/internal/api/session_wake.go
+      - server/internal/api/task_wake.go
+      - server/internal/session/manager_lifecycle.go
+      - server/internal/session/manager_sqlite.go
+      - server/internal/session/manager_wake_discovery.go
+      - server/internal/session/manager_wakes.go
+      - web/src/components/session/SessionHeaderMenu.tsx
+      - web/src/components/session/SessionWakeMenu.tsx
+      - web/src/hooks/useSessionWake.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+      - web/src/services/session/sessionWakeApi.ts
     tests:
-      - scripts/check-upstream/main_test.go
+      - cli/cmd/agent_cli_session_test.go
+      - cli/cmd/agent_cli_session_wake_test.go
+      - server/app/session_wake_restore_test.go
+      - server/internal/api/http_session_sdk_linux_test.go
+      - server/internal/api/http_session_wake_test.go
+      - server/internal/api/session_wake_test.go
+      - server/internal/session/manager_wake_discovery_test.go
+      - server/internal/session/manager_sqlite_busy_test.go
+      - server/internal/session/manager_wakes_test.go
+      - web/tests/session-header-menu.test.mjs
+      - web/tests/session-wake-lifecycle.test.ts
+      - web/tests/session-wake.test.ts
     anchors:
-      - 'docs/plans/2026-12-31-session-wake.md:## 使用契约'
+      - 'docs/archive/plans/2026-12-31-session-wake.md:## 使用契约'
+      - 'server/internal/session/manager_wakes.go:CREATE TABLE IF NOT EXISTS session_wakes'
+      - 'server/app/server.go:workspaces.startSessionWakeRecovery(ctx)'
+      - 'server/app/workspace_build.go:services.StartSessionWakes(m.ctx)'
+      - 'server/internal/api/session_wake.go:func (s *AppContext) processSessionWake('
+      - 'cli/cmd/agent_cli_session.go:mindfs session wake --after'
+      - 'server/internal/api/http_session_sdk_linux_test.go:func TestSessionWakeCodexCLI('
+      - 'web/src/components/session/SessionHeaderMenu.tsx:<SessionWakeMenu'

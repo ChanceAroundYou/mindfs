@@ -40,9 +40,13 @@ const agentCLISessionUsage = `usage:
   mindfs session delete <key> --root R
   mindfs session repoint <key> --root R [--agent-session-id S] [--target-path P]
   mindfs session diagnose [<key>] [--root R]
+  mindfs session wake --after 10m <prompt...> [--json]
+  mindfs session wake status [--json]
+  mindfs session wake cancel [id] [--json]
 
   --wait 总预算 --timeout 默认 5m，上限 30m；每片最多 20s，超时/等答退 13，
   等待被打断退 130。任务会话拒收 agent 消息（409），改走 mindfs task message。
+  wake 只为当前普通会话预约一次性唤醒；仅在用户明确授权时使用。
 `
 
 // agentCLISession 解析 session 子命令并返回退出码。
@@ -152,6 +156,8 @@ func agentCLISession(args []string, client *agentCLIClient, stdout, stderr io.Wr
 			setQuery(q, "session", positional[0])
 		}
 		return sessionSimpleRequest(client, http.MethodGet, withQuery(sessionGatewayPath("sessions", "maintenance/diagnose", node), q), nil, flags, stdout, stderr)
+	case "wake":
+		return sessionWakeCLI(flags, positional, client, stdout, stderr)
 	default:
 		return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("unknown session subcommand %q\n%s", sub, agentCLISessionUsage)})
 	}
@@ -160,6 +166,7 @@ func agentCLISession(args []string, client *agentCLIClient, stdout, stderr io.Wr
 type sessionCLIFlags struct {
 	root, node      string
 	limit, tail     string
+	after           string
 	maxChars        string
 	seq             string
 	wait            bool
@@ -181,7 +188,7 @@ func parseSessionFlags(args []string) (sessionCLIFlags, []string, error) {
 	var positional []string
 	valueFlags := map[string]*string{
 		"--root": &f.root, "--node": &f.node, "--limit": &f.limit, "--tail": &f.tail,
-		"--max-chars": &f.maxChars, "--seq": &f.seq, "--timeout": &f.timeout,
+		"--max-chars": &f.maxChars, "--seq": &f.seq, "--timeout": &f.timeout, "--after": &f.after,
 		"--agent": &f.agent, "--model": &f.model, "--name": &f.name, "--mode": &f.mode,
 		"--effort": &f.effort, "--worktree-mode": &f.worktreeMode, "--branch": &f.branch,
 		"--agent-session-id": &f.agentSessionID, "--target-path": &f.targetPath,

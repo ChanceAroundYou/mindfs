@@ -37,7 +37,7 @@ const agentCLIUsage = `usage:
   mindfs root remove <path>        移除项目根
   mindfs skill list                列出内嵌 Skill
   mindfs skill show <name>         读取内嵌 Skill 全文
-  mindfs session <sub> ...         会话发现/互聊/维护（session --help 看子命令）
+  mindfs session <sub> ...         会话发现/互聊/维护/当前会话定时唤醒（session --help 看子命令）
   mindfs project <sub> ...         本机项目状态、Router 选型与新任务接管
   mindfs task <sub> ...            任务查询/留言/推进/escalate（task --help 看子命令）
   mindfs workflow <sub> ...        工作流查询/patch/发布（workflow --help 看子命令）

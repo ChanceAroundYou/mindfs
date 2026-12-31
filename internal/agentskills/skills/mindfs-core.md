@@ -70,6 +70,7 @@ Claude、Codex、ACP 或 DSH 的受管会话收到直接使用 CLI 的运行时�
 - 任务 / 工作流：`task_create` / `task_list` / `task_get` / `task_message` / `task_cancel`、`workflow_list` / `workflow_get` / `workflow_available`
   （`task_message` 默认异步发送后继续工作；`wait`/`timeout` 返回 `wait_unavailable`，无送达回执）
 - 会话：`session_list` / `session_get` / `session_send`（默认 async；`wait`/`timeout` 对齐 CLI `--wait`/`--timeout`，仅普通 chat 会话可用，任务/负责人通道返回 `wait_unavailable`）
+- 当前普通受管会话的一次性定时唤醒：`mindfs session wake --after 10m '提示'` 预约，`mindfs session wake status` 查询，`mindfs session wake cancel [id]` 取消；只有用户明确授权才预约，一次性执行。
 - 定时任务：`schedule_list` / `schedule_run`
 - 拓扑与根：`node_list` / `root_list`；本地主控可用 `mindfs node set-url <名称> --url <地址>` 修改已有节点的直连地址，保留 relay 等字段；可用 `mindfs node register <名称> --role worker --relay-url <地址>` 登记节点，`mindfs node issue-token <名称> --out <新文件>` 签发 relay 凭据，`mindfs node online <名称>` 查询隧道。旧版主控可用 `mindfs node bootstrap <名称> --out <新文件>` 利用本机控制面凭据签发首次接入令牌，节点随 relay 首次连入自动登记。凭据默认有效 30 天，重新签发会立即使旧凭据失效。
 - 直跑 agent：`dispatch`
