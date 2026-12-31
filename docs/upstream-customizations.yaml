@@ -3184,6 +3184,10 @@ groups:
       - web/package.json
       - web/package-lock.json
       - web/vitest.config.ts
+      - web/vite.config.ts
+      - scripts/prepare_web_deps.py
+      - scripts/prepare_web_deps_test.py
+      - e2e/conftest.py
       - web/tests/reusable-primitives.test.ts
       - web/tests/deploy-web-assets.test.mjs
       - scripts/deploy-all.sh
@@ -23988,6 +23992,11 @@ groups:
       - web/vitest.config.ts
       - web/tests/session-bottom-bar.test.mjs
       - docs/agent/rules/frontend/testing.md
+      - web/tsconfig.json
+      - web/vite.config.ts
+      - scripts/prepare_web_deps.py
+      - scripts/prepare_web_deps_test.py
+      - e2e/conftest.py
     tests:
       - web/tests/worktree-cache.test.mjs
       - server/internal/kanban/project_closeout_git_fixture_test.go

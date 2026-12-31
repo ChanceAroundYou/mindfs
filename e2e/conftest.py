@@ -91,6 +91,7 @@ def config_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(scope="session")
 def web_dist() -> Path:
     """构建前端产物。设 E2E_SKIP_BUILD=1 可跳过（复用已有 dist，迭代更快）。"""
+    subprocess.run(["python3", str(REPO / "scripts" / "prepare_web_deps.py")], cwd=REPO, check=True)
     if os.environ.get("E2E_SKIP_BUILD") != "1":
         subprocess.run(
             ["npm", "run", "build"],

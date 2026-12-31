@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-mindfs test-mindfs-sharded test-kanban test-kanban-sharded test-changed test-web router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
+.PHONY: help dev dev-backend dev-web web-deps build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-mindfs test-mindfs-sharded test-kanban test-kanban-sharded test-changed test-web test-web-changed router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
 
 GO ?= go
 NPM ?= npm
@@ -20,6 +20,7 @@ help:
 		"  make dev          # run mindfs on $(ADDR)" \
 		"  make dev-backend  # backend only on $(ADDR)" \
 		"  make dev-web      # Vite dev server only" \
+		"  make web-deps      # link a verified shared worktree install or stop" \
 		"  make build-web    # build web assets into web/dist" \
 		"  make brand-sync   # regenerate brand artifacts from internal/brand/brand.json" \
 		"  make brand-check  # verify generated brand artifacts are in sync" \
@@ -63,7 +64,7 @@ dev:
 dev-backend:
 	$(GO) run ./server/cmd/mindfs-server -addr $(ADDR)
 
-dev-web:
+dev-web: web-deps
 	cd $(WEB_DIR) && $(NPM) run dev
 
 brand-sync:
@@ -72,7 +73,10 @@ brand-sync:
 brand-check:
 	python3 scripts/brand-sync.py --check
 
-build-web:
+web-deps:
+	python3 scripts/prepare_web_deps.py
+
+build-web: web-deps
 	cd $(WEB_DIR) && VITE_MIND_FS_BASE="$(MIND_FS_BASE)" $(NPM) run build
 	$(GO) run ./server/cmd/ui-manifest -dist $(WEB_DIR)/dist -build-version "$(VERSION)" -min-server-build "$(MIN_SERVER_BUILD)"
 
@@ -125,14 +129,19 @@ test-changed:
 # web 契约测试：源码守卫（tests/*.test.mjs），不需要浏览器。
 # 先 typecheck 再跑测试 —— vite build 用 esbuild 不做类型检查，import 改错的唯一
 # 自动防线就是 tsc，必须进这道门。
-test-web:
+test-web: web-deps
 	cd $(WEB_DIR) && $(NPM) run typecheck
 	cd $(WEB_DIR) && $(NPM) test
+
+# 本地前端快反馈：增量类型检查 + Vitest 按相对 BASE 变化的依赖图筛选测试。
+test-web-changed: web-deps
+	cd $(WEB_DIR) && $(NPM) run typecheck
+	cd $(WEB_DIR) && $(NPM) test -- --changed $(if $(BASE),$(BASE),HEAD)
 
 # Router 生命周期 S0–S12 定点验收（scripts/router-s12-acceptance.sh）：
 # Go 定向测试 + Router/CLI surface golden + web 类型检查与 Vitest（计划 §20.3）。
 # 只跑本地测试，不起实例、不碰线上节点。
-router-s12:
+router-s12: web-deps
 	@bash scripts/router-s12-acceptance.sh
 
 # 安卓壳的纯逻辑单测（ReplyAlertPlanner / ReplyStateMerger）。不进 make test：
