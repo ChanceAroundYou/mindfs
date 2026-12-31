@@ -64,6 +64,11 @@ func (s *Service) preflightProjectRepair(ctx context.Context, rootID, taskID, ru
 	if err != nil {
 		return RunflowNode{}, err
 	}
+	if stop, err := projectFollowthroughStop(ctx, store.db, task.ID); err != nil {
+		return RunflowNode{}, err
+	} else if stop != "" {
+		return RunflowNode{}, fmt.Errorf("%w: %s", ErrRunflowNodeNotActionable, stop)
+	}
 	if task.Status != StatusPending {
 		return RunflowNode{}, fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
@@ -199,6 +204,11 @@ func (s *Service) requestProjectRepair(ctx context.Context, rootID, taskID, runI
 type projectRepairGuardKey struct{}
 
 func guardProjectRepairTx(ctx context.Context, tx *sql.Tx, run *Runflow, row RunflowNode, now time.Time) error {
+	if stop, err := projectFollowthroughStop(ctx, tx, run.TaskID); err != nil {
+		return err
+	} else if stop != "" {
+		return fmt.Errorf("%w: %s", ErrRunflowNodeNotActionable, stop)
+	}
 	if err := checkCurrentWorkflowTx(ctx, tx, run.TaskID, run.ID); err != nil {
 		return err
 	}

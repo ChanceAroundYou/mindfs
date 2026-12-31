@@ -104,7 +104,9 @@ func (s *Service) acceptanceRecovery(ctx context.Context, store *TaskStore, task
 				}
 				return v, gap
 			}
-			if review.Status == "passed" || strings.Contains(stamp, ":tier-routine:") {
+			// A non-Git Run with registered evidence can pass the same
+			// completion gate without a review. Preserve ReviewAbsent.
+			if review.Status == "passed" || strings.Contains(stamp, ":tier-routine:") || (v.ReviewAbsent && stamp != "" && !register) {
 				v.State = "ready"
 				if register {
 					v.State = "auto_register"

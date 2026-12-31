@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -85,10 +86,12 @@ func (s *Service) flushProjectDeliveryReviewNotifications(ctx context.Context, s
 	if err != nil {
 		return err
 	}
+	// Keep independent actions moving even if one receipt cannot be published.
+	var failures []error
 	for _, v := range all {
 		if _, err := persistProjectReviewDelivery(ctx, s, store, projectReviewDelivery{ActionID: v.action, TaskID: v.task, RunID: v.run, Status: v.status, Detail: v.detail}); err != nil {
-			return err
+			failures = append(failures, err)
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }

@@ -98,6 +98,16 @@ func projectReadRepairSource(ctx context.Context, svc *Service, store *TaskStore
 	return nil, nil
 }
 
+// The list is a batched read. Only the exact card verifies a wake source.
+func projectBatchAdvice(progress, review map[string]any) (string, string) {
+	state, _ := review["state"].(string)
+	action, step := projectTaskAdvice(progress, state, false)
+	if action == "wait" {
+		return "inspect_task", "verify the current execution and wait_sources on the exact task before waiting"
+	}
+	return action, step
+}
+
 // A single recommendation feeds both progress and the exact card. Only the
 // latter can use the acceptance preflight and an independently verified source.
 func projectTaskAdvice(progress map[string]any, recovery string, hasSource bool) (string, string) {
@@ -130,13 +140,17 @@ func projectTaskAdvice(progress map[string]any, recovery string, hasSource bool)
 		return "wait", "wait for the current review receipt"
 	case "review_unknown":
 		return "inspect_review", "inspect the original review before retrying"
-	case "owner_block":
-		return "inspect_owner_evidence", "inspect the previous owner decision"
 	}
 	// A parked node is unfinished work. An older review cannot make it
 	// ready for completion or establish a new defect on this attempt.
 	if counts, ok := progress["nodes"].(map[string]int); ok && counts["parked"] > 0 {
 		return "inspect_nodes", "inspect the parked node result before deciding whether to continue"
+	}
+	if recovery == "owner_block" && (progress["execution_state"] == "blocked" || progress["execution_state"] == "recovery_required" || progress["execution_state"] == "cancelled") {
+		return "inspect_nodes", "inspect current node receipts; re-evaluate the earlier owner block separately"
+	}
+	if recovery == "owner_block" {
+		return "inspect_owner_evidence", "inspect the previous owner decision"
 	}
 	if (ProjectAcceptanceRecovery{State: recovery}).ready() {
 		return "project_complete_task", "request completion after verifying acceptance"
@@ -225,9 +239,7 @@ func projectTaskSummary(ctx context.Context, svc *Service, store *TaskStore, tas
 	out["state"] = "ok"
 	_, hasSource := repair["repair_source"]
 	out["next_action"], out["next_step"] = projectTaskAdvice(progress, recovery.State, hasSource)
-	if run != nil && task.Status == StatusPending && task.ArchivedAt == "" && progress["prior_run_active"] != true && out["next_action"] == "inspect_nodes" {
-		attachProjectContinuation(ctx, svc, store, task, run, progress, out)
-	}
+	attachProjectFollowthrough(ctx, svc, store, task, run, review, recovery, progress, out)
 	return out
 }
 

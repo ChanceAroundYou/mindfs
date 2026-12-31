@@ -45,6 +45,11 @@ func forgedReverseCancelledFixture(t *testing.T, operation string) (*lcCloseoutF
 // simulate loss after both durable execution claims without dispatching it.
 func reverseCancelledFixture(t *testing.T, operation string, priorSeal ...bool) (*lcCloseoutFixture, PendingAsk) {
 	t.Helper()
+	return reverseCancelledAfter(t, operation, nil, priorSeal...)
+}
+
+func reverseCancelledAfter(t *testing.T, operation string, prepare func(*lcCloseoutFixture, *Runflow, RunflowNode), priorSeal ...bool) (*lcCloseoutFixture, PendingAsk) {
+	t.Helper()
 	ctx := t.Context()
 	f := newLCCloseout(t)
 	_, err := f.store.ReplaceAcceptanceItems(ctx, f.tasks["task-a"], f.runID, []AcceptanceItemInput{{Text: "existing", EvidenceClass: AcceptanceArtifact, EvidenceRef: "result.txt"}})
@@ -55,6 +60,13 @@ func reverseCancelledFixture(t *testing.T, operation string, priorSeal ...bool) 
 	must(t, err, "run")
 	row, err := f.store.RunflowNodeByID(ctx, "node-closeout")
 	must(t, err, "node")
+	if prepare != nil {
+		prepare(f, run, row)
+		run, err = projectBoundRun(ctx, f.store, f.tasks["task-a"])
+		must(t, err, "retried run")
+		row, err = f.store.RunflowNodeByID(ctx, "node-closeout")
+		must(t, err, "retried node")
+	}
 	if len(priorSeal) > 0 && priorSeal[0] {
 		scope := StopScope{ScopeID: "terminal:" + f.tasks["task-a"], RootID: f.rootID, TaskID: f.tasks["task-a"], Kind: stopScopeKindTerminal, State: StopScopeStateSealed, Terminal: true, TerminalStatus: StatusSuccess, Actor: "operator", Reason: "old completion", ResultJSON: "{}"}
 		must(t, writeStopScope(ctx, f.store.db, scope), "old seal")

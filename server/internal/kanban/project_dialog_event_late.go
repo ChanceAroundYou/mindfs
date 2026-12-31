@@ -56,6 +56,16 @@ func projectEventRunMatches(ctx context.Context, q queryRower, taskID, runID str
 func projectTaskEventProjection(ctx context.Context, q messageQueueExecer, root string, events []projectTaskEventPayloadEvent) ([]projectTaskEventPayloadEvent, error) {
 	out := make([]projectTaskEventPayloadEvent, 0, len(events))
 	for _, ev := range events {
+		if ev.ProjectGeneration != 0 {
+			fact, err := projectRunWakeFact(ctx, q, root, ev.TaskID, ev.RunID, ev.ProjectGeneration)
+			if err != nil {
+				return nil, err
+			}
+			if ev.ProjectGeneration == fact.generation && ev.Version != "" && fact.version == ev.Version && fact.reason == ev.Reason && fact.attempt == ev.Attempt {
+				out = append(out, ev)
+			}
+			continue
+		}
 		switch ev.Reason {
 		case "success", "review", "progress", "router_event:run_settled", "router_event:turn_settled", "router_event:worker_request",
 			"router_event:step_observed", "router_event:scheduled_check", "router_event:turn_heartbeat":

@@ -375,7 +375,24 @@ Codex 项目回合在尚未收到响应流且上游明确返回 502、503 或 50
 
 控制或返修出现 `execution_unknown` 时，在 `project_inspect(view=approvals,task)` 找到原审批号。当前项目负责人可以调用 `project_manage`，例如 `{"task":"#123","management":{"op":"reconcile_action","approval_id":"ask_abc"}}`。这只核对已有动作，不发起提案或重放操作。已处理仅证明原请求生效，发送入队或恢复调度都要另查 Worker 进度。只有与修改同事务写入回执的新版改图、节点投影校正和返修可以据回执缺失确认回滚。外部中断、回答、暂停或恢复缺少确证时保留未知，不能用当前空闲代替原结果。
 
-若旧节点控制的结果仍为 `execution_unknown`，负责人可在 `force_close.cancelled_target_controls` 核对已取消目标的原审批号、动作号、执行代次和取消事件序号。原认领须为未知，快照与当前项目、任务和 Run 相符，取消事件须与节点结束时间一致。通常取消发生在两次认领之后。若取消严格早于两次认领，仅对 resume 和 reconcile 核对原提案与当前取消状态的完整快照、最新尝试和事件历史。换代、换绑、同一节点有后续事件或取消顺序不明均阻止该例外。可在 approvals 查看原操作、节点与两次认领时间。逆序时原决策与审批快照必须相符，同一动作不能存在发送或打断记录。正序的发送和打断还要核对底层投递已停止、会话和代次一致。收口事务再次核对并把这些信息写入 `last_disposition.cancelled_target_controls`。原控制的结果仍为未知，不重发，不据此判定控制成功。其他未知动作仍会阻止收口。
+若旧节点控制的结果仍为 `execution_unknown`，负责人可在 `force_close.cancelled_target_controls` 核对已取消目标的原审批号、动作号、执行代次和取消事件序号。原认领须为未知，快照与当前项目、任务和 Run 相符，取消事件须与节点结束时间一致。通常取消发生在两次认领之后。若取消严格早于两次认领，仅对 resume 和 reconcile 核对原提案与当前取消状态的完整快照、最新尝试和事件历史。提案后换代、换绑、最终取消后同一节点有新事件或取消顺序不明均阻止该例外。同行有一次更早取消时，须有前代见证，原地排队明确承接该取消，重试与排队指向相同的下一代且沿用原会话，才能在审计中同时列出 prior_cancel_seq 和 cancel_seq。cancellation_generation、cancellation_binding、cancellation_order、cancellation_history 分别要求核实代次、绑定、时序和事件链。可在 approvals 查看原操作、节点与两次认领时间。逆序时原决策与审批快照必须相符，同一动作不能存在发送或打断记录。正序的发送和打断还要核对底层投递已停止、会话和代次一致。收口事务再次核对并把这些信息写入 `last_disposition.cancelled_target_controls`。原控制的结果仍为未知，不重发，不据此判定控制成功。其他未知动作仍会阻止收口。
+
+### 收到回合事件之后
+
+`turn_settled` 可以早于节点结果。项目使用已有任务变化订阅，在变更、启动和周期扫描时检查当前 Run。无待答的 blocked 或 silent 结算会给出 `node_parked`、节点行、执行代次和结果序号。结果序号为 0 时须另查原始证据。待验收、失败、待恢复或人工审批动作已执行也可能触发检查。复核结论走原通知，单条出错保留待投并继续其他项。普通重扫、重复回执、控制器自己的预约登记不会产生循环回合。
+
+用 `project_tasks(progress=true)` 找出需要处理的卡，再以 `project_tasks(task="#编号")` 核实单卡。列表里运行中的项提示查单卡，只有核实到等待来源后才建议等待。在管卡的 `summary` 只提供建议，执行工具会重新核验。
+
+| 单卡结果 | 处理方式 |
+| --- | --- |
+| `continuations` | 按 node_run_id、execution_gen 核对最新结果。若列出直接依赖的 repair_source，先确认能解阻，再传给 project_request_repair。已有产物只补缺项 |
+| `owner_block` | 旧裁决继续约束验收。按最新节点和新证据判断是否返修，完成前核对 owner_evidence 并显式更新裁决 |
+| `continuation_blockers` | 按 reason 和 next_step 解阻。new_fact_required 或 review_or_owner_gate 需有实质新依据。silent_result 先核实会话和原回执 |
+| `pending_action` | 按原审批号核对，execution_unknown 查原认领和执行结果。不得换号重发 |
+| `wait_sources` | task_change 只监测后续变化，scheduled_check 列出原预约和到期时间，review 需要当前活跃复核。已消费的事件本身不保证后续唤醒 |
+| `blocked_reason` | wake_unverified 查是否有有效订阅或一次性预约。wake_consumed_unconfirmed 先核对原回合和动作。task_projection_pending 先对齐任务头与节点回执。task_paused、task_stopped 保持原决定 |
+
+先推进其他获准的独立项。只有在外部时间点已确定而缺少可靠事件时才安排一次检查。后台报告实质变化、证据、下一步和需要决定的事项。隔离复现及发布恢复方式见[工程记录](analysis/project-router-followthrough-loop.md)。
 
 ### 项目管理与独立验证
 

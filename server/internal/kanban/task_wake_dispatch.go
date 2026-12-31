@@ -43,18 +43,18 @@ func (s *Service) RunTaskWakes(ctx context.Context, user string, changes <-chan 
 }
 
 func (s *Service) sweepTaskWake(ctx context.Context, store *TaskStore, user string, now time.Time, deliver TaskWakeDelivery) error {
+	var errs []error
 	if err := s.flushProjectDeliveryReviewNotifications(ctx, store); err != nil {
-		return err
+		errs = append(errs, err)
 	}
 	if err := s.recoverProjectTaskWake(ctx, store, user, now); err != nil {
-		return err
+		errs = append(errs, err)
 	}
 	rows, err := store.taskWakeRows(ctx, user)
 	if err != nil {
-		return err
+		return errors.Join(append(errs, err)...)
 	}
 	var routed []routedTaskWakeRow
-	var errs []error
 	for _, r := range rows {
 		handled, err := s.drainFrozenTaskWake(ctx, store, &r, now)
 		if err != nil {

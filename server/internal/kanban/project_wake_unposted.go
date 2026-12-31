@@ -31,7 +31,15 @@ func checkProjectWakeDelivery(ctx context.Context, tx *sql.Tx, rows []taskWakeRo
 		return ErrProjectCutoverTargetMismatch
 	}
 	for _, r := range rows {
-		if r.observedAttempt != nil {
+		if r.ProjectGeneration != 0 {
+			fact, err := projectRunWakeFact(ctx, tx, r.RootID, r.TaskID, r.RunID, r.ProjectGeneration)
+			if err != nil {
+				return err
+			}
+			if fact.generation != r.ProjectGeneration || fact.version == "" || fact.version != r.cursor || fact.reason != r.Reason {
+				return ErrProjectCutoverTargetMismatch
+			}
+		} else if r.observedAttempt != nil {
 			current, err := projectEventRunMatches(ctx, tx, r.TaskID, r.RunID)
 			if err != nil {
 				return err

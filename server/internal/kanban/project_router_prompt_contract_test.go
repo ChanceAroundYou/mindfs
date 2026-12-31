@@ -15,7 +15,7 @@ func TestProjectRouterPromptContract(t *testing.T) {
 		t.Fatal("project router prompt is empty")
 	}
 	for _, want := range []string{
-		"project_tasks(progress=true)", "router_validate_runflow", "project_session_review_status", "router_readonly_shell", "mixed_evidence", "proposal_receipt", "control.mode",
+		"wait_sources", "continuation_blockers", "turn_settled", "project_tasks(progress=true)", "router_validate_runflow", "project_session_review_status", "router_readonly_shell", "mixed_evidence", "proposal_receipt", "control.mode",
 		"可立即推进的原卡", "project_schedule_check", "不得把查询、承诺或后台活动当成进展",
 		`project_tasks(task="#319")`,
 		"验收、返修和下一步",

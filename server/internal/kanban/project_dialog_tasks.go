@@ -254,14 +254,12 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 						}
 						execution["next_action"], execution["next_step"] = summary["next_action"], summary["next_step"]
 					} else {
-						state, _ := review["state"].(string)
-						execution["next_action"], execution["next_step"] = projectTaskAdvice(execution, state, false)
+						execution["next_action"], execution["next_step"] = projectBatchAdvice(execution, review)
 					}
 				}
 				if p := turn.holder.service.taskPilot(turn.RootID, task.ID); p != nil {
 					status := turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), task.ID)
 					row["eligible"], row["generation"] = status.Eligible, p.CutoverGeneration
-
 				}
 				items = append(items, row)
 			}

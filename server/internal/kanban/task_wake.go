@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -28,7 +27,8 @@ type TaskWakeEvent struct {
 	Attempt, At, Version        string
 	// AskID 是 awaiting_user 唤醒对应的原问题号（Task-306）：Router 凭它精确
 	// 绑定原问题、任务与当前 Run，不必事后自查 pending 造成代次竞态。
-	AskID string
+	AskID             string
+	ProjectGeneration int64
 }
 
 type TaskWakeBatch struct {
@@ -73,56 +73,6 @@ type taskWakeRow struct {
 	projectTarget                        []byte
 }
 
-// 只取本账户、本根的派发等待。设备库还包含其他项目、其他类型的等待。
-// 先关 rows 再查任务，兼容 SQLite 单连接。
-func (store *TaskStore) taskWakeRows(ctx context.Context, user string) ([]taskWakeRow, error) {
-	if err := store.ProjectWait().ensure(); err != nil {
-		return nil, err
-	}
-	return store.taskWakeRowsFor(ctx, store.db, user, "")
-}
-
-func (store *TaskStore) taskWakeRowsFor(ctx context.Context, q interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, user, task string) ([]taskWakeRow, error) {
-	args := []any{store.root.ID, "task-wake:" + user, taskWakeRoute, "project-task-wake:" + user, taskWakeSource}
-	query := `SELECT w.wait_id,w.session_key,c.source_id,w.cursor,
- COALESCE(q.wakeup_id,''),COALESCE(q.claimed_by,''),COALESCE(q.due_at,''),COALESCE(q.attempts,0),w.target_json
- FROM project_waits w
- JOIN project_wait_conditions c ON c.wait_id=w.wait_id AND c.condition_id='change' AND c.source_kind='task_change'
- LEFT JOIN project_wait_wakeups q ON w.wait_id=q.wait_id
- WHERE w.task_id='' AND w.root_id=? AND ((w.owner_ref=? AND w.target_json=?) OR w.owner_ref=?) AND w.paused=0 AND w.session_key!=''
- AND (w.status='waiting' OR (q.source_kind=? AND q.status IN ('pending','claimed')))
-`
-	if task != "" {
-		query += " AND c.source_id=?"
-		args = append(args, task)
-	}
-	rows, err := q.QueryContext(ctx, query+" ORDER BY w.session_key,w.created_at,w.wait_id", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []taskWakeRow
-	for rows.Next() {
-		var r taskWakeRow
-		r.target.UserID = user
-		var target string
-		if err := rows.Scan(&r.waitID, &r.target.SessionKey, &r.TaskID, &r.cursor, &r.wakeID, &r.request, &r.due, &r.attempts, &target); err != nil {
-			return nil, err
-		}
-		if target != taskWakeRoute {
-			var p projectTaskWakeTarget
-			if json.Unmarshal([]byte(target), &p) != nil || p.Kind != "project_task_wake" {
-				continue
-			}
-			r.project, r.projectTarget = &p, []byte(target)
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
 // taskWakeFact 不读取对话或模型输出。变化键只取与判断有关的事实，不用
 // 卡片 updated_at 或巡检时间桶，否则同一故障会反复启动模型。
 func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWakeRow, now time.Time) (version string, closed bool, err error) {
@@ -165,6 +115,28 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 		r.Reason = "awaiting_user"
 		r.AskID = ask
 		evidence = ask
+	case r.project != nil && r.RunID != "":
+		fact, err := projectRunWakeFact(ctx, store.db, store.root.ID, r.TaskID, r.RunID, r.project.Generation)
+		if err != nil {
+			return "", false, err
+		}
+		if fact.generation == 0 || fact.version != "" && now.Before(fact.projectAfter) {
+			return "", false, nil
+		}
+		if fact.version != "" {
+			r.Reason, r.NodeRunID, r.Summary = fact.reason, fact.node, fact.summary
+			r.RootID, r.ProjectGeneration = store.root.ID, r.project.Generation
+			r.Attempt, r.Version, r.observedAttempt = fact.attempt, fact.version, &fact.attempt
+			if fact.attempt != "" {
+				r.legacyVersion, r.executionStarted = fact.legacy, fact.started
+			}
+			return fact.version, false, nil
+		}
+		if lastError != "" {
+			r.Reason, evidence = "task_error", lastError
+		} else if status == StatusRunning {
+			runNodes = fact.live
+		}
 	case lastError != "":
 		r.Reason = "task_error"
 		evidence = lastError
@@ -241,22 +213,6 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 	}
 	if r.Reason == "" {
 		return "", false, nil
-	}
-	// Approval may be created and settled between consecutive observations.
-	// Only the executed acceptance for this exact Run and generation advances
-	// review. A pending proposal is not evidence of a completed step.
-	if r.project != nil && r.Reason == "review" {
-		var receipt string
-		err = store.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM pending_asks
- WHERE root_id=? AND task_id=? AND kind='approval' AND action_kind='project.record_acceptance'
- AND status='executed' AND decided_by='user' AND user_id=decided_user_id
- AND json_extract(execution_result_json,'$.run_id')=?
- AND json_extract(action_precondition_json,'$.cutover_generation')=CAST(? AS TEXT)
- ORDER BY rowid DESC LIMIT 1),'')`, store.root.ID, r.TaskID, r.RunID, r.project.Generation).Scan(&receipt)
-		if err != nil {
-			return "", false, err
-		}
-		evidence += receipt
 	}
 	keepPending = r.Reason == "stalled_turn" || r.Reason == "stalled_no_progress"
 	legacy := fmt.Sprintf("%x", sha256.Sum256([]byte(r.RunID+"\x00"+r.Reason+"\x00"+evidence)))

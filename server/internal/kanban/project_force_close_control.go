@@ -12,15 +12,16 @@ import (
 // A later cancellation proves the target is closed, never that the old
 // instruction was executed. Keep both the approval and the claim unknown.
 type cancelledTargetControl struct {
-	Approval   string           `json:"approval_id"`
-	Action     string           `json:"action_id"`
-	Operation  string           `json:"operation"`
-	Status     PendingAskStatus `json:"status"`
-	Run        string           `json:"run_id"`
-	Node       string           `json:"node_run_id"`
-	Generation int64            `json:"execution_gen"`
-	CancelSeq  int64            `json:"cancel_seq"`
-	Basis      string           `json:"basis"`
+	Approval       string           `json:"approval_id"`
+	Action         string           `json:"action_id"`
+	Operation      string           `json:"operation"`
+	Status         PendingAskStatus `json:"status"`
+	Run            string           `json:"run_id"`
+	Node           string           `json:"node_run_id"`
+	Generation     int64            `json:"execution_gen"`
+	CancelSeq      int64            `json:"cancel_seq"`
+	PriorCancelSeq int64            `json:"prior_cancel_seq,omitempty"`
+	Basis          string           `json:"basis"`
 }
 
 func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, user string) ([]cancelledTargetControl, error) {
@@ -90,7 +91,7 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
 			claim.BindingRevision != p.Ref.Revision || (claim.RunID != "" && claim.RunID != run.ID) {
 			return nil, blocked("claim_binding")
 		}
-		var seq, gen int64
+		var seq, gen, prior int64
 		var created string
 		err = q.QueryRowContext(ctx, `SELECT e.seq,n.execution_gen,e.created_at FROM runflow_nodes n
  JOIN runflow_events e ON e.run_id=n.run_id AND e.node_id=n.node_id AND e.node_run_id=n.id
@@ -152,13 +153,13 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
 			if workflowLatestTopLevelRunflowNodes(nodes)[row.NodeID].ID != row.ID {
 				return nil, blocked("target_replaced")
 			}
-			var later bool
-			err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runflow_events WHERE run_id=? AND node_id=? AND (seq>? OR (node_run_id=? AND type=? AND seq<?)))`, run.ID, row.NodeID, seq, row.ID, WorkflowEventNodeCancelled, seq).Scan(&later)
+			var reason string
+			prior, reason, err = projectCancellationHistory(ctx, q, *row, seq)
 			if err != nil {
 				return nil, err
 			}
-			if later {
-				return nil, blocked("target_events_after_cancellation")
+			if reason != "" {
+				return nil, blocked(reason)
 			}
 			basis = "cancellation_before_claims"
 		}
@@ -188,7 +189,7 @@ func cancelledTargetControls(ctx context.Context, q messageQueueExecer, t Task, 
 		default:
 			return nil, blocked("unsupported_control")
 		}
-		audit = append(audit, cancelledTargetControl{Approval: a.ID, Action: action, Operation: p.Args.Operation, Status: a.Status, Run: run.ID, Node: p.Args.NodeRunID, Generation: gen, CancelSeq: seq, Basis: basis})
+		audit = append(audit, cancelledTargetControl{Approval: a.ID, Action: action, Operation: p.Args.Operation, Status: a.Status, Run: run.ID, Node: p.Args.NodeRunID, Generation: gen, CancelSeq: seq, PriorCancelSeq: prior, Basis: basis})
 	}
 	return audit, nil
 }

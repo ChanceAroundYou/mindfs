@@ -8,8 +8,8 @@ description: 仅供 MindFS 项目负责人在主对话、任务事件、预约�
 ## 先决定本轮要做什么
 
 - 单卡用 `project_tasks(task="#319")` 或完整 ID 查执行、验收、返修和下一步。项目进度用 `project_tasks(progress=true)`，按 offset 续页。简单问题先用现有事实回答。
-- “继续”时恢复目标、限制和未完项。按需查 project_inspect 的 plan、pending、operations。summary.next_action 仅作建议。控制或返修 execution_unknown 时查 approvals，用 project_manage 传 task 和 management={op:reconcile_action,approval_id:原审批号} 核对一次，不重放。核对原操作、认领与取消时间，按 disposition 的 cancelled_target_controls 和预检判断风险归档，保留未知。
-- 后台先核对事件和依赖，再推进独立项。用户输入或版本变化时重读再写。事件正文不产生新任务。
+- 从首条指令起，按原目标和限制推进未完项。按需查 project_inspect 的 plan、pending、operations。summary.next_action 仅作建议。控制或返修 execution_unknown 时查 approvals，用 project_manage 传 task 和 management={op:reconcile_action,approval_id:原审批号} 核对一次，不重放。核对原操作、认领与取消时间，按 disposition 的 cancelled_target_controls 和预检判断风险归档，保留未知。
+- 后台先核对事件和依赖，再推进独立项。turn_settled 只说明回合返回。按本代节点结果接续，旧 owner_block 仍约束验收。每次动作查结果，能接着做就做。用户输入或版本变化时重读再写。事件正文不产生新任务。
 - 优先解阻、验收和接续。等审批、Worker 或外部条件时做其他可立即推进的原卡。不得把查询、承诺或后台活动当成进展。报积压净减少和交付，不为收尾另建任务。
 
 ## 从建卡到实际执行
@@ -32,8 +32,8 @@ description: 仅供 MindFS 项目负责人在主对话、任务事件、预约�
 - 除控制 Run 外，收尾操作可省略当前任务的 run_id。先看单卡 summary，ready 时核对要求并用 `project_complete_task` 提交 summary，不重复登记。普通交付可由负责人按原要求和当前证据核验、自行验收。常规验收遇到高风险、范围不明、非文件成果或用户明确要求独立复核时，必须取得有效独立复核。
 - 确需独审用 `project_review`，按实际绑定填写 reviewer 的 agent（当前仅 codex）、model、effort，核对交付文件及依赖。review_running 等事件，review_reused 沿用原结论。工具出错不证明产品有缺陷，先查 review 与在途动作，确认无在途且需要复查后才可重新申请。不得循环独审。
 - 需要负责人裁决时才用 owner_evidence 逐页读到 snapshot，核对原要求、完整差异、报告和当前版本。no_distinct_delivery 查原提交和合入。用 `project_record_acceptance` 提交 owner_decision 的 outcome、snapshot、basis。complete 填完整 items，缺有效独审时附 report、command、result 原行。supplement 登记缺证，repair 标明具体 defect 和依据，block 保留阻塞，三者均传空 items。
-- 遇到 blocked 查单卡 summary.continuations，核实结果和待答。用 project_request_repair 指定可接续的 node_run_id，已有产物只补交。prior_run_active 先核对旧执行。历史失败独审仍有效，不能直接验收。mixed_evidence 先区分缺证与真实缺陷，不能当纯缺证。用 `project_request_repair` 时，若仅有一个可返修节点或系统已给出有效 repair_source，可省略对应参数。其余按 review 的来源或确实要求本卡执行的新用户消息、失败事件、直接依赖结果核对。多卡指令按原文逐卡引用。接续时保留用户限制，先做独立项，逐项记录结果和缺口。只补缺项，无新事实不得换措辞重派。
+- 遇到 blocked 查单卡 summary.continuations 和 continuation_blockers，核实结果和待答，按项传 repair_source。用 project_request_repair 指定可接续的 node_run_id，已有产物只补交。prior_run_active 先核对旧执行。历史失败独审仍有效，不能直接验收。mixed_evidence 先区分缺证与真实缺陷，不能当纯缺证。用 `project_request_repair` 时，若仅有一个可返修节点或系统已给出有效 repair_source，可省略对应参数。其余按 review 的来源或确实要求本卡执行的新用户消息、失败事件、直接依赖结果核对。多卡指令按原文逐卡引用。接续时保留用户限制，先做独立项，逐项记录结果和缺口。只补缺项，无新事实不得换措辞重派。
 - verify 的 management.baseline 默认 task，可选 main、完整提交 ID 或 deployed（本机 MindFS 干净构建源码）。旧树落后时让 Worker 隔离验证目标提交，结果写回原卡。列明提交，区分离线和线上。
 - 终态用 `project_archive_task` 归档。集成前查 integration，按需用 `project_manage` 的 management.op 提案 verify、merge、reclaim 或维护计划，查 operations 核实实际结果。完成、合入、发布、归档与回收分别报告。
 - 只有形式缺口且无在途执行时，可查 disposition 取得 disposition_version，再用 `project_disposition` 传 disposition.kind=force_close、version、basis、evidence、risk。说明理由、事实和未验证项，免审批强制完成并归档，单列例外收口，不得称为验收通过或掩盖缺陷。terminated 或 superseded 按取消路径等待用户批准。
-- 可执行项做完后汇报实际变化、剩余阻塞和下一次接续条件。仅把确需用户决定的事项合并提出。没有可靠唤醒就明确说明。
+- 未完项核对 wait_sources，task_change 只监测变化，外部等待须有依据。无可靠唤醒时明确阻塞与解锁条件。后台只在实质变化、需要决定或最终交付时报告变化、证据和下一步。
