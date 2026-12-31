@@ -17,6 +17,7 @@ Vitest 默认复用 VM 线程池，每个文件使用独立上下文。19 个只
 
 ```bash
 cd web && npm test        # 前端 Vitest 测试
+make test-all             # 并行完整 Go + Web 门禁
 make test-web-changed     # 仅测试文件变更时筛选 Vitest；源码等变更跑完整 Web 门禁，默认 BASE=origin/main
 make test                 # 后端 Go 测试
 ```

@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web web-deps build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-mindfs test-mindfs-sharded test-kanban test-kanban-sharded test-changed test-web test-web-changed router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
+.PHONY: help dev dev-backend dev-web web-deps build-web build build-android build-ios install uninstall build-all start start-server test test-all test-affected test-fast test-mindfs test-mindfs-sharded test-kanban test-kanban-sharded test-changed test-web test-web-changed router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
 
 GO ?= go
 NPM ?= npm
@@ -34,6 +34,8 @@ help:
 		"  make start        # run mindfs on $(ADDR) with built static assets" \
 		"  make start-server # backend entrypoint serving built static assets" \
 		"  make test         # run Go tests (full, release gate)" \
+		"  make test-all     # full Go + web release gates in parallel" \
+		"  make test-affected # fast Go + web feedback for changed files" \
 		"  make test-fast    # 开发快反馈：除 mindfs 项目工作流包外的全部 Go 包" \
 		"  make test-mindfs  # mindfs 项目主控与工作流测试（单包，支持 Go 缓存）" \
 		"  make test-mindfs-sharded # 同一包分组并行，逐项核对结果" \
@@ -109,6 +111,13 @@ start-server:
 
 test:
 	$(GO) test ./...
+
+test-all:
+	@$(MAKE) -j2 test test-web
+
+test-affected:
+	@$(MAKE) test-changed BASE="$(BASE)"
+	@$(MAKE) test-web-changed BASE="$(BASE)"
 
 # 分层测试（见 docs/agent/rules/backend/testing.md）。
 # test 是全量发布门禁，以下仅用于开发反馈。旧命令保留为别名。

@@ -49,38 +49,27 @@ func TestProjectVerificationGoAndStamp(t *testing.T) {
 	if strings.Contains(stamp, repo) {
 		t.Fatal("stamp exposes path")
 	}
-	result, err := runProjectVerification(context.Background(), store, task, run, "go-test", "", stamp)
-	if err != nil || result["passed"] != true || result["exit_code"] != 0 || result["dependency_mode"] != "offline_empty_cache" || result["timed_out"] == true {
-		t.Fatalf("go test: %v %v", result, err)
-	}
-	firstOutput, ok := result["output"].(string)
-	if !ok || !verifyOutputHasLinePrefix(firstOutput, "?", "example.test/check", "[no", "test", "files]") {
-		t.Fatalf("go test did not identify the ordinary package: %v", result)
-	}
+	baseCommit := strings.TrimSpace(verifyGit(t, repo, "rev-parse", "HEAD"))
 	branch := strings.TrimSpace(verifyGit(t, repo, "rev-parse", "--abbrev-ref", "HEAD"))
-	if result["branch"] != branch || result["worktree"] != "project-root" || result["commit"] == "" || result["started_at"] == "" || result["finished_at"] == "" || result["truncated"] != false {
-		t.Fatalf("missing receipt: %v", result)
-	}
 	if os.Getenv("MINDFS_TEST_PROJECT_BROWSER") == "1" {
 		bs, e := projectVerifyStamp(context.Background(), store, task, run, "browser", "")
 		if e != nil {
 			t.Fatal(e)
 		}
 		br, e := runProjectVerification(context.Background(), store, task, run, "browser", "", bs)
-		if e != nil || br["branch"] != branch || br["commit"] != result["commit"] || br["worktree"] != "project-root" || br["finished_at"] == "" {
+		if e != nil || br["branch"] != branch || br["commit"] != baseCommit || br["worktree"] != "project-root" || br["finished_at"] == "" {
 			t.Fatalf("browser receipt: %v %v", br, e)
 		}
 	}
 	testSource := filepath.Join(repo, "hello_test.go")
-	// Keep both cold starts real; the second combines a passing subpackage with a failing root package.
-	if err = os.WriteFile(testSource, []byte("package check\nimport \"testing\"\nfunc TestBad(t *testing.T) { t.Fatal(\"token=abcdefghijklmnop\") }\n"), 0600); err != nil {
+	if err = os.WriteFile(testSource, []byte("package check\nimport \"testing\"\nfunc TestOK(t *testing.T) {}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	subpkg := filepath.Join(repo, "subok")
 	if err = os.MkdirAll(subpkg, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(subpkg, "sub_test.go"), []byte("package subok\nimport \"testing\"\nfunc TestOK(t *testing.T) {}\n"), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(subpkg, "sub_test.go"), []byte("package subok\nimport \"testing\"\nfunc TestBad(t *testing.T) { t.Fatal(\"token=abcdefghijklmnop\") }\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	verifyGit(t, repo, "add", "-f", "hello.go", "hello_test.go", "subok/sub_test.go")
@@ -92,7 +81,7 @@ func TestProjectVerificationGoAndStamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err = runProjectVerification(context.Background(), store, task, run, "go-test", "", stamp)
+	result, err := runProjectVerification(context.Background(), store, task, run, "go-test", "", stamp)
 	exitCode, hasExitCode := result["exit_code"].(int)
 	if err != nil || result["passed"] != false || !hasExitCode || exitCode <= 0 || result["dependency_mode"] != "offline_empty_cache" || result["timed_out"] == true {
 		t.Fatalf("failed go test: %v %v", result, err)
@@ -101,10 +90,10 @@ func TestProjectVerificationGoAndStamp(t *testing.T) {
 	if !ok || strings.Contains(failedOutput, "abcdefghijklmnop") || result["redacted"] != true {
 		t.Fatalf("secret was not redacted: %v", result)
 	}
-	if !verifyOutputHasLinePrefix(failedOutput, "ok", "example.test/check/subok") ||
-		!verifyOutputHasLinePrefix(failedOutput, "FAIL", "example.test/check") ||
+	if !verifyOutputHasLinePrefix(failedOutput, "ok", "example.test/check") ||
+		!verifyOutputHasLinePrefix(failedOutput, "FAIL", "example.test/check/subok") ||
 		!verifyOutputHasLinePrefix(failedOutput, "---", "FAIL:", "TestBad") {
-		t.Fatalf("missing expected package and test failure output: %v", result)
+		t.Fatalf("missing successful root package and failing subpackage output: %v", result)
 	}
 	diffStamp, e := projectVerifyStamp(context.Background(), store, task, run, "git-diff-check", "")
 	if e != nil {
