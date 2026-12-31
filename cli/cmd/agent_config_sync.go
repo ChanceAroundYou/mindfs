@@ -66,36 +66,12 @@ func runAgentConfigSyncCommandWith(
 	apply := flags.Bool("apply", false, "migrate local snapshots into shared sources and render local config")
 	sync := flags.Bool("sync", false, "apply managed configuration locally")
 	render := flags.Bool("render", false, "render the active local Codex profile without Git transport")
-	sessionContext := flags.Bool("session-context", false, "print managed SessionStart context")
 	checkRuntime := flags.Bool("check-runtime", false, "check active Codex runtime rendering without changing files")
 	if err := flags.Parse(args[1:]); err != nil {
-		return true, errors.New("usage: mindfs agents-config-sync --check|--apply|--sync|--render|--check-runtime|--session-context")
+		return true, errors.New("usage: mindfs agents-config-sync --check|--apply|--sync|--render|--check-runtime")
 	}
-	if flags.NArg() != 0 || boolCount(*check, *apply, *sync, *render, *checkRuntime, *sessionContext) != 1 {
-		return true, errors.New("usage: mindfs agents-config-sync --check|--apply|--sync|--render|--check-runtime|--session-context")
-	}
-	if *sessionContext {
-		cfg, _, err := loadStartupConfigReadOnly("")
-		if err != nil {
-			return true, err
-		}
-		enabled := agentConfigSyncEnabled(cfg)
-		if enabled != nil && !*enabled {
-			return true, errors.New("shared configuration sync is disabled")
-		}
-		p, err := codexsync.ResolvePaths()
-		if err != nil {
-			return true, err
-		}
-		if !codexsync.ManagedReady(p) {
-			return true, errors.New("managed files not initialized")
-		}
-		data, err := codexsync.ManagedSessionContext(p)
-		if err != nil {
-			return true, err
-		}
-		_, err = fmt.Fprintln(stdout, string(data))
-		return true, err
+	if flags.NArg() != 0 || boolCount(*check, *apply, *sync, *render, *checkRuntime) != 1 {
+		return true, errors.New("usage: mindfs agents-config-sync --check|--apply|--sync|--render|--check-runtime")
 	}
 	mode := codexsync.ModeSync
 	switch {

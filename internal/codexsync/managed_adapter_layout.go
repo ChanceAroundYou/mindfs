@@ -175,7 +175,7 @@ func managedCodexHooks(p Paths, legacy string) error {
 	if err = json.Unmarshal(raw, &value); err != nil {
 		return err
 	}
-	replaceLegacySessionHook(value, managedHookCommand(p))
+	removeLegacySessionHook(value)
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
@@ -206,7 +206,7 @@ func managedCodexHooks(p Paths, legacy string) error {
 		if e = json.Unmarshal(old, &oldValue); e != nil {
 			return e
 		}
-		replaceLegacySessionHook(oldValue, managedHookCommand(p))
+		removeLegacySessionHook(oldValue)
 		if !reflect.DeepEqual(oldValue, value) {
 			return fmt.Errorf("managed adapter: locally modified hooks %s", path)
 		}

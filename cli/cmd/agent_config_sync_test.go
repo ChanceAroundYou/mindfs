@@ -95,23 +95,13 @@ func TestAgentConfigSyncRejectsEffectiveDeviceRole(t *testing.T) {
 	}
 }
 
-func TestAgentConfigSessionContextHonorsDisabled(t *testing.T) {
-	config := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", config)
-	t.Setenv("HOME", t.TempDir())
-	dir := filepath.Join(config, "mindfs")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"agent_config_sync":{"enabled":false}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+func TestAgentConfigRejectsRetiredSessionContext(t *testing.T) {
 	var out bytes.Buffer
 	handled, err := runAgentConfigSyncCommandWith([]string{"agents-config-sync", "--session-context"}, &out, func(context.Context, codexsync.Mode) (codexsync.Result, error) {
 		t.Fatal("runner called")
 		return codexsync.Result{}, nil
 	})
-	if !handled || err == nil || !strings.Contains(err.Error(), "disabled") || out.Len() != 0 {
+	if !handled || err == nil || !strings.Contains(err.Error(), "usage:") || out.Len() != 0 {
 		t.Fatalf("handled %v, err %v, output %s", handled, err, out.String())
 	}
 }

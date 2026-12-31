@@ -8,34 +8,18 @@ import (
 	"testing"
 )
 
-func TestManagedContextAndHookReplacement(t *testing.T) {
-	root := t.TempDir()
-	p := Paths{AgentsRoot: root, StateDir: filepath.Join(root, "state")}
-	skill := filepath.Join(root, "skills", "using-superpowers", "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(skill), 0755); err != nil {
+func TestManagedSessionDropsOnlyLegacyHooks(t *testing.T) {
+	var settings map[string]any
+	const raw = `{"hooks":{"SessionStart":[{"hooks":[{"command":"python3 ~/.agents/scripts/skills-session-start.py claude"},{"command":"other"},{"command":"echo skills-session-start.py"}]},{"hooks":[{"command":"mindfs agents-config-sync --session-context"}]}]}}`
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(skill, []byte("skill body\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	data, err := ManagedSessionContext(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var parsed map[string]any
-	if err = json.Unmarshal(data, &parsed); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "skill body") {
-		t.Fatal(string(data))
-	}
-	settings := map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"hooks": []any{map[string]any{"command": "python3 ~/.agents/scripts/skills-session-start.py claude"}, map[string]any{"command": "other"}}}}}}
-	if !replaceLegacySessionHook(settings, managedHookCommand(p)) {
-		t.Fatal("hook not replaced")
-	}
-	b, _ := json.Marshal(settings)
-	if !strings.Contains(string(b), "--session-context") || !strings.Contains(string(b), "other") {
-		t.Fatal(string(b))
+	for range 2 {
+		removeLegacySessionHook(settings)
+		b, err := json.Marshal(settings)
+		if err != nil || string(b) != `{"hooks":{"SessionStart":[{"hooks":[{"command":"other"},{"command":"echo skills-session-start.py"}]}]}}` {
+			t.Fatalf("%s %v", b, err)
+		}
 	}
 }
 
@@ -227,7 +211,7 @@ func TestManagedCodexHooksTracksSourceAndLocalConflict(t *testing.T) {
 	}
 	out := filepath.Join(p.CodexHome, "hooks.json")
 	b, err := os.ReadFile(out)
-	if err != nil || !strings.Contains(string(b), "two") || !strings.Contains(string(b), "--session-context") {
+	if err != nil || !strings.Contains(string(b), "two") || strings.Contains(string(b), "SessionStart") {
 		t.Fatalf("%s %v", b, err)
 	}
 	if err = os.WriteFile(out, []byte(`{"local":true}`), 0600); err != nil {

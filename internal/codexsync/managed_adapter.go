@@ -1,10 +1,10 @@
 package codexsync
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -38,56 +38,38 @@ func DiscoveryDirs(harness string) []string {
 	return nil
 }
 
-// replaceLegacySessionHook changes only the known retired synchronizer; other hooks
-// and their ordering remain intact.
-func replaceLegacySessionHook(settings map[string]any, command string) bool {
-	hooks, ok := settings["hooks"].(map[string]any)
-	if !ok {
-		return false
+// removeLegacySessionHook retires only the shared link synchronizer.
+// Managed adapters reconcile links when source files change.
+func removeLegacySessionHook(settings map[string]any) {
+	hooks, _ := settings["hooks"].(map[string]any)
+	sessions, _ := hooks["SessionStart"].([]any)
+	if len(sessions) == 0 {
+		return
 	}
-	sessions, ok := hooks["SessionStart"].([]any)
-	if !ok {
-		return false
-	}
-	changed := false
-	for _, item := range sessions {
-		group, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		commands, ok := group["hooks"].([]any)
-		if !ok {
-			continue
-		}
-		for _, entry := range commands {
-			hook, ok := entry.(map[string]any)
-			if !ok {
-				continue
+	kept := slices.DeleteFunc(sessions, func(item any) bool {
+		group, _ := item.(map[string]any)
+		commands, _ := group["hooks"].([]any)
+		n := len(commands)
+		commands = slices.DeleteFunc(commands, func(entry any) bool {
+			hook, _ := entry.(map[string]any)
+			text, _ := hook["command"].(string)
+			switch strings.TrimSpace(text) {
+			case `python3 "$HOME/.agents/scripts/skills-session-start.py" codex`, "python3 ~/.agents/scripts/skills-session-start.py codex", "python3 ~/.agents/scripts/skills-session-start.py claude", "mindfs agents-config-sync --session-context":
+				return true
 			}
-			text, ok := hook["command"].(string)
-			if !ok || !strings.Contains(text, "skills-session-start.py") {
-				continue
-			}
-			hook["command"] = command
-			changed = true
+			return false
+		})
+		if len(commands) == n {
+			return false
 		}
+		group["hooks"] = commands
+		return len(commands) == 0
+	})
+	if len(kept) == 0 {
+		delete(hooks, "SessionStart")
+	} else {
+		hooks["SessionStart"] = kept
 	}
-	return changed
-}
-
-func managedHookCommand(_ Paths) string { return "mindfs agents-config-sync --session-context" }
-
-// ManagedSessionContext preserves the old SessionStart instruction injection.
-func ManagedSessionContext(p Paths) ([]byte, error) {
-	path := filepath.Join(p.AgentsRoot, "skills", "using-superpowers", "SKILL.md")
-	content, err := os.ReadFile(path)
-	text := "Shared skill instructions (using-superpowers):\n" + strings.TrimSpace(string(content))
-	if os.IsNotExist(err) {
-		text = "Shared skill entry point is missing: " + path
-	} else if err != nil {
-		return nil, err
-	}
-	return json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart", "additionalContext": text}})
 }
 
 // ApplyManagedAdapters refreshes local discovery entries from the imported source.

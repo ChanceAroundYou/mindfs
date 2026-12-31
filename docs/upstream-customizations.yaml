@@ -31515,7 +31515,7 @@ groups:
     kind: feature
     symptom: "各机独立更新配置和技能，指令版本分叉，SessionStart 与后台同步重复改写运行入口。"
     why: "主控保留普通源文件，已配对的设备按摘要拉取；现存机器修改、私密设置和旧仓库保留在本机，阻止切换时丢失。"
-    boundary: "独立实例凭据只允许读取和回执。共享写入限主控管理入口，停用同步后禁止分发。"
+    boundary: "独立实例凭据只允许读取和回执。共享写入限主控管理入口，停用同步后禁止分发。接管时撤下旧同步钩子，保留其他钩子，不向会话强制注入技能。"
     files:
       - docs/archive/plans/2026-12-31-agent-management.md
       - docs/plans/PLAN_HISTORY.md

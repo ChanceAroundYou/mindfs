@@ -159,7 +159,7 @@ func renderClaudeRuntime(paths Paths) error {
 		settings = deepMergeJSON(settings, layer)
 	}
 	if paths.StateDir != "" && paths.AgentsRoot != "" && paths.AgentsRoot != filepath.Join(os.Getenv("HOME"), ".agents") {
-		replaceLegacySessionHook(settings, managedHookCommand(paths))
+		removeLegacySessionHook(settings)
 	}
 	if err := applyClaudeDenyUnion(settings, layers); err != nil {
 		return err
