@@ -62,6 +62,21 @@ func testApprovedWorkerResource(t *testing.T, shared bool) {
 			t.Errorf("accepted %q", bad)
 		}
 	}
+	snapshot := types.WorkerResourceOperation{Action: "check", Check: "wc -c", Path: read.Path, RequestID: read.RequestID, Version: got["version"]}
+	if os.Getenv("MINDFS_TEST_ISOLATED_CHECKS") == "1" {
+		out, err := invoke(snapshot)
+		var check map[string]string
+		if err != nil || json.Unmarshal([]byte(out), &check) != nil || check["result"] != "6" || check["version"] != snapshot.Version {
+			t.Fatalf("isolated check: %q %v", out, err)
+		}
+	}
+	for _, path := range []string{"../note.md", "link.md", "AGENTS.md"} {
+		bad := snapshot
+		bad.Path = path
+		if _, err := invoke(bad); err == nil {
+			t.Errorf("checked %s", path)
+		}
+	}
 	content := "after"
 	write := types.WorkerResourceOperation{Action: "write", RequestID: request.RequestID, OperationID: "write-1", Path: "note.md", Version: got["version"], Content: &content}
 	if result, err := invoke(write); err != nil {
@@ -75,6 +90,9 @@ func testApprovedWorkerResource(t *testing.T, shared bool) {
 	if err != nil || json.Unmarshal([]byte(status), &got) != nil || got["state"] != "published" {
 		t.Fatalf("receipt %s %v", status, err)
 	}
+	if _, err := invoke(snapshot); err == nil {
+		t.Fatal("stale snapshot accepted")
+	}
 	write.OperationID = "write-2"
 	if _, err := invoke(write); err == nil {
 		t.Fatal("stale version accepted")
@@ -84,5 +102,9 @@ func testApprovedWorkerResource(t *testing.T, shared bool) {
 	}
 	if _, err := invoke(read); err == nil {
 		t.Fatal("revoked lease read")
+	}
+	snapshot.Version = projectPayloadHash(content)
+	if _, err := invoke(snapshot); err == nil {
+		t.Fatal("revoked check accepted")
 	}
 }

@@ -14,7 +14,7 @@ import (
 // data for bound read tools, never a script or options passed to a process.
 func (e *routerToolEnv) projectReadOnlyShell() RouterToolSpec {
 	return RouterToolSpec{Name: "router_readonly_shell", Object: RouterToolTask, Action: "readonly_shell", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "项目只读命令，免审批。argv 为单条命令的参数数组，返回结构化结果。支持 ls [目录]、cat 文件、head/tail -n 行数 文件、wc -l 文件、rg 字面量 [路径]、git status、git log、git show 提交哈希、git diff 文件。相对路径，禁止脚本、管道、重定向及其他选项。大文件用 router_read_file 翻页。",
+		Description: "项目只读命令，免审批。argv 为单条命令的参数数组，返回结构化结果。支持 ls [目录]、cat 文件、head/tail -n 行数 文件、wc -l 文件、rg 字面量 [路径]、git status、git log、git show 提交哈希、git diff 文件。Linux 隔离文件快照支持 wc -w/-c 文件、git hash-object 文件、git diff --check 文件（对比空文件，检查全文空白）。相对路径，禁止脚本、管道、重定向及其他选项。大文件用 router_read_file 翻页。",
 		InputSchema: objectSchema(map[string]any{"argv": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 512}, "minItems": 1, "maxItems": 4}}, []string{"argv"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
@@ -52,6 +52,14 @@ func (e *routerToolEnv) projectReadOnlyShell() RouterToolSpec {
 					return ""
 				}
 				return a[i]
+			}
+			if len(a) == 3 && ((a[0] == "wc" && (a[1] == "-w" || a[1] == "-c")) || (a[0] == "git" && a[1] == "hash-object")) ||
+				len(a) == 4 && a[0] == "git" && a[1] == "diff" && a[2] == "--check" {
+				name := a[len(a)-1]
+				if strings.HasPrefix(name, "-") {
+					return "", denied
+				}
+				return e.projectShellCheck(ctx, strings.Join(a[:len(a)-1], " "), name)
 			}
 			switch a[0] {
 			case "ls":
@@ -139,4 +147,45 @@ func (e *routerToolEnv) projectShellLines(cmd, path string, n int) (string, erro
 	}
 	text, truncated := truncateRouterReadContent(text, routerReadFileMaxBytes)
 	return marshalRouterToolJSON(map[string]any{"path": p.Rel, "content": text, "redacted": redacted, "truncated": truncated})
+}
+
+func (e *routerToolEnv) projectShellCheck(ctx context.Context, command, name string) (string, error) {
+	t, err := e.routerReadTargetForTurn()
+	if err != nil {
+		return "", err
+	}
+	p, err := t.resolvePath(name, routerReadResolveOptions{requireRegular: true})
+	if err != nil {
+		return "", err
+	}
+	f, _, err := openRouterReadBoundFile(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	const limit = 2 << 20
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > limit {
+		return "", ErrRouterReadTooLarge
+	}
+	text, err := decodeRouterReadText(data, false, false)
+	if err != nil {
+		return "", err
+	}
+	if _, redacted := redactRouterReadContent(text); redacted {
+		return "", ErrRouterReadSensitive
+	}
+	return checkTextSnapshot(ctx, command, text, func() error {
+		current, err := e.routerReadTargetForTurn()
+		if err != nil {
+			return err
+		}
+		if current.root != t.root || current.auth != t.auth {
+			return ErrRouterReadUnauthorized
+		}
+		return nil
+	})
 }

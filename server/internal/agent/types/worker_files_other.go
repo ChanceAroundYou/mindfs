@@ -11,3 +11,7 @@ func (l *WorkerLease) fileOperation(context.Context, string, *string) (string, e
 func ManagedTextFile(context.Context, string, string, *string, func() error, func(func() error) error) (string, error) {
 	return "", ErrWorkerBoundaryUnsupported
 }
+
+func CreateManagedTextFile(context.Context, string, string, *string, func() error, func(func() error) error) (string, error) {
+	return "", ErrWorkerBoundaryUnsupported
+}

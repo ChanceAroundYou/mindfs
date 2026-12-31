@@ -27,7 +27,7 @@ func (s *Service) ExecuteWorkerResource(ctx context.Context, source WorkerResour
 		result, err := json.Marshal(map[string]string{"request_id": grant.RequestID, "state": grant.State})
 		return string(result), err
 	}
-	if grant.State != "allowed" || (op.Action == "write" && grant.Mode != "write") || (op.Action != "read" && op.Action != "write") {
+	if grant.State != "allowed" || (op.Action == "write" && grant.Mode != "write") || (op.Action != "read" && op.Action != "write" && op.Action != "check") {
 		return "", types.ErrWorkerApprovalDenied
 	}
 	name := path.Join(grant.Directory, op.Path)
@@ -83,6 +83,12 @@ func (s *Service) ExecuteWorkerResource(ctx context.Context, source WorkerResour
 		return "", err
 	}
 	version := projectPayloadHash(before)
+	if op.Action == "check" {
+		if op.Version != version {
+			return "", ErrProjectActionSubmitConflict
+		}
+		return checkTextSnapshot(ctx, op.Check, before, check)
+	}
 	if op.Action == "read" {
 		result, err := json.Marshal(map[string]string{"content": before, "version": version})
 		return string(result), err

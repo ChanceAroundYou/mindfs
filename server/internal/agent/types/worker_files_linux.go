@@ -13,7 +13,7 @@ import (
 )
 
 func (l *WorkerLease) fileOperation(ctx context.Context, name string, content *string) (string, error) {
-	return managedFile(ctx, l.workspaceRoot, name, content, false, l.CheckActive, func(publish func() error) error {
+	return managedFile(ctx, l.workspaceRoot, name, content, fileUpsert, l.CheckActive, func(publish func() error) error {
 		// Serialise the atomic publication itself with Release and Revoke.
 		l.gate.mu.Lock()
 		defer l.gate.mu.Unlock()
@@ -36,10 +36,34 @@ func ManagedTextFile(ctx context.Context, root, name string, content *string, ch
 	if err := check(); err != nil {
 		return "", err
 	}
-	return managedFile(ctx, root, name, content, true, check, publish)
+	return managedFile(ctx, root, name, content, fileReplace, check, publish)
 }
 
-func managedFile(ctx context.Context, workspaceRoot, name string, content *string, existing bool, check func() error, publish func(func() error) error) (string, error) {
+// CreateManagedTextFile publishes a new regular file without replacing an
+// existing name, including one created between validation and publication.
+func CreateManagedTextFile(ctx context.Context, root, name string, content *string, check func() error, publish func(func() error) error) (string, error) {
+	if err := ValidateWorkerFiles([]string{name}); err != nil {
+		return "", err
+	}
+	if content == nil || check == nil || publish == nil || len(*content) > maxWorkerFile || !utf8.ValidString(*content) {
+		return "", ErrWorkerBoundaryInvalid
+	}
+	if err := check(); err != nil {
+		return "", err
+	}
+	return managedFile(ctx, root, name, content, fileCreate, check, publish)
+}
+
+type managedFileMode uint8
+
+const (
+	fileUpsert managedFileMode = iota
+	fileReplace
+	fileCreate
+)
+
+func managedFile(ctx context.Context, workspaceRoot, name string, content *string, operation managedFileMode, check func() error, publish func(func() error) error) (string, error) {
+	existing := operation == fileReplace
 	root, err := unix.Open(workspaceRoot, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return "", err
@@ -55,6 +79,9 @@ func managedFile(ctx context.Context, workspaceRoot, name string, content *strin
 	err = unix.Fstatat(dir, file, &st, unix.AT_SYMLINK_NOFOLLOW)
 	mode := uint32(0600)
 	if err == nil {
+		if operation == fileCreate {
+			return "", os.ErrExist
+		}
 		if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || (existing && st.Mode&0111 != 0) {
 			return "", ErrWorkerWorkspaceOutside
 		}
@@ -118,6 +145,9 @@ func managedFile(ctx context.Context, workspaceRoot, name string, content *strin
 			if unix.Fstatat(dir, file, &now, unix.AT_SYMLINK_NOFOLLOW) != nil || now.Dev != st.Dev || now.Ino != st.Ino || now.Ctim != st.Ctim || now.Nlink != 1 {
 				return ErrWorkerWorkspaceOutside
 			}
+		}
+		if operation == fileCreate {
+			return unix.Renameat2(dir, tmp, dir, file, unix.RENAME_NOREPLACE)
 		}
 		return unix.Renameat(dir, tmp, dir, file)
 	})
