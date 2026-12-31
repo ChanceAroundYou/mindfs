@@ -10,6 +10,7 @@ import { FloatingScroll } from "../common/FloatingScroll";
 import { PALETTE } from "../../shared/nodePalette";
 import { resolveGroupColor } from "../../shared/sessionGroupDisplay";
 import { unreadKey } from "../../shared/unreadCompleted";
+import { ProjectNavigation } from "../../layout/ProjectNavigation";
 import { SESSION_ROW_GAP_PX, TOP_BADGE_LIFT_PX } from "./SessionCardTopBadges";
 import {
   ArchiveHeaderButton,
@@ -47,6 +48,7 @@ export function MultiProjectSessionList({
   projectExpansionResetKey,
 }: ProjectSessionListProps) {
   const { t } = useI18n();
+  const projectNavigation = React.useContext(ProjectNavigation);
   const [unreadKeys, setUnreadKeys] = useState<Set<string>>(() => new Set());
   useEffect(() => unreadCompletedSubscribe(setUnreadKeys), []);
   const effectiveEmptyText = emptyText || t("sessionList.empty");
@@ -132,14 +134,9 @@ export function MultiProjectSessionList({
                       notice={groupUnreachable ? t("sessionList.nodeUnreachable") : undefined}
                       completed={!!group.projectRouter?.sessionKey && unreadKeys.has(unreadKey(groupNodeId, group.rootId, group.projectRouter.sessionKey))}
                       projectRouter={group.projectRouter}
-                      onOpenProjectRouter={group.projectRouter?.sessionKey ? () => onSelect?.({
-                        key: group.projectRouter!.sessionKey,
-                        session_key: group.projectRouter!.sessionKey,
-                        root_id: group.rootId,
-                        _nodeId: groupNodeId,
-                        name: "项目主控",
-                        type: "chat",
-                      }) : undefined}
+                      onOpenProjectRouter={group.projectRouter?.sessionKey && projectNavigation
+                        ? () => projectNavigation.chat(group.rootId, groupNodeId)
+                        : undefined}
                     />
                     <button
                       type="button"

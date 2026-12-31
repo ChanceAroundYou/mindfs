@@ -13,6 +13,8 @@ import { useAppWorkspaceActions } from "./useAppWorkspaceActions";
 import { GitFileStat, MultiProjectSessionGroup, SessionItem, SlashCommandResult } from "./appSession";
 import { ManagedRootPayload, shouldShowUpdateButton, updateButtonLabel, updateSummaryText } from "./appMisc";
 import { applyPresenceToItems } from "../shared/sessionPresence";
+import { unreadCompletedRemove, unreadKey } from "../shared/unreadCompleted";
+import { sessionService } from "../services/session";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { MainViewMode, buildFileScrollKey } from "./appPath";
 import type { URLState } from "./appPath";
@@ -331,6 +333,9 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     if (!rootId || !item.task?.id) return;
     // 点开这张卡即把卡面当前提示记为已读，卡面不再重复显示（呈现层，不写服务端）。
     ackTaskCard(item.task);
+    const completionKey = `task:${item.task.id}`;
+    unreadCompletedRemove(unreadKey(item.nodeId, rootId, completionKey));
+    void sessionService.markCompletionRead(rootId, completionKey, item.nodeId);
     // 先把 overview 那份任务灌进 taskDetailsById 再选中：面板门槛读的是
     // taskDetailsById[选中]，选中守卫也只认这里有条目。若先选中、详情还没落地，
     // 守卫会立刻把选中清掉，第一击只剩 ack、面板要第二击才开（视频复现）。
