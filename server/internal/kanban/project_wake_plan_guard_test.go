@@ -212,6 +212,7 @@ func TestProjectWakePlanUnknown(t *testing.T) {
 	if err != nil || r.State != ProjectInboxConsumed {
 		t.Fatalf("changed unknown %s %v", r.State, err)
 	}
+	f.checkUnknownCard()
 }
 
 func TestProjectWakePlanRevalidateBeforePost(t *testing.T) {

@@ -19,7 +19,7 @@ type projectWaitHint struct {
 var errProjectWakeUnconfirmed = errors.New("unconfirmed project wake")
 
 func projectWaitHints(ctx context.Context, svc *Service, store *TaskStore, task Task, run *Runflow) ([]projectWaitHint, error) {
-	if run == nil || task.ArchivedAt != "" || isTerminalStatus(task.Status) {
+	if task.ArchivedAt != "" || isTerminalStatus(task.Status) {
 		return nil, nil
 	}
 	pilot := svc.taskPilot(task.RootID, task.ID)
@@ -45,26 +45,36 @@ func projectWaitHints(ctx context.Context, svc *Service, store *TaskStore, task 
 		return nil, err
 	}
 	current, err := projectBoundRunFrom(ctx, tx, task.ID)
-	if err != nil || current == nil || current.ID != run.ID || current.Revision != run.Revision {
+	if err != nil || (current == nil) != (run == nil) {
 		return nil, err
 	}
+	if run != nil && (current.ID != run.ID || current.Revision != run.Revision) {
+		return nil, nil
+	}
+	// A consumed task wake can block the next delivery even before launch.
+	user := svc.ApprovalUser()
+	if run == nil && user == "" {
+		return nil, nil
+	}
 	var hints []projectWaitHint
-	if present, err := projectExecTablePresent(ctx, tx, "router_events"); err != nil {
-		return nil, err
-	} else if present {
-		var id string
-		var due int64
-		err = tx.QueryRowContext(ctx, `SELECT id,json_extract(payload_json,'$.due') FROM router_events
+	if run != nil {
+		if present, err := projectExecTablePresent(ctx, tx, "router_events"); err != nil {
+			return nil, err
+		} else if present {
+			var id string
+			var due int64
+			err = tx.QueryRowContext(ctx, `SELECT id,json_extract(payload_json,'$.due') FROM router_events
  WHERE root_id=? AND task_id=? AND run_id=? AND kind='scheduled_check' AND status='pending'
  AND json_valid(payload_json) AND instance_key='project-check:'||json_extract(payload_json,'$.action_id')
  AND json_extract(payload_json,'$.action_id')<>'' AND json_extract(payload_json,'$.cutover_generation')=?
  AND json_type(payload_json,'$.due')='integer' AND json_extract(payload_json,'$.due')>?
  ORDER BY json_extract(payload_json,'$.due') LIMIT 1`, task.RootID, task.ID, run.ID, route.generation, time.Now().Unix()).Scan(&id, &due)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		if err == nil && projectHintID(id) {
-			hints = append(hints, projectWaitHint{"scheduled_check", id, due})
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			if err == nil && projectHintID(id) {
+				hints = append(hints, projectWaitHint{"scheduled_check", id, due})
+			}
 		}
 	}
 	if present, err := projectExecTablePresent(ctx, tx, "project_waits"); err != nil || !present {
@@ -86,9 +96,11 @@ func projectWaitHints(ctx context.Context, svc *Service, store *TaskStore, task 
 		var req string
 		err := tx.QueryRowContext(ctx, `SELECT q.claimed_by FROM project_wait_wakeups q
  JOIN project_inbox_messages i ON i.request_id=q.claimed_by AND i.root_id=q.root_id AND i.project_id=q.project_id AND i.session_key=q.session_key
+ JOIN tasks t ON t.root_id=q.root_id AND t.id=q.source_id AND t.archived_at='' AND t.status=?
  WHERE q.root_id=? AND q.project_id=? AND q.session_key=? AND q.source_kind='task_change' AND q.source_id=? AND q.target_json=?
+ AND (?='' OR q.owner_ref=?)
  AND q.status='claimed' AND i.binding_version=? AND i.state='consumed' AND i.turn_id<>? LIMIT 1`,
-			task.RootID, main.ProjectID, main.SessionKey, task.ID, string(target), main.Revision, turn).Scan(&req)
+			task.Status, task.RootID, main.ProjectID, main.SessionKey, task.ID, string(target), user, "project-task-wake:"+user, main.Revision, turn).Scan(&req)
 		if err == nil {
 			return nil, errProjectWakeUnconfirmed
 		}
@@ -96,11 +108,15 @@ func projectWaitHints(ctx context.Context, svc *Service, store *TaskStore, task 
 			return nil, err
 		}
 	}
+	// Only report a future wait source for a matching Run.
+	if run == nil {
+		return nil, nil
+	}
 	var id string
 	err = tx.QueryRowContext(ctx, `SELECT w.wait_id FROM project_waits w JOIN project_wait_conditions c ON c.wait_id=w.wait_id
  WHERE w.root_id=? AND w.project_id=? AND w.session_key=? AND w.task_id='' AND w.owner_ref=? AND w.target_json=?
  AND w.status='waiting' AND w.paused=0 AND c.source_kind='task_change' AND c.condition_id='change' AND c.status='pending' AND c.source_id=? LIMIT 1`,
-		task.RootID, main.ProjectID, main.SessionKey, "project-task-wake:"+svc.ApprovalUser(), string(target), task.ID).Scan(&id)
+		task.RootID, main.ProjectID, main.SessionKey, "project-task-wake:"+user, string(target), task.ID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return hints, nil
 	}
@@ -126,7 +142,7 @@ func attachProjectFollowthrough(ctx context.Context, svc *Service, store *TaskSt
 	hints, err := projectWaitHints(ctx, svc, store, task, run)
 	if errors.Is(err, errProjectWakeUnconfirmed) {
 		delete(out, "owner_exception")
-		out["next_action"], out["blocked_reason"], out["next_step"] = "inspect_action", "wake_consumed_unconfirmed", "inspect wake and original operations; verify the earlier turn outcome before issuing a new action"
+		out["next_action"], out["blocked_reason"], out["next_step"] = "inspect_action", "wake_consumed_unconfirmed", "verify the original wake, turn and action receipts in operations before deciding how to proceed. Do not replay"
 		return
 	}
 	if err != nil {
@@ -136,7 +152,7 @@ func attachProjectFollowthrough(ctx context.Context, svc *Service, store *TaskSt
 		out["next_action"], out["blocked_reason"], out["next_step"] = "inspect_nodes", "task_projection_pending", "verify node receipts and the active task projection before any new action"
 		return
 	}
-	if review.Status == "running" && reviewDisplayState(task.RootID, review) == "review_running" && projectHintID(review.ActionID) {
+	if run != nil && review.Status == "running" && reviewDisplayState(task.RootID, review) == "review_running" && projectHintID(review.ActionID) {
 		hints = append(hints, projectWaitHint{"review", review.ActionID, 0})
 	}
 	if len(hints) > 0 {

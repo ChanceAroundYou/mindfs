@@ -383,6 +383,8 @@ Codex 项目回合在尚未收到响应流且上游明确返回 502、503 或 50
 
 尚未启动且没有 Run 的在管卡，人工批准的计划更新执行落地后可收到 `plan_updated`。最后一项前置任务成功时，依赖方自己的订阅可收到 `dependencies_ready`。首次补扫时前置已全部满足，两项合并成一次提醒。前置显式重开后又全部成功，即使两次扫描间已经完成这一轮变化，也只提示核实一次。重复写入成功状态不会再提醒。查单卡的 `planning.revision`、`depends_on` 和 `blocked`，核对原指令、用户选择和审批。提醒不启动任务，主动延迟的卡继续等用户释放。
 
+`planning.blocked=false` 只说明前置已满足。若此前的唤醒已消费但处理结果仍未确认，单卡同时显示 `summary.blocked_reason=wake_consumed_unconfirmed` 和 `next_action=inspect_action`。先核对原唤醒、回合结果和动作回执。该认领还会挡住后续通知，不能据此等待或重放动作。
+
 用 `project_tasks(progress=true)` 找出需要处理的卡，再以 `project_tasks(task="#编号")` 核实单卡。列表里运行中的项提示查单卡，只有核实到等待来源后才建议等待。在管卡的 `summary` 只提供建议，执行工具会重新核验。
 
 | 单卡结果 | 处理方式 |
