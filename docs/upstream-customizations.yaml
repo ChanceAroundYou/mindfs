@@ -31041,6 +31041,7 @@ groups:
       - web/src/components/file/fileTreeEntries.tsx
       - web/src/components/file/fileTreeTypes.ts
       - web/src/shared/workspaceBoardTypes.ts
+      - web/src/shared/unreadCompleted.ts
     tests:
       - web/tests/workspace-board.test.mjs
       - web/tests/workspace-dashboard.test.ts
@@ -31053,7 +31054,8 @@ groups:
       - 'server/internal/kanban/project_context_sessions.go:func (s *Service) ListProjectMainSessions'
       - 'web/src/components/account/NodeBadgeHeader.tsx:projectRouter?.running'
       - 'web/src/components/session/MultiProjectSessionList.tsx:projectNavigation.chat(group.rootId, groupNodeId)'
-      - 'web/src/app/useAppViewComposition.ts:unreadCompletedRemove(unreadKey(item.nodeId, rootId, completionKey))'
+      - 'web/src/shared/unreadCompleted.ts:export function unreadCompletedHas(key: string): boolean'
+      - 'web/src/app/useAppViewComposition.ts:unreadCompletedHas(scopedCompletionKey)'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:const parked ='
       - 'web/src/services/session/sessionApi.ts:projectRouter:'
       - 'web/src/components/task/TaskCardRows.tsx:const parked ='

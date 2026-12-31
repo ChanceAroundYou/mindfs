@@ -87,6 +87,10 @@ export function unreadCompletedRemove(key: string) {
   if (key in map) { delete map[key]; write(map); notify(); }
 }
 
+export function unreadCompletedHas(key: string): boolean {
+  return !!key && read().has(key);
+}
+
 /**
  * 只撤掉「已读回执发生时不晚于它的那次完成」。
  *
