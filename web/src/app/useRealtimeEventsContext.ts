@@ -1,3 +1,4 @@
+import type { SessionServiceEvent } from "../shared/sessionTypes";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { I18nContextValue } from "../i18n";
 import type { GitHubImportState, ProjectAddMode } from "../shared/projectAddTypes";
@@ -108,7 +109,7 @@ export type RealtimeEventsContext = {
     refreshTasksForRelatedSession: (root: string, sessionKey: string) => void;
     refreshTreeDir: (rootID: string, dirPath: string, syncMain: boolean) => Promise<void>;
     resolveRootForSessionKey: (sessionKey: string) => string | null;
-    restoreActiveSession: (rootID: string | null | undefined, sessionKey: string | null | undefined) => Promise<Session | null>;
+    restoreActiveSession: (rootID: string | null | undefined, sessionKey: string | null | undefined, nodeId?: string, reconnect?: SessionServiceEvent) => Promise<Session | null>;
     scheduleSessionListReload: (rootID: string, options?: { beforeTime?: string; afterTime?: string; replace?: boolean; force?: boolean; }) => void;
     updateSessionAgentForKey: (rootID: string, sessionKey: string, agent: string, model?: string, agentMode?: string, effort?: string, fastService?: "" | "on" | "off", planMode?: boolean, shell?: string) => void;
     updateSessionRelatedFilesForKey: (rootID: string, sessionKey: string, relatedFiles: RelatedFile[]) => void;

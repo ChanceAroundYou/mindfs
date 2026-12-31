@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { fetchWorkspace, updateWorkspace, type Workspace } from "../src/services/task/projectWorkspace";
+import { applyWorkspaceDelta, fetchWorkspaceSnapshot, fetchWorkspace, updateWorkspace, type Workspace } from "../src/services/task/projectWorkspace";
 import { awaitingReply, latestReplyNotice, mergeExchanges, projectCounts, readChatWindow } from "../src/components/task/useProjectWorkspace";
 vi.mock("../src/services/net/api", () => ({ protectedFetch: (...a: Parameters<typeof fetch>) => fetch(...a) }));
 vi.mock("../src/services/net/nodeRegistry", () => ({
@@ -191,4 +191,31 @@ it("shows only the latest unresolved user message outcome and suppresses it duri
   expect(latestReplyNotice([latest, { id: "newer", seq: 4, body: "next", state: "consumed", phase: "thinking" }])).toBeUndefined();
   expect(latestReplyNotice([latest], true)).toBeUndefined();
   expect(latestReplyNotice([{ ...latest, answer: "done" }])).toBeUndefined();
+});
+
+it("reconstructs an incremental Router window, including moved rows and cleared activity", async () => {
+  const fp = (n: number) => n.toString(16).padStart(24, "0");
+  const revision = (...parts: number[]) => parts.map(fp).join(".");
+  const row = { id: "old", seq: 2, state: "consumed", body: "earlier", answer: "done" };
+  const added = { id: "new", seq: 3, state: "received", body: "new question" };
+  const view = { root_id: "x", token: "edge-v1", enabled: true, project_id: "p", messages: [row] } as Workspace;
+  const initial = applyWorkspaceDelta({
+    revision: revision(1, 2, 3, 4), view, runtime: { activity: "tool", tools: { old: [] } },
+    changed: { 0: { ...row, id: "evicted", seq: 1 }, 1: row },
+  });
+  const delta = { revision: revision(1, 5, 4, 6), runtime: { reply_pending: true }, changed: { 1: added } };
+  const mock = vi.fn().mockResolvedValueOnce(Response.json(delta))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json(view));
+  vi.stubGlobal("fetch", mock);
+  try {
+    const next = await fetchWorkspaceSnapshot("x", "local", undefined, initial);
+    expect(next.view.messages).toEqual([row, added]);
+    expect(next.view.activity).toBeUndefined();
+    expect(next.view.tools).toBeUndefined();
+    expect(next.view.reply_pending).toBe(true);
+    expect(await fetchWorkspaceSnapshot("x", "local", undefined, next)).toBe(next);
+    expect((await fetchWorkspaceSnapshot("x", "local", undefined, null)).view).toEqual(view);
+    expect(mock.mock.calls[0][0]).toContain("since=" + initial.revision);
+  } finally { vi.unstubAllGlobals(); }
 });

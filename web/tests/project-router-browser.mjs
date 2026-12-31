@@ -1,5 +1,5 @@
 // Run from web/ with node tests/project-router-browser.mjs <empty-output-directory>.
-// Bundle the actual workspace. Replace its data service only. No MindFS instance is needed.
+// Bundle the actual workspace and client protocol with a simulated response transport.
 import { build } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -18,6 +18,7 @@ await build({
     name: "fixture-project-data",
     enforce: "pre",
     resolveId(source, importer) {
+      if (importer === service && source === "../net/api") return "virtual:workspace-api";
       if (importer === resolve("src/services/prefs/preferences.ts") && source === "../net/api") {
         return "virtual:preferences-api";
       }
@@ -45,15 +46,44 @@ await build({
           a => ({ ...a, installed: true, available: true })
         );
       `;
-      if (id !== service) return;
+      if (id !== "virtual:workspace-api") return;
       return `
-        export class WorkspaceAccessError extends Error {}
-        export const requireProjectNode = node => node;
-        export const fetchWorkspace = async (root,node,before) => {
-          if (root !== "demo" || node !== "local") throw Error("wrong scope");
-          return structuredClone(window.readChat ? window.readChat(before) : window.snapshot);
+        const versions = new Map();
+        const fingerprint = value => {
+          const key = JSON.stringify(value);
+          if (!versions.has(key)) versions.set(key, (versions.size + 1).toString(16).padStart(24, "0"));
+          return versions.get(key);
         };
-        export async function updateWorkspace(root, node, token, action) {
+        export async function protectedFetch(url, options) {
+          const query = new URL(url, location.href).searchParams;
+          const root = query.get("root_id");
+          const node = "local";
+          if (root !== "demo") throw Error("wrong scope");
+          if (options.method !== "POST") {
+            const before = Number(query.get("before")) || undefined;
+            const snapshot = structuredClone(window.readChat ? window.readChat(before) : window.snapshot);
+            if (!query.has("since")) return Response.json(snapshot);
+            const { messages, tools, stop_message_id, next_before, activity, internal_turn, reply_pending, session_status, ...view } = snapshot;
+            const runtime = { tools, stop_message_id, next_before, activity, internal_turn, reply_pending, session_status };
+            const parts = [view, runtime, ...messages].map(fingerprint);
+            const revision = parts.join(".");
+            const known = query.get("since");
+            if (revision === known) {
+              window.unchangedReads = (window.unchangedReads ?? 0) + 1;
+              return new Response(null, { status: 204 });
+            }
+            const prev = known.split(".");
+            const rows = new Set(prev.slice(2));
+            const changed = Object.fromEntries(messages
+              .map((row, index) => [index, row])
+              .filter(([index]) => !rows.has(parts[index + 2])));
+            return Response.json({
+              revision, changed, view: parts[0] !== prev[0] ? view : undefined,
+              runtime: parts[1] !== prev[1] ? runtime : undefined,
+            });
+          }
+          const { token, ...action } = JSON.parse(options.body);
+          const done = id => new Response(null, { status: 204, headers: id ? { "X-Project-Message-ID": id } : {} });
           window.writes.push({root, node, token, ...action});
           if (window.externalBeforeWrite) {
             Object.assign(window.snapshot, window.externalBeforeWrite);
@@ -61,9 +91,9 @@ await build({
           }
           if (window.rejectNext || token !== window.snapshot.token) {
             window.rejectNext = false;
-            throw Error("conflict");
+            return new Response(null, { status: 409 });
           }
-          if (action.action === "message" && window.acceptChat) return window.acceptChat(action);
+          if (action.action === "message" && window.acceptChat) return done(await window.acceptChat(action));
           if (action.action === "stop") {
             const current = window.snapshot.messages.find(m => m.id === action.message_id);
             current.state = "stopped";
@@ -73,13 +103,14 @@ await build({
             await new Promise(resolve => { window.deliver = resolve });
             window.snapshot.stop_message_id = "m7";
             window.snapshot.messages.push({ id: "m7", seq: 2, state: "received", body: action.body });
-            return "m7";
+            return done("m7");
           }
           if (action.action === "select_agent") {
             if (action.effort !== undefined) window.snapshot.effort = action.effort;
             if (action.fast_service !== undefined) window.snapshot.fast_service = action.fast_service;
             window.snapshot.model = [action.agent, action.model].filter(Boolean).join(" ");
           }
+          return done();
         }
       `;
     },

@@ -20,6 +20,12 @@ const windowActivityRevision = new WeakMap<SessionWindow, number>();
 export function windowRequestActivityRevision(window: SessionWindow): number | undefined {
   return windowActivityRevision.get(window);
 }
+type ReconnectRead = {
+  opening: Opening | undefined;
+  revision: number | undefined;
+  promise: Promise<SessionWindow | null>;
+};
+const reconnectWindows = new WeakMap<object, Map<string, ReconnectRead>>();
 const windowInflight = new Map<string, Promise<SessionWindow | null>>();
 
 // CUSTOM(G-JU): in-flight 去重救不了**先后**发生的两个调用。
@@ -132,10 +138,22 @@ export async function fetchSessionWindow(
     const inflightKey = JSON.stringify([
       user?.id || "", user?.username || "", nodeId || "", rootId, sessionKey, params.toString(), url,
     ]);
+    const reconnect = opts?.reconnect;
+    let reconnectReads = reconnect && reconnectWindows.get(reconnect);
+    if (reconnect && !reconnectReads) {
+      reconnectReads = new Map();
+      reconnectWindows.set(reconnect, reconnectReads);
+    }
+    const selection = windowSelection(rootId, sessionKey, nodeId);
+    const reconnectRead = reconnectReads?.get(inflightKey);
+    if (reconnectRead && reconnectRead.opening === selection) {
+      if (reconnectRead.revision === selection?.revision) return await reconnectRead.promise;
+      // A newer manual or automatic read has already superseded this recovery.
+      return await (selection?.refresh ?? null);
+    }
     pruneSettled(Date.now());
     // Explicit zero is a refresh: do not join a snapshot started before the refresh.
-    const forceFresh = opts?.reuseWithinMs === 0;
-    const selection = windowSelection(rootId, sessionKey, nodeId);
+    const forceFresh = !!reconnect || opts?.reuseWithinMs === 0;
     const reader = opts?.openReader;
     const refreshLatest = forceFresh && !!opts?.latest && !opts.beforeSeq;
     if (refreshLatest || (reader && selection && selection.key !== inflightKey)) {
@@ -186,6 +204,7 @@ export async function fetchSessionWindow(
       selection.refresh = promise.catch(() => null);
       for (const listener of selection.listeners) listener();
     }
+    reconnectReads?.set(inflightKey, { opening: selection, revision, promise });
     windowInflight.set(inflightKey, promise);
     try {
       const value = await promise;

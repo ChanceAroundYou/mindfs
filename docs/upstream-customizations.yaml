@@ -31015,3 +31015,56 @@ groups:
       - 'web/src/components/action/AttachmentDropTarget.tsx:export function AttachmentDropTarget'
       - 'web/src/components/action/ActionBar.tsx:<AttachmentDropTarget'
       - 'web/tests/composer_desktop_browser.py:Desktop composer history and attachments passed'
+
+  - id: G-WVS
+    title: "前端重复请求与跨节点快照"
+    kind: fix
+    symptom: "慢节点下待办触发多轮全节点 GET 且闪动，工作台离线重试牵连健康节点，项目对话轮询重复传输长历史，重连重复读取会话窗口。"
+    why: "按账户与节点保留快照并收窄失效，保留真实变更时的尾随补读。项目对话依据消息与元数据版本增量传输。重连窗口只在同一事件及请求范围内共享，继续允许手动读取和补齐缺口。"
+    files:
+      - docs/archive/plans/2026-12-31-frontend-request-flow.md
+      - docs/plans/PLAN_HISTORY.md
+      - server/internal/api/http_project_workspace.go
+      - server/internal/api/http_project_workspace_delta.go
+      - server/internal/api/http_project_workspace_delta_test.go
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/useRealtimeEvents.ts
+      - web/src/app/useRealtimeEventsContext.ts
+      - web/src/app/useSessionLifecycle.ts
+      - web/src/app/useWorkspaceBoard.ts
+      - web/src/components/session/useSessionTailRefresh.ts
+      - web/src/components/session/useSessionWindowing.ts
+      - web/src/components/task/useProjectWorkspace.ts
+      - web/src/hooks/useNodeRetry.ts
+      - web/src/hooks/usePendingAsksStore.ts
+      - web/src/services/session/sessionWindowFetch.ts
+      - web/src/services/task/projectWorkspace.ts
+      - web/src/shared/sessionTypes.ts
+      - web/tests/continuation-window.test.ts
+      - web/tests/node-refresh-flow.test.ts
+      - web/tests/pending-ask-unified.test.mjs
+      - web/tests/project-router-browser.mjs
+      - web/tests/project-workspace.test.ts
+      - web/tests/project_router_browser.py
+      - web/tests/reconnect-flicker-regressions.test.mjs
+      - web/tests/session-project-switch.test.ts
+      - web/tests/session-window-cache-behavior.test.ts
+      - web/tests/workspace-node-fanout.test.mjs
+    tests:
+      - server/internal/api/http_project_workspace_delta_test.go
+      - web/tests/continuation-window.test.ts
+      - web/tests/node-refresh-flow.test.ts
+      - web/tests/pending-ask-unified.test.mjs
+      - web/tests/project-workspace.test.ts
+      - web/tests/project_router_browser.py
+      - web/tests/reconnect-flicker-regressions.test.mjs
+      - web/tests/session-project-switch.test.ts
+      - web/tests/session-window-cache-behavior.test.ts
+      - web/tests/workspace-node-fanout.test.mjs
+    anchors:
+      - 'web/src/hooks/usePendingAsksStore.ts:if (invalidated) existing.invalidated = true'
+      - 'web/src/app/useWorkspaceBoard.ts:const pending = retryOnly'
+      - 'web/src/services/session/sessionWindowFetch.ts:const reconnectWindows = new WeakMap'
+      - 'server/internal/api/http_project_workspace_delta.go:func writeWorkspaceDelta('
+      - 'web/src/services/task/projectWorkspace.ts:export function applyWorkspaceDelta'
+      - 'web/tests/node-refresh-flow.test.ts:merges a slow approval burst'

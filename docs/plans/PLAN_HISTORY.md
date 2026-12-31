@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-31 前端请求去重与跨节点快照（Scope: G-WVS）
+
+- [实施记录](../archive/plans/2026-12-31-frontend-request-flow.md) — 全局待办、工作台、Project Router 增量和会话重连窗口。
+
 ## 2026-12-31 桌面端输入历史边界与文件拖放（Scope: G-WVR）
 
 - [实现与验收](../archive/plans/2026-12-31-composer-history-and-drop.md) — 输入框按渲染行边界切换历史，普通聊天与 Project Router 支持桌面文件拖放。

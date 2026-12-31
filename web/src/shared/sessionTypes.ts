@@ -337,6 +337,7 @@ export type SessionWindowOptions = {
    */
   reuseWithinMs?: number;
   openReader?: "warm" | "restore" | "viewer";
+  reconnect?: SessionServiceEvent;
 };
 
 export type SessionEventHandler = {

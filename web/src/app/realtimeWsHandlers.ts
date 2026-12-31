@@ -1,3 +1,4 @@
+import type { SessionServiceEvent } from "../shared/sessionTypes";
 import { updateSteerPreviews } from "../services/session/sessionSteerOverlay";
 import { rejectComposerReceipt } from "./composerReceipts";
 import { noteSessionCompletion } from "../shared/streamActivity";
@@ -31,7 +32,7 @@ function realtimeEventNode(payload: any): string | undefined {
 export type RealtimeWsHandlersLocal = {
   reloadSessionForReplay: (rootID: string, sessionKey: string) => Promise<void>;
   getReplayTargetsForRoot: (rootID: string) => string[];
-  replayTargetsForAllRoots: (onlyRootID?: string | null) => void;
+  replayTargetsForAllRoots: (onlyRootID?: string | null, reconnect?: SessionServiceEvent) => void;
   refreshSessionRelatedFiles: (rootID: string, sessionKey: string) => void;
   handleSessionStreamDone: (rootID: string, sessionKey: string) => boolean;
   handleSessionStream: (payload: any) => void;
@@ -186,7 +187,7 @@ export function createRealtimeWsHandlers(
           if (multiProjectSessionsEnabled) {
             void refreshMultiProjectReplyingSessions();
           }
-          replayTargetsForAllRoots(currentRootIdRef.current);
+          replayTargetsForAllRoots(currentRootIdRef.current, event);
           recoverOrphanedDraftsOnConnect();
       },
       "ws.closed": (event: any, payload: any) => {

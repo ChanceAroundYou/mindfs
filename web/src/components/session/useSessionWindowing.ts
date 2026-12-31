@@ -1,3 +1,5 @@
+import type { SessionServiceEvent } from "../../shared/sessionTypes";
+import { coveredTailReset } from "../../services/session/sessionWindowFetch";
 import { getRootNodeId } from "../../services/net/rootNode";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -84,12 +86,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     topSentinelRef,
     stickSessionToBottom,
   } = ctx;
-  // 前插完成后，等用户继续上滑才重新允许自动加载，避免哨兵在提前量内立即触发，
-  // 一次手势能连翻好几页（2026-10-27 已因同样形态连翻 29 页，见 loadMore 注释）。
   const armedRef = useRef(true);
-  // 重新武装必须**重建 observer**：哨兵在回补后一直停在提前量之内，intersection 状态
-  // 没有变化，IO 不会再投递一次 —— 只把 ref 置真，下一页永远等不到触发（实测：置于 259px
-  // 处再滚也不加载）。epoch 变化让下方 effect 重跑，新 observer 立刻投递一次 intersecting。
   const [armEpoch, setArmEpoch] = useState(0);
   const [refreshToken, setRefreshToken] = useState(0);
   const tail = useRef<Awaited<ReturnType<typeof getSessionWindow>>>(null);
@@ -97,20 +94,20 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   const identity = `${String(sessionNodeId || "")}|${String(rootId || "")}|${sessionKey}`;
   const [readyIdentity, setReadyIdentity] = useState<string | null>(() => sessionKey ? null : identity);
   const ready = readyIdentity === identity;
+  const reconnectRead = useRef<SessionServiceEvent | undefined>(undefined);
+  const reconnectReset = useRef<Record<string, unknown> | undefined>(undefined);
   useSessionTailRefresh({
     rootId: rootId || "", nodeId: sessionNodeId, tail, reading,
     sessionKey,
     shouldStickToBottomRef,
     isPrependingRef,
-    setRefreshToken,
+    setRefreshToken, reconnectRead, reconnectReset,
   });
   const initIdentityRef = useRef("");
   const lastRefreshTokenRef = useRef(refreshToken);
-  // 用 ref 记住上一次 scrollTop 与当前会话，避免给 effect 增加依赖（哨兵 effect 每换一次
-  // loadMore 身份就要重建 observer，多一个依赖就多一次重建）。
+  // Keep scroll intent without rebuilding the sentinel observer.
   const armWatchRef = useRef<{ key: string | null; top: number }>({ key: null, top: 0 });
-  // CUSTOM(G-TF): 绝对顶部时 scrollTop 不能再小，位移条件永远不成立；
-  // 顶部意图（wheel / touch / key）每次回顶只消费一次，防止一次手势连翻多页。
+  // CUSTOM(G-TF): At the top, consume one wheel/touch/key intent per visit.
   const topIntentConsumedRef = useRef(false);
   // 初始化：会话切换时拉取尾部窗口，复位置底；拉取失败回退到 props 传入的全量/窗口。
   useEffect(() => {
@@ -136,13 +133,8 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       setWindowMeta({ total: 0, hasMore: false, minSeq: 0, maxSeq: 0 });
       return;
     }
-    // 进入窗口化视图，隔离 syncSession 的 truncated 全量回补（见 session.ts windowedView 标记）。
+    // Seed only the persisted rows already bounded by the cache budget.
     setWindowedView(sessionKey, true);
-    // 方案 B 首帧按需：避免先用**全量**做首帧导致长对话从头刷到尾。
-    // 首帧种子是 App 缓存里已落盘的行（live 路径与 IndexedDB 都已按预算从**头部**
-    // 淘汰过，见 toPersistentSession），这里不再二次截断 ——
-    //
-    // 首帧缓存已经按预算裁剪，不在读取侧再次截断。
     if (reseed) {
       tail.current = null;
       const incomingExs = Array.isArray(session?.exchanges) ? (session.exchanges as ExchangeArray) : ([] as ExchangeArray);
@@ -161,23 +153,30 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       setVisibleExchanges(seedExs);
       setVisibleAux(seedAux);
       setVisibleBlocks(mergeSteerBlocks(seedBlocks, seedExs, {}));
-      // 窗口态按会话重建。留着上一个会话的 meta 会让 `applyWindow(keepOlder)` 取
-      // `min(旧 minSeq, 新 minSeq)` —— 旧值更小时 `minSeq` 被永久钉小，`loadMore` 于是
-      // 反复请求「比本会话所有历史都老」的一段，服务端回空、`res` 为 null 直接返回，
-      // **上翻一页也加载不出来**（2026-10-27 分页 fixture：seq 起于 233 的会话恒发 beforeSeq=1）。
+      // Reset the pagination cursor when changing sessions.
       setWindowMeta({ total: 0, hasMore: false, minSeq: 0, maxSeq: 0 });
     }
     reading.current = true;
-    getSessionWindow(rootId || "", sessionKey, { latest: SESSION_WINDOW_SIZE,
+    const reconnect = isRefresh ? reconnectRead.current : undefined;
+    const read = (event?: SessionServiceEvent) => getSessionWindow(rootId || "", sessionKey, { latest: SESSION_WINDOW_SIZE,
+      reconnect: event,
       nodeId: sessionNodeId,
       openReader: isRefresh ? undefined : "viewer",
       reuseWithinMs: isRefresh ? 0 : OPEN_SESSION_WINDOW_REUSE_MS,
-    })
+    });
+    void read(reconnect)
+      .then(async (res) => {
+        if (!reconnect || cancelled || reconnectRead.current !== reconnect) return res;
+        reconnectRead.current = undefined;
+        const reset = reconnectReset.current;
+        reconnectReset.current = undefined;
+        if (res && (!reset || !reset.turn_id ||
+            coveredTailReset(reset, rootId || "", sessionNodeId || getRootNodeId(rootId || ""), res))) return res;
+        return read();
+      })
       .then((res) => {
         if (cancelled) return;
-        // keepOlder：窗口只覆盖 [minSeq, maxSeq]，比 minSeq 更老的条目是首帧种子
-        // （或 loadMore 翻出来的）——整体替换会把它们扔掉，表现为「刚加载出来的历史
-        // 闪一下又没了」。合并后可见集单调增长，切换会话不再回缩。
+        // Preserve previously loaded rows while applying the latest window.
         tail.current = res;
         applyWindow(res, { keepOlder: true });
         if (res) {
@@ -201,6 +200,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     if (!sessionKey) return;
     const unsubscribe = subscribeSessionWindowRefresh((event) => {
       if (event.rootId === rootId && event.sessionKey === sessionKey && (!event.nodeId || event.nodeId === sessionNodeId || (!sessionNodeId && event.nodeId === getRootNodeId(rootId)))) {
+        reconnectRead.current = undefined;
         setRefreshToken((value) => value + 1);
       }
     });

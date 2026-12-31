@@ -73,7 +73,7 @@ test("ws.connected does the full refresh; ws.reconnected only patches the curren
   // 但「重拉所有项目的会话列表」「重放所有 root 的记忆会话」只属于首连：
   // 每一次网络抖动都跑这两条，就是跨节点几百 KB × 每个 root 的重复流量。
   assert.doesNotMatch(reconnected, /scheduleMultiProjectSessionReload\(\)/);
-  assert.match(reconnected, /replayTargetsForAllRoots\(currentRootIdRef\.current\)/);
+  assert.match(reconnected, /replayTargetsForAllRoots\(currentRootIdRef\.current, event\)/);
 });
 
 test("idle WS replay sends no empty reset frame", () => {

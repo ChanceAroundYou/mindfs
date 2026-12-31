@@ -3,13 +3,17 @@ import { loadMobileEnterKeySends } from "../../app/appStorage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchWorkspace,
+  fetchWorkspaceSnapshot,
   WorkspaceAccessError,
   updateWorkspace,
   type Workspace,
   type WorkspaceAction,
+  type WorkspaceSnapshot,
   type Exchange,
 } from "../../services/task/projectWorkspace";
 import type { KanbanTask } from "../../shared/taskTypes";
+import { sessionService } from "../../services/session";
+import { currentUser } from "../../services/net/authGate";
 import { createRequestId } from "../../services/session/sessionIdentifiers";
 
 
@@ -109,11 +113,21 @@ export function managedTaskRefreshRequired(prior: { scope: string; key: string }
   return prior?.scope === scope ? prior.key !== key : key !== "[]";
 }
 
+function workspaceScope(root: string, node: string) {
+  const user = currentUser();
+  return JSON.stringify([user?.id, user?.username, node, root]);
+}
+
 export function useProjectWorkspace(root: string, node: string, open: boolean, onManagedTasksChanged?: () => void) {
-  const [view, setView] = useState<Workspace>();
-  const [history, setHistory] = useState<Exchange[]>([]);
+  const [rawView, setView] = useState<Workspace>();
+  const [rawHistory, setHistory] = useState<Exchange[]>([]);
   const [nextBefore, setNextBefore] = useState(0);
   const loaded = useRef<Exchange[]>([]);
+  const latestSnapshot = useRef<{ scope: string; snapshot: WorkspaceSnapshot } | undefined>(undefined);
+  const scope = workspaceScope(root, node);
+  const inScope = latestSnapshot.current?.scope === scope;
+  const view = inScope ? rawView : undefined;
+  const history = inScope ? rawHistory : [];
   const [error, setError] = useState<"load" | "write" | null>(null);
   const [denied, setDenied] = useState<WorkspaceAccessError["reason"]>();
   type Selection = Extract<WorkspaceAction, { action: "select_agent" }>;
@@ -133,17 +147,24 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
   onManagedTasksChangedRef.current = onManagedTasksChanged;
   const refresh = useCallback(
     async (before?: number, stoppedId?: string, navigationOnly = false) => {
+      if (scope !== workspaceScope(root, node)) return false;
       const seq = ++sequence.current;
       reading.current = seq;
       try {
+        const cached = latestSnapshot.current;
+        let head: WorkspaceSnapshot | undefined;
         const result = await readChatWindow(async cursor => {
           if (seq !== sequence.current) throw new Error("superseded read");
-          return fetchWorkspace(root, node, cursor);
-        }, project.current, loaded.current, before, stoppedId);
+          if (cursor) return fetchWorkspace(root, node, cursor);
+          const base = cached?.scope === scope ? cached.snapshot : null;
+          head = await fetchWorkspaceSnapshot(root, node, undefined, base);
+          return head.view;
+        }, cached?.scope === scope ? project.current : undefined, cached?.scope === scope ? loaded.current : [], before, stoppedId);
         const next = result.view;
-        if (seq !== sequence.current) return false;
+        if (seq !== sequence.current || scope !== workspaceScope(root, node)) return false;
+        if (head) latestSnapshot.current = { scope, snapshot: head };
         setDenied(undefined);
-        const changed = next.project_id !== project.current;
+        const changed = cached?.scope !== scope || next.project_id !== project.current;
         if (changed) {
           setQueued(undefined);
           if (project.current) attempt.current = { text: "", id: "" };
@@ -169,7 +190,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
         setError((e) => (e === "load" ? null : e));
         return !before || !changed;
       } catch (cause) {
-        if (seq !== sequence.current) return false;
+        if (seq !== sequence.current || scope !== workspaceScope(root, node)) return false;
         if (navigationOnly && !(cause instanceof WorkspaceAccessError)) return false;
         setDenied(cause instanceof WorkspaceAccessError ? cause.reason : undefined);
         setError("load");
@@ -178,7 +199,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
         if (reading.current === seq) reading.current = 0;
       }
     },
-    [root, node],
+    [root, node, scope],
   );
   // The server can see the active turn even if it is outside the loaded history.
   // Keep the real occupied state for polling and model selection. Only a
@@ -201,19 +222,37 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
       if (!document.hidden) resuming.current = true;
       sync();
     };
-    if (!view || resuming.current) sync();
+    if (!view || resuming.current || latestSnapshot.current?.scope !== scope) sync();
     const timer = window.setInterval(sync, occupied ? 1200 : 20000);
+    let eventTimer: number | undefined;
+    const syncFromEvent = () => {
+      eventTimer ??= window.setTimeout(() => { eventTimer = undefined; sync(); }, 150);
+    };
+    const unsubscribe = sessionService.dispatcher.subscribeEvents(event => {
+      if (event.type === "ws.reconnected") {
+        const switched = event.payload?.switchedNode;
+        if (!switched || switched === node) syncFromEvent();
+        return;
+      }
+      if (event.type !== "task.updated" && event.type !== "session.done") return;
+      const payload = event.payload;
+      if (payload?.root_id !== root || (payload._nodeId || payload.nodeId) !== node) return;
+      if (event.type === "session.done" && event.sessionKey !== latestSnapshot.current?.snapshot.view.session_key) return;
+      syncFromEvent();
+    });
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      unsubscribe();
+      window.clearTimeout(eventTimer);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [open, occupied, refresh]);
+  }, [open, occupied, refresh, root, node, scope]);
 
-  useEffect(() => () => { sequence.current++; }, []);
+  useEffect(() => () => { sequence.current++; reading.current = 0; }, [scope]);
 
   const apply = async (action: WorkspaceAction) => {
-    if (!view || writing.current || error === "load") return;
+    if (!view || scope !== workspaceScope(root, node) || writing.current || error === "load") return;
     writing.current = true;
     setBusy(true);
     const token = view.token;
@@ -225,6 +264,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
           seq: (history[history.length - 1]?.seq || 0) + 1, at: new Date().toISOString() });
       }
       const id = await updateWorkspace(root, node, token, action);
+      if (scope !== workspaceScope(root, node)) return;
       if (action.action === "message") {
         attempt.current = { text: "", id: "" };
         setSending(old => old ? { ...old, id: id || old.id, state: "received" } : undefined);
@@ -238,6 +278,7 @@ export function useProjectWorkspace(root: string, node: string, open: boolean, o
       await refresh(undefined, action.action === "stop" ? action.message_id : undefined);
       return true;
     } catch {
+      if (scope !== workspaceScope(root, node)) return;
       if (action.action === "message") setSending(undefined);
       setFailedAction(action.action);
       setError("write");
