@@ -36,7 +36,7 @@ func checkProjectWakeDelivery(ctx context.Context, tx *sql.Tx, rows []taskWakeRo
 			if err != nil {
 				return err
 			}
-			if fact.generation != r.ProjectGeneration || fact.version == "" || fact.version != r.cursor || fact.reason != r.Reason {
+			if fact.generation != r.ProjectGeneration || fact.version == "" || fact.version != r.cursor || fact.reason != r.Reason || fact.actor != "" && fact.actor != r.target.UserID {
 				return ErrProjectCutoverTargetMismatch
 			}
 		} else if r.observedAttempt != nil {
