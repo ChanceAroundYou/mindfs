@@ -29,6 +29,10 @@ func TestProjectCapabilitiesMixedOwnerAndDelegation(t *testing.T) {
 		if err != nil || strings.Contains(list, "task_router_only") || strings.Contains(list, "router_resume_node") {
 			t.Fatalf("project capabilities advertised retired task tools: %v", err)
 		}
+		manage, err := capability.Handler(ctx, json.RawMessage(`{"name":"project_manage"}`))
+		if err != nil || !strings.Contains(manage, "batch_write_per_item") || !strings.Contains(manage, "resource_decisions_by_owner") {
+			t.Fatalf("management policies missing: %s (%v)", manage, err)
+		}
 		for _, tc := range []struct {
 			task     string
 			approval bool

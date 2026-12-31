@@ -15,6 +15,7 @@ import (
 type projectManagement struct {
 	RequestID  string                 `json:"request_id,omitempty"`
 	Actions    []projectReconcileItem `json:"actions,omitempty"`
+	Writes     []projectBatchWrite    `json:"writes,omitempty"`
 	Op         string                 `json:"op"`
 	ApprovalID string                 `json:"approval_id,omitempty"`
 	Baseline   string                 `json:"baseline,omitempty"`
@@ -28,10 +29,11 @@ type projectManagement struct {
 
 func projectManagementSchema() map[string]any {
 	return objectSchema(map[string]any{
+		"writes":      map[string]any{"type": "array", "minItems": 1, "maxItems": 10, "items": objectSchema(map[string]any{"request_id": map[string]any{"type": "string"}, "task": map[string]any{"type": "string"}, "op": map[string]any{"type": "string", "enum": []string{"complete_task", "archive_task"}}, "run_id": map[string]any{"type": "string"}, "summary": map[string]any{"type": "string"}}, []string{"request_id", "task", "op"})},
 		"request_id":  map[string]any{"type": "string", "description": "worker_resource 原始请求号"},
 		"actions":     map[string]any{"type": "array", "minItems": 1, "maxItems": 10, "items": objectSchema(map[string]any{"task": map[string]any{"type": "string"}, "approval_id": map[string]any{"type": "string"}}, []string{"task", "approval_id"})},
 		"approval_id": map[string]any{"type": "string", "description": "仅 reconcile_action，原审批记录的 approval_id"},
-		"op":          map[string]any{"type": "string", "enum": []string{"reconcile_action", "reconcile_actions", "allow_resource", "deny_resource", "revoke_resource", "verify", "merge", "reclaim", "update", "cancel_check", "reschedule", "decision", "risk", "milestone"}},
+		"op":          map[string]any{"type": "string", "enum": []string{"reconcile_action", "reconcile_actions", "batch_write", "allow_resource", "deny_resource", "revoke_resource", "verify", "merge", "reclaim", "update", "cancel_check", "reschedule", "decision", "risk", "milestone"}},
 		"baseline":    map[string]any{"type": "string", "description": "仅 verify。task（默认）、main、本机 MindFS 干净构建对应源码 deployed、或项目内完整提交 ID。隔离快照检查不代表线上实测。"},
 		"check":       map[string]any{"type": "string", "enum": []string{"git-diff-check", "go-test", "browser", "main-git-diff-check", "main-go-test"}},
 		"edit":        projectTaskEditSchema(), "version": map[string]any{"type": "integer", "minimum": 0},
@@ -40,7 +42,7 @@ func projectManagementSchema() map[string]any {
 	}, []string{"op"})
 }
 func (m projectManagement) validate() error {
-	if m.RequestID != "" || m.Actions != nil || m.Op != "verify" && m.Baseline != "" || m.ApprovalID != "" || (m.Op == "update") != (m.Edit != nil) || (m.Op == "verify") != (m.Check != "") || (m.Op == "reschedule" || m.Op == "cancel_check") != (m.EventID != "") || (m.Op == "reschedule") != (m.At != "") {
+	if m.RequestID != "" || m.Actions != nil || m.Writes != nil || m.Op != "verify" && m.Baseline != "" || m.ApprovalID != "" || (m.Op == "update") != (m.Edit != nil) || (m.Op == "verify") != (m.Check != "") || (m.Op == "reschedule" || m.Op == "cancel_check") != (m.EventID != "") || (m.Op == "reschedule") != (m.At != "") {
 		return ErrProjectActionSubmitInvalid
 	}
 	plan := m.Op == "risk" || m.Op == "decision" || m.Op == "milestone"

@@ -70,7 +70,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "manage" {
 			properties["management"] = projectManagementSchema()
 			required = append(required, "management")
-			description = "原控制或返修结果未知时，负责人可传 task 和 management={op:reconcile_action,approval_id:原审批号} 仅核对原回执，不重放、不新增审批。收到 worker_resource 事件后核对资料目录、用途及读写范围。普通资料用 management={op:allow_resource/deny_resource/revoke_resource,request_id:原请求号,entry:理由}，高风险拒绝并交用户。多卡只对账用 management={op:reconcile_actions,actions:[{task,approval_id}]}，不传顶层 task，逐项核实。其他操作按 task 提案，management.op 选 verify（check 固定项）、merge/reclaim（工作树）、update（edit 任务计划）、cancel_check/reschedule（event_id，改期带 at）、decision/risk/milestone（项目计划 version 和 entry）。检查结果查 project_inspect operations，授权与执行分开。"
+			description = "原控制或返修结果未知时，负责人可传 task 和 management={op:reconcile_action,approval_id:原审批号} 仅核对原回执，不重放、不新增审批。收到 worker_resource 事件后核对资料目录、用途及读写范围。普通资料用 management={op:allow_resource/deny_resource/revoke_resource,request_id:原请求号,entry:理由}，高风险拒绝并交用户。多卡写入用 management={op:batch_write,writes:[{request_id,task,op:complete_task,run_id,summary},{request_id,task,op:archive_task,run_id}]}，每项稳定 request_id；逐项原收据回查，未知不重放，明确失败的新尝试用新号。紧随的同卡归档只在完成已处理后执行。多卡只对账用 management={op:reconcile_actions,actions:[{task,approval_id}]}，不传顶层 task，逐项核实。其他操作按 task 提案，management.op 选 verify（check 固定项）、merge/reclaim（工作树）、update（edit 任务计划）、cancel_check/reschedule（event_id，改期带 at）、decision/risk/milestone（项目计划 version 和 entry）。检查结果查 project_inspect operations，授权与执行分开。"
 		}
 		if kind == "disposition" {
 			properties["disposition"] = dispositionSchema()
@@ -143,7 +143,6 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 	}
 	return nil
 }
-
 func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot, kind string, raw json.RawMessage) (string, error) {
 	bound, ok := ProjectContextTurnFromContext(ctx)
 	if !ok || bound != turn || turn == nil {
@@ -157,6 +156,9 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	}
 	if dec.Decode(new(any)) != io.EOF || args.ActionSeq != nil && *args.ActionSeq < 0 {
 		return "", ErrProjectActionSubmitInvalid
+	}
+	if kind == "manage" && args.Management != nil && args.Management.Op == "batch_write" {
+		return executeProjectBatchWrites(ctx, turn, store, pilot, args)
 	}
 	if kind == "manage" && args.Management != nil && args.Management.Op == "reconcile_actions" {
 		return reconcileProjectBatch(ctx, turn, store, pilot, args)
@@ -204,6 +206,7 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	}
 	seq := *args.ActionSeq
 	id := turn.TurnID + ":closeout:" + strconv.Itoa(seq)
+	id = projectBatchDecision(ctx, turn, id)
 	proposal := projectCloseoutProposal{
 		Ref: turn.Ref, Owner: turn.OwnerID, Kind: kind, Args: args,
 		Generation: state.Generation, Version: turn.AuthorizationVersion(), Decision: id,
@@ -273,6 +276,7 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 		return "", ErrProjectActionStopped
 	}
 	snap := projectActionSnapshot{id, proposal.Version, string(data)}
+	markProjectBatchSubmitted(ctx, turn)
 	intent, err := recordProjectActionAuthorizationIntent(ctx, store, turn, action, projectActionIntentContext{
 		Scope: kind, Snapshot: snap, Pilot: pilot, TaskID: args.TaskID, GraphDigest: projectPayloadHash(snap.Payload),
 		ActionSeq: seq, CutoverGeneration: state.Generation,
@@ -295,7 +299,6 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	}
 	return closeoutResponse(ask, "approval_requested", false)
 }
-
 func closeoutResponse(ask *projectApprovalRequested, state string, processed bool, runID ...string) (string, error) {
 	var run string
 	if processed && len(runID) > 0 {
@@ -310,7 +313,6 @@ func closeoutResponse(ask *projectApprovalRequested, state string, processed boo
 	}{ask, state, false, processed, run})
 	return string(reply), err
 }
-
 func normalizeProjectCloseout(kind string, a *projectCloseoutArgs) error {
 	if a.ActionSeq == nil || *a.ActionSeq < 0 || strings.TrimSpace(a.TaskID) == "" || a.RunID != strings.TrimSpace(a.RunID) || a.RunID == "" && kind != "disposition" && kind != "manage" && !directReviewScope(kind) || (kind != "review" || a.RunID != "") && (a.DirectFiles != nil || a.DirectReply) || a.DirectReply && a.DirectFiles != nil || !isCloseoutScope(kind) {
 		return ErrProjectActionSubmitInvalid

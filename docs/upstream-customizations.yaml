@@ -31284,6 +31284,9 @@ groups:
       - server/internal/mindfs/project_readonly_shell.go
       - server/internal/mindfs/project_snapshot_check.go
       - server/internal/mindfs/project_snapshot_check_test.go
+      - server/internal/mindfs/project_capabilities.go
+      - server/internal/mindfs/project_observation_policy_test.go
+      - server/internal/mindfs/project_owner_policy.go
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31364,6 +31367,7 @@ groups:
       - server/internal/mindfs/project_wake_independent_recovery_test.go
       - server/internal/agent/types/managed_create_linux_test.go
       - server/internal/mindfs/project_snapshot_check_test.go
+      - server/internal/mindfs/project_observation_policy_test.go
     anchors:
       - 'server/internal/mindfs/project_document.go:func publishProjectDocument('
       - 'server/internal/mindfs/project_document_test.go:func TestProjectDocumentStopAtPublish('

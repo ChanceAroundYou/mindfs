@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 func TestProjectControlRecoverByOriginalReceipt(t *testing.T) {
@@ -162,4 +163,249 @@ func TestWorkflowDriverDoesNotInheritProjectWrite(t *testing.T) {
 	if ctx.Value(projectEffectKey{}) == nil {
 		t.Fatal("original receipt lost")
 	}
+}
+
+func TestProjectBatchWriteReceiptsAcrossTurns(t *testing.T) {
+	f := newLCCloseout(t)
+	f.approve(t, f.request(t, "record_acceptance", lcEvidence("result.txt"), true))
+	source := &ownerTurnSource{legacyOwnerSource: legacyOwnerSource{allowed: true}, grant: ProjectDialogReadGrant{
+		WorkspaceOwner: true, ActorID: ProjectMainContextKey, ProjectID: f.ref.ProjectID, RootID: f.rootID, RootInstance: f.ref.RootInstance, Revision: f.ref.Revision, RootPath: f.store.root.RootPath, Capability: lcVerifiedReadCap()}}
+	f.svc.SetProjectDialogReadGrantSource(source)
+	type result struct {
+		Items []struct {
+			State  string `json:"state"`
+			Result struct {
+				State      string `json:"state"`
+				ApprovalID string `json:"approval_id"`
+				ActionID   string `json:"action_id"`
+				RunID      string `json:"run_id"`
+			} `json:"result"`
+		} `json:"items"`
+	}
+	complete := projectBatchWrite{RequestID: "complete-1", Task: f.tasks["task-a"], Op: "complete_task", RunID: f.runID, Summary: "verified"}
+	archive := projectBatchWrite{RequestID: "archive-1", Task: f.tasks["task-a"], Op: "archive_task", RunID: f.runID}
+	invoke := func(client string, items []projectBatchWrite) result {
+		var got result
+		f.next = func(ctx context.Context, req RouterAgentRequest) error {
+			for _, tool := range req.Tools {
+				if tool.Name == "project_manage" {
+					raw, _ := json.Marshal(projectCloseoutArgs{Management: &projectManagement{Op: "batch_write", Writes: items}})
+					reply, err := tool.Handler(ctx, raw)
+					if err != nil {
+						return err
+					}
+					return json.Unmarshal([]byte(reply), &got)
+				}
+			}
+			return errors.New("no management tool")
+		}
+		f.postAndServe(t, client, "处理任务")
+		return got
+	}
+	first := invoke("batch-first", []projectBatchWrite{archive, {RequestID: "no-access", Task: f.tasks["task-b"], Op: "archive_task", RunID: f.runID}, complete})
+	if len(first.Items) != 3 || first.Items[0].Result.State != "failed" || first.Items[1].State != "denied" || first.Items[2].Result.State != "processed" {
+		t.Fatalf("first: %+v", first)
+	}
+	second := invoke("batch-second", []projectBatchWrite{complete, archive})
+	if second.Items[0].Result.State != "processed" || second.Items[1].Result.State != "failed" || second.Items[0].Result.ActionID != first.Items[2].Result.ActionID {
+		t.Fatalf("replay: %+v", second)
+	}
+	// Simulate interruption after the durable claim and before settlement. The
+	// task is now archivable, but the original unknown request must not run.
+	unknownID := "batch-write:" + projectPayloadHash(f.ref.ProjectID+"\x00"+f.ref.RootInstance+"\x00"+archive.RequestID)
+	_, err := f.store.db.Exec(`UPDATE project_target_receipts SET receipt_json=? WHERE request_id=?`, `{"state":"execution_unknown","started":false}`, unknownID)
+	must(t, err, "simulate interrupted claim")
+	unknown := invoke("batch-unknown", []projectBatchWrite{archive})
+	if unknown.Items[0].Result.State != "execution_unknown" {
+		t.Fatalf("unknown replay: %+v", unknown)
+	}
+	var archiveAsks int
+	must(t, f.store.db.QueryRow("SELECT count(*) FROM pending_asks WHERE task_id=? AND action_kind='project.archive_task'", complete.Task).Scan(&archiveAsks), "count unknown archive")
+	if archiveAsks != 0 {
+		t.Fatalf("unknown request replayed: %d", archiveAsks)
+	}
+	changed := complete
+	changed.Summary = "different"
+	conflict := invoke("batch-conflict", []projectBatchWrite{changed})
+	if conflict.Items[0].State != "conflict" {
+		t.Fatalf("conflict: %+v", conflict)
+	}
+	archive.RequestID = "archive-2"
+	third := invoke("batch-archive", []projectBatchWrite{complete, archive})
+	if third.Items[0].Result.State != "processed" || third.Items[1].Result.State != "processed" {
+		t.Fatalf("archive retry: %+v", third)
+	}
+	fourth := invoke("batch-archived", []projectBatchWrite{complete, archive})
+	if fourth.Items[0].Result.State != "processed" || fourth.Items[1].Result.State != "processed" {
+		t.Fatalf("archived replay: %+v", fourth)
+	}
+	for _, item := range []string{first.Items[2].Result.RunID, second.Items[0].Result.RunID, third.Items[1].Result.RunID, fourth.Items[0].Result.RunID, fourth.Items[1].Result.RunID} {
+		if item != f.runID {
+			t.Fatalf("lost original run %q: first=%+v second=%+v third=%+v fourth=%+v", f.runID, first, second, third, fourth)
+		}
+	}
+	var n int
+	must(t, f.store.db.QueryRow("SELECT count(*) FROM pending_asks WHERE task_id=? AND action_kind='project.complete_task'", complete.Task).Scan(&n), "count completion")
+	if n != 1 {
+		t.Fatalf("completion repeated: %d", n)
+	}
+}
+
+func TestProjectBatchCompleteThenArchiveSameTurn(t *testing.T) {
+	f := newLCCloseout(t)
+	f.approve(t, f.request(t, "record_acceptance", lcEvidence("result.txt"), true))
+	f.svc.SetProjectDialogReadGrantSource(&ownerTurnSource{legacyOwnerSource: legacyOwnerSource{allowed: true}, grant: ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: ProjectMainContextKey, ProjectID: f.ref.ProjectID, RootID: f.rootID, RootInstance: f.ref.RootInstance, Revision: f.ref.Revision, RootPath: f.store.root.RootPath, Capability: lcVerifiedReadCap()}})
+	f.next = func(ctx context.Context, req RouterAgentRequest) error {
+		for _, tool := range req.Tools {
+			if tool.Name == "project_manage" {
+				items := []projectBatchWrite{{RequestID: "wrong-run", Task: f.tasks["task-a"], Op: "complete_task", RunID: "old", Summary: "verified"}, {RequestID: "complete", Task: f.tasks["task-a"], Op: "complete_task", RunID: f.runID, Summary: "verified"}, {RequestID: "archive", Task: f.tasks["task-a"], Op: "archive_task", RunID: f.runID}}
+				raw, _ := json.Marshal(projectCloseoutArgs{Management: &projectManagement{Op: "batch_write", Writes: items}})
+				reply, err := tool.Handler(ctx, raw)
+				if err != nil {
+					return err
+				}
+				var got struct {
+					Items []struct {
+						State  string `json:"state"`
+						Result struct {
+							State string `json:"state"`
+						} `json:"result"`
+					} `json:"items"`
+				}
+				if err := json.Unmarshal([]byte(reply), &got); err != nil {
+					return err
+				}
+				if len(got.Items) != 3 || got.Items[0].Result.State != "failed" || got.Items[1].Result.State != "processed" || got.Items[2].Result.State != "processed" {
+					return fmt.Errorf("same turn: %s", reply)
+				}
+				return nil
+			}
+		}
+		return errors.New("no management tool")
+	}
+	f.postAndServe(t, "batch-complete-archive", "完成并归档")
+	task, err := f.store.GetTask(t.Context(), f.tasks["task-a"])
+	must(t, err, "task")
+	if task.Status != StatusSuccess || task.ArchivedAt == "" {
+		t.Fatalf("not archived: %+v", task)
+	}
+}
+
+func TestProjectBatchBlocksArchiveAfterUnknownCompletion(t *testing.T) {
+	f := newLCCloseout(t)
+	f.svc.SetProjectDialogReadGrantSource(&ownerTurnSource{legacyOwnerSource: legacyOwnerSource{allowed: true}, grant: ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: ProjectMainContextKey, ProjectID: f.ref.ProjectID, RootID: f.rootID, RootInstance: f.ref.RootInstance, Revision: f.ref.Revision, RootPath: f.store.root.RootPath, Capability: lcVerifiedReadCap()}})
+	task, err := f.store.GetTask(t.Context(), f.tasks["task-a"])
+	must(t, err, "task")
+	f.next = func(ctx context.Context, req RouterAgentRequest) error {
+		for _, tool := range req.Tools {
+			if tool.Name == "project_manage" {
+				complete := projectBatchWrite{RequestID: "unknown-complete", Task: task.ID, Op: "complete_task", RunID: "wrong-run", Summary: "verified"}
+				call := func(items []projectBatchWrite) (string, error) {
+					raw, _ := json.Marshal(projectCloseoutArgs{Management: &projectManagement{Op: "batch_write", Writes: items}})
+					return tool.Handler(ctx, raw)
+				}
+				if _, err := call([]projectBatchWrite{complete}); err != nil {
+					return err
+				}
+				id := "batch-write:" + projectPayloadHash(f.ref.ProjectID+"\x00"+f.ref.RootInstance+"\x00"+complete.RequestID)
+				if _, err := f.store.db.ExecContext(ctx, `UPDATE project_target_receipts SET receipt_json=? WHERE request_id=?`, `{"state":"execution_unknown","started":false}`, id); err != nil {
+					return err
+				}
+				archive := projectBatchWrite{RequestID: "archive-blocked", Task: fmt.Sprintf("#%d", task.TaskNumber), Op: "archive_task", RunID: f.runID}
+				for _, changed := range []bool{false, true} {
+					current := complete
+					if changed {
+						current.Summary = "different"
+					}
+					reply, err := call([]projectBatchWrite{current, archive})
+					if err != nil {
+						return err
+					}
+					var got struct {
+						Items []struct {
+							State  string `json:"state"`
+							Result struct {
+								State string `json:"state"`
+							} `json:"result"`
+						} `json:"items"`
+					}
+					if err := json.Unmarshal([]byte(reply), &got); err != nil {
+						return err
+					}
+					if len(got.Items) != 2 || got.Items[1].State != "blocked" || (!changed && got.Items[0].Result.State != "execution_unknown") || (changed && got.Items[0].State != "conflict") {
+						return fmt.Errorf("unresolved completion: %s", reply)
+					}
+				}
+				if _, err := f.store.db.ExecContext(ctx, `UPDATE project_target_receipts SET receipt_json=? WHERE request_id=?`, `{"state":"approval_requested","started":false}`, id); err != nil {
+					return err
+				}
+				pending, err := call([]projectBatchWrite{complete, archive})
+				if err != nil {
+					return err
+				}
+				var pendingRows struct {
+					Items []struct {
+						State string `json:"state"`
+					} `json:"items"`
+				}
+				if json.Unmarshal([]byte(pending), &pendingRows) != nil || len(pendingRows.Items) != 2 || pendingRows.Items[1].State != "blocked" {
+					return fmt.Errorf("pending completion: %s", pending)
+				}
+				var n int
+				if err := f.store.db.QueryRowContext(ctx, `SELECT count(*) FROM project_target_receipts WHERE payload_json LIKE '%archive-blocked%'`).Scan(&n); err != nil {
+					return err
+				}
+				if n != 0 {
+					return fmt.Errorf("blocked archive claimed: %d", n)
+				}
+				return nil
+			}
+		}
+		return errors.New("no management tool")
+	}
+	f.postAndServe(t, "batch-blocked", "核对完成后归档")
+}
+
+func TestProjectBatchFailureDoesNotBlockOtherTask(t *testing.T) {
+	f := newLCCloseout(t)
+	f.switchTaskToProject(t, "task-b")
+	must(t, f.svc.SetProjectDialogActionPilot(nil), "clear injected pilot")
+	for _, label := range []string{"task-a", "task-b"} {
+		_, err := f.svc.ProjectPilotRegister(t.Context(), f.rootID, f.tasks[label], 2, f.svc.ApprovalUser(), time.Hour)
+		must(t, err, "register pilot")
+	}
+	graph := wfDef(wfNode("build", NodeKindAgent))
+	graph.Completion = nodeDoneContract()
+	must(t, f.store.CreateRunflowAndSetEngine(t.Context(), &Runflow{ID: "run-batch-b", TaskID: f.tasks["task-b"], Revision: 1, Graph: graph}), "run b")
+	_, err := f.store.db.Exec(`UPDATE tasks SET status=? WHERE id=?`, StatusSuccess, f.tasks["task-b"])
+	must(t, err, "terminal b")
+	f.svc.SetProjectDialogReadGrantSource(&ownerTurnSource{legacyOwnerSource: legacyOwnerSource{allowed: true}, grant: ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: ProjectMainContextKey, ProjectID: f.ref.ProjectID, RootID: f.rootID, RootInstance: f.ref.RootInstance, Revision: f.ref.Revision, RootPath: f.store.root.RootPath, Capability: lcVerifiedReadCap()}})
+	f.next = func(ctx context.Context, req RouterAgentRequest) error {
+		for _, tool := range req.Tools {
+			if tool.Name == "project_manage" {
+				items := []projectBatchWrite{{RequestID: "bad-a", Task: f.tasks["task-a"], Op: "complete_task", RunID: "wrong", Summary: "done"}, {RequestID: "archive-b", Task: f.tasks["task-b"], Op: "archive_task", RunID: "run-batch-b"}}
+				raw, _ := json.Marshal(projectCloseoutArgs{Management: &projectManagement{Op: "batch_write", Writes: items}})
+				reply, err := tool.Handler(ctx, raw)
+				if err != nil {
+					return err
+				}
+				var got struct {
+					Items []struct {
+						Result struct {
+							State string `json:"state"`
+						} `json:"result"`
+					} `json:"items"`
+				}
+				if err := json.Unmarshal([]byte(reply), &got); err != nil {
+					return err
+				}
+				if len(got.Items) != 2 || got.Items[0].Result.State != "failed" || got.Items[1].Result.State != "processed" {
+					return fmt.Errorf("two tasks: %s", reply)
+				}
+				return nil
+			}
+		}
+		return errors.New("no management tool")
+	}
+	f.postAndServe(t, "batch-two-tasks", "处理两张任务")
 }

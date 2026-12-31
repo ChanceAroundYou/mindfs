@@ -169,7 +169,10 @@ func advanceOwnerTurn(ctx context.Context, store *TaskStore, i ProjectActionInte
 		suffix, kind = ":action:", projectActionDecisionKind
 	}
 	if snap.DecisionID != t.TurnID+suffix+strconv.Itoa(i.ActionSeq) {
-		return
+		batch, ok := ctx.Value(projectBatchDecisionKey{}).(*projectBatchExecution)
+		if !ok || batch.turn != t || batch.decision != snap.DecisionID || (i.Scope != "complete_task" && i.Scope != "archive_task") {
+			return
+		}
 	}
 	d, found, err := loadProjectDecisionByID(ctx, store, t.ProjectID, snap.DecisionID)
 	if err != nil || !found || d.RequestID != snap.DecisionID+":decision" || d.Kind != kind || d.PayloadJSON != snap.Payload || d.Version <= snap.ExpectedVersion {
