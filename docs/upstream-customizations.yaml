@@ -24389,6 +24389,7 @@ groups:
       - server/internal/api/ws_session_message.go
       - docs/archive/plans/2026-12-14-turn-convergence-askuser-lifecycle.md
       - docs/archive/analysis/turn-closure-progress.md
+      - server/internal/agent/claude/session_unknown_result_converge_test.go
     tests:
       - server/internal/agent/claude/session_unknown_result_converge_test.go
       - server/internal/agent/claude/session_ask_lifecycle_test.go
