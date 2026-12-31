@@ -56,8 +56,10 @@ export default defineConfig({
     poolMatchGlobs: [
       // The Tailwind plugin registers a Node loader. The other three compare
       // Node-native values with strict prototype checks across realm boundaries.
-      ["**/login-entry-split.test.ts", "forks"],
-      ["**/{frontend-split,mirror-publish,quick-switch}.test.mjs", "forks"],
+      // Vitest passes absolute paths to micromatch, so these patterns must be
+      // rooted at webRoot instead of using relative globs.
+      [path.join(webRoot, "tests/login-entry-split.test.ts"), "forks"],
+      [path.join(webRoot, "tests/{frontend-split,mirror-publish,quick-switch}.test.mjs"), "forks"],
     ],
     exclude: [...configDefaults.exclude, ...bundledSplitTests, ...bundledSharedAnalysisTests],
     include: ["tests/**/*.test.ts", "tests/**/*.test.mjs"],
