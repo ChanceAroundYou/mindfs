@@ -80,6 +80,12 @@ export async function fetchMultiRootSessions(limitPerRoot = 0, nodeId?: string):
           ? group.pinned_items.map((item: any) => String(item?.key || item?.session_key || "")).filter(Boolean)
           : [],
       totalCount: Number(group?.total_count ?? group?.totalCount ?? 0) || 0,
+      projectRouter: group?.project_router?.session_key ? {
+        sessionKey: String(group.project_router.session_key),
+        running: group.project_router.running === true,
+        awaiting: group.project_router.awaiting === true,
+        waiting: group.project_router.waiting === true,
+      } : undefined,
     })).filter((group: MultiRootSessionGroup) => !!group.rootId);
   } catch (err) {
     if (err instanceof Error && err.message === "api_not_ready") {
