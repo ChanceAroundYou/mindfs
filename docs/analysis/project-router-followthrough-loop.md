@@ -30,6 +30,135 @@
 
 只扩展了原来允许例外核查的逆序 resume / reconcile。普通节点取消生产者只写原因。更早取消必须与前代见证、带 previous_status、previous_output、binding_version 和 previous_session_key 的原地排队、下一代重试、最终取消一致。前代绑定记录须与本行会话一致，最终取消原因须与节点结果一致。两次取消之间若有无法归属的操作、会话改变或重试乱序，仍拒绝。真实后续事件保留 `target_events_after_cancellation`。原动作快照、审批和认领冲突仍走原检查。只支持可证明的两次取消，更多取消须逐项查证。处置前和写事务共用检查，仅显式处置才记录 prior_cancel_seq 与 cancel_seq，不提升任何验收项。
 
+## 第五次独审回归（逐项确认项目唤醒）
+
+`aaa2dcc9fdb9` 会把已结清的请求当作整批送达。第 7 代停驻项在消费时遇到临时待答，待答在下一扫前解除，原请求已结清，未变的结果却被旧游标挡住。无 Run 卡的首次合并就绪被裁掉后，`projectPlanNotice` 又仅凭 `done` 抑制了同版计划。
+
+`3d3ecf62b` 复用 `task_change` 的原等待、认领和回执。观察时保存上一游标。消费事务按请求、任务、Run、版本和原因对照最终进入回合的项，无论全部还是部分过滤，都只恢复被裁掉项的上一游标。原触发版本留给原认领，`project_wake_route_delivery.go` 仍按请求结清。重挂、暂停后恢复、计划检查和历史上下文共用逐项证据。下一扫只对仍有效且未送达的事实创建新请求。
+
+| 隔离路径 | 第 7 代停驻 | 同版人工批准的计划 |
+| --- | --- | --- |
+| 入箱前中断，原事实暂时失效 | 旧请求无收件，保留前一次有效游标，解除后只见一次停驻 | 前置重开后先见计划，再次完成后见就绪 |
+| 消费时全部过滤 | 原回执 skipped，模型调用 0 次。待答在下次扫描前解除，重开库后同一节点只进入一次新回合 | 前置持续未完成，`plan_updated` 一次且 `blocked=true`。完成后 `dependencies_ready` 一次且 `blocked=false` |
+| 混合批次部分过滤 | 先处理另一卡，下一回合只见停驻项。历史读取保留另一卡 | 带旧错误和不带错误都只补缺项，保留原错误，未创建 Run |
+| 确已处理 | 三次补扫和重开库都未重发 | 重开不重发旧批准，再次完成只提醒一次 |
+| 混合回合已消费未确认 | 重开库、补扫三次，保留两项原认领 | 同样保留两项，核实原回合后才补未送达的计划 |
+
+在任务树根执行，以下为命令与结果原行节选。修前只加隔离用例，六个子例失败。扩展混合批次断言后用同一命令还发现，待答解除会把被裁掉的卡重新放回旧消息。
+
+```text
+$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakeItem(Parked|Plan)$' -v
+    project_wake_item_test.go:73: unchanged parked gen7: messages=1 want=2 calls=0
+    project_wake_item_test.go:73: unchanged parked gen7: messages=1 want=2 calls=1
+    --- FAIL: TestProjectWakeItemParked/skipped (0.56s)
+    --- FAIL: TestProjectWakeItemParked/mixed (0.87s)
+    project_wake_item_test.go:162: dependent wake count=1 want=2
+    project_wake_item_test.go:162: dependent wake count=2 want=3
+    project_wake_item_test.go:162: dependent wake count=2 want=3
+    project_wake_item_test.go:162: dependent wake count=3 want=4
+    --- FAIL: TestProjectWakeItemPlan/skipped/clean (0.47s)
+    --- FAIL: TestProjectWakeItemPlan/skipped/old_error (0.64s)
+    --- FAIL: TestProjectWakeItemPlan/mixed/clean (0.44s)
+    --- FAIL: TestProjectWakeItemPlan/mixed/old_error (0.95s)
+FAIL	mindfs/server/internal/kanban	7.514s
+$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakeItem(Parked|Plan)$' -v
+    project_wake_item_test.go:90: history reintroduced filtered parked item or dropped its sibling
+    --- FAIL: TestProjectWakeItemParked/mixed (0.50s)
+    --- FAIL: TestProjectWakeItemParked/unconfirmed (0.70s)
+FAIL	mindfs/server/internal/kanban	9.604s
+```
+
+修后用临时 SQLite、实际任务更新与审批执行、项目收件、消费和单卡读取核对调用与原回执。旧格式测试按消费前后调用差计数，创建提案自身占一次回合。相邻回归含前台优先、换代、换绑、权限、暂停停止、主动延迟、归档和冻结收尾。
+
+```text
+$ set -o pipefail; GOMAXPROCS=3 go test -count=1 ./server/internal/kanban -run '^Test(Project(Wake(Item.*|Plan.*|Parked.*|PartialBatchBeforeInbox|ChangedBeforeInbox|RechecksObservedAttemptAtPost|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation.*|AcceptanceWakeWithoutPendingSweep|TaskEvent(TerminalProjection|Late.*)|RouterMultitask.*)|LateEventUsesOriginalOutcome|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProject(Wake(Route|Drain)|TaskEvent|DialogConsume.*))$' -v | awk '/^--- PASS:|^ok[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^        [^ ]*\.go:[0-9]+:/ {print;fflush()} /^--- PASS:/{n++} END{print "passed_top_level="n}'
+    project_cancellation_history_test.go:66: cancel seq17 (gen2) → queued/retried seq19/20 → cancel seq21 (gen3), approval=execution_unknown claim=unknown
+--- PASS: TestLCProjectTaskEvent (0.91s)
+--- PASS: TestProjectOwnerBlockLatestNode (0.43s)
+    project_wake_fact_test.go:238: users=1, gen7 turn_settled processed → seq35 node_blocked → wakes=1, scheduled_check=1, turns=3
+--- PASS: TestProjectWakeItemUnposted (1.43s)
+--- PASS: TestProjectWakeItemResume (1.58s)
+    project_wake_item_recovery_test.go:175: legacy prior_idle_cursor: proposal calls=1 skipped readiness calls=0
+--- PASS: TestProjectWakeItemLegacyPlan (1.54s)
+    project_wake_item_test.go:119: gen7 messages=2 calls=1 parked=1 original_unchanged=true
+    project_wake_item_test.go:119: gen7 messages=2 calls=2 parked=1 original_unchanged=true
+    project_wake_item_test.go:64: unconfirmed mixed receipt after reopen: claims=2 unchanged sweeps=3
+    project_wake_item_test.go:119: gen7 messages=1 calls=1 parked=1 original_unchanged=true
+--- PASS: TestProjectWakeItemParked (6.91s)
+    project_wake_item_test.go:193: ready processed skipped=true calls=0 ready_seen=false
+    project_wake_item_test.go:206: reason=plan_updated plan=true blocked=true calls=1 receipt=processed error_preserved=true runs=0
+    project_wake_item_test.go:219: reason=dependencies_ready plan=true blocked=false calls=1 receipt=processed error_preserved=true runs=0
+    project_wake_item_test.go:193: ready processed skipped=false calls=1 ready_seen=false
+    project_wake_item_test.go:180: unconfirmed mixed receipt after reopen: claims=2 unchanged sweeps=3
+    project_wake_item_test.go:193: ready processed skipped=false calls=1 ready_seen=true
+--- PASS: TestProjectWakeItemPlan (19.83s)
+--- PASS: TestProjectWakeTaskProjectionLag (15.08s)
+ok  	mindfs/server/internal/kanban	192.843s
+passed_top_level=92
+```
+
+首轮竞态中，多卡中断用例等待回执超时，随后整包达到 25 分钟上限。将同一组 59 项拆为 36 项和 23 项，保留用例的两秒等待和全部断言。36 项中投影用例有一次等待超时，单独复跑全部九种时序通过。没有数据竞争报告。
+
+```text
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=25m ./server/internal/kanban -run '^Test(Project(Wake(Item.*|Plan(Error.*|Reopen.*|Unknown|ReadConfirmation|StaleInFlight|RevalidateBeforePost|DeferredInitial|Guards)|Parked.*|PartialBatchBeforeInbox|ChangedBeforeInbox|RechecksObservedAttemptAtPost|StopScope|TaskProjectionLag|LateTurnToAction)|CancellationHistory|OwnerBlockLatestNode|TaskWake.*|TaskEvent(TerminalProjection|Late.*)|RouterMultitask(ArchiveReceipt|InterruptionAndGeneration))|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProject(Wake(Route|Drain)|TaskEvent))$'
+--- FAIL: TestProjectRouterMultitaskInterruptionAndGeneration (15.25s)
+    project_router_multitask_test.go:342: waitForCondition: timeout
+panic: test timed out after 25m0s
+FAIL	mindfs/server/internal/kanban	1502.379s
+$ set -o pipefail; GOMAXPROCS=2 go test -race -count=1 -timeout=45m ./server/internal/kanban -run '^Test(Project(Wake(Item.*|Plan(Error.*|Reopen.*|Unknown|ReadConfirmation|StaleInFlight|RevalidateBeforePost|DeferredInitial|Guards)|Parked.*|PartialBatchBeforeInbox|ChangedBeforeInbox|RechecksObservedAttemptAtPost|StopScope|TaskProjectionLag|LateTurnToAction)|CancellationHistory|OwnerBlockLatestNode|TaskWake.*|TaskEvent(TerminalProjection|Late.*)|RouterMultitask(ArchiveReceipt|InterruptionAndGeneration))|DeferredBatchDoesNotBlockAnotherTask|NativeProjectWakeFrozenReceiptAfterRestart|LCProject(Wake(Route|Drain)|TaskEvent))$' -skip '^TestProjectWakePlan' -v | awk '/^--- PASS:|^ok[[:space:]]|WARNING: DATA RACE|FAIL|panic:|^# |timeout|^    [^ ]*\.go:[0-9]+: / {print;fflush()} /^--- PASS:/{n++} END{print "passed_top_level="n}'
+--- PASS: TestProjectRouterMultitaskInterruptionAndGeneration (5.71s)
+    project_wake_recovery_test.go:265: waitForCondition: timeout
+--- FAIL: TestProjectWakeTaskProjectionLag (85.43s)
+FAIL	mindfs/server/internal/kanban	521.103s
+passed_top_level=35
+$ set -o pipefail; GOMAXPROCS=2 go test -race -count=1 -timeout=45m ./server/internal/kanban -run '^TestProjectWakePlan(Error.*|Reopen.*|Unknown|ReadConfirmation|StaleInFlight|RevalidateBeforePost|DeferredInitial|Guards)$' -v | awk '/^--- PASS:|^ok[[:space:]]|WARNING: DATA RACE|FAIL|panic:|^# |timeout|^    [^ ]*\.go:[0-9]+: / {print;fflush()} /^--- PASS:/{n++} END{print "passed_top_level="n}'
+ok  	mindfs/server/internal/kanban	594.166s
+passed_top_level=23
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=25m ./server/internal/kanban -run '^TestProjectWakeTaskProjectionLag$' -v
+--- PASS: TestProjectWakeTaskProjectionLag (56.95s)
+    --- PASS: TestProjectWakeTaskProjectionLag/pending/processed (7.60s)
+ok  	mindfs/server/internal/kanban	58.843s
+```
+
+随后原样重跑上面的 36 项命令，退出码为 0。两组通过的顶层用例合计 59 个，逐名核对无重叠。超时原因未单独证实。
+
+```text
+--- PASS: TestProjectRouterMultitaskInterruptionAndGeneration (6.58s)
+--- PASS: TestProjectWakeItemParked (34.77s)
+--- PASS: TestProjectWakeItemPlan (159.43s)
+--- PASS: TestProjectWakeTaskProjectionLag (88.65s)
+ok  	mindfs/server/internal/kanban	549.876s
+passed_top_level=36
+```
+
+本轮的 Go 全量、仓库门禁和只读预检均在原任务树执行。源码提交与原候选的差异只涉及相关 Go 代码、测试和 G-WVP 登记。
+
+```text
+$ set -o pipefail; GOMAXPROCS=2 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
+ok  	mindfs/server/internal/kanban	841.309s
+packages_ok=56 no_test_files=11
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+--- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
+--- PASS: TestProjectRouterPromptContract (0.00s)
+--- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
+--- PASS: TestAllGoFilesStayBelowTheHardLine (0.16s)
+$ make check-upstream
+✓ 全部通过：5321 个 delta 文件被 685 组完整覆盖
+$ git rev-parse HEAD
+3d3ecf62b987d9d310ab74684092ea7a39a2deb4
+$ git diff --check aaa2dcc9fdb9..HEAD
+$ git rev-parse main
+28530643ba17abc03f34962eb075498441b374c4
+$ git merge-base main HEAD
+aaa2dcc9fdb92b4a3cd9daae35306ed52c412d7d
+$ git merge-tree --write-tree --name-only main HEAD
+876186bbbf35b0560e7ce2c0e97498b8b9aee327
+$ MINDFS_CLI_ONLY=1 bash scripts/deploy-all.sh --no-push --skip pc-wsl,hasee-wsl,fn,windows --list-targets
+home
+```
+
+本轮证据限于隔离库和受控模型。重启场景关闭并重新打开测试库与 Router，未重启服务。兼容旧 `prior_idle_cursor`。没有逐项游标证据的历史记录保留原防重语义，无法据此追认旧回合看到了哪些项，也不倒推补发。未读写历史卡或生产库。本机仅列目标，发布、中断恢复及版本核验仍沿用文末预案。
+
 ## 第四次独审回归（无 Run 卡的旧错误遮住计划变化）
 
 `8337b27277b2` 在 `taskWakeFact` 和 `projectPlanWakeFact` 两处排除了带错误的未启动卡。原 `task_error` 处理后，人工更新落地和前置成功仍返回同一个错误摘要，`observeTaskWake` 因而去重。反过来，先处理计划再出现错误，清除错误又会重发旧计划。
