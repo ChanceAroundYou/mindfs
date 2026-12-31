@@ -211,7 +211,7 @@ func (s *Service) observeTaskWake(ctx context.Context, store *TaskStore, r *task
 	}
 	_, changed, err := p.ApplyObservation(ctx, r.waitID, "change", ProjectWaitObservation{
 		SourceKind: taskWakeSource, SourceID: r.TaskID, ChangeVersion: version, RunID: r.RunID, Reason: r.Reason, Status: status,
-		EvidenceJSON: projectIdleEvidence(r),
+		EvidenceJSON: projectWakeEvidence(r),
 	})
 	if err != nil || !changed {
 		return false, err

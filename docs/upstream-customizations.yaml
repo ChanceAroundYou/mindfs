@@ -30926,8 +30926,8 @@ groups:
   - id: G-WVP
     title: "按最终节点事实接续项目并核对后续安排"
     kind: fix
-    symptom: "回合先处理、节点结果后写入，或任务头投影滞后时，负责人可能错过可行动状态。无 Run 卡也会漏掉人工更新，以及两次扫描之间前置重开后再次完成的事实。同卡的旧错误还会遮住新计划和前置就绪。前置已全部满足时，单卡也可能隐藏原唤醒已消费但未确认的阻塞。旧裁决和未证实的等待还会遮住本代动作。"
-    why: "在原项目订阅中按执行和结算证据补扫，按项目归属重验收件。无 Run 时分别比对已核实的计划和错误摘要，过期项沿用上次有效游标，冻结或归档时保留在途独立错误的原回执路径。保留暂停与原裁决，只有验证过的来源才能建议接续，单个异常不能拖住独立项。"
+    symptom: "回合先处理、节点结果后写入，或任务头投影滞后时，负责人可能错过可行动状态。无 Run 卡也会漏掉人工更新，以及两次扫描之间前置重开后再次完成的事实。同卡的旧错误还会遮住新计划和前置就绪。将整批结清当成逐项送达会漏掉被过滤的停驻结果和计划。前置已全部满足时，单卡也可能隐藏原唤醒已消费但未确认的阻塞。旧裁决和未证实的等待还会遮住本代动作。"
+    why: "在原项目订阅中按执行和结算证据补扫，按项目归属重验收件。无 Run 时分别比对已核实的计划和错误摘要，被过滤的项沿用上次有效游标，原认领按原版本结清，冻结或归档时保留在途独立错误的原回执路径。保留暂停与原裁决，只有验证过的来源才能建议接续，单个异常不能拖住独立项。"
     files:
       - docs/project-router.md
       - docs/analysis/project-router-followthrough-loop.md
@@ -30955,7 +30955,10 @@ groups:
       - server/internal/kanban/project_wake_fact.go
       - server/internal/kanban/project_wake_fact_test.go
       - server/internal/kanban/project_wake_idle.go
+      - server/internal/kanban/project_wake_item.go
       - server/internal/kanban/project_wake_plan.go
+      - server/internal/kanban/project_wake_item_recovery_test.go
+      - server/internal/kanban/project_wake_item_test.go
       - server/internal/kanban/project_wake_plan_error_delivery_test.go
       - server/internal/kanban/project_wake_plan_error_test.go
       - server/internal/kanban/project_wake_plan_guard_test.go
@@ -30975,6 +30978,8 @@ groups:
       - server/internal/kanban/project_router_prompt_contract_test.go
       - server/internal/kanban/project_task_followthrough_test.go
       - server/internal/kanban/project_wake_fact_test.go
+      - server/internal/kanban/project_wake_item_recovery_test.go
+      - server/internal/kanban/project_wake_item_test.go
       - server/internal/kanban/project_wake_plan_error_delivery_test.go
       - server/internal/kanban/project_wake_plan_error_test.go
       - server/internal/kanban/project_wake_plan_guard_test.go
@@ -30984,7 +30989,10 @@ groups:
       - server/internal/kanban/project_wake_recovery_test.go
     anchors:
       - 'server/internal/kanban/project_wake_idle.go:func projectIdleNotice('
-      - 'server/internal/kanban/project_wake_idle.go:func restoreFilteredIdleCursors('
+      - 'server/internal/kanban/project_wake_item.go:func restoreFilteredWakeCursors('
+      - 'server/internal/kanban/project_wake_item_test.go:func TestProjectWakeItemParked('
+      - 'server/internal/kanban/project_wake_item_test.go:func TestProjectWakeItemPlan('
+      - 'server/internal/kanban/project_wake_item_recovery_test.go:func TestProjectWakeItemUnposted('
       - 'server/internal/kanban/project_wake_idle.go:func projectWakeVisible('
       - 'server/internal/kanban/project_wake_plan_error_test.go:func TestProjectWakePlanErrorFirst('
       - 'server/internal/kanban/project_wake_plan_error_delivery_test.go:func TestProjectWakePlanErrorStale('

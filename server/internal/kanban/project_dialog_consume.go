@@ -214,7 +214,7 @@ func (s *Service) consumeProjectedDialogReceipt(ctx context.Context, c ProjectCo
 			if len(current) == 0 || projectTaskEventBody(current) != body {
 				return errProjectProjectionChanged
 			}
-			if err = restoreFilteredIdleCursors(ctx, tx, requestID, p.Events, current); err != nil {
+			if err = restoreFilteredWakeCursors(ctx, tx, requestID, p.Events, current); err != nil {
 				return err
 			}
 		}

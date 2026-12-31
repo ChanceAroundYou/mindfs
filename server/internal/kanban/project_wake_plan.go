@@ -118,12 +118,14 @@ func projectPlanNotice(ctx context.Context, q messageQueueExecer, b ProjectConte
 				change += ":" + reopened
 			}
 		} else {
-			// An explicitly reopened prerequisite is a new block, not a new
-			// approval. Leave the subscription armed for its next success.
+			// Readiness includes the plan only if that item survived consumption.
+			// A skipped or trimmed readiness must leave the approval visible.
 			var delivered bool
-			err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_wait_wakeups
- WHERE root_id=? AND project_id=? AND source_kind='task_change' AND source_id=?
- AND status='done' AND (change_version=? OR change_version GLOB ?))`, root, b.ProjectID, task, ready, ready+":*").Scan(&delivered)
+			err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_wait_wakeups q
+ LEFT JOIN project_waits w ON w.wait_id=q.wait_id
+ WHERE q.root_id=? AND q.project_id=? AND q.source_kind='task_change' AND q.source_id=?
+ AND q.status='done' AND (q.change_version=? OR q.change_version GLOB ?)
+ AND (`+projectWakeAcknowledgedSQL+`)=q.change_version)`, root, b.ProjectID, task, ready, ready+":*").Scan(&delivered)
 			if err != nil || delivered {
 				return none, err
 			}
