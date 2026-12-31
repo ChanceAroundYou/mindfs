@@ -2,6 +2,7 @@ package mindfs
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -271,6 +272,25 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 					turn.observeProjectRun(task.ID, execution)
 					row["progress"] = execution
 					if exact {
+						result, _ := redactRouterReadContent(task.ResultSummary)
+						lastError, _ := redactRouterReadContent(task.LastError)
+						result, resultTruncated := truncateRouterReadContent(result, 4000)
+						lastError, errorTruncated := truncateRouterReadContent(lastError, 2000)
+						row["result_summary"], row["last_error"] = result, lastError
+						if resultTruncated {
+							row["result_summary_truncated"] = true
+						}
+						if errorTruncated {
+							row["last_error_truncated"] = true
+						}
+						original, originErr := splitOrigin(ctx, store, mainScope, task.ID)
+						if originErr == nil {
+							row["original_request"] = map[string]any{"state": "linked", "message_id": original.ID, "created_at": original.CreatedAt, "source": "project_dialog_messages", "role": "user", "read_with": "project_inspect(view=history,task=" + task.ID + ")"}
+						} else if errors.Is(originErr, sql.ErrNoRows) {
+							row["original_request"] = map[string]any{"state": "not_linked"}
+						} else {
+							row["original_request"] = map[string]any{"state": "unavailable"}
+						}
 						attachProjectProposalReceipt(ctx, store, mainScope, task, execution)
 						summary := projectTaskSummary(ctx, turn.holder.service, store, task, execution, row)
 						row["summary"] = summary

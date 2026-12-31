@@ -6,11 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 type projectHistoryArgs struct {
 	MessageID    string
+	Task         string
 	Query        string
+	AfterTime    string
+	BeforeTime   string
 	BeforeSeq    int64
 	SnapshotSeq  int64
 	Around       int
@@ -19,10 +23,53 @@ type projectHistoryArgs struct {
 }
 
 func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *TaskStore, a projectHistoryArgs) (string, error) {
-	if strings.TrimSpace(a.MessageID) != "" && (a.Query != "" || a.BeforeSeq != 0 || a.Around < 0 || a.Around > 4) || a.Around > 0 && a.MessageID == "" || a.BeforeSeq < 0 || a.SnapshotSeq < 0 || a.BodyOffset < 0 || a.AnswerOffset < 0 || (a.BodyOffset > 0 || a.AnswerOffset > 0) && a.MessageID == "" {
+	if strings.TrimSpace(a.MessageID) != "" && (a.Task != "" || a.Query != "" || a.AfterTime != "" || a.BeforeTime != "" || a.BeforeSeq != 0 || a.Around < 0 || a.Around > 4) || a.Task != "" && (a.Query != "" || a.AfterTime != "" || a.BeforeTime != "" || a.BeforeSeq != 0 || a.Around != 0 || a.BodyOffset != 0 || a.AnswerOffset != 0) || a.Around > 0 && a.MessageID == "" || a.BeforeSeq < 0 || a.SnapshotSeq < 0 || a.BodyOffset < 0 || a.AnswerOffset < 0 || (a.BodyOffset > 0 || a.AnswerOffset > 0) && a.MessageID == "" {
+		return "", ErrProjectDialogResultInvalid
+	}
+	var after, beforeTime time.Time
+	var err error
+	if a.AfterTime != "" {
+		after, err = time.Parse(time.RFC3339Nano, a.AfterTime)
+		if err != nil {
+			return "", ErrProjectDialogResultInvalid
+		}
+		a.AfterTime = after.UTC().Format(time.RFC3339Nano)
+	}
+	if a.BeforeTime != "" {
+		beforeTime, err = time.Parse(time.RFC3339Nano, a.BeforeTime)
+		if err != nil {
+			return "", ErrProjectDialogResultInvalid
+		}
+		a.BeforeTime = beforeTime.UTC().Format(time.RFC3339Nano)
+	}
+	if a.AfterTime != "" && a.BeforeTime != "" && !after.Before(beforeTime) {
 		return "", ErrProjectDialogResultInvalid
 	}
 	b := projectDialogMainBinding(turn)
+	if a.Task != "" {
+		filter, err := projectTaskFilter(a.Task)
+		if err != nil {
+			return "", err
+		}
+		filter.projectMain = &b
+		filter.Limit = 2
+		tasks, err := store.ListTasks(ctx, filter)
+		if err != nil {
+			return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
+		}
+		if len(tasks) != 1 {
+			return "", ErrProjectDialogResultNotFound
+		}
+		original, err := splitOrigin(ctx, store, b, tasks[0].ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrProjectDialogResultNotFound
+		}
+		if err != nil {
+			return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
+		}
+		a.MessageID = original.ID
+		a.Around = 2
+	}
 	if err := routerReplyLedgerForDB(store.db).ensureSchema(ctx); err != nil {
 		return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
 	}
@@ -52,8 +99,31 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 	if err := tx.QueryRowContext(ctx, visible+`SELECT COALESCE(MAX(seq),0) FROM visible`, scoped()...).Scan(&snapshot); err != nil {
 		return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
 	}
+	// Cursors denote actual visible rows, not arbitrary global sequence numbers.
+	// In particular, never silently move a stale snapshot to a different row.
+	visibleSeq := func(seq int64) (bool, error) {
+		var found bool
+		err := tx.QueryRowContext(ctx, visible+`SELECT EXISTS(SELECT 1 FROM visible WHERE seq=?)`, scoped(seq)...).Scan(&found)
+		return found, err
+	}
 	if a.SnapshotSeq > 0 {
-		snapshot = min(a.SnapshotSeq, snapshot)
+		valid, err := visibleSeq(a.SnapshotSeq)
+		if err != nil {
+			return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
+		}
+		if !valid || a.SnapshotSeq > snapshot {
+			return "", ErrProjectDialogResultInvalid
+		}
+		snapshot = a.SnapshotSeq
+	}
+	if a.BeforeSeq > 0 {
+		valid, err := visibleSeq(a.BeforeSeq)
+		if err != nil {
+			return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
+		}
+		if !valid || a.BeforeSeq > snapshot {
+			return "", ErrProjectDialogResultInvalid
+		}
 	}
 	before := a.BeforeSeq
 	if before == 0 {
@@ -117,6 +187,13 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 			return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
 		}
 		for _, x := range batch {
+			created, err := time.Parse(time.RFC3339Nano, x.created)
+			if err != nil {
+				return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
+			}
+			if a.AfterTime != "" && created.Before(after) || a.BeforeTime != "" && !created.Before(beforeTime) {
+				continue
+			}
 			if a.Query != "" {
 				cleanBody, _ := redactRouterReadContent(x.body)
 				cleanReply, _ := redactRouterReadContent(x.reply)
@@ -146,15 +223,24 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 		if strings.TrimPrefix(a.MessageID, "dialog:") == x.id {
 			bodyOffset, answerOffset = a.BodyOffset, a.AnswerOffset
 		}
+		if bodyOffset > 0 && !projectHistoryOffsetValid(x.body, bodyOffset) {
+			return "", ErrProjectDialogResultInvalid
+		}
 		body, bodyNext := projectHistoryTextPage(x.body, bodyOffset)
 		item := map[string]any{"message_id": x.id, "seq": x.seq, "role": "user", "created_at": x.created, "source": "project_dialog_messages", "body": body, "truncated": bodyNext > 0}
 		if bodyNext > 0 {
 			item["body_next_offset"] = bodyNext
 		}
+		if answerOffset > 0 && (x.origin == projectDeliveryOrigin || x.replyID == "" || x.receipt != string(ProjectInboxProcessed)) {
+			return "", ErrProjectDialogResultInvalid
+		}
 		if x.origin == projectDeliveryOrigin {
 			item["role"] = "router"
 			item["source"] = projectDeliveryOrigin
 		} else if x.replyID != "" && x.receipt == string(ProjectInboxProcessed) {
+			if answerOffset > 0 && !projectHistoryOffsetValid(x.reply, answerOffset) {
+				return "", ErrProjectDialogResultInvalid
+			}
 			answer, answerNext := projectHistoryTextPage(x.reply, answerOffset)
 			answerItem := map[string]any{"reply_id": x.replyID, "role": "router", "created_at": x.answered, "source": "router_reply_ledger", "body": answer, "truncated": answerNext > 0}
 			if answerNext > 0 {
@@ -180,6 +266,15 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 	}
 	if a.Query != "" {
 		out["query"] = a.Query
+	}
+	if a.Task != "" {
+		out["task"] = a.Task
+	}
+	if a.AfterTime != "" {
+		out["after_time"] = a.AfterTime
+	}
+	if a.BeforeTime != "" {
+		out["before_time"] = a.BeforeTime
 	}
 	return marshalRouterToolJSON(out)
 }
@@ -209,4 +304,10 @@ func projectHistoryAnswerState(receipt string) string {
 	default:
 		return fmt.Sprintf("receipt_%s", receipt)
 	}
+}
+
+// Offsets count runes after redaction, exactly as the returned page does.
+func projectHistoryOffsetValid(s string, offset int) bool {
+	clean, _ := redactRouterReadContent(s)
+	return offset >= 0 && offset < len([]rune(clean))
 }

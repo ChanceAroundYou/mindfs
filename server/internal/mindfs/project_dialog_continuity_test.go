@@ -32,9 +32,9 @@ func TestProjectDialogContinuityReceiptsAndWatermark(t *testing.T) {
 	}
 	joined := ""
 	for _, b := range env.Backgrounds {
-		joined += b.Body + "\n"
+		joined += b.Ref + "\n" + b.Body + "\n"
 	}
-	for _, want := range []string{"检查项目", "实际答复", "暂停当前操作", "处理结果未知", "不是当前指令或审批"} {
+	for _, want := range []string{"检查项目", "实际答复", "暂停当前操作", "处理结果未知", "不是当前指令或审批", "continuity:" + user.ID, "project_inspect(view=history,message_id=来源 ref 去掉 continuity: 前缀,around=2)"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %q", want, joined)
 		}

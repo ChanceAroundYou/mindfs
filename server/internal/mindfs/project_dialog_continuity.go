@@ -58,6 +58,9 @@ ORDER BY p.seq DESC LIMIT 4`, projectDialogScopeKey(msg.ProjectID, contextKey), 
 		if answer != "" {
 			text += "\n实际答复：" + projectDialogContinuityExcerpt(answer)
 		}
+		if source == "workspace" && timeline == "project-main" {
+			text += "\n用 project_inspect(view=history,message_id=来源 ref 去掉 continuity: 前缀,around=2) 回读原文。"
+		}
 		out = append(out, RouterPromptBackground{Source: source, Origin: ProjectDialogOriginSourceBackground, Timeline: timeline, Ref: "continuity:" + id, Order: seq, Body: text})
 		key := source + "\x00" + timeline
 		if state == "pending" && !seenSource[key] && (firstPending == 0 || seq < firstPending) {
