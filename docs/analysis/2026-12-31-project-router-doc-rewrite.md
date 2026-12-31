@@ -66,6 +66,15 @@
 go test -p 1 -count=1 -json -run '^Test(RouterToolSurfaceMatchesGolden|ProjectDialogActualBindingsAdmission|ProjectRouterWireTools|SurfaceInventoryMatchesGolden|ManagedChatInstructionReachesProjectMain|ProjectPeerStatusViaPrimaryReceipt|CLITaskMessageByNumberTargetsExactCard|ProjectWakeLateTurnToAction|ProjectScheduledRunReplaced)$' ./server/internal/kanban ./server/internal/api ./server/internal/agent/codex ./cli/cmd
 ```
 
+### 原对话校订后的专项复验
+
+按独立审阅发现的两处现状错误，区分 `project_control_run` 的答题和节点留言，区分当前项目建卡、跨节点建卡和跨项目原卡留言。以下七项各自通过，其中跨节点收据用例与上面的九项重复。
+
+```sh
+go test -p 1 -count=1 -run '^Test(ProjectRunControlBoundQuestion|ControlReceiptOriginalAnswer)$' -v ./server/internal/kanban
+go test -p 1 -count=1 -run '^Test(CLIProject|ProjectPeerCommands|ProjectPeerStatusViaPrimaryReceipt|ProjectPeerForwardOwner|TaskCreateReportsPendingProjectHandoff)$' -json ./cli/cmd ./server/internal/api
+```
+
 ## 原候选核验命令与原始结果
 
 以下保留 `task-322` 候选中已有的记录。耗时和覆盖数属于当时的工作树。

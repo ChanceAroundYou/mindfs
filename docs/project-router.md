@@ -9,7 +9,7 @@
 | 需要做什么 | 入口 |
 |---|---|
 | 普通任务直接交给一个 Worker | `mindfs task create "任务要求"`；详见[今天怎么使用](#今天怎么使用) |
-| 明确要求项目负责人规划或跨项目建卡 | 当前 CLI：`mindfs project create-task --root <项目根> "任务要求"`；MCP/网页能力依调用端版本，见[工具矩阵](analysis/2026-12-27-project-router-tools.md) |
+| 明确要求项目负责人规划 | 本机受管普通会话在本项目使用 `mindfs project create-task --root "$ROOT" "任务要求"`。远端参数见[工具矩阵](analysis/2026-12-27-project-router-tools.md) |
 | 继续、补证或返修一张卡 | 在原任务留言；负责人优先沿用原卡、适合的 Session 和现有证据 |
 | 查工具、任务历史或实际执行 | 对照[当前实现与目标设计](#当前实现与目标设计)及[工具矩阵](analysis/2026-12-27-project-router-tools.md) |
 | 了解改造先后和验收办法 | [P0–P5 路线](plans/2026-12-23-task-lifecycle.md#p0–p5-目标路线与退出条件) |
@@ -172,7 +172,7 @@ MindFS 管理项目专属事实、任务交付和授权操作。Harness 原生�
 
 ### 通过 CLI 交给项目负责人
 
-当前显式项目任务入口为 `mindfs project create-task --root <项目根> "任务要求"`，完整参数以 `mindfs project --help` 为准。
+从[任务指南](features/conversation-driven-tasks.md)区分本项目建卡、跨节点建卡和已有任务留言。
 
 ### 已发布版本与迁移说明
 

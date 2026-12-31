@@ -11,7 +11,7 @@
 
 系统负责身份与授权核对、资源互斥、并发、版本、请求防重、回执、迟到结果拒绝与重启恢复。产品和普通工具不让用户管理 Run、Node 或 revision。Workflow 只用于用户显式指定或确需复杂编排的工作，不能覆盖用户选择。复用 `ordinary_launch`、`workflow_builtin`、`activity_service_dispatch`、`project_native_intake`、`project_exec_gate`、Runflow 和既有存储；不新建执行引擎、第二套长期记忆或平行状态系统。
 
-MindFS 负责项目事实和受管操作。Harness 原生文件、搜索、Shell、Git、Browser 能力优先复用，项目 Skills 提供做法。跨项目与跨节点协作沿用真实身份、用户限制、停止撤销和原路回复；越界资源需向有权主体申请，系统不代批。
+MindFS 负责项目事实和受管操作。Harness 原生文件、搜索、Shell、Git、Browser 能力优先复用，项目 Skills 提供做法。同账户 Router 以项目标识定位目标，可直接跨项目操作。Worker 的通信和资源规则见 [P4](#p4-协作验收)。
 
 ## 现状分层
 
@@ -103,7 +103,10 @@ MindFS 负责项目事实和受管操作。Harness 原生文件、搜索、Shell
 
 **浏览器**　优先原生 Browser 配项目 Skill，缺失时用受控 Playwright。隔离实例与测试账户完成一次真实上传、发送、历史重看，检查网络、WebSocket 和控制台，保存截图及 trace。移动端与桌面端分别记录，离线读 trace 和生产验证单列。
 
-**协作**　按[角色边界](../project-router.md#决策和授权边界)让同账户 Router 在已连接节点直接跨项目读写，不经逐项目委托或目标 Router 二次审批。目标端确认账户、对象、版本和写者，执行显式限制。Worker 只向本项目 Router 主动发起通信，可沿已有请求回信。目录外资源须先由本项目 Router 在已有权限内批准。
+<a id="p4-协作验收"></a>
+**协作**　按[角色边界](../project-router.md#决策和授权边界)让同账户 Router 在已连接节点直接跨项目读写，不经逐项目委托或目标 Router 二次审批。目标端确认账户、对象、版本和写者，执行显式限制。Worker 只向本项目 Router 主动发起通信，可沿已有请求回信。目录外资源须先由本项目 Router 在已有权限内批准。回信只关联真实来信的请求号与原发送者。验证伪造请求号、换收件人与主动跨会话联系均被拒绝。
+
+**执行边界**　现有指定文件模式见 `server/internal/api/workflow_worker_files.go` 和 `server/internal/agent/worker_boundary.go`，它通过任务审批限制工作区文件访问。P4 需让 Worker 一次说明目录外资源、目的与读写范围，由本项目 Router 对范围作决定，范围内无需逐文件重问。文件工具、Shell 和子进程都验证同一决定，超出范围或撤销时停止。仅修改提示词不能通过此项验收。
 
 **依赖/退路**：可与 P3 的只读工具映射并行，但写侧权限只在 P0/P1 回执契约稳定后接入。失败回退只读或保留待送达状态，不换身份、不代批、不把队列受理说成执行。
 

@@ -10,7 +10,9 @@ MindFS Task 表达一项工作目标并保留要求、执行者、进展、问�
 mindfs task create "查明同步失败原因并修复可复现的问题" --name "修复同步失败"
 ```
 
-希望稍后再做时，建卡加 `--defer`，准备好后用 `mindfs task start` 和原任务完整 ID。需要隔离修改时加 `--worktree`。保留已选的模型、思考档和工作流。需要负责人先规划时，改用 `mindfs project create-task --root "$ROOT" "梳理依赖并安排迁移"`。这里的 `ROOT` 是目标项目根编号。
+希望稍后再做时，建卡加 `--defer`，准备好后用 `mindfs task start` 和原任务完整 ID。需要隔离修改时加 `--worktree`。保留已选的模型、思考档和工作流。需要负责人先规划时，改用 `mindfs project create-task --root "$ROOT" "梳理依赖并安排迁移"`。本机受管普通会话的 `ROOT` 填当前项目根编号。
+
+**跨节点建卡**需要对应操作权限。在项目建卡命令上指定 `--node "$NODE" --root "$ROOT"`，此时 `ROOT` 填远端项目根编号。可用 `--task-key "$TASK_KEY"` 固定建卡标识，重试时保留原值。本机只换 `--root` 不能向另一项目建卡。已有卡片时直接留言。
 
 ## 继续与返修
 

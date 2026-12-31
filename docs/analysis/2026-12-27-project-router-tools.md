@@ -20,7 +20,7 @@
 | Workflow / Runflow | 可列读/改 Workflow、检查/启动/暂停或编辑运行副本；复杂图的实际节点执行有持久记录 | 普通 Task 不应被迫先手工组织 Workflow/Runflow；工具存在不等于普通任务默认使用它 | registry、`workflow_builtin`、Runflow runtime |
 | Node / Session | 检查节点、读关联会话、发送指令、答复及选择配置等受限操作 | Worker 自报、消息排队或 Node 状态不能单独证明交付 | registry、`project_dialog_*`、执行回执 |
 | 只读项目/代码证据 | 项目检查视图、文件/日志/Git/资源查询等可查当前有权限的范围 | 只读命令不等于任意 Shell；分页没读完不能称完整历史 | `project_observation.go`、`router_tools_*`、read boundary |
-| 项目 CLI | `mindfs project status --root <id> [--node <node>]`；`select`；`create-task` 支持 `--task-key`、`--worktree`；还有 `review-reply` | CLI help 不证明远端执行成功或系统版本部署 | `cli/cmd/agent_cli_project.go`，以 `mindfs project --help` 为准 |
+| 项目 CLI | `mindfs project status --root <id> [--node <node>]`；`select`；`create-task` 支持 `--worktree`，仅指定 `--node` 时接受 `--task-key`。还有 `review-reply` | 受管普通会话本机建卡限当前项目。跨节点读权限不能推导建卡权限 | `cli/cmd/agent_cli_project.go`，以 `mindfs project --help` 为准 |
 | 普通任务 CLI | `task create` 有 agent/model/effort/defer/worktree/Workflow 选项；`task get/runs/list` 查任务与执行，`task message` 写入留言或进度报告 | 默认直接执行不能被误述成 Router 先规划；命令受理不能当 Worker 启动回执 | `cli/cmd/agent_cli_task.go`，以 `mindfs task --help` 为准 |
 | 项目专用工具/peer | 项目建卡、项目检查和 peer 状态/选择/建卡有独立处理路径 | 不假设任一项目操作能跨项目、跨节点写入或自动通过审批 | `project_native_intake.go`、`project_exec_gate.go`、项目 API/工具；具体 schema 逐版本看注册 |
 
@@ -47,6 +47,7 @@ mindfs project --help
 |---|---|---|
 | 这张卡谁在做 | `project_tasks` 确定对象，`project_inspect` 传 `task`，依次看 `diagnosis`、`runs`、`nodes`，必要时读对应会话 | 当前绑定、执行行和最后产出一起判断。任务头不能证明执行者活跃 |
 | 预约有没有接续 | 看 `schedules`、`routing` 和 `wake`，用内部消息号查 `message_receipt`，再对 `operations` 和 `receipts` | `skipped` 要读原因。旧调度让位于项目侧、过期 Run、内部无动作都可能呈现跳过。消息号、事件号和请求号不可互换 |
+| Worker 在等谁回答 | `project_inspect` 指定 `view=pending` 和任务，从 `worker_questions` 取当前问题。用原任务的 `project_control_run` 传 `run_id`，在 `control` 中传 `mode=answer`、`revision`、`reason`、`ask_id` 和 `answers` | 只答权限内的技术问题。账户审批另看 `items`，不能用答题代批。旧问题失效时先刷新，分别核对答复送达与实际接续 |
 | 为什么没有反馈 | 核对内部回合、动作回执和工作台答复。独审投递按 `review_next_before` 续到 `review_before` | `internal_turn_only` 表示内部处理；答复存档、终端送达和用户批准分别举证 |
 | 证据读全了吗 | `owner_evidence` 指定任务和当前 Run，按返回的 `next_offset` 顺序读到 `snapshot`。默认每页 12000 字节，`page_size` 范围 1–48000 | 不用字符数推偏移。游标停滞或版本变化要查原因。完整快照只证明这次证据读取，仍需核对所需原件 |
 | 需要项目负责人修正原卡 | 普通受管会话按[原卡指南](../features/conversation-driven-tasks.md)使用 `task message`，同账户主控可指定远端项目。源码见 `project_peer_message.go` | 目标端核对受管任务、来源、停止和撤销。复用原请求，入队后查实际动作。该文字入口不允许夹带工作流、模型或审批 |
@@ -63,9 +64,9 @@ mindfs project --help
 | `task_inspect` | 一次读取指定任务的原始目标、当前执行者、会话、进展、问题、证据和下一页引用。待决动作与实际执行并列 | diagnosis、events、runs、nodes、receipts、acceptance、worktrees |
 | `task_dispatch` | 指定新目标或已有卡，带执行偏好及请求号。给出实际到达的阶段、对象 ID 和后续核对入口。保留只建卡选项 | `project_create_task` 只建卡，普通执行走 `ordinary_launch`，统一首发 |
 | `task_resume`、`task_repair` | 用原卡及读取时的版本引用接续，返修附具体反例或缺口。已换代则要求重读 | `project_control_node`、`project_request_repair`、`project_manage` |
-| `worker_inspect`、`worker_answer` | 查原问题、执行上下文和代次，直接答复。问题已过期则返回现状，不让用户代传 | `pending`、`router_read_node_session`、`project_control_node` |
+| `worker_inspect`、`worker_answer` | 查原问题、执行上下文和代次，直接答复。问题已过期则返回现状，不让用户代传 | `project_inspect(view=pending)`、`router_read_node_session`、`project_control_run` 的 `control.mode=answer` |
 | `peer_project_inspect`、`peer_task_dispatch` | 同账户 Router 显式指定节点和项目，可直接协调、读写，无需目标 Router 代批。Worker 只可向本项目 Router 主动请求，或按已有请求回信 | `project_peer_status`、`project_peer_create_task`、会话审阅及收据。现有入口各有范围 |
-| `task_evidence`、`task_review`、`task_decide` | 核对同一成果版本、测试与风险。证据不全先补读，实质反例才返修，必要独审单独留证 | owner_evidence、`project_review`、`project_record_acceptance` |
+| `task_evidence`、`task_review`、`task_decide` | 核对同一成果版本、测试与风险。证据不全先补读，有实质反例才返修，必要独审单独留证 | owner_evidence、`project_review`、`project_record_acceptance` |
 | `task_close`、`task_disposition` | 条件满足时一次请求完成日常收尾，各步有独立回执。例外处置和正常验收分开，合入、回收和发布按原范围判断 | `project_complete_task`、`project_archive_task`、`project_disposition` |
 | `action_reconcile` | 按原动作号核对结果。无法判断时只停止该动作的重放，继续无依赖事项 | operations、`project_manage` 的对账能力 |
 
