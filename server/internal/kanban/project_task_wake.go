@@ -111,7 +111,7 @@ func (s *Service) recoverSingleProjectTaskWake(ctx context.Context, store *TaskS
 		// Only delivered events are acknowledged. A cancelled pending wake has
 		// already advanced w.cursor but was never delivered and must be retried.
 		var delivered string
-		e := tx.QueryRowContext(ctx, `SELECT CASE WHEN q.run_id='' AND w.trigger_evidence_json<>'' THEN w.cursor ELSE q.change_version END
+		e := tx.QueryRowContext(ctx, `SELECT `+projectWakeAcknowledgedSQL+`
  FROM project_wait_wakeups q JOIN project_waits w ON w.wait_id=q.wait_id
  WHERE w.root_id=? AND w.owner_ref=? AND w.target_json=? AND q.source_kind=? AND q.source_id=? AND q.status='done'
  ORDER BY q.rowid DESC LIMIT 1`, store.root.ID, "project-task-wake:"+user, string(target), taskWakeSource, pilot.TaskID).Scan(&delivered)
@@ -166,16 +166,16 @@ func (p *ProjectWaitStore) rearmProjectTaskWake(ctx context.Context, tx *sql.Tx,
 	}
 	// A processed batch can omit a stale item. Its wait cursor then still
 	// names the prior facts. An unposted cancellation has no consumption.
-	if r.RunID == "" || cursor == "" {
-		var acknowledged string
-		err = tx.QueryRowContext(ctx, `SELECT CASE WHEN ? THEN cursor ELSE json_extract(trigger_evidence_json,'$.prior_idle_cursor') END
- FROM project_waits WHERE wait_id=? AND trigger_change_version=? AND json_valid(trigger_evidence_json)
- AND json_type(trigger_evidence_json,'$.prior_idle_cursor')='text'`, cursor != "", r.waitID, r.cursor).Scan(&acknowledged)
-		if err == nil {
-			cursor = acknowledged
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
+	var acknowledged sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT CASE WHEN q.status='done' THEN `+projectWakeAcknowledgedSQL+`
+ ELSE `+projectWakePriorSQL+` END
+ FROM project_wait_wakeups q JOIN project_waits w ON w.wait_id=q.wait_id
+ WHERE q.wakeup_id=? AND w.wait_id=? AND q.change_version=w.trigger_change_version`, r.wakeID, r.waitID).Scan(&acknowledged)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if acknowledged.Valid {
+		cursor = acknowledged.String
 	}
 	_, err = p.insertWaitTx(ctx, tx, ProjectWaitRegistration{RootID: root, ProjectID: r.project.ProjectID, SessionKey: r.target.SessionKey, OwnerRef: "project-task-wake:" + r.target.UserID, Mode: ProjectWaitModeAny, Target: r.projectTarget, Cursor: cursor, Conditions: []ProjectWaitConditionSpec{{ConditionID: "change", SourceKind: taskWakeSource, SourceID: task}}}, now)
 	return err

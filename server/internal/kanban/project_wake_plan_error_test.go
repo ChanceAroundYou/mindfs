@@ -38,6 +38,9 @@ func (f *planWakeFixture) consumeNotice(reason, value string, hasPlan, blocked b
 	before := f.modelCalls()
 	read := false
 	f.next = func(ctx context.Context, r RouterAgentRequest) error {
+		if strings.Count(r.Prompt, "task_id="+f.id+" reason="+reason+" ") != 1 || strings.Count(r.Prompt, " reason=") != 1 {
+			f.t.Errorf("expected a single current task event with reason %s", reason)
+		}
 		card := f.queryCard(ctx, r.Tools, f.id)
 		if hasPlan && (card.Planning == nil || card.Planning.Blocked != blocked) {
 			f.t.Errorf("wrong planning: %+v", card.Planning)

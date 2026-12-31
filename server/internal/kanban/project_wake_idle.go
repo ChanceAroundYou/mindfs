@@ -2,9 +2,6 @@ package kanban
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"slices"
 	"strings"
 )
 
@@ -38,40 +35,6 @@ func projectIdleNotice(plan projectRunFact, lastError string, generation int64, 
 func projectIdleRemainder(cursor, version string) bool {
 	plan, failure, both := strings.Cut(cursor, projectIdleErrorSeparator)
 	return both && (version == plan || version == failure)
-}
-
-// ApplyObservation advances the cursor before posting. Retain the prior
-// acknowledgement on this exact wait so a filtered item can give it back.
-func projectIdleEvidence(r *taskWakeRow) string {
-	if r.project == nil || r.ProjectGeneration == 0 || r.RunID != "" {
-		return ""
-	}
-	raw, _ := json.Marshal(map[string]string{"prior_idle_cursor": r.cursor})
-	return string(raw)
-}
-
-// Restore only omitted items, in the same transaction that consumes the
-// validated projection. The wake and trigger keep the original version for
-// receipt matching until settlement, including across a restart.
-func restoreFilteredIdleCursors(ctx context.Context, tx *sql.Tx, request string, all, current []projectTaskEventPayloadEvent) error {
-	if len(all) == len(current) {
-		return nil
-	}
-	for _, e := range all {
-		if e.ProjectGeneration == 0 || e.RunID != "" || slices.Contains(current, e) {
-			continue
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE project_waits SET cursor=json_extract(trigger_evidence_json,'$.prior_idle_cursor')
- WHERE trigger_change_version=? AND cursor=trigger_change_version AND json_valid(trigger_evidence_json)
- AND json_type(trigger_evidence_json,'$.prior_idle_cursor')='text' AND wait_id IN (
- SELECT wait_id FROM project_wait_wakeups WHERE claimed_by=? AND status='claimed'
- AND source_kind='task_change' AND source_id=? AND run_id='' AND change_version=? AND reason=?)`,
-			e.Version, request, e.TaskID, e.Version, e.Reason)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // A standalone task_error already in the inbox remains an exceptional event

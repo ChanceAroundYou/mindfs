@@ -19,10 +19,10 @@ func (store *TaskStore) taskWakeRowsFor(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, user, task string) ([]taskWakeRow, error) {
 	args := []any{store.root.ID, "task-wake:" + user, taskWakeRoute, "project-task-wake:" + user, taskWakeSource}
-	// A filtered idle item keeps its original claim identity even after the
+	// A filtered item keeps its original claim identity even after the
 	// consumption transaction restores the acknowledged subscription cursor.
 	query := `SELECT w.wait_id,w.session_key,c.source_id,
- CASE WHEN q.run_id='' AND q.change_version=w.trigger_change_version AND w.trigger_evidence_json<>'' THEN q.change_version ELSE w.cursor END,
+ CASE WHEN ` + projectWakeFilteredSQL + ` THEN q.change_version ELSE w.cursor END,
  COALESCE(q.wakeup_id,''),COALESCE(q.claimed_by,''),COALESCE(q.due_at,''),COALESCE(q.attempts,0),COALESCE(q.reason,''),w.target_json
  FROM project_waits w
  JOIN project_wait_conditions c ON c.wait_id=w.wait_id AND c.condition_id='change' AND c.source_kind='task_change'

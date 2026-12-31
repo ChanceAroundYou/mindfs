@@ -232,7 +232,7 @@ func (rs *RouterService) prepareLateProjectTaskEvent(ctx context.Context, c Proj
 		if !changed {
 			return false, ErrProjectDialogAlreadyConsumed
 		}
-		if err = restoreFilteredIdleCursors(ctx, tx, request, payload.Events, nil); err != nil {
+		if err = restoreFilteredWakeCursors(ctx, tx, request, payload.Events, nil); err != nil {
 			return false, err
 		}
 		if _, _, err = inbox.ConfirmProcessed(ctx, ProjectInboxProcessRequest{RequestID: request, Evidence: projectTaskEventSkippedEvidence(msg.ID)}); err != nil {
@@ -286,7 +286,7 @@ func projectTaskEventPriorProjection(ctx context.Context, store *TaskStore, bind
 		if err != nil {
 			return nil, err
 		}
-		events, err := projectTaskEventProjection(ctx, store.db, binding.RootID, p.Events)
+		events, err := projectPriorWakeProjection(ctx, store, request, p)
 		if err != nil {
 			return nil, err
 		}
