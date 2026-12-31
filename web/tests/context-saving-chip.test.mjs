@@ -69,11 +69,11 @@ test("数据面必须带节点与 root，不能静默打激活节点", () => {
   assert.match(chips, /<ContextSavingIndicator[\s\S]*?rootId=\{currentRootId \|\| undefined\}[\s\S]*?nodeId=\{rootNodeId\}/);
 });
 
-test("只在有节省、折叠过、或超长会话需要提示时才显示胶囊", () => {
+test("有节省、折叠、长会话提示或原生工具精简状态时显示胶囊", () => {
   assert.match(hook, /const savedBytes = contextSavingBytes\(saving\);/);
   assert.match(hook, /const hygiene = saving\?\.hygiene \?\? null;/);
   assert.match(hook, /const hygieneBand = hygiene\?\.state === "notice" \|\| hygiene\?\.state === "hint";/);
-  assert.match(hook, /const visible = savedBytes > 0 \|\| !!saving\?\.requests \|\| hygieneBand;/);
+  assert.match(hook, /const visible = savedBytes > 0 \|\| !!saving\?\.requests \|\| hygieneBand \|\| !!saving\?\.native_compact;/);
   assert.match(indicator, /if \(!visible && !projectStatus\) return null;/);
 });
 
@@ -362,7 +362,7 @@ test("缩减状态切换不会同时写入 border 简写和冲突的长属性", 
   const chip = indicator.slice(indicator.indexOf("<AgentStatusChip"), indicator.indexOf("</AgentStatusChip>"));
   const shared = read("../src/components/agent/AgentStatusChip.tsx");
   assert.match(shared, /border: tone === "muted"/);
-  assert.match(chip, /hygieneBand \? "warning" : "saving"/);
+  assert.match(chip, /hygieneBand \? "warning" :/);
   assert.doesNotMatch(chip + shared, /border(?:Width|Color|Style):/);
 });
 

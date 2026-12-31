@@ -103,7 +103,7 @@ export const enUSProjects = {
   "settings.notificationDescription": "Sounds and browser push",
   "settings.display": "Display",
   "settings.sessions": "Sessions",
-  "settings.sessionsDescription": "Naming model and idle resource release",
+  "settings.sessionsDescription": "Message delivery, tool compaction, naming and resource release",
   "settings.agent": "Agent",
   "settings.agentDescription": "Install and update the Agent runtime; config and provider/model switching live in the file tree menu.",
   "settings.agentInstallDescription": "Config and provider/model switching now live in the file tree menu.",

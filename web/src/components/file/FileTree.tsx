@@ -327,6 +327,7 @@ function FileTreeInner({
           t={t} treePressed={treePressed} treeRefreshing={treeRefreshing} />
         <FileTreeHeaderOverlays
           ctx={{
+            rootNodeId,
             t,
             menuRef,
             isMenuOpen,

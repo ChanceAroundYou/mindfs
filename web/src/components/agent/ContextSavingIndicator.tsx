@@ -1,17 +1,12 @@
 import React from "react";
+import { formatBytes } from "./formatBytes";
+import { nativeCompactView } from "./nativeCompactView";
 import { AgentStatusDialog } from "./AgentStatusDialog";
 import { useI18n } from "../../i18n/index";
 import { useContextSaving, type ContextSavingIndicatorProps } from "./useContextSaving";
 import { AgentStatusChip } from "./AgentStatusChip";
 import { formatTokenAmount, formatWindowAmount } from "./tokenAmount";
 import { formatContextWindowPercent } from "../session/sessionViewerFormat";
-
-function formatBytes(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "0";
-  const mib = value / (1024 ** 2);
-  if (mib >= 1) return `${mib.toFixed(mib >= 10 ? 0 : 1)} MB`;
-  return `${Math.round(value / 1024)} KB`;
-}
 
 // Share of the original request saved by folding. One decimal below 10% keeps
 // small savings visible ("5.7%") without the noise of false precision above it.
@@ -191,6 +186,21 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
       t("contextSaving.recentFoldsValue", { batches: String(recent.new_batches), reusedOnly: String(recent.reused_only) }),
     ]);
   }
+  const native = saving?.native_compact ? nativeCompactView(saving.native_compact) : undefined;
+  const nativeStatus = native ? {
+    ready: t("nativeCompact.ready"), guarded: t("nativeCompact.guarded"),
+    off: t("nativeCompact.off"), unknown: t("nativeCompact.unknown"),
+  }[native.status] : "";
+  if (native) {
+    compactRows.unshift(
+      [t("nativeCompact.status"), nativeStatus],
+      [t("nativeCompact.results"), native.count],
+      [t("nativeCompact.latest"), native.latest],
+      [t("nativeCompact.total"), native.total],
+    );
+  }
+  const nativeLabel = native && native.status === "ready" && (saving?.native_compact?.results ?? 0) > 0 && (saving?.native_compact?.latest_saved_bytes ?? 0) > 0
+    ? t("nativeCompact.badge", { size: native.latest }) : nativeStatus;
   const restricted = projectStatus === "guarded" || projectStatus === "off";
   const projectHint = projectStatus === "guarded" ? t("pr.savingGuard")
     : projectStatus === "off" ? t("pr.noSaving")
@@ -292,15 +302,15 @@ export function ContextSavingIndicator(props: ContextSavingIndicatorProps) {
   return (
     <>
       <AgentStatusChip
-        tone={restricted || (projectStatus === "unknown" && !latest) ? "muted" : hygieneBand ? "warning" : "saving"} aria-expanded={open}
+        tone={hygieneBand ? "warning" : (native && native.status !== "ready") || restricted || (projectStatus === "unknown" && !latest) ? "muted" : "saving"} aria-expanded={open}
         onClick={handleOpen}
-        title={chipTitle}
-        aria-label={chipTitle}
+        title={native ? nativeLabel : chipTitle}
+        aria-label={native ? nativeLabel : chipTitle}
         // 稳定契约：提示文字随语言变，端到端与无障碍都靠这两个属性认这个胶囊。
         data-testid="context-saving-chip"
         data-hygiene={hygiene?.state || "none"}
         >
-        {chipLabel}
+        {native ? nativeLabel : chipLabel}
       </AgentStatusChip>
       {modal}
     </>

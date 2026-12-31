@@ -1,3 +1,5 @@
+import { subscribeNativeCompact } from "../../services/agent/nativeCompact";
+import { getActiveNode, getSelfNodeId } from "../../services/net/nodeRegistry";
 import { useEffect, useRef, useState } from "react";
 import { protectedAPIReady } from "../../services/net/api";
 import { bootstrapService } from "../../services/net/bootstrap";
@@ -81,6 +83,10 @@ export function useContextSaving({ sessionKey, rootId, nodeId, pending = false }
     };
   }, [sessionKey]);
 
+  useEffect(() => subscribeNativeCompact(changedNode => {
+    if (changedNode === (nodeId || getActiveNode()?.id || getSelfNodeId()) && apiReady) void refresh();
+  }), [nodeId, apiReady, sessionKey, rootId]);
+
   // 回合结束刷新一次；这一轮到底折没折叠只有服务端知道。
   //
   // 再补一次延迟刷新：会话卫生的结论是在 `SendMessage` 收尾时算的，而界面看到的
@@ -106,7 +112,7 @@ export function useContextSaving({ sessionKey, rootId, nodeId, pending = false }
   // 档位的提示载体。normal 与 disabled 不占位置。
   const hygiene = saving?.hygiene ?? null;
   const hygieneBand = hygiene?.state === "notice" || hygiene?.state === "hint";
-  const visible = savedBytes > 0 || !!saving?.requests || hygieneBand;
+  const visible = savedBytes > 0 || !!saving?.requests || hygieneBand || !!saving?.native_compact;
 
   const compactBusy = compacting || !!hygiene?.compact_pending;
 

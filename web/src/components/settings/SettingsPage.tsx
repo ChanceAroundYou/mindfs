@@ -21,6 +21,7 @@ import { FileTreeIdleReleasePopover } from "../file/FileTreeIdleReleasePopover";
 import { FileTreeSendShortcutPopover } from "../file/FileTreeSendShortcutPopover";
 import { FileTreeSessionNamingPopover } from "../file/FileTreeSessionNamingPopover";
 import { NotificationMenuItem } from "../file/NotificationMenuItem";
+import { NativeCompactSection } from "./NativeCompactSection";
 import { AgentSettingsSection } from "./AgentSettingsSection";
 import { RunningMessageDeliverySection } from "./RunningMessageDeliverySection";
 import { SectionTitle, ToggleRow } from "./SettingsShared";
@@ -387,6 +388,8 @@ export function SettingsPage({
             {activeSection === "sessions" ? (
               <div className="settings-section">
                 <SectionTitle title={t("settings.sessions")} description={t("settings.sessionsDescription")} />
+                <NativeCompactSection t={t} nodeId={ctx?.rootNodeId} />
+                <div className="settings-divider" />
                 <RunningMessageDeliverySection />
                 <div className="settings-divider" />
                 <SubsectionTitle title={t("sessionNaming.title")} />

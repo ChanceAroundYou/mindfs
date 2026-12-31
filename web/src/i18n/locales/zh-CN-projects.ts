@@ -103,7 +103,7 @@ export const zhCNProjects = {
   "settings.notificationDescription": "提示音与浏览器推送",
   "settings.display": "显示",
   "settings.sessions": "会话",
-  "settings.sessionsDescription": "会话命名模型与空闲资源释放",
+  "settings.sessionsDescription": "消息交付、工具精简、命名与资源释放",
   "settings.agent": "Agent",
   "settings.agentDescription": "安装和更新 Agent 运行时；配置与模型供应商切换在文件树右上角菜单。",
   "settings.agentInstallDescription": "配置与模型供应商切换已移到文件树右上角的菜单。",
