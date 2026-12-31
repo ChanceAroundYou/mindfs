@@ -30,5 +30,6 @@ make test                 # 后端 Go 测试
 
 `make test-web-changed` 只在改动限于现有 `web/tests/*.test.ts` / `*.test.mjs` 文件时
 使用 Vitest 的 `--changed` 依赖图。测试大量通过 `fs.readFileSync` 读取源码，Vitest
-无法从模块图推出这些动态文件依赖；源码、测试读取器、配置、依赖清单或新加测试文件
-变化时，自动回退到完整 typecheck + Vitest，避免漏跑源码守卫。
+无法从模块图推出这些动态文件依赖；Web 源码、测试读取器、配置、依赖清单或新加测试文件
+变化时，回退完整 typecheck + Vitest。`server/`、`cli/`、`scripts/`、`docs/` 和根构建
+契约变更则运行跨仓库契约测试组，包含直接读取这些路径及按 Go 包读取源码的测试。

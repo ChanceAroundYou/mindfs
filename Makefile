@@ -137,14 +137,7 @@ test-web: web-deps
 # 本地前端快反馈：测试文件改动走 Vitest 影响筛选；源码、配置、依赖或未跟踪 Web 文件改动走完整门禁。
 test-web-changed: web-deps
 	python3 -m unittest scripts/test_web_scope_test.py
-	@set -e; base="$(if $(BASE),$(BASE),$(shell git rev-parse --verify -q origin/main >/dev/null 2>&1 && echo origin/main || echo HEAD))"; \
-	scope="$$(python3 scripts/test_web_scope.py "$$base")"; \
-	case "$$scope" in \
-	  full) echo "[web-test] source/config/dependency changes: full typecheck + Vitest"; cd $(WEB_DIR) && $(NPM) run typecheck && $(NPM) test ;; \
-	  changed) echo "[web-test] test-only changes: Vitest changed selection"; cd $(WEB_DIR) && $(NPM) test -- --changed "$$base" ;; \
-	  skip) echo "[web-test] no web changes: skipped" ;; \
-	  *) echo "[web-test] invalid scope: $$scope" >&2; exit 2 ;; \
-	esac
+	@python3 scripts/test_web_scope.py "$(BASE)" --run --npm "$(NPM)"
 
 # Router 生命周期 S0–S12 定点验收（scripts/router-s12-acceptance.sh）：
 # Go 定向测试 + Router/CLI surface golden + web 类型检查与 Vitest（计划 §20.3）。

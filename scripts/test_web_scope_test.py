@@ -1,6 +1,8 @@
 import unittest
 
-from scripts.test_web_scope import choose_scope, resolve_base
+from pathlib import Path
+
+from scripts.test_web_scope import choose_scope, cross_contract_tests, resolve_base
 
 
 class ChooseScopeTest(unittest.TestCase):
@@ -21,7 +23,20 @@ class ChooseScopeTest(unittest.TestCase):
         self.assertEqual(choose_scope(["web/tests/new-guard.test.mjs"], untracked=True), "full")
 
     def test_non_web_changes_skip_vitest(self):
-        self.assertEqual(choose_scope(["server/internal/api/handler.go", "README.md"]), "skip")
+        self.assertEqual(choose_scope(["README.md"]), "skip")
+
+    def test_cross_repository_contract_changes_select_contract_tier(self):
+        self.assertEqual(choose_scope(["server/internal/api/handler.go"]), "cross")
+        self.assertEqual(choose_scope(["scripts/deploy-all.sh"]), "cross")
+        self.assertEqual(choose_scope(["Makefile"]), "cross")
+
+    def test_cross_contract_tier_contains_go_and_build_contracts(self):
+        selected = cross_contract_tests(Path.cwd())
+        self.assertIn("tests/conditional-request.test.mjs", selected)
+        self.assertIn("tests/deploy-web-assets.test.mjs", selected)
+
+    def test_unrelated_backend_changes_skip_web(self):
+        self.assertEqual(choose_scope(["internal/dispatch/scheduler.go"]), "skip")
 
     def test_default_base_matches_go_affected_tier(self):
         self.assertEqual(resolve_base("", True), "origin/main")
