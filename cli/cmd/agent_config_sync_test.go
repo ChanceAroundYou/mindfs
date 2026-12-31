@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"mindfs/internal/codexsync"
@@ -71,5 +74,62 @@ func TestAgentConfigSyncCommandPrintsSafeStateWhenRunFails(t *testing.T) {
 	}
 	if bytes.Contains(output.Bytes(), []byte(secret)) {
 		t.Fatal("command output included raw sync error")
+	}
+}
+
+func TestAgentConfigSyncRejectsEffectiveDeviceRole(t *testing.T) {
+	control, edge, worker := "control", "edge", "worker"
+	cases := []struct {
+		cfg  startupConfig
+		want bool
+	}{
+		{startupConfig{Role: &control, ControlSync: &startupControlSyncConfig{Role: &edge}}, true},
+		{startupConfig{Role: &worker}, true},
+		{startupConfig{Role: &control, Enrollment: &startupEnrollmentConfig{ControlSync: &startupControlSyncConfig{Role: &edge}}}, true},
+		{startupConfig{Role: &control}, false},
+	}
+	for _, tc := range cases {
+		if got := agentConfigDeviceRole(tc.cfg); got != tc.want {
+			t.Fatalf("role %v: got %v", tc.cfg, got)
+		}
+	}
+}
+
+func TestAgentConfigRejectsRetiredSessionContext(t *testing.T) {
+	var out bytes.Buffer
+	handled, err := runAgentConfigSyncCommandWith([]string{"agents-config-sync", "--session-context"}, &out, func(context.Context, codexsync.Mode) (codexsync.Result, error) {
+		t.Fatal("runner called")
+		return codexsync.Result{}, nil
+	})
+	if !handled || err == nil || !strings.Contains(err.Error(), "usage:") || out.Len() != 0 {
+		t.Fatalf("handled %v, err %v, output %s", handled, err, out.String())
+	}
+}
+
+func TestAgentConfigApplyDoesNotImportOnEffectiveEdge(t *testing.T) {
+	home := t.TempDir()
+	config := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", config)
+	dir := filepath.Join(config, "mindfs")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"role":"control","control_sync":{"role":"edge"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(home, ".agents")
+	if err := os.MkdirAll(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "AGENTS.md"), []byte("sentinel"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	handled, err := runAgentConfigSyncCommand([]string{"agents-config-sync", "--apply"})
+	if !handled || err == nil {
+		t.Fatalf("handled %v err %v", handled, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "agents")); !os.IsNotExist(err) {
+		t.Fatalf("edge wrote managed root: %v", err)
 	}
 }

@@ -52,9 +52,15 @@ func TestHarnessStatusesAtReportsAvailability(t *testing.T) {
 	writeTestFile(t, paths.SharedDefault, "model = \"gpt\"\n")
 	writeTestFile(t, paths.SharedClaudeSettings, `{"model":"sonnet"}`)
 
+	if err := os.MkdirAll(paths.CodexHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(paths.ClaudeHome, 0700); err != nil {
+		t.Fatal(err)
+	}
 	statuses := HarnessStatusesAt(paths)
-	if len(statuses) != 2 {
-		t.Fatalf("harnesses = %d, want 2", len(statuses))
+	if len(statuses) != 5 {
+		t.Fatalf("harnesses = %d, want 5", len(statuses))
 	}
 	byName := map[string]HarnessInfo{}
 	for _, info := range statuses {
@@ -131,6 +137,9 @@ func TestResultSerializesHarnessAvailability(t *testing.T) {
 	paths := testHarnessPaths(t)
 	writeTestFile(t, paths.SharedDefault, "model = \"gpt\"\n")
 	writeTestFile(t, paths.SharedClaudeSettings, `{"model":"sonnet"}`)
+	if err := os.MkdirAll(paths.CodexHome, 0700); err != nil {
+		t.Fatal(err)
+	}
 	payload, err := json.Marshal(Result{State: "idle", Harnesses: HarnessStatusesAt(paths)})
 	if err != nil {
 		t.Fatal(err)
@@ -141,8 +150,8 @@ func TestResultSerializesHarnessAvailability(t *testing.T) {
 			t.Fatalf("serialized result missing %s: %s", expected, body)
 		}
 	}
-	if strings.Contains(body, "message") {
-		t.Fatalf("available harnesses should not carry an unavailable reason: %s", body)
+	if !strings.Contains(body, `"name":"dsh","available":false`) {
+		t.Fatalf("missing unavailable local harness: %s", body)
 	}
 }
 

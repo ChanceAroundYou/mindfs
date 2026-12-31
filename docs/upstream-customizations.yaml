@@ -8450,10 +8450,10 @@ groups:
       - 'web/tests/workflow-editor-board-entry.test.mjs:publish-proposal discovery must not be wired into the UI'
   # ── Codex 与 MindFS 配置跨设备双向同步 ───────────────────────────
   - id: G-KP
-    title: Codex/Claude 共享配置、MindFS provider 元数据与自定义模型目录安全双向同步
+    title: Codex/Claude 共享配置、MindFS provider 元数据与自定义模型目录
     kind: feature
     symptom: "Codex default/llmux 配置、Claude settings/MCP 和 MindFS provider 元数据分别困在各设备；直接同步完整备份会把 auth token、API Key、项目路径与 hook trust hash 推进 Git。设置页此前把「添加配置」「切换重启」拆成两条平行流程，同步入口只对 Codex 出现，其他 harness 既看不到原因也无法同步。"
-    why: "保留完整 MindFS 快照为本机恢复点，只把白名单 Codex 字段和 provider 元数据提交到私有 .agents；凭据单独以 0600 留在本机。共享源通过配置的 Git upstream 双向 fetch/rebase/push，遇到同文件冲突或无关工作区改动就停止并保留双方内容。Windows profile 无法建 symlink 时用本机副本与 hash 判断本机编辑是否可安全导入。同步引擎按 harness 注册表扩展：Codex 校验/渲染保持原路径，Claude 在 Go 里重写 render.sh 的语义（settings.deepMerge、permissions.deny 并集、MCP null 停用、${HOME} 展开、~/.claude.json 只合并 mcpServers、语义等价不落盘、非法现有文件拒绝覆盖），使 pc-win 无 jq 也能得到同一结果。设置页收成两个入口：Agent 配置（先选 harness，再切换/备份/同步）与 API 供应商/模型。自定义模型目录只存在于 preferences 并合入 /api/agents 的模型列表，发送时的 validateAgentModel 必须读同一份合并后的目录——只读 prober 状态会让界面能选中的模型在发送时被服务端拒绝（Codex 报「不支持其他别名，只有内部 gpt 系列」）。Agent 重启端点不能同步等 KillAgentProcess：它要拿 agent 运行锁，Windows 上 CLI 启动超过 20s，连续重启会让第二次撞前端 10s 跨节点 deadline 并报「重启提示超时」。"
+    why: "保留完整 MindFS 快照为本机恢复点，只把白名单 Codex 字段和 provider 元数据写入 MindFS 共享目录；凭据单独以 0600 留在本机。共享源由 MindFS 管理，节点依据上次同步摘要识别冲突并保留双方内容。LLMux 使用本机独立副本与摘要，旧链接仅在目标核实后转换，本机改动保留并报告冲突。同步引擎按 harness 注册表扩展：Codex 校验/渲染保持原路径，Claude 在 Go 里重写 render.sh 的语义（settings.deepMerge、permissions.deny 并集、MCP null 停用、${HOME} 展开、~/.claude.json 只合并 mcpServers、语义等价不落盘、非法现有文件拒绝覆盖），使 pc-win 无 jq 也能得到同一结果。设置页收成两个入口：Agent 配置（先选 harness，再切换/备份/同步）与 API 供应商/模型。自定义模型目录只存在于 preferences 并合入 /api/agents 的模型列表，发送时的 validateAgentModel 必须读同一份合并后的目录——只读 prober 状态会让界面能选中的模型在发送时被服务端拒绝（Codex 报「不支持其他别名，只有内部 gpt 系列」）。Agent 重启端点不能同步等 KillAgentProcess：它要拿 agent 运行锁，Windows 上 CLI 启动超过 20s，连续重启会让第二次撞前端 10s 跨节点 deadline 并报「重启提示超时」。"
     boundary: "不共享 auth.json、API Key、OAuth token、项目路径、Codex 信任状态、Claude settings.local.json、~/.claude.json 除 mcpServers 外的键、会话或缓存；不做 last-writer-wins，不把 .agents 外的路径纳入 Git 暂存。首次快照迁移只由 --apply 显式触发。"
     files:
       - docs/upstream-customizations.yaml
@@ -8522,7 +8522,7 @@ groups:
       - 'internal/codexsync/run.go:func RunAt(ctx context.Context, mode Mode, paths Paths) (Result, error)'
       - 'internal/codexsync/harnesses.go:func HarnessStatusesAt(paths Paths) []HarnessInfo'
       - 'internal/codexsync/harness_claude.go:func renderClaudeRuntime(paths Paths) error'
-      - 'internal/codexsync/git.go:func syncRepository(ctx context.Context, repoRoot string) (Result, error)'
+      - 'internal/codexsync/managed_files.go:func ManagedWrite('
       - 'internal/codexsync/profile_link.go:func prepareLocalProfileEdit(paths Paths) error'
       - 'server/internal/api/agent_api_provider_storage.go:func writeAgentAPIProviders(providers []agentAPIProvider) error'
       - 'server/internal/api/agent_config_shared.go:func switchSharedCodexConfig(id, requestedAgent string, app *AppContext) (agentConfigManifestEntry, error)'
@@ -20637,7 +20637,7 @@ groups:
       - 'cli/cmd/startup.go:func agentConfigSyncEnabled'
       - 'internal/codexsync/runner.go:func Disable()'
       - 'internal/codexsync/runner.go:shared configuration sync is disabled by configuration'
-      - 'server/app/server.go:opts.AgentConfigSyncEnabled != nil && !*opts.AgentConfigSyncEnabled'
+      - 'server/app/agent_files_runner.go:opts.AgentConfigSyncEnabled != nil && !*opts.AgentConfigSyncEnabled'
       - 'server/internal/api/agent_config_sync_handlers.go:result.State == "disabled"'
       - 'web/src/shared/agentTypes.ts:"unavailable" | "disabled"'
       - 'web/src/components/file/AgentConfigPopover.tsx:syncStatus?.state === "disabled"'
@@ -31595,5 +31595,53 @@ groups:
       - 'web/src/components/file/FileViewer.tsx:<span>{t("fileOperation.copyFullPath")}</span>'
       - 'web/src/components/file/fullFilePath.ts:export function fullFilePath'
       - 'web/tests/viewer-shared-behavior.test.ts:joins the project root and file path using the root platform separator'
+
+  - id: G-WVX
+    title: MindFS 单一管理 Agent 共享目录与配对节点副本
+    kind: feature
+    symptom: "各机独立更新配置和技能，指令版本分叉，SessionStart 与后台同步重复改写运行入口。"
+    why: "主控保留普通源文件，已配对的设备按摘要拉取；现存机器修改、私密设置和旧仓库保留在本机，阻止切换时丢失。"
+    boundary: "独立实例凭据只允许读取和回执。共享写入限主控管理入口，停用同步后禁止分发。接管时撤下旧同步钩子，保留其他钩子，不向会话强制注入技能。"
+    files:
+      - docs/archive/plans/2026-12-31-agent-management.md
+      - docs/plans/PLAN_HISTORY.md
+      - internal/codexsync/
+      - cli/cmd/agent_config_sync*.go
+      - server/app/server.go
+      - server/app/codex_profile_selection.go
+      - server/app/codex_profile_startup_test.go
+      - server/app/agent_files*.go
+      - server/app/transfer_accept_http.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/agent_files*.go
+      - server/internal/api/usecase/candidates_file_skill*.go
+      - server/internal/api/agent_api_provider*.go
+      - server/internal/api/agent_config*.go
+      - web/src/components/file/AgentConfigSyncStatus.tsx
+      - web/src/components/file/useManagedAgentFiles.ts
+      - web/src/services/agent/managedAgents.ts
+      - web/src/i18n/locales/*-agents.ts
+      - web/src/shared/agentTypes.ts
+      - web/tests/managed-agent-editor.test.mjs
+    tests:
+      - server/app/codex_profile_startup_test.go
+      - web/tests/managed-agent-editor.test.mjs
+      - cli/cmd/agent_config_sync_test.go
+      - internal/codexsync/managed_transaction_test.go
+      - server/internal/api/agent_files_admin_test.go
+      - internal/codexsync/managed_adapter_test.go
+      - internal/codexsync/managed_files_test.go
+      - server/internal/api/usecase/candidates_file_skill_test.go
+      - server/app/agent_files_pull_test.go
+      - server/internal/api/agent_files_relay_test.go
+    anchors:
+      - 'internal/codexsync/managed_files.go:func ManagedFiles('
+      - 'internal/codexsync/managed_import.go:func ImportManagedFiles('
+      - 'internal/codexsync/managed_adapter.go:func ApplyManagedAdapters('
+      - 'server/app/agent_files_pull.go:func pullManagedFiles('
+      - 'server/internal/api/agent_files_relay.go:handleAgentFilesManifest'
+      - 'internal/codexsync/managed_transaction.go:func WithManagedHome('
+      - 'server/internal/api/agent_files_admin.go:handleManagedAgentFilePut'
+      - 'web/src/components/file/AgentConfigSyncStatus.tsx:ManagedAgentFilesEditor'
       - 'server/internal/mindfs/project_action_selection.go:if payload.Source == "managed-chat"'
       - 'server/internal/mindfs/router_project_retirement_test.go:func TestManagedChatInstructionReachesProjectMain('

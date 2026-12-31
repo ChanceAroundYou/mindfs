@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 
+	"mindfs/internal/codexsync"
 	rootfs "mindfs/server/internal/fs"
 
 	"gopkg.in/yaml.v3"
@@ -136,22 +137,22 @@ func skillScanDirs(root rootfs.RootInfo, agent string) []string {
 	rootDir, _ := root.RootDir()
 	switch strings.TrimSpace(strings.ToLower(agent)) {
 	case "codex":
-		dirs := []string{
-			filepath.Join(homeDir, ".codex", "skills"),
-			filepath.Join(homeDir, ".codex", "skills", ".system"),
-			filepath.Join(homeDir, ".agents", "skills"),
-			filepath.Join(rootDir, ".agents", "skills"),
-			filepath.Join(rootDir, ".codex", "skills"),
+		codexHome := strings.TrimSpace(os.Getenv("CODEX_HOME"))
+		if codexHome == "" {
+			codexHome = filepath.Join(homeDir, ".codex")
 		}
-		dirs = append(dirs, codexPluginSkillScanDirs(filepath.Join(homeDir, ".codex", "plugins", "cache"))...)
-		return dirs
+		dirs := []string{filepath.Join(rootDir, ".agents", "skills"), filepath.Join(rootDir, ".codex", "skills")}
+		dirs = append(dirs, codexsync.DiscoveryDirs("codex")...)
+		dirs = append(dirs, filepath.Join(codexHome, "skills", ".system"))
+		return append(dirs, codexPluginSkillScanDirs(filepath.Join(codexHome, "plugins", "cache"))...)
 	case "claude":
-		dirs := []string{
-			filepath.Join(homeDir, ".claude", "skills"),
-			filepath.Join(homeDir, ".agents", "skills"),
-			filepath.Join(rootDir, ".claude", "skills"),
+		claudeHome := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR"))
+		if claudeHome == "" {
+			claudeHome = filepath.Join(homeDir, ".claude")
 		}
-		marketplacesRoot := filepath.Join(homeDir, ".claude", "plugins", "marketplaces")
+		dirs := []string{filepath.Join(rootDir, ".claude", "skills")}
+		dirs = append(dirs, codexsync.DiscoveryDirs("claude")...)
+		marketplacesRoot := filepath.Join(claudeHome, "plugins", "marketplaces")
 		entries, err := os.ReadDir(marketplacesRoot)
 		if err == nil {
 			for _, entry := range entries {
@@ -166,6 +167,8 @@ func skillScanDirs(root rootfs.RootInfo, agent string) []string {
 			}
 		}
 		return dirs
+	case "dsh", "hermes", "ekko":
+		return codexsync.DiscoveryDirs(agent)
 	case "antigravity":
 		return []string{
 			filepath.Join(homeDir, ".gemini", "skills"),

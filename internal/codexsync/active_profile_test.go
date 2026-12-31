@@ -129,6 +129,7 @@ func TestModeSyncKeepsActiveLLMuxProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	prepareManagedTestFixture(t, paths)
 	result, err := RunAt(context.Background(), ModeSync, paths)
 	if err != nil || result.State != "synced" {
 		t.Fatalf("RunAt(Sync) = %+v, %v", result, err)

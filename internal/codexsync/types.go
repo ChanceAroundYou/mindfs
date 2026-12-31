@@ -75,7 +75,7 @@ func ResolvePaths() (Paths, error) {
 	}
 	agentsRoot := strings.TrimSpace(os.Getenv("AGENTS_ROOT"))
 	if agentsRoot == "" {
-		agentsRoot = filepath.Join(home, ".agents")
+		agentsRoot = filepath.Join(configRoot, "mindfs", "agents")
 	}
 	codexHome := strings.TrimSpace(os.Getenv("CODEX_HOME"))
 	if codexHome == "" {

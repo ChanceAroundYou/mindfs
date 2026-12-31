@@ -28,12 +28,15 @@ func TestProviderMetadataAndSecretsAreStoredSeparately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared, err := os.ReadFile(paths.SharedProviders)
+	if _, err := os.Stat(paths.SharedProviders); !os.IsNotExist(err) {
+		t.Fatalf("local edit wrote managed metadata: %v", err)
+	}
+	overlay, err := os.ReadFile(localProviderOverlayPath(paths))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(shared), "apiKey") || strings.Contains(string(shared), "local-secret") {
-		t.Fatalf("shared provider metadata contains a credential: %s", shared)
+	if strings.Contains(string(overlay), "local-secret") || strings.Contains(string(overlay), "apiKey") {
+		t.Fatalf("overlay contains credentials: %s", overlay)
 	}
 	info, err := os.Stat(paths.LocalSecrets)
 	if err != nil {
@@ -130,27 +133,24 @@ func TestProviderWriteBeforeApplyMarksLegacyProviderMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := codexsync.RunAt(t.Context(), codexsync.ModeApply, paths); err != nil {
-		t.Fatalf("Apply after provider UI write: %v", err)
+	if _, err := os.Stat(filepath.Join(paths.StateDir, "providers-v1.json")); err != nil {
+		t.Fatalf("missing migration marker: %v", err)
 	}
-	metadata, err := codexsync.ReadProviderMetadata(paths.SharedProviders)
-	if err != nil || len(metadata) != 1 || metadata[0].Name != "Updated name" {
-		t.Fatalf("provider write was reseeded from stale legacy data: %+v, %v", metadata, err)
+	if _, err := os.Stat(paths.SharedProviders); !os.IsNotExist(err) {
+		t.Fatalf("local update changed shared metadata: %v", err)
 	}
-	secrets, err := codexsync.ReadLocalProviderSecrets(paths.LocalSecrets)
-	if err != nil || secrets["provider"] != "local-secret" {
-		t.Fatalf("provider key was not retained locally: %+v, %v", secrets, err)
+	got, err := readAgentAPIProviders()
+	if err != nil || len(got) != 1 || got[0].Name != "Updated name" || got[0].APIKey != "local-secret" {
+		t.Fatalf("local update not retained: %+v %v", got, err)
 	}
 	if err := writeAgentAPIProviders([]agentAPIProvider{}); err != nil {
-		t.Fatalf("delete provider before Apply: %v", err)
+		t.Fatal(err)
 	}
-	if _, err := codexsync.RunAt(t.Context(), codexsync.ModeApply, paths); err != nil {
-		t.Fatalf("Apply after provider delete: %v", err)
+	got, err = readAgentAPIProviders()
+	if err != nil || len(got) != 0 {
+		t.Fatalf("deleted legacy provider was resurrected: %+v %v", got, err)
 	}
-	metadata, err = codexsync.ReadProviderMetadata(paths.SharedProviders)
-	if err != nil || len(metadata) != 0 {
-		t.Fatalf("deleted legacy provider was resurrected: %+v, %v", metadata, err)
-	}
+
 }
 
 func TestProviderWriteFailureRestoresMetadataAndLocalKeys(t *testing.T) {
@@ -266,5 +266,39 @@ func TestProviderReadUsesLegacyFileUntilSharedMetadataExists(t *testing.T) {
 	providers, err = readAgentAPIProviders()
 	if err != nil || len(providers) != 0 {
 		t.Fatalf("empty shared source did not suppress legacy fallback: %+v, %v", providers, err)
+	}
+}
+
+func TestLocalProviderKeyDoesNotShadowManagedMetadata(t *testing.T) {
+	root := t.TempDir()
+	testutil.IsolateUserDirs(t, root)
+	p, err := codexsync.ResolvePaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := []codexsync.ProviderMetadata{{ID: "provider", Name: "Original", BaseURL: "https://example.test/v1"}}
+	if err := codexsync.WriteProviderMetadata(p.SharedProviders, metadata); err != nil {
+		t.Fatal(err)
+	}
+	list, err := readAgentAPIProviders()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("read: %+v %v", list, err)
+	}
+	list[0].APIKey = "device-secret"
+	list[0].UpdatedAt = "now"
+	if err = writeAgentAPIProviders(list); err != nil {
+		t.Fatal(err)
+	}
+	metadata[0].Name = "Controller update"
+	if err = codexsync.WriteProviderMetadata(p.SharedProviders, metadata); err != nil {
+		t.Fatal(err)
+	}
+	list, err = readAgentAPIProviders()
+	if err != nil || len(list) != 1 || list[0].Name != "Controller update" || list[0].APIKey != "device-secret" {
+		t.Fatalf("metadata/key merge: %+v %v", list, err)
+	}
+	raw, err := os.ReadFile(localProviderOverlayPath(p))
+	if err != nil || strings.Contains(string(raw), "device-secret") {
+		t.Fatalf("secret in overlay: %q %v", raw, err)
 	}
 }

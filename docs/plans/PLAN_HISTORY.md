@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-31 MindFS 统一管理 Agent 共享文件（Scope: G-WVX）
+
+- [设计、接管和验收](../archive/plans/2026-12-31-agent-management.md) — 主控源文件、节点增量拉取、技能与指令适配、编辑和失败恢复。已完成隔离验收，尚未部署或接管现有设备。
+
 ## 2026-12-31 普通会话一次性定时唤醒（Scope: G-WVV）
 
 - [实现与验收](../archive/plans/2026-12-31-session-wake.md) — 原节点持久预约、空闲接续、查询与取消。隔离环境通过 60 秒自动接续测试，未部署。

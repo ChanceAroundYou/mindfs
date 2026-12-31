@@ -8,12 +8,48 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"mindfs/internal/codexsync"
 )
 
 func runAgentConfigSyncCommand(args []string) (bool, error) {
-	return runAgentConfigSyncCommandWith(args, os.Stdout, codexsync.Run)
+	return runAgentConfigSyncCommandWith(args, os.Stdout, func(ctx context.Context, mode codexsync.Mode) (codexsync.Result, error) {
+		cfg, _, err := loadStartupConfigReadOnly("")
+		if err != nil {
+			return codexsync.Result{State: "unavailable", Message: "could not read configuration"}, err
+		}
+		enabled := agentConfigSyncEnabled(cfg)
+		if enabled != nil && !*enabled {
+			return codexsync.Result{State: "disabled", Message: "shared configuration sync is disabled by configuration"}, errors.New("shared configuration sync is disabled")
+		}
+		if agentConfigDeviceRole(cfg) && (mode == codexsync.ModeApply || mode == codexsync.ModeSync || mode == codexsync.ModeRender) {
+			return codexsync.Result{State: "unavailable", Message: "device synchronization runs through the paired node runner"}, errors.New("use the paired node runner")
+		}
+		paths, err := codexsync.ResolvePaths()
+		if err != nil {
+			return codexsync.Result{State: "unavailable", Message: "managed paths unavailable"}, err
+		}
+		if mode == codexsync.ModeApply && !codexsync.ManagedReady(paths) {
+			home, e := os.UserHomeDir()
+			if e != nil {
+				return codexsync.Result{State: "unavailable", Message: "home unavailable"}, e
+			}
+			if e = codexsync.ImportManagedFiles(paths, filepath.Join(home, ".agents")); e != nil {
+				return codexsync.Result{State: "conflict", Message: "managed import failed"}, e
+			}
+			result, err := codexsync.RunInitialAt(ctx, mode, paths)
+			if err != nil {
+				return result, err
+			}
+			if err := codexsync.MarkManagedReady(paths); err != nil {
+				return codexsync.Result{State: "pending", Message: "managed files applied but readiness could not be recorded"}, err
+			}
+			return result, nil
+		}
+		return codexsync.RunAt(ctx, mode, paths)
+	})
 }
 
 func runAgentConfigSyncCommandWith(
@@ -28,7 +64,7 @@ func runAgentConfigSyncCommandWith(
 	flags.SetOutput(io.Discard)
 	check := flags.Bool("check", false, "inspect local sync state without changing files")
 	apply := flags.Bool("apply", false, "migrate local snapshots into shared sources and render local config")
-	sync := flags.Bool("sync", false, "fetch, integrate, push, and render shared configuration")
+	sync := flags.Bool("sync", false, "apply managed configuration locally")
 	render := flags.Bool("render", false, "render the active local Codex profile without Git transport")
 	checkRuntime := flags.Bool("check-runtime", false, "check active Codex runtime rendering without changing files")
 	if err := flags.Parse(args[1:]); err != nil {
@@ -67,4 +103,15 @@ func boolCount(values ...bool) int {
 		}
 	}
 	return count
+}
+
+func agentConfigDeviceRole(cfg startupConfig) bool {
+	cfg = effectiveStartupConfig(cfg)
+	if cfg.Role != nil {
+		role := strings.TrimSpace(*cfg.Role)
+		if strings.EqualFold(role, "worker") || strings.EqualFold(role, "edge") {
+			return true
+		}
+	}
+	return cfg.ControlSync != nil && cfg.ControlSync.Role != nil && strings.EqualFold(strings.TrimSpace(*cfg.ControlSync.Role), "edge")
 }
