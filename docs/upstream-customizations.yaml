@@ -31036,6 +31036,9 @@ groups:
       - web/src/components/workspace/WorkspaceBoard.tsx
       - web/src/app/useAppWorkspaceBoardComposition.ts
       - web/src/app/useWorkspaceBoard.ts
+      - web/src/app/useSessionRelatedFiles.ts
+      - web/src/components/file/fileTreeEntries.tsx
+      - web/src/components/file/fileTreeTypes.ts
       - web/src/shared/workspaceBoardTypes.ts
     tests:
       - web/tests/workspace-board.test.mjs
@@ -31051,4 +31054,6 @@ groups:
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:const parked ='
       - 'web/src/services/session/sessionApi.ts:projectRouter:'
       - 'web/src/components/task/TaskCardRows.tsx:const parked ='
+      - 'web/src/app/useSessionRelatedFiles.ts:const waiting = pendingKeys.length > 0'
+      - 'web/src/components/file/fileTreeEntries.tsx:const isRootWaiting'
       - 'web/src/components/workspace/WorkspaceBoard.tsx:const isUnreadTask ='

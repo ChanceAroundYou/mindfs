@@ -151,6 +151,7 @@ const renderEntries = (items: FileEntry[], depth: number, branchRoot: string, gr
         : null;
       const showRootIndicator = !!rootIndicator?.bound;
       const isRootPending = !!rootIndicator?.pending;
+      const isRootWaiting = !!rootIndicator?.waiting;
       // 节点连不上时，条目是上次拉到的：点进去只会再失败一次，别让用户以为是自己点错了。
       const nodeDead = !!(unreachableNodeIds as Set<string> | undefined)?.has(entryNodeId);
       const handleEntryClick = () => {
@@ -269,9 +270,9 @@ const renderEntries = (items: FileEntry[], depth: number, branchRoot: string, gr
                   flexShrink: 0,
                   boxSizing: "border-box",
                   border: `1.5px solid ${String(groupColor || (entry as any)?._nodeColor || "").trim() || DEFAULT_NODE_COLOR}`,
-                  background: isRootPending ? (String(groupColor || (entry as any)?._nodeColor || "").trim() || DEFAULT_NODE_COLOR) : "transparent",
-                  animation: isRootPending ? "mindfs-bound-pulse 2.2s ease-in-out infinite" : "none",
-                  boxShadow: isRootPending
+                  background: isRootPending && !isRootWaiting ? (String(groupColor || (entry as any)?._nodeColor || "").trim() || DEFAULT_NODE_COLOR) : "transparent",
+                  animation: isRootPending ? (isRootWaiting ? "mindfs-hollow-pulse 2.2s ease-in-out infinite" : "mindfs-bound-pulse 2.2s ease-in-out infinite") : "none",
+                  boxShadow: isRootPending && !isRootWaiting
                     ? `0 0 0 1.5px ${hexToRgbaApp(String(groupColor || (entry as any)?._nodeColor || "").trim() || DEFAULT_NODE_COLOR, 0.14)}`
                     : `0 0 0 1px ${hexToRgbaApp(String(groupColor || (entry as any)?._nodeColor || "").trim() || DEFAULT_NODE_COLOR, 0.10)}`,
                 }}
