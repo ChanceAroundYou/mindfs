@@ -30864,4 +30864,5 @@ groups:
       - 'server/internal/kanban/project_review_notifications.go:return errors.Join(failures...)'
       - 'server/internal/kanban/project_wake_fact_test.go:func TestProjectWakeLateTurnToAction('
       - 'server/internal/kanban/project_wake_recovery_test.go:func TestProjectWakeParkedUnknownAfterCrash('
+      - 'server/internal/kanban/project_wake_recovery_test.go:func TestProjectWakeTaskProjectionLag('
       - 'server/internal/kanban/project_task_followthrough_test.go:func TestProjectOwnerBlockLatestNode('

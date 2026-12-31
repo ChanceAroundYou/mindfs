@@ -125,6 +125,12 @@ func projectRunWakeFact(ctx context.Context, q messageQueueExecer, root, task, r
 		fact.live = nodes
 		return fact, nil
 	}
+	// A lag alert can only ask for projection verification. Keep the original
+	// pending cursor intact so completing the projection is actionable once.
+	if status == StatusRunning {
+		evidence += "\x00task_projection_pending"
+		fact.summary = strings.TrimSpace(fact.summary + " task_projection_pending")
+	}
 	fact.attempt, fact.started = taskWakeExecutionIdentity(nodes)
 	fact.legacy = projectPayloadHash(runID + "\x00" + fact.reason + "\x00" + evidence)
 	fact.version = fact.legacy
