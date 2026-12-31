@@ -30,7 +30,118 @@
 
 只扩展了原来允许例外核查的逆序 resume / reconcile。普通节点取消生产者只写原因。更早取消必须与前代见证、带 previous_status、previous_output、binding_version 和 previous_session_key 的原地排队、下一代重试、最终取消一致。前代绑定记录须与本行会话一致，最终取消原因须与节点结果一致。两次取消之间若有无法归属的操作、会话改变或重试乱序，仍拒绝。真实后续事件保留 `target_events_after_cancellation`。原动作快照、审批和认领冲突仍走原检查。只支持可证明的两次取消，更多取消须逐项查证。处置前和写事务共用检查，仅显式处置才记录 prior_cancel_seq 与 cancel_seq，不提升任何验收项。
 
-## 独审后补的两条接续路径
+## 第二次独审回归：前置重开到再次完成之间没有补扫
+
+基线 `17bc964057d2` 的 `TestProjectWakePlanNoOldApprovalAfterReopen` 在阻塞期间扫了两次。只要扫到一次尚未就绪，等待游标就有机会清空。两次扫描之间已经重开并再次完成时，`projectPlanNotice` 仍给出原来的就绪版本。即使过期的收件已经按 `skipped` 结清、模型从未见到它，`project_wake_route_delivery.go` 仍会按已处理回执结清原请求，`observeTaskWake` 随即过滤相同版本。
+
+### 修复和边界
+
+`8c1c345f9` 只改变重开证据的写入和当前计划的就绪版本。
+
+1. `TaskStore.ReopenTask` 与 `Service.Reopen` 共用事务。对已提交的终态，同一事务保留原因，记录 `reopened` 的来源状态和目标 `pending`，更新停止保护与任务头。非终态重开不产生事件。插入事件出错会回滚，服务层不再另写第二条。
+2. `projectPlanNotice` 在同一查询中核对当前计划的在管依赖、成功数及本次更新回执之后最近一次前置重开。全部成功后，原就绪版本附上那条重开事件的 ID。事件顺序取自同表写入顺序，版本不依赖时间。首次就绪前没有重开则沿用原游标。部分满足时，任一轮已结清的就绪提示都能阻止重发旧批准。
+3. 跳过或处理的旧收件仍结清原请求。若原认领尚在，先用一轮补扫核实并结清，再由原订阅派发当前事实。混合批次只裁去失效项。已消费且结果未知时保持原认领，不推断执行结果。没有新增计时器、授权或自动开工路径。
+
+测试使用 `newPlanWake` 的隔离 SQLite、实际人工更新审批执行、两项依赖、项目收件与 `dispatchProjectDialog` 消费。重开前置后直接写回成功，期间不补扫。旧收件被跳过时核对处理凭据和零模型调用。当前解除后核对新请求、实际一次模型调用、单卡计划已解除及零 Run，再重复完成和补扫。另覆盖服务重开、仅部分完成、不同卡重开、旧事件、混合批次、重开数据库和事务失败。
+
+**适用范围** 限于当前已批准计划和可核实的重开。多个变化都落在同一观察间隔时，只核实最新就绪状态。旧版事件缺少目标状态，沿用已有游标，不从历史时间推断漏发。测试由受控 Router 读取真实工具结果，不能据此判断历史卡、生产服务或合入版的表现。
+
+### 修前与修后原行
+
+在 `server/internal/kanban` 执行，节选保留各次运行的原始行号。修前用例运行在基线代码上，随后增加了对调用次数、旧事件与无关卡的断言。
+
+```text
+$ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakePlanReopenBetweenSweeps$' -v
+=== RUN   TestProjectWakePlanReopenBetweenSweeps/skipped
+    project_wake_plan_reopen_test.go:46: previous readiness skipped, model calls=0
+    project_wake_plan_reopen_test.go:56: dependent wake count=1 want=2
+=== RUN   TestProjectWakePlanReopenBetweenSweeps/processed
+    project_wake_plan_reopen_test.go:56: dependent wake count=1 want=2
+=== RUN   TestProjectWakePlanReopenBetweenSweeps/restart
+    project_wake_plan_reopen_test.go:46: previous readiness skipped, model calls=0
+    project_wake_plan_reopen_test.go:56: dependent wake count=1 want=2
+--- FAIL: TestProjectWakePlanReopenBetweenSweeps (1.45s)
+FAIL	mindfs/server/internal/kanban	1.836s
+$ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakePlanReopen(MixedBatch|Unknown|Partial|Atomic)$' -v
+    project_wake_plan_reopen_test.go:107: dependent wake count=2 want=3
+--- FAIL: TestProjectWakePlanReopenMixedBatch (0.35s)
+    project_wake_plan_reopen_test.go:172: unrecorded transition: <nil>
+--- FAIL: TestProjectWakePlanReopenAtomic (0.07s)
+FAIL	mindfs/server/internal/kanban	1.692s
+$ GOMAXPROCS=3 go test . -count=1 -run '^Test(ProjectWakePlan(Reopen.*|NoOldApprovalAfterReopen)|ReopenTerminalTaskReturnsToReview|ReopenIsIdempotentOutsideTerminalStates)$' -v
+--- PASS: TestProjectWakePlanNoOldApprovalAfterReopen (1.51s)
+=== RUN   TestProjectWakePlanReopenBetweenSweeps/skipped
+    project_wake_plan_reopen_test.go:46: previous readiness skipped, model calls=0
+    project_wake_plan_reopen_test.go:78: current readiness processed once, unchanged sweeps=3
+=== RUN   TestProjectWakePlanReopenBetweenSweeps/processed
+    project_wake_plan_reopen_test.go:78: current readiness processed once, unchanged sweeps=3
+=== RUN   TestProjectWakePlanReopenBetweenSweeps/restart
+    project_wake_plan_reopen_test.go:46: previous readiness skipped, model calls=0
+    project_wake_plan_reopen_test.go:78: current readiness processed once, unchanged sweeps=3
+--- PASS: TestProjectWakePlanReopenBetweenSweeps (4.05s)
+    --- PASS: TestProjectWakePlanReopenBetweenSweeps/skipped (0.92s)
+    --- PASS: TestProjectWakePlanReopenBetweenSweeps/processed (1.71s)
+    --- PASS: TestProjectWakePlanReopenBetweenSweeps/restart (1.42s)
+--- PASS: TestProjectWakePlanReopenMixedBatch (1.85s)
+--- PASS: TestProjectWakePlanReopenUnknown (1.23s)
+--- PASS: TestProjectWakePlanReopenPartial (2.08s)
+--- PASS: TestProjectWakePlanReopenIsolation (0.78s)
+--- PASS: TestProjectWakePlanReopenAtomic (0.11s)
+--- PASS: TestReopenTerminalTaskReturnsToReview (0.03s)
+--- PASS: TestReopenIsIdempotentOutsideTerminalStates (0.03s)
+ok  	mindfs/server/internal/kanban	12.125s
+```
+
+### 第二次独审后的仓库门禁
+
+在原独立树执行，以下三组测试均退出 0。竞态筛选覆盖 57 个顶层用例，包括本轮回归、暂停与主动延迟、审批与账户、混合收件、#304、#315 及任务头投影。全量输出保留关键包原行和全部包计数。
+
+```text
+$ set -o pipefail; GOMAXPROCS=2 go test ./server/internal/kanban -list '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen)|Reopen.*|Terminal(ScopeLateConfirmationCannotResealReopenedTask|SealOnlyExplicitReopenReauthorizes)|DeferredBatchDoesNotBlockAnotherTask)$' | awk '/^Test/ {n++} END {print "selected_tests="n}'
+selected_tests=57
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen)|Reopen.*|Terminal(ScopeLateConfirmationCannotResealReopenedTask|SealOnlyExplicitReopenReauthorizes)|DeferredBatchDoesNotBlockAnotherTask)$'
+ok  	mindfs/server/internal/kanban	559.462s
+$ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
+go test ./...
+ok  	mindfs/cli/cmd	2.242s
+ok  	mindfs/internal/agentskills	(cached)
+ok  	mindfs/server/app	77.787s
+ok  	mindfs/server/internal/api	212.281s
+ok  	mindfs/server/internal/kanban	423.116s
+packages_ok=56 no_test_files=11
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+--- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
+ok  	mindfs/cli/cmd	0.021s
+--- PASS: TestProjectRouterPromptContract (0.00s)
+--- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
+ok  	mindfs/server/internal/kanban	0.419s
+--- PASS: TestAllGoFilesStayBelowTheHardLine (0.23s)
+ok  	mindfs/server/internal/api	0.747s
+```
+
+### 本次增量预检
+
+以下从任务树根执行。只读核对时 main 已包含上一版 `17bc964057d2`。虚拟合并只验证当时的文本兼容性。脚本只列出目标，重启中断与版本核验仍按文末预案执行。
+
+```text
+$ git rev-parse 8c1c345f9
+8c1c345f994ebaea5c69356651221bb47bc35d0d
+$ git rev-parse main
+8982ced687a46f1509b6262f872c8530a6ca64a6
+$ git merge-base main HEAD
+17bc964057d2d5003e81d9593c596479535baa41
+$ git merge-tree --write-tree --name-only main HEAD
+d7df8b7a6a05cd969400dadb7143c71ad898aa4c
+$ MINDFS_CLI_ONLY=1 bash scripts/deploy-all.sh --no-push --skip pc-wsl,hasee-wsl,fn,windows --list-targets
+home
+$ make check-upstream
+go run ./scripts/check-upstream
+· baseline = 9ab957221ee275820e7990017d9283f9fff16509（upstream/main）· 685 组
+
+✓ 全部通过：5314 个 delta 文件被 685 组完整覆盖
+```
+
+## 首次独审后补的两条接续路径
 
 本轮从 `33d49fedd15e3d0fac5958e6b9e9cbc599278624` 接续。继续使用原项目的 `task_change` 订阅、收件箱和消费事务。没有新增定时器、存储表、审批入口或自动启动逻辑。
 
@@ -51,7 +162,7 @@
 `managementStamp` 和 `applyProjectTaskEdit` 要求卡处于 pending、未开始且没有 Run。旧扫描只为有 Run 的卡读取项目执行事实，恰好排除了可登记依赖的卡。
 
 - 以原管理动作和当前计划为准。核对项目绑定、代次、人工决定者、原提案、审批结果、已解决的执行认领和同事务写入的效果及计划回执。计划版本、内容和依赖集合必须相符。请求、仅认领、未知执行和控制器决定都不能代替人工执行成功。
-- 每个计划版本首次发现时，若仍有阻塞，`plan_updated` 提示查看单卡。只完成一部分前置不加发。最后一项同项目依赖成功后，依赖方收到 `dependencies_ready`。首次扫描时全部已满足则合为一次。前置显式重开时不再发旧更新，观察到重新阻塞再完成后可以再核实一次。
+- 每个计划版本首次发现时，若仍有阻塞，`plan_updated` 提示查看单卡。只完成一部分前置不加发。最后一项同项目依赖成功后，依赖方收到 `dependencies_ready`。首次扫描时全部已满足则合为一次。前置显式重开时不再发旧更新，再次全部完成后可以核实一次。两次扫描之间的重开见上面的第二次独审回归。
 - 任务状态、用户身份、计划和依赖就绪情况在投递及消费时重新核对。已经入箱的消息若过期，只结清原收件。已消费但结果未知时维持原认领。只把计划版本和核实提示带入事件，用户选择、启动、复核、审批和停止门禁沿用原路径。
 - 验证使用本机隔离 SQLite、当前 `project_task_routes` 视图、真实 `project_manage` 提案、审批生命周期、项目收件、消费和 `project_tasks` 单卡读取。两张前置卡的测试订阅均已显式取消。前置完成由隔离库的 `UpdateTaskStatus` 驱动，模型答复和扫描时点受控。测试核实依赖卡接到机会且没有创建 Run，不证明模型一定采取特定后续动作。
 

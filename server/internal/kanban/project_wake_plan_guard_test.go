@@ -165,14 +165,9 @@ func TestProjectWakePlanNoOldApprovalAfterReopen(t *testing.T) {
 	f.sweep(2)
 }
 
-func TestProjectWakePlanRestart(t *testing.T) {
-	f := newPlanWake(t)
-	f.approve(t, f.propose(f.deps))
-	f.sweep(1)
-	f.consume(true)
-	f.sweep(1)
-	f.finish(0)
-	f.finish(1)
+func (f *planWakeFixture) restart() {
+	t := f.t
+	t.Helper()
 	f.rs.Close()
 	must(t, f.store.Close(), "close test db")
 	f.svc.mu.Lock()
@@ -182,6 +177,17 @@ func TestProjectWakePlanRestart(t *testing.T) {
 	f.rs = f.svc.RouterServiceForRoot(f.rootID)
 	t.Cleanup(f.rs.Close)
 	f.store = f.rs.taskStore()
+}
+
+func TestProjectWakePlanRestart(t *testing.T) {
+	f := newPlanWake(t)
+	f.approve(t, f.propose(f.deps))
+	f.sweep(1)
+	f.consume(true)
+	f.sweep(1)
+	f.finish(0)
+	f.finish(1)
+	f.restart()
 	f.sweep(2)
 	f.consume(false)
 	f.sweep(2)

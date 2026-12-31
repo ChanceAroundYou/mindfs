@@ -72,25 +72,41 @@ func projectPlanNotice(ctx context.Context, q messageQueueExecer, b ProjectConte
 		return projectPayloadHash(fmt.Sprintf("plan\x00%s\x00%s\x00%d\x00%s", actor, action, plan.Revision, reason))
 	}
 	reason := "plan_updated"
+	change := version(reason)
 	if len(plan.DependsOn) > 0 {
 		deps, _ := json.Marshal(plan.DependsOn)
 		var bound, complete int
-		err := q.QueryRowContext(ctx, `SELECT count(DISTINCT t.id),count(DISTINCT t.id) FILTER (WHERE t.status='success')
+		// Read readiness and the latest committed reopen together. The event
+		// ID survives a whole blocked interval between two sweeps. Legacy
+		// reopen events without a recorded destination keep the old cursor.
+		var reopened string
+		err := q.QueryRowContext(ctx, `WITH deps AS (SELECT DISTINCT t.id,t.status
  FROM json_each(?) d JOIN tasks t ON t.id=d.value AND t.root_id=?
  JOIN project_task_routes r ON r.root_id=t.root_id AND r.task_id=t.id AND r.project_id=? AND r.owner_side='project' AND r.phase='active'
- WHERE t.id<>?`, string(deps), root, b.ProjectID, task).Scan(&bound, &complete)
+ WHERE t.id<>?)
+ SELECT count(*),count(*) FILTER (WHERE status='success'),
+ COALESCE((SELECT e.id FROM task_events e WHERE e.task_id IN (SELECT id FROM deps) AND e.type='reopened'
+ AND e.rowid>(SELECT rowid FROM task_events WHERE id=? AND task_id=? AND type='project_management')
+ AND json_valid(e.payload_json) AND json_extract(e.payload_json,'$.from') IN ('success','cancelled')
+ AND json_extract(e.payload_json,'$.to')='pending' ORDER BY e.rowid DESC LIMIT 1),'')
+ FROM deps`, string(deps), root, b.ProjectID, task, "management:"+action, task).Scan(&bound, &complete, &reopened)
 		if err != nil || bound != len(plan.DependsOn) {
 			return none, err
 		}
+		ready := version("dependencies_ready")
 		if complete == bound {
 			reason = "dependencies_ready"
+			change = ready
+			if reopened != "" {
+				change += ":" + reopened
+			}
 		} else {
 			// An explicitly reopened prerequisite is a new block, not a new
 			// approval. Leave the subscription armed for its next success.
 			var delivered bool
 			err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_wait_wakeups
  WHERE root_id=? AND project_id=? AND source_kind='task_change' AND source_id=?
- AND status='done' AND change_version=?)`, root, b.ProjectID, task, version("dependencies_ready")).Scan(&delivered)
+ AND status='done' AND (change_version=? OR change_version GLOB ?))`, root, b.ProjectID, task, ready, ready+":*").Scan(&delivered)
 			if err != nil || delivered {
 				return none, err
 			}
@@ -98,7 +114,7 @@ func projectPlanNotice(ctx context.Context, q messageQueueExecer, b ProjectConte
 	}
 	return projectRunFact{generation: generation, actor: actor, reason: reason,
 		summary: fmt.Sprintf("plan_revision=%d 核实当前计划、前置状态和原指令，不自动开工", plan.Revision),
-		version: version(reason)}, nil
+		version: change}, nil
 }
 
 // Match the atomic management receipt to the current plan, not the newest
