@@ -75,6 +75,11 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
+	if _, managed := sessionCaller(r); managed && identity.Role == agentgw.RoleChat && isTaskReportPost(r) &&
+		(!isLocal || queryOrBodyRoot(r, body, identity.RootID) != identity.RootID) {
+		h.sendChatProjectMessage(w, r, identity, taskID, body, isLocal)
+		return
+	}
 	meta := parseLocalAgentGovernanceMeta(r, body)
 
 	if taskID != "" && strings.HasSuffix(suffix, "/escalate") {

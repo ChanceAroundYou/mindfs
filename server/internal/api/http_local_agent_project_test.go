@@ -255,6 +255,7 @@ func TestProjectPeerStatusViaPrimaryReceipt(t *testing.T) {
 	}
 
 	checkChatPeerRead(t, source, target, ref)
+	checkChatPeerMessage(t, source, target, ref)
 	const create = "/local/api/agent/project/tasks?node=worker&root=root"
 	const body = `{"input":"exact request","name":"analysis","request_id":"first"}`
 	post := func(raw string) *httptest.ResponseRecorder {

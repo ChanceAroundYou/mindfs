@@ -17,6 +17,7 @@ import (
 
 // projectPeerCommand carries one receipt-bound request bound to a verified project.
 type projectPeerCommand struct {
+	Message *projectPeerMessage      `json:"message,omitempty"`
 	Read    *projectPeerRead         `json:"read,omitempty"`
 	Target  string                   `json:"target"`
 	Account string                   `json:"account"`
@@ -138,7 +139,7 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 	if !decodeProjectCommand(w, r, &cmd) {
 		return
 	}
-	if !peerCommandAllowed(cmd.Action) || cmd.Write.Action() != string(cmd.Action) || cmd.Receipt == "" || cmd.Target != local || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || h.AppContext == nil || cmd.Account == "" || cmd.Account != h.AppContext.RuntimeUserID() || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account {
+	if !cmd.validAction() || cmd.Receipt == "" || cmd.Target != local || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || h.AppContext == nil || cmd.Account == "" || cmd.Account != h.AppContext.RuntimeUserID() || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account {
 		respondError(w, http.StatusForbidden, errInvalidRequest("verified project peer required"))
 		return
 	}
@@ -150,6 +151,10 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 	result, err := h.AgentRouter.CheckProjectReceipt(r.Context(), cmd.Account, body, map[string]string{dispatchNodeTokenHeader: h.DispatchNodeToken})
 	if err != nil || result.StatusCode != http.StatusNoContent {
 		respondError(w, http.StatusForbidden, errInvalidRequest("invalid project receipt"))
+		return
+	}
+	if cmd.Message != nil {
+		h.serveChatProjectMessage(w, r, cmd)
 		return
 	}
 	if cmd.Read != nil {

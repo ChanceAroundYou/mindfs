@@ -76,6 +76,20 @@ func (h *HTTPHandler) handleProjectPeerReceipt(w http.ResponseWriter, r *http.Re
 		respondError(w, http.StatusForbidden, errInvalidRequest("account identity unavailable"))
 		return
 	}
+	if m := cmd.Message; m != nil {
+		a := entry.authority
+		if !cmd.validAction() || h.ChatProjectMessage == nil || a.Actor.UserID != cmd.Account || a.Actor.SessionKey != m.Session ||
+			a.Target.NodeID != cmd.Target || a.Target.RootID != cmd.Root || a.Target.TaskID != m.Task {
+			respondError(w, 403, errInvalidRequest("invalid task message receipt"))
+			return
+		}
+		if ref, ok := h.ChatProjectMessage(r.Context(), a); !ok || ref != cmd.Ref {
+			respondError(w, 403, errInvalidRequest("task message revoked"))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if cmd.Read != nil {
 		if cmd.Write != nil || actionclass.Action(cmd.Action) != actionclass.ActionProjectRouterStatus || h.ChatProjectRead == nil {
 			respondError(w, 403, errInvalidRequest("invalid project read"))

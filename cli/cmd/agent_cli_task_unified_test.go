@@ -46,3 +46,31 @@ func TestCLITaskGetByNumberUsesUnifiedGateway(t *testing.T) {
 		t.Fatalf("legacy stdout=%q", legacyOut.String())
 	}
 }
+
+func TestCLITaskMessageByNumberTargetsExactCard(t *testing.T) {
+	for _, number := range []string{"298", "299"} {
+		var posts int
+		client := newSessionTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("node") != "worker" {
+				t.Errorf("lost node %v", r.URL)
+			}
+			if r.Method == "GET" {
+				if r.URL.Query().Get("root") != "ice" || r.URL.Query().Get("task_number") != "298" {
+					t.Errorf("wrong lookup %v", r.URL)
+				}
+				_, _ = w.Write([]byte(`{"items":[{"task":{"id":"task_1","task_number":` + number + `}}]}`))
+				return
+			}
+			posts++
+			if r.Method != "POST" || r.URL.Path != "/local/api/agent/tasks/task_1/messages" {
+				t.Errorf("unexpected write %s %v", r.Method, r.URL)
+			}
+			_, _ = w.Write([]byte(`{"queued":true}`))
+		}), "")
+		var out, stderr strings.Builder
+		code := agentCLITask([]string{"message", "#298", "修正报告，不重跑", "--node", "worker", "--root", "ice"}, client, &out, &stderr)
+		if number == "298" && (code != exitOK || posts != 1) || number != "298" && (code == exitOK || posts != 0) {
+			t.Errorf("number=%s code=%d posts=%d stderr=%s", number, code, posts, stderr.String())
+		}
+	}
+}

@@ -20,7 +20,7 @@ const agentCLITaskUsage = `usage:
   mindfs task runs <id>
   mindfs task overview
   mindfs task create <输入...> [--name <N>] [--agent <A>] [--model <M>] [--effort <E>] [--defer] [--worktree] [--workflow-choice <C>] [--workflow-version-id <V>]
-  mindfs task message <id> <正文...> [--agent <A>] [--workflow-choice <C>] [--workflow-version-id <V>]
+  mindfs task message <id|#N> <正文...> [--agent <A>] [--workflow-choice <C>] [--workflow-version-id <V>]
   mindfs task start|complete|cancel <id> [--reason <R>]
   mindfs task archive|unarchive <task_id> [--root <root>] [--node <node>]
   mindfs task delete <id>
@@ -33,6 +33,7 @@ const agentCLITaskUsage = `usage:
 cancel 把任务收成终态 cancelled（已结束，不再可继续）；终态恢复由用户在 UI/CLI 执行。
 取消任务由用户经 UI/CLI 执行；项目负责人可申请 terminated/superseded，须原卡批准且任务空闲。
 提问与审批统一表现为 PendingAsk，在 UI 里回答，CLI 没有 gate 命令。
+跨项目留言使用 task message '#编号' 正文 --node 节点 --root 项目，仅转交原卡所属项目负责人。
 task message 按调用身份归因：用户消息触发 Router 决策；受管 Worker 的进度留言按项目事件/报告处理，可发到同项目其他任务，不要求原卡或 Run 编号。
 创建响应可能含 wake_subscription（唤醒订阅状态）；创建/留言的受理结果不等同于送达或执行回执。检查任务和 Run 获取执行事实。root_id 指项目根，读操作支持跨节点。
 取消运行中任务是高风险操作，可能进入审批；归档与取消归档仅标记终态任务，不改变执行状态。
@@ -224,7 +225,17 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 		setQueryBody(body, "agent", f.agent)
 		setQueryBody(body, "workflow_choice", choice)
 		setQueryBody(body, "workflow_version_id", versionID)
-		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/messages", node), body, false, stdout, stderr)
+		id := positional[0]
+		if n, ok := taskNumberRef(id); ok {
+			id, err = taskIDByNumber(client, root, node, n)
+			if err != nil {
+				return agentCLIExitWithError(stderr, err)
+			}
+		}
+		if !validMessageTaskID(id) {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", id+"/messages", node), body, false, stdout, stderr)
 	case "archive", "unarchive":
 		if len(positional) != 1 || strings.TrimSpace(positional[0]) == "" || strings.ContainsAny(positional[0], "/\\?#%") || positional[0] == "." || positional[0] == ".." {
 			return usageErr(stderr, agentCLITaskUsage)
@@ -325,29 +336,38 @@ func taskNumberRef(ref string) (int, bool) {
 // 网关本地回放与 Web 看板相同的 /api/tasks handler，因此这是两端唯一的取数入口。
 // 返回原始 detail，调用方可保留既有 JSON 输出格式。
 func taskDetailByNumber(client *agentCLIClient, root, node string, n int) (json.RawMessage, error) {
+	id, err := taskIDByNumber(client, root, node, n)
+	if err != nil {
+		return nil, err
+	}
+	var detail json.RawMessage
+	_, err = client.Do(context.Background(), http.MethodGet, withQuery(sessionGatewayPath("tasks", id, node), rootQuery(root)), nil, &detail)
+	return detail, err
+}
+
+func validMessageTaskID(id string) bool {
+	return id != "" && strings.TrimSpace(id) == id && !strings.ContainsAny(id, "/\\?#%:") && id != "." && id != ".."
+}
+
+func taskIDByNumber(client *agentCLIClient, root, node string, n int) (string, error) {
 	q := rootQuery(root)
 	q.Set("task_number", strconv.Itoa(n))
 	q.Set("limit", "1")
 	var list struct {
-		Items []json.RawMessage `json:"items"`
+		Items []struct {
+			Task struct {
+				ID     string `json:"id"`
+				Number int    `json:"task_number"`
+			} `json:"task"`
+		} `json:"items"`
 	}
 	if _, err := client.Do(context.Background(), http.MethodGet, withQuery(sessionGatewayPath("tasks", "", node), q), nil, &list); err != nil {
-		return nil, err
+		return "", err
 	}
-	if len(list.Items) == 0 {
-		return nil, fmt.Errorf("task #%d not found", n)
+	if len(list.Items) != 1 || list.Items[0].Task.Number != n || !validMessageTaskID(list.Items[0].Task.ID) {
+		return "", fmt.Errorf("task #%d not found or mismatched", n)
 	}
-	var item struct {
-		Task struct {
-			ID string `json:"id"`
-		} `json:"task"`
-	}
-	if err := json.Unmarshal(list.Items[0], &item); err != nil || item.Task.ID == "" {
-		return nil, fmt.Errorf("task #%d has no ID", n)
-	}
-	var detail json.RawMessage
-	_, err := client.Do(context.Background(), http.MethodGet, withQuery(sessionGatewayPath("tasks", item.Task.ID, node), rootQuery(root)), nil, &detail)
-	return detail, err
+	return list.Items[0].Task.ID, nil
 }
 
 func usageErr(stderr io.Writer, usage string) int {

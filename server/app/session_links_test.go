@@ -137,6 +137,27 @@ func TestLocalSessionSendGrant(t *testing.T) {
 			t.Errorf("invalid chat read %+v", altered)
 		}
 	}
+	message := read
+	message.Action = actionclass.ActionTaskMessage
+	message.Target.TaskID = "task_1"
+	if _, ok := controller.ChatProjectMessage(ctx, message); !ok {
+		t.Fatal("managed chat cannot address a remote task without a cached mapping")
+	}
+	for _, change := range []func(*actionclass.Request){
+		func(r *actionclass.Request) { r.Actor.UserID = "another" },
+		func(r *actionclass.Request) { r.Actor.Source = actionclass.SourceManagedToken },
+		func(r *actionclass.Request) { r.Actor.Role = actionclass.RoleWorker },
+		func(r *actionclass.Request) { r.Actor.SessionKey = peer; r.Target.SessionKey = peer },
+		func(r *actionclass.Request) { r.Target.TaskID = "" },
+		func(r *actionclass.Request) { r.Action = actionclass.ActionTaskStart },
+		func(r *actionclass.Request) { r.Target.ProjectRef.ProjectID = "stale" },
+	} {
+		altered := message
+		change(&altered)
+		if _, ok := controller.ChatProjectMessage(ctx, altered); ok {
+			t.Errorf("invalid task message %+v", altered)
+		}
+	}
 	binding, ok := h.OutgoingSessionLink(ctx, q)
 	receiver := sessionLinkPolicy{app: appCtx, nodeName: "peer", nodeID: "host", instanceID: "peer-id", projects: projects}
 	if !ok || !receiver.accept(ctx, "node-id", "source", a, "receiver", b, binding) ||
@@ -202,4 +223,40 @@ func TestLocalSessionSendGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	deny(req)
+}
+
+func TestManagedTaskMessageRespectsExplicitRevocation(t *testing.T) {
+	projects, err := controlsync.NewProjectMapAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := projects.RegisterRoot(controlsync.RootObservation{NodeID: "worker", RootID: "target", RootInstance: "inst"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners, err := controlsync.NewProjectOwnerIndexAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = owners.AssignOwner(projects, ref, "acct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &lifecycleAuthorityResolver{owners: owners}
+	check := func(task string) bool { return r.chatNotRevoked(ref, "acct", "ordinary", task) }
+	if !check("task_1") {
+		t.Fatal("missing old grant blocked communication")
+	}
+	for _, task := range []string{"task_1", ""} {
+		grant := controlsync.ProjectMandate{ActorID: "acct", Role: string(actionclass.RoleChat), TaskID: task, SessionKey: "ordinary", Generation: 1, DecisionVersion: 1, Scopes: []string{"read"}, ExpiresAt: time.Now().Add(time.Hour)}
+		if _, err = owners.GrantWorkMandate(projects, ref, grant); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = owners.RevokeWorkMandate(ref.ProjectID, "acct", grant.Role, task, "ordinary"); err != nil {
+			t.Fatal(err)
+		}
+		if check("task_1") || check("task_2") != (task != "") {
+			t.Fatalf("wrong revocation scope for %q", task)
+		}
+	}
 }

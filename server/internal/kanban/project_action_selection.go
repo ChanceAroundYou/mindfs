@@ -211,6 +211,9 @@ func projectInstructionSelectionHint(ctx context.Context, store *TaskStore, msg 
 		return ""
 	}
 	body := ""
+	if payload.Source == "managed-chat" {
+		body += "\n\n本条原卡指令由受管普通会话转交。转交本身不构成额外审批，按当前项目权限处理。"
+	}
 	if !payload.selection().empty() {
 		profile, _ := json.Marshal(payload.selection())
 		body += "\n\n首个 Agent 节点必须保留用户选定的执行配置，空值沿用默认 " + string(profile)

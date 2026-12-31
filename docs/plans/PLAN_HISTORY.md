@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-31 跨项目原卡文字指令（Scope: G-WVQ）
+
+- [原卡投递与隔离验收](../archive/plans/2026-12-31-peer-task-message.md) — 同账户普通会话按目标项目转交原卡指令，核对编号、来源和收据。
+
 ## 2026-12-31 项目接续、执行指令与验收基线（Scope: G-WVL）
 
 - [隔离回归与现场判据](../archive/plans/2026-12-31-router-followthrough.md) — 同回合返修与预约、分代唤醒、未知控制例外审计、验收提交与同值换档。

@@ -369,3 +369,23 @@ func TestProjectEventsWithoutLegacyCoordinator(t *testing.T) {
 		t.Fatalf("receipt=%+v err=%v legacy=%d", receipt, err, f.modelCalls())
 	}
 }
+
+func TestManagedChatInstructionReachesProjectMain(t *testing.T) {
+	f := newCoordinateCutoverFixture(t, RouterModeCoordinate)
+	f.switchToProjectWithEvidence()
+	ctx := t.Context()
+	const body = "修正报告，不重跑实验"
+	msg, _, err := f.store.MessageQueue().Enqueue(ctx, QueuedMessage{ID: "msg-relayed", RootID: f.root.ID, TaskID: "task-1", TargetKind: MessageTargetRouter, State: MessageStateQueued, Body: body, PayloadJSON: `{"source":"managed-chat"}`, IdempotencyKey: "clientmsg:peer:test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trigger := RouterTrigger{RootID: f.root.ID, UserMessage: &RouterUserMessage{ID: msg.ID, Body: msg.Body}}
+	for range 2 {
+		f.router.runRouterTurn("task-1", trigger)
+	}
+	var m ProjectDialogMessage
+	err = f.store.db.QueryRowContext(ctx, `SELECT root_id,context_key,origin,body,source,timeline,client_message_id FROM project_dialog_messages WHERE client_message_id=?`, "task-instruction:"+msg.ID).Scan(&m.RootID, &m.ContextKey, &m.Origin, &m.Body, &m.Source, &m.Timeline, &m.ClientMessageID)
+	if err != nil || m.ContextKey != ProjectMainContextKey || m.Body != body || m.Source != "task:task-1" || !strings.Contains(projectInstructionSelectionHint(ctx, f.store, m), "普通会话转交") {
+		t.Fatalf("project message %+v err=%v", m, err)
+	}
+}
