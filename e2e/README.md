@@ -23,6 +23,10 @@ E2E_SKIP_BUILD=1 .venv/bin/python -m pytest e2e/ -v -p no:cacheprovider
 ... -s
 ```
 
+正常跑法会按干净的 Web Git tree、Node 版本和 `/mindfs` 前缀复用当前工作树的 `web/dist`；
+源码有未提交修改、存在额外 Vite 环境输入或产物指纹不匹配时才重建。显式设置
+`E2E_SKIP_BUILD=1` 仍可强制复用已有产物。
+
 依赖：仓库根的 `.venv`（`e2e/requirements.txt`：Playwright 1.61.0 + pytest 9.1.1）：
 
 ```bash
