@@ -182,3 +182,12 @@ A 经受管通道只读取得 B 的 Worker 快照，冻结任务、Run、Worker 
 | 逐卡读取 | 4 | 144 / 5,871 | 60,285 / 346 | 13.465 秒 |
 
 两次的任务状态、执行进度、复核与下一步一致。模型均识别出复核通过但收口证据不足。首次保存复测记录时，测试未识别表格卡号而失败，修正展示格式断言后复测通过。SDK 未返回供应商底层 HTTP 请求数。并发测试下这组样本可说明输入量差异，无法据此估算线上耗时或费用。
+
+为分开衡量工具选择和服务端实现，另在同一数据库上对比旧的逐卡计划读取函数与按页联查。每次都读 20 张卡，每卡一条可见依赖。两种结果序列化后均为 3,060 字节，逐字节一致。按源码的 SQL 调用点，旧路径每张查表、查计划、查依赖各一次，共 60 次。按页路径查表一次、联查一次。三次配对耗时（毫秒）为 39.75 → 14.10、7.99 → 4.54、17.98 → 5.91。工具入口的早期基线另见 `triage-first` 与 `triage-second`，同页返回大小不变，旧版误返回隐藏依赖标识，修复后只提示依赖不可见。
+
+### 复跑入口
+
+- SDK 错误恢复与同场读数使用 `MINDFS_TEST_PROJECT_CODEX_REAL=1 go test ./server/app ./server/internal/api -run 'TestOwnerSDK|TestProjectOwnerReadMetricsSameInput|TestLCProjectCodexToolErrorRecovery|TestLCProjectCodexRealModelReadLoop' -count=1 -v`。
+- 跨进程与持久记录使用 `go test ./server/internal/api ./server/internal/mindfs -run 'ProjectSessionReview|ProjectReviewRemote|ProjectPeerReview|ProjectReviewProof' -count=1`。
+- 同库计划比较与历史翻页使用 `go test ./server/internal/mindfs -run 'TestProjectInspectOverviewStableBatchAndResources|TestProjectHistory' -v -count=3`。
+- 工作台先构建本地 Web 静态资源，再运行 `MINDFS_TEST_WORKBENCH_COMPLETE=1 go test ./server/app -run '^TestOwnerWorkbenchSDKWorkspaceAdmission$' -count=1 -v`。显式追加环境变量 `MINDFS_TEST_PROJECT_CODEX_REAL=1` 时才使用真实模型。两种模式都由隔离 Worker 执行合成任务。

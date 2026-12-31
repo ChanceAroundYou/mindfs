@@ -112,7 +112,29 @@ func TestProjectInspectOverviewStableBatchAndResources(t *testing.T) {
 		_, err := store.db.ExecContext(ctx, `INSERT INTO project_task_edit_state(root_id,task_id,goal,acceptance_json,depends_on_json,revision,updated_at) VALUES(?,?,?,'["checked"]',?,1,'now') ON CONFLICT(root_id,task_id) DO UPDATE SET acceptance_json=excluded.acceptance_json`, f.root, id, "check "+id, `["`+dependency+`"]`)
 		must(t, err, "seed plans")
 	}
+	// Compare the original per-task reader (still used by edits) and the page
+	// reader against the exact same rows before the visibility/corruption cases.
+	tasks := make([]Task, 0, len(ids)-1)
+	for _, id := range ids[1:] {
+		tasks = append(tasks, Task{RootID: f.root, ID: id})
+	}
+	before := make(map[string]map[string]any, len(tasks))
 	ts := time.Now()
+	for _, task := range tasks {
+		plan, err := projectTaskEditInfo(ctx, store, task)
+		must(t, err, "per-task plan")
+		before[task.ID] = plan
+	}
+	oldTime := time.Since(ts)
+	ts = time.Now()
+	after, err := projectPagePlans(ctx, store, b, tasks, true)
+	newTime := time.Since(ts)
+	must(t, err, "page plans")
+	if len(after) != 20 || string(mustJSON(t, before)) != string(mustJSON(t, after)) {
+		t.Fatal("page plans differ from the per-task reader on valid visible dependencies")
+	}
+	t.Logf("same 20 plans, one visible dependency each: per_task=%v page=%v equal_bytes=%d", oldTime, newTime, len(mustJSON(t, after)))
+	ts = time.Now()
 	rows, nbytes := read(map[string]any{"progress": true})
 	elapsed := time.Since(ts)
 	if len(rows) != 20 {
