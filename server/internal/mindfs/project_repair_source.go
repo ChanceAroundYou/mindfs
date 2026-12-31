@@ -75,6 +75,9 @@ func withVerifiedReviewMissing(ctx context.Context, svc *Service, store *TaskSto
 		return ctx, ErrProjectActionSubmitInvalid
 	}
 	review, err := scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews WHERE action_id=? AND task_id=? AND run_id=?`, src.ID, task.ID, run.ID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ctx, fmt.Errorf("%w: 当前任务与执行版本下找不到这份复核来源。请用 project_inspect(view=review, task=原任务) 核对当前回执，勿重发旧请求", ErrProjectActionSubmitInvalid)
+	}
 	if err != nil {
 		return ctx, err
 	}

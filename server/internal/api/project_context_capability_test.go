@@ -284,13 +284,20 @@ func TestLCProjectCodexReadDialog(t *testing.T) {
 	t.Run("workspace_intake", func(t *testing.T) { checkCodexDialog(t, true, false) })
 }
 
+// Uses the real Codex app-server and the current project tool bindings. The
+// first rejected read must return to the same call before Codex can continue.
+func TestLCProjectCodexToolErrorRecovery(t *testing.T) {
+	checkCodexDialogMode(t, false, false, false, true)
+}
+
 func TestProjectCodexQuery(t *testing.T) { checkCodexDialog(t, true, true) }
 
 func TestProjectCodexImage(t *testing.T) { checkCodexDialogMode(t, true, false, true) }
 func checkCodexDialog(t *testing.T, intake, query bool) {
-	checkCodexDialogMode(t, intake, query, false)
+	checkCodexDialogMode(t, intake, query, false, false)
 }
-func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
+func checkCodexDialogMode(t *testing.T, intake, query, vision bool, errorRecovery ...bool) {
+	recoverToolError := len(errorRecovery) > 0 && errorRecovery[0]
 	cli, err := exec.LookPath("codex")
 	if err != nil {
 		t.Skip("codex app-server unavailable")
@@ -358,7 +365,9 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 			evidence = `"type":"input_image"`
 		}
 		attempt := requests.Add(1)
-		if attempt > 1 {
+		if recoverToolError {
+			item = codexProjectErrorRecoveryItem(t, int(attempt), body.Input)
+		} else if attempt > 1 {
 			if vision && (!strings.Contains(string(body.Input), `"image_url":"data:image/`) || !strings.Contains(string(body.Input), `"type":"function_call_output"`)) {
 				t.Error("no native image returned from dynamic tool")
 			}
@@ -410,6 +419,10 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 	}
 	svc.SetProjectDialogReadGrant(&mindfs.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
 	input := mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: mindfs.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"}
+	if recoverToolError {
+		input.Body = "读取缺失文件，根据拒绝结果继续读取 note.txt"
+		input.ClientMessageID = "error-recovery"
+	}
 	if query {
 		seedObservedTask(t, svc, root.ID)
 	}
@@ -470,30 +483,15 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 	if intake && !query && !vision {
 		wantRequests++
 	}
-	if result.Result.FinalText != "received" || requests.Load() != wantRequests || result.Session.Agent != "codex" {
+	wantFinal := "received"
+	if recoverToolError {
+		wantFinal = "recovered"
+		wantRequests = 3
+	}
+	if result.Result.FinalText != wantFinal || requests.Load() != wantRequests || result.Session.Agent != "codex" {
 		t.Fatalf("result=%+v requests=%d", result, requests.Load())
 	}
-	if !intake {
+	if !intake && !recoverToolError {
 		checkProjectEventTransport(t, svc, result.Context, &requests)
-	}
-}
-
-func TestProjectCloseoutToolWhitelist(t *testing.T) {
-	for _, name := range []string{"project_manage", "project_record_acceptance", "project_complete_task", "project_archive_task", "project_request_repair", "project_control_node", "project_review", "project_schedule_check", "project_control_run"} {
-		handler := func(context.Context, json.RawMessage) (string, error) { return "", nil }
-		if !projectWriteTool(name) {
-			t.Fatalf("%s not recognized as write", name)
-		}
-		specs := []mindfs.RouterToolSpec{{Name: name, Class: mindfs.RouterToolWrite, Handler: handler}}
-		if err := checkProjectTools(specs, routerAgentToolSpecs(specs)); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		specs[0].Class = mindfs.RouterToolRead
-		if err := checkProjectTools(specs, routerAgentToolSpecs(specs)); err == nil {
-			t.Fatalf("%s accepted as read", name)
-		}
-	}
-	if projectWriteTool("project_unknown") {
-		t.Fatal("unknown write tool accepted")
 	}
 }

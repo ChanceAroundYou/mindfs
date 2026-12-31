@@ -31242,6 +31242,11 @@ groups:
       - web/tests/project-workspace.test.ts
       - web/tests/project_router_browser.py
       - web/tests/project_workspace_browser.py
+      - server/app/project_owner_recovery_test.go
+      - server/app/project_owner_repair_positive_test.go
+      - server/app/project_owner_workbench_worker_test.go
+      - server/internal/api/project_context_capability_test.go
+      - server/internal/api/project_context_codex_real_test.go
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31296,6 +31301,11 @@ groups:
       - web/tests/project-workspace.test.ts
       - web/tests/project_router_browser.py
       - web/tests/project_workspace_browser.py
+      - server/app/project_owner_recovery_test.go
+      - server/app/project_owner_repair_positive_test.go
+      - server/app/project_owner_workbench_worker_test.go
+      - server/internal/api/project_context_capability_test.go
+      - server/internal/api/project_context_codex_real_test.go
     anchors:
       - 'server/internal/mindfs/project_document.go:func publishProjectDocument('
       - 'server/internal/mindfs/project_document_test.go:func TestProjectDocumentStopAtPublish('

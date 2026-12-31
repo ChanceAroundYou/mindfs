@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -315,5 +316,19 @@ func TestProjectOwnerRepairRejectsChangedDelivery(t *testing.T) {
 	must(t, err, "run")
 	if _, err = withVerifiedReviewMissing(ctx, f.svc, f.store, task, run, &src); err == nil {
 		t.Fatal("changed delivery accepted")
+	}
+}
+
+func TestMissingExplicitReviewSourceReturnsActionableError(t *testing.T) {
+	f := ownerFixture(t, "")
+	task, err := f.store.GetTask(t.Context(), f.tasks["task-a"])
+	must(t, err, "task")
+	run, _, err := f.svc.runflowForTask(t.Context(), f.store, task.ID)
+	must(t, err, "run")
+	for _, kind := range []string{"review_missing", "review_defect"} {
+		_, err := withVerifiedReviewMissing(t.Context(), f.svc, f.store, task, run, &projectRepairSource{Kind: kind, ID: "absent"})
+		if !errors.Is(err, ErrProjectActionSubmitInvalid) || !strings.Contains(err.Error(), "project_inspect(view=review") || strings.Contains(err.Error(), "sql:") {
+			t.Fatalf("missing recovery advice: %v", err)
+		}
 	}
 }
