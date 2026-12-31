@@ -325,10 +325,10 @@ func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStor
 // will supply loop_path/iteration through their own keys.
 func workflowTopLevelNode(run *Runflow, node WorkflowNode) RunflowNode {
 	return RunflowNode{
-		ID:      runflowNodeID(run.ID, node.ID, "", 0),
-		RunID:   run.ID,
-		NodeID:  node.ID,
-		Status:  RunflowNodePending,
+		ID:     runflowNodeID(run.ID, node.ID, "", 0),
+		RunID:  run.ID,
+		NodeID: node.ID,
+		Status: RunflowNodePending,
 	}
 }
 

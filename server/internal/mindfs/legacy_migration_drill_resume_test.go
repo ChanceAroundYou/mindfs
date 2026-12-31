@@ -47,7 +47,7 @@ func TestLegacyMigrationDrillResumesAfterInterruptionWithoutDuplicates(t *testin
 				t.Fatalf("first run error = %v, want simulated interruption", err)
 			}
 
-			workPath := filepath.Join(workDir, "task-mindfs.migrated.db")
+			workPath := filepath.Join(workDir, "mindfs-tasks.migrated.db")
 			partialDB := openLegacyMigrationTestDB(t, workPath)
 			assertPartial := func(wantFailed string, wantQueue, wantAsks, wantAudit int) {
 				t.Helper()

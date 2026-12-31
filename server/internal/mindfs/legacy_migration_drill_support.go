@@ -263,7 +263,7 @@ func legacyPrepareDrillWorkDir(workDir string, want legacyDrillSourceMarker) err
 		return err
 	}
 	for _, artifact := range []string{
-		"task-mindfs.backup.db", "task-mindfs.migrated.db",
+		"mindfs-tasks.backup.db", "mindfs-tasks.migrated.db",
 		"action-approvals.backup.db", "action-approvals.migrated.db",
 		legacyWorkflowLibraryBackupName, legacyWorkflowLibraryWorkName, legacyWorkflowManifestName,
 	} {

@@ -15,14 +15,14 @@ import (
 //  2. 任务号按 root 独立从 1 起（MAX 带 root_id 条件）。
 //  3. ListTasks 只返回本 root 的任务（Store 构造时钉死 rootID）。
 //  4. (root_id, task_number) 唯一索引拒绝同 root 同号，允许跨 root 同号。
-//  5. 开库不在项目根目录留下 task-mindfs.db / .link 任何痕迹。
+//  5. 开库不在项目根目录留下 mindfs-tasks.db / .link 任何痕迹。
 func TestTaskDBDeviceSingleFileIsolatesRoots(t *testing.T) {
 	tmp := t.TempDir()
 	// 走生产路径逻辑：TestTaskDBDirEnv 清空 → 设备配置目录（XDG_CONFIG_HOME 可重定向）。
 	t.Setenv(TestTaskDBDirEnv, "")
 	configHome := filepath.Join(tmp, "xdg")
 	t.Setenv("XDG_CONFIG_HOME", configHome)
-	deviceDB := filepath.Join(configHome, "mindfs", "task-mindfs.db")
+	deviceDB := filepath.Join(configHome, "mindfs", "mindfs-tasks.db")
 
 	rootA := fs.NewRootInfo("rootA", "rootA", filepath.Join(tmp, "a"))
 	rootB := fs.NewRootInfo("rootB", "rootB", filepath.Join(tmp, "b"))
@@ -121,14 +121,14 @@ func TestTaskDBIgnoresLegacyAndLink(t *testing.T) {
 	t.Setenv(TestTaskDBDirEnv, "")
 	configHome := filepath.Join(tmp, "xdg")
 	t.Setenv("XDG_CONFIG_HOME", configHome)
-	deviceDB := filepath.Join(configHome, "mindfs", "task-mindfs.db")
+	deviceDB := filepath.Join(configHome, "mindfs", "mindfs-tasks.db")
 
 	root := fs.NewRootInfo("root", "root", filepath.Join(tmp, "r"))
 	meta, err := root.EnsureMetaDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := filepath.Join(meta, "tasks", "task-mindfs.db")
+	legacy := filepath.Join(meta, "tasks", "mindfs-tasks.db")
 	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestTaskDBIgnoresLegacyAndLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	linkFile := legacy + ".link"
-	missingTarget := filepath.Join(tmp, "gone", "task-mindfs.db")
+	missingTarget := filepath.Join(tmp, "gone", "mindfs-tasks.db")
 	if err := os.WriteFile(linkFile, []byte(missingTarget+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

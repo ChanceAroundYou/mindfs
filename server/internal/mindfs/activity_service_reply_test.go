@@ -50,7 +50,7 @@ func newAskHarnessWithLegacyCard(t *testing.T) *askReplyHarness {
 	legacy := &TaskActivity{
 		ID: "act-legacy-question", TaskID: h.task.ID, RootID: h.f.rootID,
 		Type: ActivityTypeQuestion, Role: RoleAgent, Body: "先做哪个？",
-		Status: ActivityStatusWaitingUser,
+		Status:      ActivityStatusWaitingUser,
 		PayloadJSON: `{"source":"router","header":"需要你拍板","questions":[{"question":"先做哪个？","header":"需要你拍板","options":[{"label":"A"},{"label":"B"}]}]}`,
 		CreatedAt:   time.Now().UTC(),
 	}
@@ -68,4 +68,3 @@ func openRouterQuestionAsks(t *testing.T, f *routeFixture, taskID string) ([]Pen
 		TaskID: taskID, Kind: PendingAskKindQuestion, Source: PendingAskSourceRouter,
 	})
 }
-

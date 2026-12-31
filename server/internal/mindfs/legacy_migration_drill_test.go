@@ -119,8 +119,8 @@ func TestLegacyMigrationDrillMigratesHistoricalCopy(t *testing.T) {
 	if report.ApprovalSourceSHA256Before == "" || report.ApprovalSourceSHA256Before != report.ApprovalSourceSHA256After {
 		t.Fatalf("approval source hash mismatch: before=%q after=%q", report.ApprovalSourceSHA256Before, report.ApprovalSourceSHA256After)
 	}
-	if report.TaskWorkPath != filepath.Join(workDir, "task-mindfs.migrated.db") ||
-		report.TaskBackupPath != filepath.Join(workDir, "task-mindfs.backup.db") ||
+	if report.TaskWorkPath != filepath.Join(workDir, "mindfs-tasks.migrated.db") ||
+		report.TaskBackupPath != filepath.Join(workDir, "mindfs-tasks.backup.db") ||
 		report.ApprovalWorkPath != filepath.Join(workDir, "action-approvals.migrated.db") ||
 		report.ApprovalBackupPath != filepath.Join(workDir, "action-approvals.backup.db") {
 		t.Fatalf("unexpected drill paths: %+v", report)

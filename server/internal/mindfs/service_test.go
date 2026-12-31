@@ -173,7 +173,7 @@ func waitForCondition(t *testing.T, cond func() bool) {
 
 // mindfsTestConfigHome 是 TestMain 强制重定向的 XDG_CONFIG_HOME。任何测试，
 // 即使显式清空了 MINDFS_TASK_DB_DIR，也只能解到这个测试目录下的设备库，
-// 无法意外打开或写入用户的真实 task-mindfs.db。
+// 无法意外打开或写入用户的真实 mindfs-tasks.db。
 var mindfsTestConfigHome string
 
 func TestMain(m *testing.M) {

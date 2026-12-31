@@ -176,7 +176,7 @@ func findTaskDB(dir string) (string, error) {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && d.Name() == "task-mindfs.db" {
+		if !d.IsDir() && d.Name() == "mindfs-tasks.db" {
 			found = p
 		}
 		return nil

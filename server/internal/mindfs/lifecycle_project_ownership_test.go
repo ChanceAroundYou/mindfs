@@ -73,7 +73,7 @@ func (l *lcProjectLink) callCount() int {
 }
 
 // lcOpenOwnershipStore 在独立设备库目录下打开一个节点任务库；每个节点一个目录，
-// 不同节点即使根同名也落在两个互不相干的 task-mindfs.db 上。
+// 不同节点即使根同名也落在两个互不相干的 mindfs-tasks.db 上。
 func lcOpenOwnershipStore(t *testing.T, dir string, root fs.RootInfo) *TaskStore {
 	t.Helper()
 	prev, had := os.LookupEnv(TestTaskDBDirEnv)

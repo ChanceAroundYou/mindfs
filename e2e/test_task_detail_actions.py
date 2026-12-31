@@ -81,8 +81,8 @@ def _create_task(api_url: str, user_query: str, root_id: str, name: str, **extra
 
 
 def _task_db(config_dir: Path) -> Path:
-    """任务库落在账户分区：<config>/mindfs/users/<uid>/meta/<root>/tasks/task-kanban.db。"""
-    for candidate in config_dir.glob("**/tasks/task-kanban.db"):
+    """任务库落在账户分区：<config>/mindfs/users/<uid>/meta/<root>/tasks/mindfs-tasks.db。"""
+    for candidate in config_dir.glob("**/tasks/mindfs-tasks.db"):
         return candidate
     raise AssertionError(f"隔离任务库不存在：{config_dir}")
 

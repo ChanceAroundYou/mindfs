@@ -15,6 +15,7 @@ PACKAGE = ROOT / 'server/internal/mindfs'
 HINTS = ROOT / 'scripts/testdata/mindfs-test-durations.json'
 NAME = re.compile(r'(?:Test|Example|Fuzz)[A-Za-z0-9_]+')
 RESULT = re.compile(r'^--- (PASS|SKIP|FAIL): ((?:Test|Example|Fuzz)[A-Za-z0-9_]+) \(', re.M)
+DURATION = re.compile(r'^--- PASS: ((?:Test|Example|Fuzz)[A-Za-z0-9_]+) \(([0-9]+(?:\.[0-9]+)?)s\)$', re.M)
 
 
 def quota_cpus(cpu_max):
@@ -76,6 +77,12 @@ def shard_count(env, cpus):
     return count
 
 
+def regular_package_parallelism(cpus):
+    if cpus is None or cpus < 4:
+        return 1
+    return min(2, cpus // 2)
+
+
 def shard_process_env(cpus, groups, env):
     process_env = dict(env)
     if cpus is not None and cpus >= 4 and groups > 1:
@@ -88,6 +95,13 @@ def parse_list(output):
     if not names or len(names) != len(set(names)) or any(not NAME.fullmatch(n) for n in names):
         raise ValueError('Go test list is empty, duplicated or has unexpected output')
     return names
+
+
+def partition_packages(packages, sharded_package):
+    matches = sum(package == sharded_package for package in packages)
+    if matches != 1:
+        raise ValueError(f'expected exactly one sharded package {sharded_package!r}, found {matches}')
+    return [package for package in packages if package != sharded_package], sharded_package
 
 
 def assign_groups(names, hints, count):
@@ -118,13 +132,22 @@ def slowest(output, limit):
     return sorted(durations, key=lambda row: -row[1])[:limit]
 
 
-def main():
-    cpus = detect_cpus()
-    count = shard_count(os.environ, cpus)
-    go = os.environ.get('GO', 'go')
-    hints = json.loads(HINTS.read_text())
-    if not isinstance(hints, dict) or any(not isinstance(k, str) or not isinstance(v, (int, float)) or not 0 <= v < 3600 for k, v in hints.items()):
-        raise ValueError('invalid test duration hints')
+def parse_durations(output):
+    return {name: float(seconds) for name, seconds in DURATION.findall(output)}
+
+
+def merge_durations(hints, output, current_names=None):
+    merged = {name: value for name, value in hints.items()
+              if current_names is None or name in current_names}
+    for name, measured in parse_durations(output).items():
+        previous = merged.get(name)
+        if previous and measured > 0 and not previous / 2 <= measured <= previous * 2:
+            continue
+        merged[name] = measured
+    return merged
+
+
+def run_shards(go, cpus, count, hints):
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix='mindfs-shards-') as temp:
         directory = Path(temp)
@@ -135,20 +158,26 @@ def main():
         names = parse_list(listed.stdout)
         groups = assign_groups(names, hints, min(count, len(names)))
         process_env = shard_process_env(cpus, len(groups), os.environ)
+        known = sum(name in hints for name in names)
+        print(f'[mindfs] duration hints cover {known}/{len(names)} top-level cases', flush=True)
         running = []
         try:
             for index, group in enumerate(groups):
                 path = directory / f'shard-{index + 1}.log'
                 log = path.open('w', encoding='utf-8')
                 pattern = '^(' + '|'.join(map(re.escape, group)) + ')$'
+                started = time.monotonic()
                 process = subprocess.Popen([str(binary), '-test.v', '-test.timeout=20m', '-test.parallel=4', '-test.run=' + pattern], cwd=PACKAGE, stdout=log, stderr=subprocess.STDOUT, env=process_env)
-                running.append((index, group, path, log, process))
-            print(f'[mindfs] running {len(names)} top-level cases in {len(groups)} isolated processes', flush=True)
+                running.append((index, group, path, log, process, started))
+            print(f'[mindfs] running {len(names)} top-level cases in {len(groups)} isolated processes (parallel=4)', flush=True)
             failed = False
-            for index, group, path, log, process in running:
+            durations = {}
+            for index, group, path, log, process, started in running:
                 code = process.wait()
+                elapsed = time.monotonic() - started
                 log.close()
                 output = path.read_text(errors='replace')
+                durations.update(parse_durations(output))
                 mismatch = False
                 try:
                     passed, skipped = check_results(group, output)
@@ -159,7 +188,7 @@ def main():
                     passed = skipped = 0
                 if code:
                     failed = True
-                print(f'[mindfs] shard {index+1}: passed={passed}, skipped={skipped}, exit={code}', flush=True)
+                print(f'[mindfs] shard {index+1}: passed={passed}, skipped={skipped}, elapsed={elapsed:.1f}s, exit={code}', flush=True)
                 if skipped:
                     names_skipped = skipped_names(output)
                     print(f'[mindfs] shard {index+1}: skipped top-level tests: {", ".join(names_skipped)}', flush=True)
@@ -170,18 +199,67 @@ def main():
             if failed:
                 raise RuntimeError('one or more shards failed or missed tests')
         finally:
-            for _, _, _, log, process in running:
+            for _, _, _, log, process, _ in running:
                 if process.poll() is None:
                     process.terminate()
                 process.wait()
                 if not log.closed:
                     log.close()
     print(f'[mindfs] all {len(names)} top-level cases accounted for in {time.monotonic()-start:.1f}s', flush=True)
+    return durations, names
+
+
+def main(full=False):
+    cpus = detect_cpus()
+    count = shard_count(os.environ, cpus)
+    go = os.environ.get('GO', 'go')
+    hints = json.loads(HINTS.read_text())
+    if not isinstance(hints, dict) or any(not isinstance(k, str) or not isinstance(v, (int, float)) or not 0 <= v < 3600 for k, v in hints.items()):
+        raise ValueError('invalid test duration hints')
+    if full:
+        packages_output = subprocess.run([go, 'list', './...'], cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
+        target_output = subprocess.run([go, 'list', '-f', '{{.ImportPath}}', './server/internal/mindfs'], cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
+        packages = packages_output.stdout.splitlines()
+        targets = target_output.stdout.splitlines()
+        if len(targets) != 1:
+            raise ValueError(f'expected one project workflow package, got {targets!r}')
+        regular, _ = partition_packages(packages, targets[0])
+        workers = regular_package_parallelism(cpus)
+        print(f'[mindfs] running {len(regular)} regular Go packages alongside workflow shards (-p={workers})', flush=True)
+        regular_process = subprocess.Popen([go, 'test', f'-p={workers}', *regular], cwd=ROOT)
+    else:
+        regular_process = None
+    try:
+        measured, names = run_shards(go, cpus, count, hints)
+    except BaseException:
+        if regular_process is not None:
+            regular_process.wait()
+        raise
+    if regular_process is not None:
+        code = regular_process.wait()
+        if code:
+            raise subprocess.CalledProcessError(code, [go, 'test', *regular])
+    if os.environ.get('MINDFS_TEST_LEARN_DURATIONS') == '1':
+        merged = merge_durations(hints,
+                                 '\n'.join(f'--- PASS: {name} ({duration:.2f}s)' for name, duration in measured.items()),
+                                 set(names))
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=HINTS.parent,
+                                             prefix=HINTS.name + '.', suffix='.tmp',
+                                             delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(json.dumps(merged, indent=2, sort_keys=True) + '\n')
+            os.replace(temporary, HINTS)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        print(f'[mindfs] updated duration hints for {len(measured)} top-level cases', flush=True)
 
 
 if __name__ == '__main__':
     try:
-        main()
+        main(full=len(sys.argv) > 1 and sys.argv[1] == 'full')
     except (ValueError, RuntimeError, subprocess.CalledProcessError, OSError) as exc:
         print(f'[mindfs] ERROR: {exc}', file=sys.stderr)
         sys.exit(1)

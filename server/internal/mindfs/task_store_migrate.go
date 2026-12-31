@@ -23,19 +23,19 @@ import (
 const TestTaskDBDirEnv = "MINDFS_TASK_DB_DIR"
 
 // taskDBPath 解析任务库文件。G-ZL 设备单库（link 已废除）：生产只认设备配置
-// 目录（~/.config/mindfs/task-mindfs.db，Windows 为 %AppData%\mindfs）下的
+// 目录（~/.config/mindfs/mindfs-tasks.db，Windows 为 %AppData%\mindfs）下的
 // 固定一个文件，每节点一份、全部 root 共库、按 root_id 隔离。项目根下的
-// legacy tasks/task-mindfs.db 与 .link 链接文件一律忽略——数据在废除 link
+// legacy tasks/mindfs-tasks.db 与 .link 链接文件一律忽略——数据在废除 link
 // 机制前已由一次性迁移工具合并进设备库，残留文件只是尸体：不读、不写、不删。
 func taskDBPath(root fs.RootInfo) (string, error) {
 	if dir := os.Getenv(TestTaskDBDirEnv); dir != "" {
-		return filepath.Join(dir, "task-kanban-"+taskDBRootKey(root), "task-mindfs.db"), nil
+		return filepath.Join(dir, "mindfs-tasks-"+taskDBRootKey(root), "mindfs-tasks.db"), nil
 	}
 	dir, err := configpkg.MindFSConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "task-mindfs.db"), nil
+	return filepath.Join(dir, "mindfs-tasks.db"), nil
 }
 
 // taskDBRootKey 只在测试覆盖模式下使用：按 root 路径散列分库，避免同 root ID

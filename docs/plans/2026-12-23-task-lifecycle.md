@@ -1040,7 +1040,7 @@ P0–P8 保留完整范围。涉及试点期限、手工移交、单卡限制、
 
 ## 验证与交付
 
-逐步运行 `go test -count=1 ./server/internal/mindfs -run '^TestLC' -v` 和对应包测试；集成运行 `go test -count=1 ./server/internal/{agentgw,api,controlsync,kanban} ./cli/cmd`、`npm --prefix web test`、隔离实例的 `.venv/bin/python -m pytest -q e2e/test_lifecycle_isolation.py e2e/test_kanban_archive.py` 及新增场景。核对实际用例数、事件与副作用次数。变更工具面同步两份 surface golden、文档与定制清单，提交后跑 `make check-upstream`。逐项核销旧 §18–19、§23–24 和下方 T0–T15 的验收覆盖，更新源码引用后再归档旧计划。回退先封调度并核对在途副作用，不重放旧指令，不回滚用户成果。
+逐步运行 `go test -count=1 ./server/internal/mindfs -run '^TestLC' -v` 和对应包测试；集成运行 `go test -count=1 ./server/internal/{agentgw,api,controlsync,kanban} ./cli/cmd`、`npm --prefix web test`、隔离实例的 `.venv/bin/python -m pytest -q e2e/test_lifecycle_isolation.py e2e/test_mindfs_archive.py` 及新增场景。核对实际用例数、事件与副作用次数。变更工具面同步两份 surface golden、文档与定制清单，提交后跑 `make check-upstream`。逐项核销旧 §18–19、§23–24 和下方 T0–T15 的验收覆盖，更新源码引用后再归档旧计划。回退先封调度并核对在途副作用，不重放旧指令，不回滚用户成果。
 
 ---
 

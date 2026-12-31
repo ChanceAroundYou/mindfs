@@ -159,10 +159,10 @@ func (s *ActivityService) applyRoutePauseTask(ctx context.Context, decision *Rou
 // notePause 把暂停原因落成一条用户可见的系统说明（paused 是中间态，提示可 resume）。
 func (s *ActivityService) notePause(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, target string) error {
 	_, err := s.applyVisibleSystemNote(ctx, routerNote{
-		ID:       "route-pause:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID:   decision.TaskID,
-		Body:     "已暂停" + target + "；发送消息或 resume 可继续。",
-		Class:    ActivityClassDiagnostic,
+		ID:     "route-pause:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID: decision.TaskID,
+		Body:   "已暂停" + target + "；发送消息或 resume 可继续。",
+		Class:  ActivityClassDiagnostic,
 	})
 	return err
 }
@@ -175,10 +175,10 @@ func (s *ActivityService) noteCancel(ctx context.Context, decision *RouterDecisi
 		body += "：" + reason
 	}
 	_, err := s.applyVisibleSystemNote(ctx, routerNote{
-		ID:       "route-cancel:" + decision.ID + ":" + strconv.Itoa(action.Seq),
-		TaskID:   decision.TaskID,
-		Body:     body,
-		Class:    ActivityClassDiagnostic,
+		ID:     "route-cancel:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID: decision.TaskID,
+		Body:   body,
+		Class:  ActivityClassDiagnostic,
 	})
 	return err
 }

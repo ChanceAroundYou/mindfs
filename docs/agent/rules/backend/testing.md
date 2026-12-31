@@ -28,12 +28,11 @@ mindfs 项目主控与工作流测试对应 Go 包 `server/internal/mindfs`，�
 | 影响面触发 | `make test-changed` | 想更省时 | 纯测试改动只跑所属包，业务代码改动包含反向依赖，影响面过半自动退回全量 |
 | 慢包（按需） | `make test-mindfs` | 动了项目工作流 / 提交前自检 | `internal/mindfs` 全量 |
 | 慢包并行（按需） | `make test-mindfs-sharded` | 内存充足时的快速反馈 | 同包全部顶层测试，按历史耗时分组 |
-| 全量门禁 | `make test`（= `go test ./...`） | 发布 / ship / 合并前 | 全部包，**不降级** |
+| 全量门禁 | `make test` | 发布 / ship / 合并前 | 全部 Go 包；MindFS 包分片核对 |
 | 全量 Go + Web 门禁 | `make test-all` | 发布 / ship / 合并前 | Go 全量测试与 Web 类型检查、Vitest 并行运行 |
 
-- **`make test` 始终执行全量 Go 测试**。`make test-all` 并行执行 `make test` 和 `make test-web`；
-  `scripts/deploy-all.sh` 使用 `make test-all`。分层只服务开发内循环，不削弱发布保护。
-- `scripts/deploy-all.sh` 通过 `make test-all` 并行跑完整 Go 与 Web 门禁；任一失败都会阻止后续发布步骤。
+- **`make test` 始终执行全量 Go 测试**：常规包和 MindFS 工作流包并行，后者按耗时分组并逐项核对；
+  `make test-all` 再把全量 Go 与 Web 类型检查、Vitest 并行运行。`scripts/deploy-all.sh` 使用 `make test-all`，任一失败都会阻止后续发布步骤。
 - `make test-fast` / `make test-changed` 依赖 Go 自带测试结果缓存：没改的包命中 `(cached)`，
   重复跑很快。变异验证仍要 `-count=1`（见下节）。
 - `make test-changed` 在 Go 变更仅涉及 `*_test.go` 时只跑所属包。其他 Go 改动覆盖改动包及其反向依赖（用 `go list` 的传递依赖反查，改共享包时会
@@ -43,7 +42,7 @@ mindfs 项目主控与工作流测试对应 Go 包 `server/internal/mindfs`，�
 
 `test-mindfs-sharded` 依赖 Python 3 和 Go，按可用 CPU 自动分组。1 核用 1 组，2～3 核或容量未知用 2 组，至少 4 核用 4 组。可通过 `MINDFS_TEST_SHARDS` 指定 1～8 组。Linux 取进程可用核数和 cgroup v2 CPU 配额的较小值。配额不可读或格式异常时，自动分组最多用 2 组。至少 4 核且实际使用多组时，测试进程默认用 `GOMAXPROCS=2`，保留用户显式设置。编译和枚举沿用原环境。
 
-每次只编译一次测试二进制，然后获取完整测试清单。各组独立运行，漏跑、重复、失败或异常退出都会使整轮失败。每组列出跳过的顶层用例和耗时最长的三项。历史耗时只用于分组，新增测试自动纳入。它不使用 Go 测试结果缓存，发布门禁仍执行常规全量测试。测试入口与包路径统一使用 MindFS 命名。
+每次只编译一次测试二进制，然后获取完整测试清单。各组独立运行，漏跑、重复、失败或异常退出都会使整轮失败。每组列出跳过的顶层用例和耗时最长的三项。历史耗时只用于分组，新增测试自动纳入；全量门禁把该包的分片与其余 Go 包并行执行。测试入口与包路径统一使用 MindFS 命名。
 
 ### 项目工作流测试夹具
 

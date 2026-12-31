@@ -177,7 +177,6 @@ func insertActivity(ctx context.Context, db messageQueueExecer, activity *TaskAc
 	return affected == 1, nil
 }
 
-
 func (s *ActivityStore) Get(ctx context.Context, id string) (*TaskActivity, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT `+activitySelectColumns+` FROM task_activities WHERE id = ? LIMIT 1`,

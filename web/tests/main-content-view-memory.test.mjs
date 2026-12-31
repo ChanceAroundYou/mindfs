@@ -42,7 +42,7 @@ assert.match(app, /else if \(urlState\.task \|\| urlState\.router\) \{\s*switchM
 assert.doesNotMatch(
   app,
   /mainContentViewByRoot|defaultMainContentView|setMainContentViewForRoot/,
-  "per-project view memory and the task-kanban fallback must be gone",
+  "per-project view memory and the mindfs-tasks fallback must be gone",
 );
 assert.doesNotMatch(
   app,
@@ -53,7 +53,7 @@ assert.doesNotMatch(
 // 主区容器模式由 mainView 派生
 assert.match(
   app,
-  /const currentMainContentView: MainContentViewMode =[\s\S]*?mainView === "files"\s*\?\s*"file-browser"\s*:\s*"task-kanban"/,
+  /const currentMainContentView: MainContentViewMode =[\s\S]*?mainView === "files"\s*\?\s*"file-browser"\s*:\s*"mindfs-tasks"/,
   "board/workspace feed the kanban container, files feeds the file list",
 );
 assert.match(
@@ -171,7 +171,7 @@ assert.doesNotMatch(
   "the ungated file/gitDiff branches must not come back",
 );
 // 门控必须用派生值而不是裸 mainView：onboarding 覆盖时 mainView 可能仍是 files，
-// 但 currentMainContentView 已经是 task-kanban —— 换成 mainView 会让引导里的看板
+// 但 currentMainContentView 已经是 mindfs-tasks —— 换成 mainView 会让引导里的看板
 // 被一个打开着的文件顶掉。
 assert.doesNotMatch(
   app,

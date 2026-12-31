@@ -125,10 +125,10 @@ type RouterBriefEvidenceNode struct {
 	Kind      string `json:"kind,omitempty"`
 	Status    string `json:"status"`
 	// PendingReason 只是诊断：节点停在等待上时在等什么，不是状态机的第二层。
-	PendingReason string `json:"pending_reason,omitempty"`
-	OutputExcerpt string `json:"output_excerpt,omitempty"`
-	ErrorExcerpt  string `json:"error_excerpt,omitempty"`
-	SessionPresent bool  `json:"session_present,omitempty"`
+	PendingReason  string `json:"pending_reason,omitempty"`
+	OutputExcerpt  string `json:"output_excerpt,omitempty"`
+	ErrorExcerpt   string `json:"error_excerpt,omitempty"`
+	SessionPresent bool   `json:"session_present,omitempty"`
 }
 
 type RouterBriefBudget struct {

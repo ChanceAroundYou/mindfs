@@ -103,19 +103,19 @@ func (s *ActivityService) createWorkflowPublishPendingAsk(ctx context.Context, t
 	}
 	store := NewPendingAskStore(s.tasks.db)
 	return store.CreatePendingAsk(ctx, PendingAskCreate{
-		ID:               askID,
-		TaskID:           task.ID,
-		RootID:           task.RootID,
-		Source:           PendingAskSourceActionGate,
-		Kind:             PendingAskKindApproval,
-		ActionKind:       PendingAskActionWorkflowPublish,
-		ActionTarget:     publishAskTarget(card.Request),
-		ActionPayload:    payload,
+		ID:                 askID,
+		TaskID:             task.ID,
+		RootID:             task.RootID,
+		Source:             PendingAskSourceActionGate,
+		Kind:               PendingAskKindApproval,
+		ActionKind:         PendingAskActionWorkflowPublish,
+		ActionTarget:       publishAskTarget(card.Request),
+		ActionPayload:      payload,
 		ActionPrecondition: publishPrecondition(card.Request),
-		ActionSummary:    body,
-		ActionReason:     strings.TrimSpace(card.Request.Reason),
-		UserID:           userID,
-		DecisionID:       card.DecisionID,
+		ActionSummary:      body,
+		ActionReason:       strings.TrimSpace(card.Request.Reason),
+		UserID:             userID,
+		DecisionID:         card.DecisionID,
 	})
 }
 

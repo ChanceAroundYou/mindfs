@@ -271,7 +271,7 @@ func TestProjectCloseoutTieredCompletionReadyConsistent(t *testing.T) {
 			if tool.Name != "project_inspect" {
 				continue
 			}
-			out, err := tool.Handler(ctx, []byte(`{"view":"review","task":"` + taskID + `"}`))
+			out, err := tool.Handler(ctx, []byte(`{"view":"review","task":"`+taskID+`"}`))
 			if err != nil {
 				return RouterAgentResult{}, err
 			}

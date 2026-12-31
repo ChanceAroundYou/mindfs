@@ -39,7 +39,7 @@ func TestRecoverOnStartupForRoot_DeterminableOnlyReportsSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	rec, err := recordCommentForTest(ctx, t, store, commentFixture{ TaskID: detail.Task.ID, CommentID: "c-ok",
+	rec, err := recordCommentForTest(ctx, t, store, commentFixture{TaskID: detail.Task.ID, CommentID: "c-ok",
 		RunflowNodeID: "nr-ok", SessionKey: "sess-ok", Message: "继续", Author: "user",
 	})
 	if err != nil {
@@ -95,7 +95,7 @@ func TestRecoverOnStartupForRoot_UnknownDoesNotResurrectTerminalTask(t *testing.
 	if err := store.db.QueryRowContext(ctx, `SELECT completed_at FROM tasks WHERE id=?`, detail.Task.ID).Scan(&completedBefore); err != nil {
 		t.Fatalf("read completed_at before recovery: %v", err)
 	}
-	rec := commentFixture{ TaskID: detail.Task.ID, CommentID: "c-terminal-unknown",
+	rec := commentFixture{TaskID: detail.Task.ID, CommentID: "c-terminal-unknown",
 		RunflowNodeID: "nr-terminal-unknown", SessionKey: "sess-terminal-unknown", Message: "继续", Author: "user",
 	}
 	if _, err := recordCommentForTest(ctx, t, store, rec); err != nil {
@@ -146,7 +146,7 @@ func TestRecoverOnStartupForRoot_UnknownMarksNeedsUserWithoutReplay(t *testing.T
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	rec, err := recordCommentForTest(ctx, t, store, commentFixture{ TaskID: detail.Task.ID, CommentID: "c-unknown",
+	rec, err := recordCommentForTest(ctx, t, store, commentFixture{TaskID: detail.Task.ID, CommentID: "c-unknown",
 		RunflowNodeID: "nr-unknown", SessionKey: "sess-unknown", Message: "继续", Author: "user",
 	})
 	if err != nil {
@@ -201,7 +201,7 @@ func TestRecoverOnStartupForRoot_CanceledContextLeavesStateUntouched(t *testing.
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	rec, err := recordCommentForTest(ctx, t, store, commentFixture{ TaskID: detail.Task.ID, CommentID: "c-cancel",
+	rec, err := recordCommentForTest(ctx, t, store, commentFixture{TaskID: detail.Task.ID, CommentID: "c-cancel",
 		RunflowNodeID: "nr-cancel", SessionKey: "sess-cancel", Message: "继续", Author: "user",
 	})
 	if err != nil {

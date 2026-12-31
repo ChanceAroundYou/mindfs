@@ -76,7 +76,7 @@ uv pip install --python .venv/bin/python -r e2e/requirements.txt
 |---|---|
 | `test_task_detail_*` / `test_task_ghost_card.py` | 任务详情面板几何与动作、终态按钮、卡片不残留 |
 | `test_task_composer_*.py` | 任务输入框的 `@` 候选、粘贴图片、Enter 行为与候选菜单几何 |
-| `test_kanban_archive.py` | 归档 → 工作台隐藏 → 取消归档 |
+| `test_mindfs_archive.py` | 归档 → 工作台隐藏 → 取消归档 |
 | `test_conversation_task.py` / `test_compact_footer.py` | 对话式任务、压缩页脚 |
 | `test_workflow_authoring.py` | 工作流编辑器：AI 起草 → 校验 → 应用 |
 | `test_image_zoom_and_file_refresh.py` / `test_session_list_time_refresh.py` / `test_workspace_project_toggle.py` | 图片缩放与文件刷新、会话列表时间、项目头折叠 |

@@ -2,7 +2,7 @@
 
 跑法（与其它 e2e 用例一致，刻意不进常规门禁）：
 
-    .venv/bin/python -m pytest e2e/test_kanban_archive.py -v -p no:cacheprovider
+    .venv/bin/python -m pytest e2e/test_mindfs_archive.py -v -p no:cacheprovider
 
 验的是**界面真的能做这几件事**，而不是后端单测已经覆盖过的存储语义：
 

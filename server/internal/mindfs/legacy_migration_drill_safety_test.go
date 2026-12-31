@@ -154,8 +154,8 @@ func TestLegacyMigrationDrillRejectsLinkedExistingCopies(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			backup := filepath.Join(root, "task-mindfs.backup.db")
-			work := filepath.Join(root, "task-mindfs.migrated.db")
+			backup := filepath.Join(root, "mindfs-tasks.backup.db")
+			work := filepath.Join(root, "mindfs-tasks.migrated.db")
 			tc.prepare(t, backup, work)
 			err := legacyEnsureDrillCopy(ctx, source, backup, work)
 			if err == nil || !strings.Contains(err.Error(), tc.needle) {
@@ -181,7 +181,7 @@ func TestLegacyMigrationDrillRejectsDifferentSourceReusingWorkDir(t *testing.T) 
 	if _, err := RunLegacyMigrationDrill(ctx, optsA); err != nil {
 		t.Fatalf("first drill failed: %v", err)
 	}
-	workPath := filepath.Join(workDir, "task-mindfs.migrated.db")
+	workPath := filepath.Join(workDir, "mindfs-tasks.migrated.db")
 	workHashBefore, err := legacyFileSHA256(workPath)
 	if err != nil {
 		t.Fatal(err)

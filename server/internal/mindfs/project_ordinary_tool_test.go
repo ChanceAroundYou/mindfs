@@ -14,7 +14,7 @@ func TestProjectOrdinaryToolIdentityAndUserBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.svc.SetProjectDialogReadGrantSource(eventOwnerSource{&ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: "owner", RootID: f.rootID, ProjectID: f.ref.ProjectID, Revision: f.ref.Revision, RootInstance: f.ref.RootInstance, RootPath: root.RootPath, Capability: lcVerifiedReadCap()}})
-	f.svc.SetApprovalCreator(&recordingKanbanApprovalCreator{})
+	f.svc.SetApprovalCreator(&recordingMindfsApprovalCreator{})
 	f.svc.SetApprovalUserProvider(func() string { return "acct" })
 	calls := 0
 	f.svc.ProjectTaskIntake = func(ctx context.Context, _ ProjectContext, _, body string, check func() error) (string, error) {

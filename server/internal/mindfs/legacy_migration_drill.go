@@ -159,8 +159,8 @@ func RunLegacyMigrationDrill(ctx context.Context, opts LegacyMigrationDrillOptio
 		return report, err
 	}
 	report.TaskSourcePath = taskSource
-	report.TaskWorkPath = filepath.Join(workDir, "task-mindfs.migrated.db")
-	report.TaskBackupPath = filepath.Join(workDir, "task-mindfs.backup.db")
+	report.TaskWorkPath = filepath.Join(workDir, "mindfs-tasks.migrated.db")
+	report.TaskBackupPath = filepath.Join(workDir, "mindfs-tasks.backup.db")
 
 	var approvalSource string
 	if strings.TrimSpace(opts.HistoricalApprovalDBPath) != "" {

@@ -46,7 +46,7 @@ func isolatedTaskDB(t *testing.T) *sql.DB {
 	if dir == "" {
 		t.Fatal("isolated task directory required")
 	}
-	paths, err := filepath.Glob(filepath.Join(dir, "task-kanban-*", "task-mindfs.db"))
+	paths, err := filepath.Glob(filepath.Join(dir, "mindfs-tasks-*", "mindfs-tasks.db"))
 	if err != nil || len(paths) != 1 {
 		t.Fatalf("test DB: %v %v", paths, err)
 	}

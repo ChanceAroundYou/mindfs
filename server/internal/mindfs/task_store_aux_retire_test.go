@@ -60,7 +60,7 @@ func TestLegacyAuxSessionErrorFoldsIntoLastError(t *testing.T) {
 	t.Setenv(TestTaskDBDirEnv, "")
 	configHome := filepath.Join(tmp, "xdg")
 	t.Setenv("XDG_CONFIG_HOME", configHome)
-	dbPath := filepath.Join(configHome, "mindfs", "task-mindfs.db")
+	dbPath := filepath.Join(configHome, "mindfs", "mindfs-tasks.db")
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -1,11 +1,11 @@
 """任务卡提示「首次打开即已读」整站端到端测试（Scope: G-YW）。
 
 真实浏览器跑真实看板页面（后端直接服务 dist，非组件 harness），任务数据写进隔离
-实例的 ``task-kanban.db`` 作为后端夹具。
+实例的 ``mindfs-tasks.db`` 作为后端夹具。
 
 跑法（与其它 e2e 一样刻意不进常规门禁）::
 
-    .venv/bin/python -m pytest e2e/test_kanban_task_hint_ack.py -v -p no:cacheprovider
+    .venv/bin/python -m pytest e2e/test_mindfs_task_hint_ack.py -v -p no:cacheprovider
 
 覆盖：
 
@@ -86,7 +86,7 @@ def _task_db_path(config_dir: Path, root_id: str) -> Path:
     while time.time() < deadline:
         candidates = [
             path
-            for path in config_dir.rglob("task-kanban.db")
+            for path in config_dir.rglob("mindfs-tasks.db")
             if path.parent.name == "tasks" and path.parent.parent.name == root_id
         ]
         if candidates:

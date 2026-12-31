@@ -18,9 +18,9 @@ import (
 // Run 的结果（outcome 与 task.status 是两个事实，见 RouterBriefRun 注释）。
 func (e *routerToolEnv) inspectTaskTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:    "router_inspect_task",
-		Object:  RouterToolTask,
-		Action:  "inspect_task",
+		Name:   "router_inspect_task",
+		Object: RouterToolTask,
+		Action: "inspect_task",
 		Description: "查看任务当前事实：名称、状态、工作区与主会话绑定，以及最新一轮 Run 的结果" +
 			"（outcome、节点小结、失败与等待节点）。决定 complete_task / schedule_check 之前先看这里，" +
 			"不要只凭回合消息里的活动摘录下结论。",
@@ -52,9 +52,9 @@ func (e *routerToolEnv) inspectTaskTool() RouterToolSpec {
 // 目录，但目录在库里：brief 为空时回源 WorkflowStore，任何回合同等可列。
 func (e *routerToolEnv) listWorkflowsTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:    "router_list_workflows",
-		Object:  RouterToolWorkflow,
-		Action:  "list_workflows",
+		Name:   "router_list_workflows",
+		Object: RouterToolWorkflow,
+		Action: "list_workflows",
 		Description: "列出本任务可用的 workflow 目录：router_start_runflow(workflow_id=...) 只能从这里选。" +
 			"首轮消息已附清单；之后要重看（例如 edit_workflow 发布之后）再调它。事件回合直接读目录，同样可用。",
 		Class:       RouterToolRead,
@@ -80,9 +80,9 @@ func (e *routerToolEnv) listWorkflowsTool() RouterToolSpec {
 // 的「现在允许对它做什么」（actions），监管档里的水位也一并报出来。
 func (e *routerToolEnv) inspectNodeTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:    "router_inspect_node",
-		Object:  RouterToolNode,
-		Action:  "inspect_node",
+		Name:   "router_inspect_node",
+		Object: RouterToolNode,
+		Action: "inspect_node",
 		Description: "查看一个节点的当前信息与可用操作：状态、尝试次数、模型档、摘要、会话绑定，" +
 			"以及这个节点现在允许的动作（resume_node / cancel_node / update_node 等）。" +
 			"执行细节与转录用 router_inspect_runflow(view=graph|evidence, node_id=...) 和 router_read_node_session。",

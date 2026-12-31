@@ -102,11 +102,11 @@ func TestEnableMindfsTemplateDBAtSweepsStaleDirsAndCleansUp(t *testing.T) {
 func plantFixtureDir(t *testing.T, root, name string, age time.Duration) string {
 	t.Helper()
 	dir := filepath.Join(root, name)
-	inner := filepath.Join(dir, "task-kanban-0000000000000000")
+	inner := filepath.Join(dir, "mindfs-tasks-0000000000000000")
 	if err := os.MkdirAll(inner, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(inner, "task-mindfs.db"), []byte("db"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(inner, "mindfs-tasks.db"), []byte("db"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if age > 0 {

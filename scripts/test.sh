@@ -7,7 +7,7 @@
 #   bash scripts/test.sh mindfs          # 项目主控与工作流
 #   bash scripts/test.sh mindfs-sharded  # 按 CPU 容量分组，核对全部顶层用例
 #   bash scripts/test.sh changed [BASE]  # 只跑 git 改动波及的包（影响面触发）
-#   bash scripts/test.sh full            # 全量 go test ./...（与 make test 等价）
+#   bash scripts/test.sh full            # 完整 Go 门禁：常规包与 MindFS 分片并行
 #
 # 环境变量：
 #   MINDFS_TEST_SLOW_PKGS  逗号分隔的慢包匹配式，默认 internal/mindfs
@@ -63,8 +63,8 @@ case "$cmd" in
     ;;
 
   full)
-    log "全量 go test ./...（发布门禁用这一档）"
-    "$GO" test ./...
+    log "全量 Go 门禁：常规包与 MindFS 工作流包分组并行"
+    GO="$GO" python3 scripts/test_mindfs.py full
     ;;
 
   changed)

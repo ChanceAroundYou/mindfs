@@ -3,8 +3,8 @@
 //
 // 用法：
 //
-//	go run ./server/scripts/convert_stages_to_conversation --db /path/to/task-mindfs.db --dry-run
-//	go run ./server/scripts/convert_stages_to_conversation --db /path/to/task-mindfs.db
+//	go run ./server/scripts/convert_stages_to_conversation --db /path/to/mindfs-tasks.db --dry-run
+//	go run ./server/scripts/convert_stages_to_conversation --db /path/to/mindfs-tasks.db
 //
 // 只应针对**副本**运行；生产库由服务启动时自动执行同一迁移。转换是单向的，
 // 旧行会先复制到 tasks_backup_legacy_stages / stage_runs_backup_legacy。
@@ -27,7 +27,7 @@ import (
 )
 
 func main() {
-	dbPath := flag.String("db", "", "task-mindfs.db 路径（必填）")
+	dbPath := flag.String("db", "", "mindfs-tasks.db 路径（必填）")
 	dryRun := flag.Bool("dry-run", false, "只统计，不写库（在临时副本上执行）")
 	logPath := flag.String("log", "", "迁移日志路径（默认放在 DB 同目录）")
 	flag.Parse()
@@ -52,7 +52,7 @@ func main() {
 		}
 		cleanup = func() { _ = os.RemoveAll(dir) }
 		defer cleanup()
-		target = filepath.Join(dir, "task-mindfs.db")
+		target = filepath.Join(dir, "mindfs-tasks.db")
 		if err := vacuumInto(path, target); err != nil {
 			fmt.Fprintf(os.Stderr, "dry-run snapshot: %v\n", err)
 			os.Exit(1)

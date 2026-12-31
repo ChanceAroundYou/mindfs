@@ -1,9 +1,49 @@
 import unittest
-from test_shards import (assign_groups, check_results, effective_cpus, parse_list,
+from test_mindfs import (assign_groups, check_results, effective_cpus, merge_durations,
+                         parse_durations, parse_list, regular_package_parallelism,
+                         partition_packages,
                          quota_cpus, shard_count, shard_process_env, skipped_names, slowest)
 
 
 class ShardingTest(unittest.TestCase):
+    def test_regular_package_workers_are_bounded_during_full_run(self):
+        self.assertEqual([regular_package_parallelism(n) for n in (None, 1, 2, 3, 4, 8)],
+                         [1, 1, 1, 1, 2, 2])
+
+    def test_duration_calibration_keeps_only_top_level_passes(self):
+        output = ('--- PASS: TestAlpha (1.25s)\n'
+                  '    --- PASS: TestAlpha/subtest (9.00s)\n'
+                  '--- SKIP: TestOptional (0.00s)\n'
+                  '--- PASS: ExampleSample (0.50s)\n')
+        measured = parse_durations(output)
+        self.assertEqual(measured, {'TestAlpha': 1.25, 'ExampleSample': 0.5})
+        self.assertEqual(merge_durations({'TestOld': 3.0, 'TestGone': 8.0}, output,
+                                         {'TestOld', 'TestAlpha', 'ExampleSample'}),
+                         {'TestOld': 3.0, 'TestAlpha': 1.25, 'ExampleSample': 0.5})
+
+    def test_duration_calibration_rejects_extreme_contention_outliers(self):
+        output = ('--- PASS: TestSlow (45.00s)\n'
+                  '--- PASS: TestFast (0.10s)\n')
+        self.assertEqual(
+            merge_durations({'TestSlow': 13.0, 'TestFast': 0.1}, output),
+            {'TestSlow': 13.0, 'TestFast': 0.1},
+        )
+
+    def test_full_run_routes_only_workflow_package_to_shards(self):
+        packages = ['mindfs/cli/cmd', 'mindfs/server/internal/api',
+                    'mindfs/server/internal/mindfs', 'mindfs/server/app']
+        regular, sharded = partition_packages(packages, 'mindfs/server/internal/mindfs')
+        self.assertEqual(regular, ['mindfs/cli/cmd', 'mindfs/server/internal/api',
+                                   'mindfs/server/app'])
+        self.assertEqual(sharded, 'mindfs/server/internal/mindfs')
+        self.assertEqual(sorted(regular + [sharded]), sorted(packages))
+
+    def test_full_run_rejects_missing_or_duplicated_shard_package(self):
+        selected = 'mindfs/server/internal/mindfs'
+        for packages in (['mindfs/server/internal/api'], [selected, selected]):
+            with self.assertRaises(ValueError):
+                partition_packages(packages, selected)
+
     def test_balancing_covers_each_name_exactly_once(self):
         names = ['TestSlow', 'TestFast', 'TestNew', 'ExampleOne']
         groups = assign_groups(names, {'TestSlow': 20, 'TestFast': 1}, 2)
@@ -49,6 +89,7 @@ class ShardingTest(unittest.TestCase):
 
     def test_shard_overrides_and_process_environment(self):
         self.assertEqual(shard_count({'MINDFS_TEST_SHARDS': '4'}, 1), 4)
+        self.assertEqual(shard_count({'MINDFS_TEST_SHARDS': '3'}, 1), 3)
         self.assertEqual(shard_process_env(4, 2, {'PATH': '/bin'}), {'PATH': '/bin', 'GOMAXPROCS': '2'})
         self.assertEqual(shard_process_env(4, 1, {'PATH': '/bin'}), {'PATH': '/bin'})
         self.assertEqual(shard_process_env(2, 1, {'PATH': '/bin'}), {'PATH': '/bin'})

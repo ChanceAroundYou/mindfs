@@ -202,7 +202,7 @@ func runOwnerEvidenceWorkspace(t *testing.T, migrated bool) {
 	}
 	// Recreate the previous route input only in this fixture's private database.
 	key := sha256.Sum256([]byte(dir))
-	db, err := sql.Open("sqlite", filepath.Join(dbDir, fmt.Sprintf("task-kanban-%x", key[:8]), "task-mindfs.db")+"?mode=rw")
+	db, err := sql.Open("sqlite", filepath.Join(dbDir, fmt.Sprintf("mindfs-tasks-%x", key[:8]), "mindfs-tasks.db")+"?mode=rw")
 	must(err)
 	defer db.Close()
 	if migrated {

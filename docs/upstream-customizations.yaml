@@ -598,21 +598,6 @@ groups:
       - server/internal/api/task_group_runner.go
       # 被**删除**的上游文件（status=D）。刻意用精确路径而不是只靠上面的目录前缀：
       # 前缀在文件复活时仍会被同目录其它文件命中，报不出来；写死路径才能让断言 2 当场红。
-      - server/internal/kanban/groups.go
-      - server/internal/kanban/groups_test.go
-      - server/internal/kanban/group_messages_test.go
-      - server/internal/kanban/group_reopen_test.go
-      - server/internal/kanban/orchestration.go
-      - server/internal/kanban/orchestration_execution.go
-      - server/internal/kanban/orchestration_store.go
-      - server/internal/kanban/orchestration_test.go
-      - server/internal/kanban/plan.go
-      - server/internal/kanban/recovery.go
-      - server/internal/kanban/session_cleanup.go
-      - server/internal/kanban/session_cleanup_test.go
-      - server/internal/kanban/task_messages.go
-      - server/internal/kanban/task_messages_test.go
-      - server/internal/kanban/task_pagination_test.go
       - task_template.json
       - web/src/components/task/TaskBoardView.tsx
       - web/src/components/task/TaskCardRows.tsx
@@ -10753,7 +10738,7 @@ groups:
       - web/tests/task-archive-prunes-sessions.test.mjs
       # 浏览器端到端验收（隔离实例 + Playwright，刻意不进常规门禁）：归档键与删除键同排、
       # 点归档后卡片落到「已结束 → 归档」且工作台隐藏、取消归档回到「完成」。
-      - e2e/test_kanban_archive.py
+      - e2e/test_mindfs_archive.py
       - web/tests/workspace-new-task-freshness.test.mjs
     anchors:
       # G-WTQ：AuxFlags 字段删除后 ArchivedAt 不再与它对齐，锚点按现行 gofmt 文本钉。
@@ -22577,7 +22562,7 @@ groups:
       - 'server/internal/mindfs/workflow_recovery_write_evidence_test.go:func TestStartupExternalEffectNoReplay('
       - 'server/internal/mindfs/workflow_recovery_write_evidence.go:func (s *Service) runflowNodeWorkspaceWritesSinceStart'
       - 'server/internal/mindfs/service_workspace_gate.go:Declared bool'
-      - 'server/internal/mindfs/workflow_recovery.go:startup_no_write_evidence'
+      - 'server/internal/mindfs/workflow_recovery.go:startup_ambiguous_side_effect'
       - 'server/internal/mindfs/workflow_recovery_write_evidence.go:func (s *Service) runflowNodeWorkspaceWritesSinceStart'
       - 'server/internal/mindfs/service_workspace_gate.go:Declared bool'
       - 'server/internal/api/workflow_output_repair.go:!ws.Declared'
@@ -23942,8 +23927,8 @@ groups:
     files:
       - web/vite.config.ts
       - web/tsconfig.json
-      - scripts/test_shards.py
-      - scripts/test_shards_test.py
+      - scripts/test_mindfs.py
+      - scripts/test_mindfs_test.py
       - scripts/test_mindfs.py
       - scripts/test_mindfs_test.py
       - scripts/testdata/mindfs-test-durations.json
@@ -24006,7 +23991,7 @@ groups:
       - web/tests/worktree-cache.test.mjs
       - server/internal/mindfs/project_closeout_git_fixture_test.go
       - server/internal/mindfs/project_verify_engine_test.go
-      - scripts/test_shards_test.py
+      - scripts/test_mindfs_test.py
       - server/internal/mindfs/service_worktree_auto_finish_test.go
       - server/internal/mindfs/project_closeout_owner_decision_test.go
       - server/internal/mindfs/project_closeout_owner_audit_test.go
@@ -24043,10 +24028,6 @@ groups:
       - 'web/tsconfig.json:"incremental": true'
       - 'server/internal/mindfs/project_closeout_git_fixture_test.go:func TestCloseoutGitFixtureCopiesAreIndependent('
       - 'server/internal/mindfs/project_verify_engine_test.go:verifyOutputHasLinePrefix(failedOutput, "ok", "example.test/check")'
-      - 'scripts/test_shards.py:def check_results(expected, output):'
-      - 'scripts/test.sh:  mindfs-sharded)'
-      - 'server/internal/mindfs/project_closeout_git_fixture_test.go:func TestCloseoutGitFixtureCopiesAreIndependent('
-      - 'server/internal/mindfs/project_verify_engine_test.go:verifyOutputHasLinePrefix(failedOutput, "ok", "example.test/check/subok")'
       - 'scripts/test_mindfs.py:def check_results(expected, output):'
       - 'scripts/test.sh:  mindfs-sharded)'
       - 'Makefile:test-mindfs-sharded:'
@@ -24067,7 +24048,7 @@ groups:
       - Makefile:test-mindfs
       - "Makefile:test-changed:"
       - docs/agent/rules/backend/testing.md:分层运行
-      - scripts/test.sh:MINDFS_TEST_EXCLUDED_PKGS
+      - scripts/test.sh:MINDFS_TEST_SLOW_PKGS
       - server/internal/mindfs/task_store_migrate.go:MINDFS_TEST_DB_TEMPLATE
       - server/internal/testutil/mindfstemplate.go:func EnableMindfsTemplateDB()
       - server/internal/mindfs/service_test.go:func setupTestDBTemplate()
@@ -24137,10 +24118,8 @@ groups:
       - web/src/components/task/TaskCardRows.tsx
       - web/src/app/useAppTaskDrawer.ts
       - web/src/app/useAppViewComposition.ts
-      - e2e/test_kanban_task_hint_ack.py
     tests:
       - web/tests/task-card-hint-ack.test.mjs
-      - e2e/test_kanban_task_hint_ack.py
     anchors:
       - 'web/src/components/task/taskCardAck.ts:export function ackTaskCard(task: KanbanTask | null | undefined): void {'
       - 'web/src/components/task/taskCardAck.ts:export function filterUnseenTodoEntries('
@@ -24661,8 +24640,8 @@ groups:
   - id: G-ZL
     title: "设备单库：任务库只存设备配置目录固定一个文件（link 已废除）"
     kind: feature
-    symptom: "任务库散落在各项目根的 .mindfs/tasks/ 下，用户找「任务去哪了」要在项目路径之间猜；.link 指针被清理后旧行为回退到各 root 的空 legacy 库，任务面板整体变空（2026-12-15 事故）。改后任务库只在 ~/.config/mindfs/task-kanban.db 一处，项目目录不再出现任何 task 库或 link 文件。"
-    why: "设备单库后任务号按 root 独立取号、(root_id, task_number) 唯一索引兜底、ListTasks/归档扫描/会话反查按 root 过滤。taskDBPath 只解析设备配置目录（MindFSConfigDir()/task-kanban.db）下的固定一个文件；项目根的 legacy tasks/task-kanban.db 与 .link 一律忽略——不读、不写、不删（残留文件由运维清理，代码不碰）。测试隔离：TestTaskDBDirEnv 指向临时目录时按 root 路径散列分库（taskDBRootKey），同 root ID 的用例互不串数据。合上游若把 taskDBPath 改回 legacy 路径，设备库与 legacy 并存会分叉，任务在 UI 上「消失」一半。一次性迁移脚本在数据合并完成后已删除。"
+    symptom: "任务库散落在各项目根的 .mindfs/tasks/ 下，用户找「任务去哪了」要在项目路径之间猜；.link 指针被清理后旧行为回退到各 root 的空 legacy 库，任务面板整体变空（2026-12-15 事故）。改后任务库只在 ~/.config/mindfs/mindfs-tasks.db 一处，项目目录不再出现任何 task 库或 link 文件。"
+    why: "设备单库后任务号按 root 独立取号、(root_id, task_number) 唯一索引兜底、ListTasks/归档扫描/会话反查按 root 过滤。taskDBPath 只解析设备配置目录（MindFSConfigDir()/mindfs-tasks.db）下的固定一个文件；项目根的 legacy tasks/mindfs-tasks.db 与 .link 一律忽略——不读、不写、不删（残留文件由运维清理，代码不碰）。测试隔离：TestTaskDBDirEnv 指向临时目录时按 root 路径散列分库（taskDBRootKey），同 root ID 的用例互不串数据。合上游若把 taskDBPath 改回 legacy 路径，设备库与 legacy 并存会分叉，任务在 UI 上「消失」一半。一次性迁移脚本在数据合并完成后已删除。"
     files:
       - server/internal/mindfs/task_store_migrate.go
       - server/internal/mindfs/task_store.go
@@ -24915,19 +24894,6 @@ groups:
       - 'server/internal/mindfs/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryLiveSessionLeavesRunningRowAlone'
       - 'server/internal/mindfs/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryFoundSessionWithoutWritesParks'
       - 'server/internal/mindfs/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryTerminalTaskOpenRowBecomesUnknown'
-      - server/internal/mindfs/workflow_recovery.go
-      - server/internal/mindfs/workflow_recovery_projection.go
-      - server/internal/mindfs/workflow_recovery_write_evidence.go
-    tests:
-      - server/internal/mindfs/workflow_recovery_startup_tiers_test.go
-      - server/internal/mindfs/workflow_recovery_unknown_settled_test.go
-      - server/internal/mindfs/workflow_recovery_test.go
-    anchors:
-      - 'server/internal/mindfs/workflow_recovery.go:func (s *Service) recoverRunflowsOnStartup'
-      - 'server/internal/mindfs/workflow_recovery_write_evidence.go:func (s *Service) runflowNodeWorkspaceWritesSinceStart'
-      - 'server/internal/mindfs/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryLiveSessionLeavesRunningRowAlone'
-      - 'server/internal/mindfs/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryFoundSessionWithoutWritesRequeues'
-      - 'server/internal/mindfs/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryTerminalTaskOpenRowBecomesUnknown'
   - id: G-ZW
     title: 工作流图指纹 graph_hash：定义变更可判别
     kind: feature
@@ -25088,16 +25054,6 @@ groups:
       - 'server/internal/mindfs/workflow_recovery_live_test.go:func TestStartupLiveWithoutDriver('
       - 'server/internal/mindfs/workflow_recovery_result.go:func (s *Service) finishOriginalWorkflowResult('
       - 'server/internal/mindfs/workflow_recovery_recheck.go:func legacyAutoRestored('
-      - 'server/internal/mindfs/task_store_workflow_runtime.go:restorableRunflowNodeStatuses  = []string{RunflowNodeCancelled}'
-      - 'server/internal/mindfs/router_types.go:RouterActionRestoreNode RouterActionKind = "restore_node"'
-      - 'server/internal/mindfs/router_supervision.go:CancelledNodes []SupervisionNodeState `json:"cancelled_nodes,omitempty"`'
-      - 'server/internal/mindfs/router_supervision_tools.go:func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSpec {'
-      - 'server/internal/mindfs/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, now time.Time) error {'
-      - 'server/internal/mindfs/router_tools.go:RouterActionPauseTask, RouterActionRestoreNode,'
-      - server/internal/mindfs/workflow_restore_test.go
-      - server/internal/mindfs/workflow_recovery_recheck_test.go
-      - server/internal/mindfs/router_user_turn_supervision_test.go
-    anchors:
       - 'server/internal/mindfs/task_store_workflow_runtime.go:restorableRunflowNodeStatuses  = []string{RunflowNodeCancelled}'
       - 'server/internal/mindfs/router_types.go:RouterActionRestoreNode RouterActionKind = "restore_node"'
       - 'server/internal/mindfs/router_supervision.go:CancelledNodes []SupervisionNodeState `json:"cancelled_nodes,omitempty"`'

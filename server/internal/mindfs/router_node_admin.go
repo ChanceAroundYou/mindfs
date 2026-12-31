@@ -66,11 +66,11 @@ func requireNodeAction(card RouterBriefNode, action string) error {
 // 24.3 改名）：给还没跑过的节点换模型。改的是节点自己的档，不是会话。
 func (e *routerToolEnv) setNodeModelTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:   "router_update_node",
-		Object: RouterToolNode,
-		Action: "set_node_model",
+		Name:        "router_update_node",
+		Object:      RouterToolNode,
+		Action:      "set_node_model",
 		Description: "给当前 Run 里的节点改执行档（模型）。改档前先 router_inspect_node 确认节点允许 update_node。",
-		Class: RouterToolWrite,
+		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"node_id": map[string]any{"type": "string", "minLength": 1, "description": "要改档的节点 id"},
 			"model": map[string]any{

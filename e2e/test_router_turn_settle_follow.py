@@ -17,9 +17,9 @@ C 的机械部分（杀进程树 / 重启 / 判据）在同目录 `test_router_t
 用法：
   python3 e2e/test_router_turn_settle_follow.py --scenario a \
     --base http://127.0.0.1:7436/mindfs --user <uid> --root proj \
-    --db /tmp/mindfs-w5/config/mindfs/users/<uid>/meta/proj/tasks/task-kanban.db
+    --db /tmp/mindfs-w5/config/mindfs/users/<uid>/meta/proj/tasks/mindfs-tasks.db
 
-（任务库跟着账户元数据走：`<config-dir>/users/<uid>/meta/<root>/tasks/task-kanban.db`；
+（任务库跟着账户元数据走：`<config-dir>/users/<uid>/meta/<root>/tasks/mindfs-tasks.db`；
 项目目录下 `.mindfs/` 只有会话与工作区数据。）
 """
 
@@ -428,7 +428,7 @@ def main():
     parser.add_argument("--base", required=True, help="隔离实例 base，例如 http://127.0.0.1:7436/mindfs")
     parser.add_argument("--user", required=True, help="隔离账户 id")
     parser.add_argument("--root", default="proj", help="隔离 root id")
-    parser.add_argument("--db", required=True, help="隔离 root 的 task-kanban.db")
+    parser.add_argument("--db", required=True, help="隔离 root 的 mindfs-tasks.db")
     parser.add_argument("--iso-root", default="", help="MINDFS_ISO_ROOT（C 需要）")
     parser.add_argument("--iso-port", type=int, default=0, help="MINDFS_ISO_PORT（C 需要）")
     parser.add_argument("--iso-src", default="", help="MINDFS_ISO_SRC（C 需要）")

@@ -174,10 +174,10 @@ func (s *ActivityService) applyRoutePatchRun(ctx context.Context, decision *Rout
 func (s *ActivityService) recordNodeAdminNote(ctx context.Context, decision *RouterDecision, task Task, id, body string) error {
 	// 节点路线调整是执行过程记录，需要可查，但不需要用户动作。
 	_, err := s.applyVisibleSystemNote(ctx, routerNote{
-		ID:       id,
-		TaskID:   decision.TaskID,
-		Body:     body,
-		Class:    ActivityClassDiagnostic,
+		ID:     id,
+		TaskID: decision.TaskID,
+		Body:   body,
+		Class:  ActivityClassDiagnostic,
 	})
 	return err
 }

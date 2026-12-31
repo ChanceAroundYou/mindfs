@@ -49,13 +49,13 @@ func (s *Service) ensureWorkflowGatePendingAsk(ctx context.Context, store *TaskS
 		payload["upstream"] = upstream
 	}
 	_, err = NewPendingAskStore(store.db).CreatePendingAsk(ctx, PendingAskCreate{
-		ID:        workflowGatePendingAskID(nr.ID),
-		TaskID:    run.TaskID,
-		RootID:    task.RootID,
-		RunflowID: run.ID,
-		NodeID:    nr.NodeID,
-		Source:    PendingAskSourceWorkflowGate,
-		Kind:      PendingAskKindApproval,
+		ID:         workflowGatePendingAskID(nr.ID),
+		TaskID:     run.TaskID,
+		RootID:     task.RootID,
+		RunflowID:  run.ID,
+		NodeID:     nr.NodeID,
+		Source:     PendingAskSourceWorkflowGate,
+		Kind:       PendingAskKindApproval,
 		ActionKind: PendingAskActionWorkflowGate,
 		ActionTarget: map[string]any{
 			"node_id": nr.NodeID,

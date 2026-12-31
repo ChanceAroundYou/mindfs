@@ -197,8 +197,8 @@ func TestLCIsolation(t *testing.T) {
 		}
 		wantEntries := map[string]string{
 			legacyDrillSourceMarkerFile:    "file",
-			"task-mindfs.backup.db":        "file",
-			"task-mindfs.migrated.db":      "file",
+			"mindfs-tasks.backup.db":       "file",
+			"mindfs-tasks.migrated.db":     "file",
 			"action-approvals.backup.db":   "file",
 			"action-approvals.migrated.db": "file",
 		}

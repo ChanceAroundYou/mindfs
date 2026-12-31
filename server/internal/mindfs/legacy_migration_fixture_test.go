@@ -162,7 +162,7 @@ CREATE TABLE action_approvals (
 func buildLegacyMigrationFixture(t *testing.T, now time.Time) legacyDrillFixture {
 	t.Helper()
 	root := t.TempDir()
-	taskPath := filepath.Join(root, "source", "task-mindfs.db")
+	taskPath := filepath.Join(root, "source", "mindfs-tasks.db")
 	approvalPath := filepath.Join(root, "source", "action-approvals.db")
 	if err := os.MkdirAll(filepath.Dir(taskPath), 0o755); err != nil {
 		t.Fatalf("create fixture source dir: %v", err)

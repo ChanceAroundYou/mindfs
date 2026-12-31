@@ -13,7 +13,7 @@ import (
 // locally registered roots of the same account and the current owner index.
 func (r *lifecycleAuthorityResolver) workerResourceTarget(ctx context.Context, source controlsync.ProjectRef, project string) (controlsync.ProjectRef, error) {
 	var target controlsync.ProjectRef
-	if r == nil || r.kanban == nil || r.mindfs.Roots == nil || r.projects == nil || r.recheckPeerStatus(ctx, source) != nil {
+	if r == nil || r.mindfs == nil || r.mindfs.Roots == nil || r.projects == nil || r.recheckPeerStatus(ctx, source) != nil {
 		return target, actionclass.ErrOwnershipUnavailable
 	}
 	for _, root := range r.mindfs.Roots.ListRoots() {

@@ -156,7 +156,7 @@ add --detach HEAD`）与隔离实例上重新跑出来：
   触发启动扫描，日志 `[kanban/archive] auto-archived=1` 且库里 `archived_at` 真被写入；
   再取消归档 → 二次重启不再被抓走（库里 `archived_at=''`、`archive_dismissed_at` 有戳、
   `completed_at` 未被改动）。
-- **浏览器端到端**：新增 `e2e/test_kanban_archive.py`（隔离后端 + Playwright，跑两遍均
+- **浏览器端到端**：新增 `e2e/test_mindfs_archive.py`（隔离后端 + Playwright，跑两遍均
   PASS，单遍 ~13 s）——归档键与删除键同排、点归档后卡片落进「已结束 → 归档」、工作台
   看不到、取消归档回到「完成」子组。**注**：用例在登录后显式 reload 一次，绕开一个与
   本功能无关的首屏竞态（登录后 `protectedAPIReady()` 仍为 false，看板/工作台加载 effect

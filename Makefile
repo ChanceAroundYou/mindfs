@@ -110,7 +110,7 @@ start-server:
 	$(GO) run ./server/cmd/mindfs-server -addr $(ADDR)
 
 test:
-	$(GO) test ./...
+	@bash scripts/test.sh full
 
 test-all:
 	@$(MAKE) -j2 test test-web

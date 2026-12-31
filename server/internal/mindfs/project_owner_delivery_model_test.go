@@ -64,7 +64,7 @@ func testProjectOwnerDelivery(t *testing.T, model func(context.Context, string, 
 	f := nativeDialogFixture(t, "model-delivery", nil)
 	main := f.mainBinding(t)
 	f.svc.SetApprovalUserProvider(func() string { return "account" })
-	f.svc.SetApprovalCreator(&recordingKanbanApprovalCreator{})
+	f.svc.SetApprovalCreator(&recordingMindfsApprovalCreator{})
 	f.svc.SetProjectDialogReadGrantSource(eventOwnerSource{&ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: "account", RootID: f.rootID, ProjectID: f.ref.ProjectID, Revision: f.ref.Revision, RootInstance: f.ref.RootInstance, RootPath: f.store.root.RootPath, Capability: lcVerifiedReadCap()}})
 	worker := &isolatedDeliveryWorker{complete: make(chan string, 1), compute: func(ctx context.Context, prompt string) (string, error) {
 		if !strings.Contains(prompt, "17") || !strings.Contains(prompt, "23") {

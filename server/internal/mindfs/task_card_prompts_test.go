@@ -223,7 +223,7 @@ func TestTaskStorePendingApprovalCoversHumanGate(t *testing.T) {
 	if _, err := pendingAskStore.CreatePendingAsk(ctx, PendingAskCreate{
 		ID: "wf-gate-ask", TaskID: "task-gate", RootID: root.ID, RunflowID: "run-gate", NodeID: "publish",
 		Source: PendingAskSourceWorkflowGate, Kind: PendingAskKindApproval,
-		ActionKind: PendingAskActionWorkflowGate,
+		ActionKind:   PendingAskActionWorkflowGate,
 		ActionTarget: map[string]any{"node_id": "publish"},
 		ActionPayload: map[string]any{
 			"node_id": "publish", "node_name": "发布", "prompt": "是否发布到 fn？",
@@ -238,7 +238,7 @@ func TestTaskStorePendingApprovalCoversHumanGate(t *testing.T) {
 		ID: "wf-gate-ask-old", TaskID: "task-gate", RootID: root.ID,
 		RunflowID: "run-gate-old", NodeID: "publish-old",
 		Source: PendingAskSourceWorkflowGate, Kind: PendingAskKindApproval,
-		ActionKind: PendingAskActionWorkflowGate,
+		ActionKind:    PendingAskActionWorkflowGate,
 		ActionSummary: "已决定", UserID: publishTestUser, CreatedAt: base.Add(-time.Minute),
 	}); err != nil {
 		t.Fatalf("CreatePendingAsk(old gate): %v", err)

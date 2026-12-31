@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Production TaskStores for different roots open the same task-mindfs.db.
+// Production TaskStores for different roots open the same mindfs-tasks.db.
 // Keep the fixture path (the test DB key) and open a second connection.
 func secondReviewRoot(t *testing.T, f *lcCloseoutFixture) (*Service, *TaskStore) {
 	t.Helper()
