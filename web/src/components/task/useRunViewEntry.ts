@@ -32,6 +32,8 @@ export type RunViewState = {
   /** 按轮次分组的运行历史（旧的在前）；未取到为 null，空数组是「取到了但一条都没有」。 */
   runs: WorkflowRunNodeRuns[] | null;
   loading: boolean;
+  /** Identity of the history snapshot, including the task refresh key. */
+  runsKey: string;
   error: string;
 };
 
@@ -45,9 +47,12 @@ export function useRunViewEntry(
 ): RunViewState {
   const [runId, setRunId] = useState("");
   const [engineReady, setEngineReady] = useState(false);
+  const [engineKey, setEngineKey] = useState("");
+  const expectedEngineKey = JSON.stringify([rootId, taskId, nodeId, refreshKey]);
   const [engine, setEngine] = useState("");
   const [runs, setRuns] = useState<WorkflowRunNodeRuns[] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [runsKey, setRunsKey] = useState("");
   const [error, setError] = useState("");
   const identityRef = useRef("");
   const loadedRunIdRef = useRef("");
@@ -75,10 +80,11 @@ export function useRunViewEntry(
         setRunId(next);
         setEngine(engine.engine);
         setError("");
+        setEngineKey(expectedEngineKey);
         setEngineReady(true);
       })
       .catch(() => {
-        if (!cancelled) { setRunId(""); setEngine("unavailable"); setEngineReady(true); }
+        if (!cancelled) { setRunId(""); setEngine("unavailable"); setEngineKey(expectedEngineKey); setEngineReady(true); }
       });
     return () => {
       cancelled = true;
@@ -98,7 +104,8 @@ export function useRunViewEntry(
   // 节点行都是回合中途才出现的，不跟着重取就永远停在展开那一刻的快照。
   //
   useEffect(() => {
-    if (!open || !runId) {
+    if (!open || !runId || engineKey !== expectedEngineKey) {
+      setRunsKey("");
       setLoading(false);
       return undefined;
     }
@@ -108,6 +115,7 @@ export function useRunViewEntry(
       .then(async (result) => {
         if (cancelled) return;
         setRuns(result.runs);
+        setRunsKey(JSON.stringify([rootId, taskId, nodeId, refreshKey, runId]));
         setError("");
       })
       .catch((err) => {
@@ -119,13 +127,14 @@ export function useRunViewEntry(
     return () => {
       cancelled = true;
     };
-  }, [open, runId, rootId, taskId, nodeId, refreshKey]);
+  }, [open, runId, rootId, taskId, nodeId, refreshKey, engineKey, expectedEngineKey]);
 
   return {
     runId,
-    engineReady,
+    engineReady: engineReady && engineKey === expectedEngineKey,
     engine,
     runs,
+    runsKey,
     loading,
     error,
   };

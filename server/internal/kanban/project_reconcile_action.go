@@ -48,3 +48,50 @@ func reconcileProjectAction(ctx context.Context, turn *ProjectContextTurn, store
 	data, err := json.Marshal(out)
 	return string(data), err
 }
+
+type projectReconcileItem struct {
+	Task       string `json:"task"`
+	ApprovalID string `json:"approval_id"`
+}
+
+// Each item takes the same turn lock and validates the original receipt
+// exactly as a single reconciliation. Never submit the original effect.
+func reconcileProjectBatch(ctx context.Context, turn *ProjectContextTurn, store *TaskStore, pilot *ProjectDialogActionPilot, args projectCloseoutArgs) (string, error) {
+	items := args.Management.Actions
+	if len(items) < 1 || len(items) > 10 || !reflect.DeepEqual(args, projectCloseoutArgs{Management: &projectManagement{Op: "reconcile_actions", Actions: items}}) {
+		return "", ErrProjectActionSubmitInvalid
+	}
+	if !turn.LiveProjectOwner(ctx) {
+		return "", ErrProjectActionNotAuthorized
+	}
+	out := make([]map[string]any, 0, len(items))
+	seen := map[string]bool{}
+	for _, item := range items {
+		row := map[string]any{"task": item.Task, "approval_id": item.ApprovalID, "started": false}
+		out = append(out, row)
+		if item.Task == "" || !projectHintID(item.ApprovalID) {
+			row["state"] = "invalid"
+			continue
+		}
+		if seen[item.ApprovalID] {
+			row["state"] = "duplicate"
+			continue
+		}
+		seen[item.ApprovalID] = true
+		raw, err := json.Marshal(projectCloseoutArgs{Task: item.Task, Management: &projectManagement{Op: "reconcile_action", ApprovalID: item.ApprovalID}})
+		if err != nil {
+			return "", err
+		}
+		reply, err := executeProjectCloseout(ctx, turn, store, pilot, "manage", raw)
+		switch {
+		case errors.Is(err, ErrProjectActionNotAuthorized), errors.Is(err, ErrProjectDialogActionNotPiloted):
+			row["state"] = "denied"
+		case err != nil || !json.Valid([]byte(reply)):
+			row["state"] = "unavailable"
+		default:
+			row["state"] = "receipt"
+			row["result"] = json.RawMessage(reply)
+		}
+	}
+	return marshalRouterToolJSON(map[string]any{"items": out})
+}

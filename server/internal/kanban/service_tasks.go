@@ -26,7 +26,15 @@ func (s *Service) CreateBoundProjectTask(ctx context.Context, in CreateTaskInput
 	return s.CreateProjectTask(context.WithValue(ctx, boundProjectMainKey{}, main), in)
 }
 func (s *Service) CreateBoundProjectTaskOnce(ctx context.Context, in CreateTaskInput, main ProjectContext) (TaskDetail, bool, bool, error) {
-	return s.CreateProjectTaskOnce(context.WithValue(ctx, boundProjectMainKey{}, main), in)
+	ctx = context.WithValue(ctx, boundProjectMainKey{}, main)
+	if split, ok := ProjectTaskSplitFromContext(ctx); ok && split.Launch == "ordinary" {
+		// The live owner must authorize the launch after creation. Startup must
+		// never turn a retained but unapproved intake into a fresh dispatch.
+		deferred := false
+		in.StartImmediately = &deferred
+		ctx = context.WithValue(ctx, ordinaryCreateKey{}, in)
+	}
+	return s.CreateProjectTaskOnce(ctx, in)
 }
 
 type projectIntakeResult struct{ replay, complete bool }

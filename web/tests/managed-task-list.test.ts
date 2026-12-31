@@ -73,7 +73,8 @@ describe("ManagedTaskList", () => {
     const onOpenTask = vi.fn();
     entries.mockReturnValue([{ task: item }]);
     const tree = ManagedTaskList({ ...props, onOpenTask }) as any;
-    const list = tree.props.children[1];
+    const details = tree.props.children[1];
+    const list = details.props.children[1];
     const row = list.props.children[0];
     row.props.children.props.onClick();
     expect(onOpenTask).toHaveBeenCalledWith(item);

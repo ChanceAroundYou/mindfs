@@ -32,6 +32,13 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 	}
 	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
 	suffix := localAgentSessionSuffix(r)
+	// Worker reports use the task inbox. A generic session message has no
+	// authenticated request/reply binding, so it cannot authorize contacting
+	// another session, even when a caller supplies a sender or confirmation.
+	if identity.Role == agentgw.RoleWorker && sessionActionFor(r.Method, suffix) == agentgw.ActionSessionSend {
+		writeLifecycleFailure(w, http.StatusForbidden, "worker_session_send_denied", "worker reports must use task message")
+		return
+	}
 	isLocal := targetNode == "" || targetNode == strings.TrimSpace(h.NodeName) ||
 		(strings.TrimSpace(h.NodeID) != "" && targetNode == strings.TrimSpace(h.NodeID))
 

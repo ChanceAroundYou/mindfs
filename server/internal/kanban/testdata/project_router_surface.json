@@ -5,6 +5,7 @@
   "project_control_run": "write",
   "project_create_task": "write",
   "project_disposition": "write",
+  "project_edit_document": "write",
   "project_find_files": "read",
   "project_inspect": "read",
   "project_manage": "write",

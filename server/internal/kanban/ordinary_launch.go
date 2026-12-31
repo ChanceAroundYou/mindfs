@@ -311,13 +311,21 @@ func (s *TaskStore) enqueueOrdinaryTx(ctx context.Context, tx *sql.Tx, task Task
 		return err
 	}
 	sel := ordinarySelection(in)
-	p, err := json.Marshal(taskMessagePayload{OrdinaryInitial: true, Deferred: true, Source: "user", Origin: ProjectDialogOriginUser, Timeline: "task",
+	source, origin := "user", ProjectDialogOriginUser
+	if split, ok := ProjectTaskSplitFromContext(ctx); ok && split.Launch == "ordinary" {
+		source, origin = "project-owner", ProjectDialogOriginEvent
+	}
+	p, err := json.Marshal(taskMessagePayload{OrdinaryInitial: true, Deferred: true, Source: source, Origin: origin, Timeline: "task",
 		WorkflowChoice: choice, WorkflowVersionID: derefTaskMessageVersion(version), ProjectWorkflowSnapshot: in.ProjectWorkflowSnapshot,
 		Agent: sel.Agent, Model: sel.Model, Effort: sel.Effort, FastService: sel.FastService, AgentMode: sel.Mode})
 	if err != nil {
 		return err
 	}
 	id := "project-initial-" + task.ID
-	_, _, err = s.MessageQueueTx(tx).Enqueue(ctx, QueuedMessage{ID: id, RootID: task.RootID, TaskID: task.ID, Body: in.Input, State: MessageStateQueued, TargetKind: MessageTargetRouter, IdempotencyKey: taskMessageKeyPrefixFresh + id, PayloadJSON: string(p)})
+	body := in.Input
+	if split, ok := ProjectTaskSplitFromContext(ctx); ok && split.Launch == "ordinary" && split.Goal != "" {
+		body += "\n\n本项交付范围（项目负责人拆分）\n" + split.Goal
+	}
+	_, _, err = s.MessageQueueTx(tx).Enqueue(ctx, QueuedMessage{ID: id, RootID: task.RootID, TaskID: task.ID, Body: body, State: MessageStateQueued, TargetKind: MessageTargetRouter, IdempotencyKey: taskMessageKeyPrefixFresh + id, PayloadJSON: string(p)})
 	return err
 }

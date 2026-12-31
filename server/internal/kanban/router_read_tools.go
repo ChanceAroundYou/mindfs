@@ -133,7 +133,7 @@ func (e *routerToolEnv) readFileTool() RouterToolSpec {
 				return "", err
 			}
 			text, redacted := redactRouterReadContent(text)
-			return marshalRouterToolJSON(map[string]any{
+			result := map[string]any{
 				"path":        resolved.Rel,
 				"content":     text,
 				"offset":      args.Offset,
@@ -141,7 +141,14 @@ func (e *routerToolEnv) readFileTool() RouterToolSpec {
 				"truncated":   truncated,
 				"size":        st.Size(),
 				"redacted":    redacted,
-			})
+			}
+			if args.Offset == 0 && !redacted && target.auth.TaskID == "" && e.projectReadTarget != nil && editableDocument(resolved.Rel) && st.Size() <= 2<<20 {
+				data, err := io.ReadAll(io.NewSectionReader(f, 0, st.Size()))
+				if err == nil && len(data) == int(st.Size()) && bytes.HasPrefix(data, buf[:n]) {
+					result["version"] = projectPayloadHash(string(data))
+				}
+			}
+			return marshalRouterToolJSON(result)
 		},
 	}
 }

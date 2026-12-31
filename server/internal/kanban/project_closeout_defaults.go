@@ -48,6 +48,9 @@ func applyCloseoutDefaults(ctx context.Context, svc *Service, store *TaskStore, 
 		}
 		a.RunID = runIDOf(run)
 	}
+	if kind == "control_node" && a.NodeRunID == "" {
+		return resolveObservedWorker(ctx, store, run, a)
+	}
 	if kind != "request_repair" {
 		return nil
 	}
@@ -96,6 +99,9 @@ func applyCloseoutDefaults(ctx context.Context, svc *Service, store *TaskStore, 
 func restoreCloseoutDefaults(p *projectCloseoutProposal, saved projectCloseoutProposal) error {
 	if p.Args.RunID == "" {
 		p.Args.RunID = saved.Args.RunID
+	}
+	if p.Kind == "control_node" && p.Args.NodeRunID == "" {
+		p.Args.NodeRunID = saved.Args.NodeRunID
 	}
 	if p.Kind == "request_repair" {
 		if p.Args.NodeRunID == "" {

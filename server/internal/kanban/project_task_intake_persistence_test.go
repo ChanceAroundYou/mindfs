@@ -125,3 +125,18 @@ func TestProjectTaskIntakeConcurrentDeduplication(t *testing.T) {
 		t.Fatalf("created %d times", created)
 	}
 }
+
+func TestProjectIntakeLaunchIdentityIncludesSelection(t *testing.T) {
+	base := ProjectTaskSplit{MessageID: "m", Goal: "g"}
+	legacy := newProjectIntakeIdentity("root", base, "n", "body").payload
+	launched := base
+	launched.Launch = "ordinary"
+	if newProjectIntakeIdentity("root", launched, "n", "body").payload == legacy {
+		t.Fatal("launch mode lost from identity")
+	}
+	selected := launched
+	selected.Model = "model"
+	if newProjectIntakeIdentity("root", selected, "n", "body").payload == newProjectIntakeIdentity("root", launched, "n", "body").payload {
+		t.Fatal("selection lost from identity")
+	}
+}

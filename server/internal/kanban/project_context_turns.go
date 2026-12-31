@@ -71,6 +71,7 @@ type ProjectContextTurn struct {
 	Ref                 projectref.ProjectRef
 	mu                  sync.RWMutex
 	actionMu            sync.Mutex
+	observedWorkers     map[string]observedWorker     // exact, single-agent snapshots only
 	observedRuns        map[string]projectObservedRun // protected by mu
 	authVersion         int64
 	archive             *fold.TurnArchive

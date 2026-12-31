@@ -357,9 +357,10 @@ test("TaskDetailPanel integrates ConversationView with the right props", () => {
   assert.match(panel, /<ConversationView/);
   assert.match(panel, /taskId=\{task\.id\}/);
   assert.match(panel, /rootId=\{task\.root_id\}/);
-  // 会话入口只剩执行详情/监管记录一处（task-detail-open-session-closes-panel 钉住）；
-  // 对话流内联渲染转录，不再有 onOpenSession。
-  assert.equal((panel.match(/onOpenSession=\{onOpenSession\}/g) || []).length, 1);
+  // 概况与执行详情均使用同一导航回调；对话流内联渲染转录。
+  assert.match(panel, /<TaskHighlights[^>]*onOpenSession=\{onOpenSession\}/);
+  assert.match(panel, /<TaskInspectEntries[\s\S]*?onOpenSession=\{onOpenSession\}/);
+  assert.doesNotMatch(panel, /<ConversationView[^>]*onOpenSession=/);
   assert.doesNotMatch(panel, /<TaskPendingAskCard/);
   assert.match(panel, /<ConversationView\s+task=\{task\}/);
 });

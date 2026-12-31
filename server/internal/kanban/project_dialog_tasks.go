@@ -19,6 +19,10 @@ type ProjectTaskSplit struct {
 	Sequence       int    `json:"sequence"`
 	Goal           string `json:"goal,omitempty"`
 	CreateWorktree bool   `json:"create_worktree,omitempty"`
+	Launch         string `json:"launch,omitempty"`
+	Agent          string `json:"agent,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Effort         string `json:"effort,omitempty"`
 }
 type projectTaskSplitKey struct{}
 
@@ -44,20 +48,25 @@ func (turn *ProjectContextTurn) CanCreateProjectTask() bool {
 // even an uncertain outcome within that turn to avoid duplicate cards.
 func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectDialogMessage) RouterToolSpec {
 	type creation struct {
-		name, goal, result string
-		worktree           bool
-		outcome            error
+		name, goal, result           string
+		worktree                     bool
+		launch, agent, model, effort string
+		outcome                      error
 	}
 	attempts := make(map[int]*creation)
 	return RouterToolSpec{Name: "project_create_task", Class: RouterToolWrite, Mutability: RouterToolMutable, Object: RouterToolTask, Action: "create_task",
-		Description: "项目负责人可在主对话或后台回合自主建卡。明确填写本卡标题与 goal（goal 为空时标题作为卡片输入）；每个独立任务使用不同 task_seq，从 0 开始，重试必须保持标题、目标、worktree 选项与序号一致。建卡本身不启动任务，状态用 project_tasks 查询。",
-		InputSchema: objectSchema(map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 120}, "task_seq": map[string]any{"type": "integer", "minimum": 0}, "goal": map[string]any{"type": "string", "maxLength": 4000}, "create_worktree": map[string]any{"type": "boolean"}}, []string{"name"}),
+		Description: "项目负责人可在主对话或后台回合自主建卡。明确填写本卡标题与 goal（goal 为空时标题作为卡片输入）；每个独立任务使用不同 task_seq，从 0 开始，重试必须保持标题、目标、worktree 选项与序号一致。默认只建卡；真实用户主对话可显式选择 launch=ordinary 直接派发单 Worker，可指定 agent、model、effort；状态用 project_tasks 查询。",
+		InputSchema: objectSchema(map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 120}, "task_seq": map[string]any{"type": "integer", "minimum": 0}, "goal": map[string]any{"type": "string", "maxLength": 4000}, "create_worktree": map[string]any{"type": "boolean"}, "launch": map[string]any{"type": "string", "enum": []string{"ordinary"}}, "agent": map[string]any{"type": "string"}, "model": map[string]any{"type": "string"}, "effort": map[string]any{"type": "string"}}, []string{"name"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
 				Name           string `json:"name"`
 				Seq            int    `json:"task_seq"`
 				Goal           string `json:"goal"`
 				CreateWorktree bool   `json:"create_worktree"`
+				Launch         string `json:"launch"`
+				Agent          string `json:"agent"`
+				Model          string `json:"model"`
+				Effort         string `json:"effort"`
 			}
 			if err := decodeRouterReadArgs(raw, &args); err != nil {
 				return "", err
@@ -69,6 +78,13 @@ func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectD
 			goal := strings.TrimSpace(args.Goal)
 			if args.Seq < 0 || utf8.RuneCountInString(goal) > 4000 || strings.ContainsRune(goal, 0) {
 				return "", errors.New("invalid task sequence or goal")
+			}
+			args.Launch, args.Agent, args.Model, args.Effort = strings.TrimSpace(args.Launch), strings.TrimSpace(args.Agent), strings.TrimSpace(args.Model), strings.TrimSpace(args.Effort)
+			if args.Launch != "" && args.Launch != "ordinary" || args.Launch == "" && (args.Agent != "" || args.Model != "" || args.Effort != "") {
+				return "", errors.New("invalid launch or execution selection")
+			}
+			if args.Launch == "ordinary" && (!workspaceTaskRequest(msg) || !turn.CanCreateProjectTask() || !turn.LiveProjectOwner(ctx)) {
+				return "", ErrProjectActionSubmitInvalid
 			}
 			turn.actionMu.Lock()
 			defer turn.actionMu.Unlock()
@@ -84,7 +100,7 @@ func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectD
 				input = msg.Body
 			}
 			check := func() error {
-				if bound, ok := ProjectContextTurnFromContext(ctx); !ok || bound != turn || !(turn.LiveProjectOwner(ctx) || workspaceTaskRequest(msg) && turn.CanCreateProjectTask()) || turn.TurnID != "dialog:"+msg.ID {
+				if bound, ok := ProjectContextTurnFromContext(ctx); !ok || bound != turn || !(turn.LiveProjectOwner(ctx) || workspaceTaskRequest(msg) && turn.CanCreateProjectTask()) || args.Launch == "ordinary" && !turn.LiveProjectOwner(ctx) || turn.TurnID != "dialog:"+msg.ID {
 					return ErrProjectContextTurnInactive
 				}
 				if err := turn.ValidateToolCall(ctx, "project_create_task"); err != nil {
@@ -97,14 +113,14 @@ func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectD
 				return "", err
 			}
 			if prev, ok := attempts[args.Seq]; ok {
-				if prev.name != name || prev.goal != goal || prev.worktree != args.CreateWorktree {
+				if prev.name != name || prev.goal != goal || prev.worktree != args.CreateWorktree || prev.launch != args.Launch || prev.agent != args.Agent || prev.model != args.Model || prev.effort != args.Effort {
 					return "", errors.New("task_seq already used for a different task")
 				}
 				return prev.result, prev.outcome
 			}
-			current := &creation{name: name, goal: goal, worktree: args.CreateWorktree}
+			current := &creation{name: name, goal: goal, worktree: args.CreateWorktree, launch: args.Launch, agent: args.Agent, model: args.Model, effort: args.Effort}
 			attempts[args.Seq] = current
-			intakeCtx := WithProjectTaskSplit(ctx, ProjectTaskSplit{MessageID: msg.ID, Sequence: args.Seq, Goal: goal, CreateWorktree: args.CreateWorktree})
+			intakeCtx := WithProjectTaskSplit(ctx, ProjectTaskSplit{MessageID: msg.ID, Sequence: args.Seq, Goal: goal, CreateWorktree: args.CreateWorktree, Launch: args.Launch, Agent: args.Agent, Model: args.Model, Effort: args.Effort})
 			id, err := turn.holder.service.ProjectTaskIntake(intakeCtx, projectDialogMainBinding(turn), name, input, check)
 			if id == "" {
 				if errors.Is(err, ErrProjectTaskIntakeConflict) {
@@ -115,13 +131,21 @@ func (e *routerToolEnv) projectCreateTask(turn *ProjectContextTurn, msg ProjectD
 				return "", current.outcome
 			}
 			state := "proposal_queued"
+			if args.Launch == "ordinary" {
+				state = "ordinary_launch_checked"
+			}
 			if err != nil {
 				state = "project_handoff_pending"
 			}
-			current.result, current.outcome = marshalRouterToolJSON(map[string]any{"task_id": id, "state": state, "started": false, "meaning": map[string]string{
+			result := map[string]any{"task_id": id, "state": state, "meaning": map[string]string{
+				"ordinary_launch_checked": "ordinary launch checked; inspect task progress for execution",
 				"proposal_queued":         "fallback queued; check the original card and start in this turn if ready",
 				"project_handoff_pending": "handoff is unconfirmed; do not claim delivery or create a duplicate",
-			}[state]})
+			}[state]}
+			if args.Launch == "" {
+				result["started"] = false
+			}
+			current.result, current.outcome = marshalRouterToolJSON(result)
 			return current.result, current.outcome
 		}}
 }

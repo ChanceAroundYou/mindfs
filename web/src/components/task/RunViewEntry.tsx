@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { taskStatusColor, taskStatusFillColor, taskStatusLabel } from "../../app/appTask";
 import { useI18n } from "../../i18n/index";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
@@ -9,6 +9,7 @@ import { isRunGroupExpanded, runHistoryGroups } from "./runTimelineModel";
 import { NodeSettingsContext } from "./NodeSettings";
 import { fetchSessionTail, fetchRunPreviews, updateNodeSettings, applyRunViewNodeSessionOperation, useRunViewEntry } from "./useRunViewEntry";
 import { useWorkflowRunEditorLauncher } from "./WorkflowRunEditorContext";
+import { currentTaskExecutors, type TaskExecutor } from "./taskExecutors";
 import type { KanbanTask } from "../../shared/taskTypes";
 import type { WorkflowNodeSessionOperation } from "../../shared/taskComments";
 
@@ -32,6 +33,7 @@ export type RunViewEntryProps = {
   /** 由同一行的胶囊组控制；false 时面板不渲染内容（hook 仍挂载以保留状态）。 */
   open: boolean;
   onOpenSession: (sessionKey: string) => void;
+  onExecutorsChange?: (executors: TaskExecutor[]) => void;
   /** 直连对话任务（`engine=conversation`）的执行会话就是任务主会话。 */
   fallbackSessionKey?: string;
   /** 任务状态：直连节点行沿用任务级状态，与详情面板标题同源。 */
@@ -48,6 +50,7 @@ export function RunViewEntry({
   refreshKey,
   open,
   onOpenSession,
+  onExecutorsChange,
   fallbackSessionKey,
   agents,
   taskStatus,
@@ -57,7 +60,7 @@ export function RunViewEntry({
   const { t } = useI18n();
   const [nodeOpsNonce, setNodeOpsNonce] = useState(0);
   const entryRefreshKey = `${refreshKey ?? ""}|${nodeOpsNonce}`;
-  const { runId, engineReady, engine, runs, loading, error } = useRunViewEntry(rootId, taskId, nodeId, entryRefreshKey, open);
+  const { runId, engineReady, engine, runs, runsKey, loading, error } = useRunViewEntry(rootId, taskId, nodeId, entryRefreshKey, open);
   const readTail = React.useCallback((key: string) => fetchSessionTail(rootId, key, nodeId), [rootId, nodeId]);
   const previews = React.useCallback(() => fetchRunPreviews(rootId, taskId, runId, nodeId),
     [rootId, taskId, runId, nodeId]);
@@ -74,6 +77,12 @@ export function RunViewEntry({
   const launchRunEditor = useWorkflowRunEditorLauncher();
   // 工作流级展开覆盖表：用户点过的那一条按手动值，其余按「只展开最新一轮」。
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const expected = JSON.stringify([rootId, taskId, nodeId, entryRefreshKey, runId]);
+    onExecutorsChange?.(open && engineReady && !loading && !error && task && runs && runsKey === expected
+      ? currentTaskExecutors(task, runId, runs) : []);
+  }, [open, engineReady, loading, error, task, runs, runsKey, rootId, taskId, nodeId, entryRefreshKey, runId, onExecutorsChange]);
 
   if (!open) return null;
 

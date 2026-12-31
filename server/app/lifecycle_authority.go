@@ -464,7 +464,7 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	if handler.NodeRole.IsController() && svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
 		svc.SetProjectSessionReviewWriter(handler.WriteProjectSessionReviewForTurn)
 	}
-	if handler.AgentRouter != nil && handler.DispatchRemoteEnabled && handler.DispatchNodeToken != "" && svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
+	if svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
 		svc.SetProjectPeerStatusReader(handler.ReadProjectPeerForTurn)
 		svc.SetProjectPeerWriter(handler.WriteProjectPeerForTurn)
 	}

@@ -70,7 +70,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "manage" {
 			properties["management"] = projectManagementSchema()
 			required = append(required, "management")
-			description = "原控制或返修结果未知时，负责人可传 task 和 management={op:reconcile_action,approval_id:原审批号} 仅核对原回执，不重放、不新增审批。其他操作按 task 提案，management.op 选 verify（check 固定项）、merge/reclaim（工作树）、update（edit 任务计划）、cancel_check/reschedule（event_id，改期带 at）、decision/risk/milestone（项目计划 version 和 entry）。检查结果查 project_inspect operations，授权与执行分开。"
+			description = "原控制或返修结果未知时，负责人可传 task 和 management={op:reconcile_action,approval_id:原审批号} 仅核对原回执，不重放、不新增审批。多卡只对账用 management={op:reconcile_actions,actions:[{task,approval_id}]}，不传顶层 task，逐项核实。其他操作按 task 提案，management.op 选 verify（check 固定项）、merge/reclaim（工作树）、update（edit 任务计划）、cancel_check/reschedule（event_id，改期带 at）、decision/risk/milestone（项目计划 version 和 entry）。检查结果查 project_inspect operations，授权与执行分开。"
 		}
 		if kind == "disposition" {
 			properties["disposition"] = dispositionSchema()
@@ -125,7 +125,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			properties["node_run_id"] = map[string]any{"type": "string", "description": "本次 Run 的节点执行行 ID，非图节点名"}
 			properties["instruction"] = map[string]any{"type": "string", "description": "发送给 Worker 的完整指令或操作原因，用户审批时可见"}
 			if kind == "control_node" {
-				required = append(required, "node_run_id")
+				description += "本轮精确查 project_tasks 得到 single_worker 时可省 node_run_id，绑定变化需刷新。多节点明确指定执行行。"
 			}
 			required = append(required, "instruction")
 		}
@@ -157,6 +157,9 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	}
 	if dec.Decode(new(any)) != io.EOF || args.ActionSeq != nil && *args.ActionSeq < 0 {
 		return "", ErrProjectActionSubmitInvalid
+	}
+	if kind == "manage" && args.Management != nil && args.Management.Op == "reconcile_actions" {
+		return reconcileProjectBatch(ctx, turn, store, pilot, args)
 	}
 	turn.actionMu.Lock()
 	defer turn.actionMu.Unlock()
@@ -208,6 +211,7 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 	if validationErr != nil {
 		return "", validationErr
 	}
+	snapshot := implicitWorkerSnapshot(ctx, kind, args)
 	if err := applyCloseoutDefaults(ctx, svc, store, kind, &args); err != nil {
 		return "", err
 	}
@@ -223,6 +227,9 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 		return marshalRouterToolJSON(map[string]any{"state": "unchanged", "started": false, "changed": false, "run_id": args.RunID, "revision": args.Control.Revision, "node_id": args.Control.NodeID})
 	}
 	if err != nil {
+		return "", err
+	}
+	if err := validateWorkerSnapshot(ctx, snapshot, args.TaskID, stamp); err != nil {
 		return "", err
 	}
 	if kind == "review" {

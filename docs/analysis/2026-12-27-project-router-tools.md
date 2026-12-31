@@ -4,6 +4,19 @@
 >
 > 产品原则见[Project Router 基线](../project-router.md)，分阶段工作见[生命周期计划](../plans/2026-12-23-task-lifecycle.md#p0–p5-目标路线与退出条件)。
 
+## 12 月 31 日执行分支增量
+
+以下入口供更新后的项目主对话使用。按回合查询 `router_capabilities`，旧客户端沿用下文基线。普通会话的 CLI 和 MCP 保留原来的任务入口，不注册负责人写工具。
+
+| 需求 | 调用与后续核查 |
+|---|---|
+| 读项目进度 | `project_inspect(view="overview")` 按编号列出每页 20 张未归档卡及依赖。续页带回 `after_task_number` 和 `snapshot_task_number`。编号上界固定，状态随读取时刻变化，已归档项退出。全局资源、待批与 Worker 问题仅首屏读取。某一项不可用时单独复查。 |
+| 回看主对话 | `project_inspect(view="history",query="范围")` 按当前绑定查工作台用户原文与有收据的答复。续页用 `snapshot_seq` 和 `before_seq`。定位时传 `message_id`，`around` 取 0 到 4。长消息的正文与答复分别按返回的字符偏移传 `body_offset` 和 `answer_offset`，与按字节读取证据的接口分开。 |
+| 直接派发 | 负责人在工作台用户回合可用 `project_create_task(name="核实交付",task_seq=0,launch="ordinary")`。支持 agent、model、effort 和 create_worktree。请求重试保留序号及全部参数，核查实际执行记录。省略 launch 保持原有建卡语义。 |
+| 接续或对账 | 本轮精确 `project_tasks` 返回 `summary.single_worker` 时，`project_control_node` 可省执行行。目标变更先重读，多节点需显式指定。批量对账用 `project_manage(management={op:"reconcile_actions",actions:[{task:"#315",approval_id:"原审批号"}]})`，每批最多 10 项，逐项读 result.status。只核原动作，未知项不重发。 |
+| 直接改文档 | Linux 上负责人在工作台用户回合用 `router_read_file` 读取项目主树文档首段，拿到 version 后给 `project_edit_document` 传 path、version、old_text、new_text。限现有普通 md、txt、rst 文档，原文唯一，保留写入冲突和停用检查。重读并核对差异，未知结果先查原件。 |
+| 跨项目 | 同账户已登记项目使用 `project_peer_status`、`project_peer_create_task` 和按用户要求的 `project_peer_select`。本机另一项目的普通文档可在用户回合给 status 带 path 读取，上限 16384 字节。远端文件与跨项目任意命令未开放。 |
+
 ## 读工具时的规则
 
 1. 先读当前回合绑定的 schema。普通 Router、项目主对话和公共 CLI/MCP 分别核对下文三份清单。CLI 以 `mindfs task --help`、`mindfs project --help` 为准。网页和其他客户端有各自版本。

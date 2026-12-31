@@ -31048,3 +31048,124 @@ groups:
       - 'web/src/components/action/AttachmentDropTarget.tsx:export function AttachmentDropTarget'
       - 'web/src/components/action/ActionBar.tsx:<AttachmentDropTarget'
       - 'web/tests/composer_desktop_browser.py:Desktop composer history and attachments passed'
+
+  - id: G-WVU
+    title: "项目负责人按事实接续、直接派发与核查交付"
+    kind: feature
+    symptom: "主对话反复逐卡查进度，执行者换代后仍可能按旧记录控制，普通派发与工作区文档核查绕回额外流程。"
+    why: "按来源、回合和执行版本复查后处理，同一请求保留原收据。受管文档、跨项目和 Worker 通信沿用账户与停止检查，页面只展示实际执行信息。"
+    files:
+      - docs/analysis/2026-12-27-project-router-tools.md
+      - docs/plans/2026-12-31-project-owner-execution.md
+      - docs/project-router.md
+      - docs/upstream-customizations.yaml
+      - internal/agentskills/skills/mindfs-project-router.md
+      - server/app/lifecycle_authority.go
+      - server/internal/agent/types/project_tools.go
+      - server/internal/agent/types/worker_files_linux.go
+      - server/internal/agent/types/worker_files_other.go
+      - server/internal/api/http_local_agent_sessions.go
+      - server/internal/api/http_local_agent_task_message_worker_test.go
+      - server/internal/api/http_project_native_intake_test.go
+      - server/internal/api/http_project_workspace.go
+      - server/internal/api/project_peer.go
+      - server/internal/api/project_peer_forward.go
+      - server/internal/api/project_peer_local_turn_test.go
+      - server/internal/api/project_peer_write.go
+      - server/internal/kanban/ordinary_launch.go
+      - server/internal/kanban/project_closeout.go
+      - server/internal/kanban/project_closeout_defaults.go
+      - server/internal/kanban/project_context_turns.go
+      - server/internal/kanban/project_dialog_read.go
+      - server/internal/kanban/project_dialog_tasks.go
+      - server/internal/kanban/project_dialog_tasks_test.go
+      - server/internal/kanban/project_document.go
+      - server/internal/kanban/project_document_test.go
+      - server/internal/kanban/project_history.go
+      - server/internal/kanban/project_history_test.go
+      - server/internal/kanban/project_management.go
+      - server/internal/kanban/project_observation.go
+      - server/internal/kanban/project_observed_worker.go
+      - server/internal/kanban/project_observed_worker_test.go
+      - server/internal/kanban/project_ordinary_intake_test.go
+      - server/internal/kanban/project_ordinary_tool_test.go
+      - server/internal/kanban/project_overview.go
+      - server/internal/kanban/project_overview_test.go
+      - server/internal/kanban/project_owner_followup_test.go
+      - server/internal/kanban/project_peer_document.go
+      - server/internal/kanban/project_peer_status_tool.go
+      - server/internal/kanban/project_peer_write.go
+      - server/internal/kanban/project_reconcile_action.go
+      - server/internal/kanban/project_reconcile_action_test.go
+      - server/internal/kanban/project_router_prompt.md
+      - server/internal/kanban/project_router_prompt_contract_test.go
+      - server/internal/kanban/project_task_intake_persistence_test.go
+      - server/internal/kanban/project_task_summary.go
+      - server/internal/kanban/project_wake_fact_test.go
+      - server/internal/kanban/project_wake_model_test.go
+      - server/internal/kanban/project_wake_restart_owner_test.go
+      - server/internal/kanban/router_read_tools.go
+      - server/internal/kanban/service_tasks.go
+      - server/internal/kanban/task_store_create.go
+      - server/internal/kanban/testdata/project_router_surface.json
+      - web/src/components/task/ManagedTaskList.tsx
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/components/task/RunViewEntry.tsx
+      - web/src/components/task/TaskComposerControls.tsx
+      - web/src/components/task/TaskDetailPanel.tsx
+      - web/src/components/task/TaskHighlights.tsx
+      - web/src/components/task/TaskInspectEntries.tsx
+      - web/src/components/task/taskExecutors.ts
+      - web/src/components/task/useRunViewEntry.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/tests/conversation-view.test.mjs
+      - web/tests/fixtures/task-p2-browser.tsx
+      - web/tests/managed-task-list.test.ts
+      - web/tests/task-detail-open-session-closes-panel.test.mjs
+      - web/tests/task-highlights.test.mjs
+      - web/tests/task-message-composer.test.mjs
+      - web/tests/task-p2-browser.py
+      - web/tests/task-run-immediately.test.mjs
+    tests:
+      - server/internal/api/http_local_agent_task_message_worker_test.go
+      - server/internal/api/http_project_native_intake_test.go
+      - server/internal/api/project_peer_local_turn_test.go
+      - server/internal/kanban/project_dialog_tasks_test.go
+      - server/internal/kanban/project_document_test.go
+      - server/internal/kanban/project_history_test.go
+      - server/internal/kanban/project_observed_worker_test.go
+      - server/internal/kanban/project_ordinary_intake_test.go
+      - server/internal/kanban/project_ordinary_tool_test.go
+      - server/internal/kanban/project_overview_test.go
+      - server/internal/kanban/project_owner_followup_test.go
+      - server/internal/kanban/project_reconcile_action_test.go
+      - server/internal/kanban/project_router_prompt_contract_test.go
+      - server/internal/kanban/project_task_intake_persistence_test.go
+      - server/internal/kanban/project_wake_fact_test.go
+      - server/internal/kanban/project_wake_model_test.go
+      - server/internal/kanban/project_wake_restart_owner_test.go
+      - web/tests/conversation-view.test.mjs
+      - web/tests/managed-task-list.test.ts
+      - web/tests/task-detail-open-session-closes-panel.test.mjs
+      - web/tests/task-highlights.test.mjs
+      - web/tests/task-message-composer.test.mjs
+      - web/tests/task-p2-browser.py
+      - web/tests/task-run-immediately.test.mjs
+    anchors:
+      - 'server/internal/kanban/project_document.go:func publishProjectDocument('
+      - 'server/internal/kanban/project_document_test.go:func TestProjectDocumentStopAtPublish('
+      - 'server/internal/kanban/project_history.go:func projectHistoryRead('
+      - 'server/internal/kanban/project_overview.go:func projectOverviewRead('
+      - 'server/internal/kanban/project_observed_worker.go:func resolveObservedWorker('
+      - 'server/internal/kanban/project_reconcile_action.go:func reconcileProjectBatch('
+      - 'server/internal/kanban/project_wake_restart_owner_test.go:func TestProjectWakeAfterRecoveredSessionDisappears('
+      - 'server/internal/kanban/project_owner_followup_test.go:func TestProjectOwnerSupplementThenVerify('
+      - 'server/internal/kanban/project_peer_document.go:func (s *Service) ReadLocalPeerDocument('
+      - 'server/internal/kanban/project_ordinary_tool_test.go:func TestProjectOrdinaryToolIdentityAndUserBoundary('
+      - 'server/internal/kanban/project_wake_model_test.go:func TestProjectWakeModelDecisions('
+      - 'server/internal/api/project_peer_local_turn_test.go:func TestLocalProjectPeerFromLiveOwnerTurn('
+      - 'server/internal/api/http_local_agent_task_message_worker_test.go:func TestWorkerCannotSendGenericSessionMessages('
+      - 'web/src/components/task/TaskHighlights.tsx:function taskHighlights('
+      - 'web/tests/task-p2-browser.py:workflow-selector-trigger'
+      - 'internal/agentskills/skills/mindfs-project-router.md:launch=ordinary'

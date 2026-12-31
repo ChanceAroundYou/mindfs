@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -285,6 +286,9 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 		}
 		if owner {
 			tools = append(tools, scopeReadTarget(env.projectReadOnlyShell(), turn, env, (*routerToolEnv).projectReadOnlyShell))
+			if runtime.GOOS == "linux" && workspaceTaskRequest(msg) {
+				tools = append(tools, env.projectEditDocument(turn))
+			}
 		}
 		tools = append(tools, env.projectListAttachments(turn, msg), env.projectMediaTool(turn, msg, "router_read_attachment"), scopeProjectMedia(env, turn, msg, "router_read_resource"), scopeProjectMedia(env, turn, msg, "router_browser_inspect"))
 		if target.adapter == "codex" || target.adapter == "claude" {
@@ -309,7 +313,7 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 		}
 	}
 	if s.projectPeerReader() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
-		tools = append(tools, env.projectPeerStatus(turn))
+		tools = append(tools, env.projectPeerStatus(turn, msg))
 	}
 	if s.peerWriter() != nil && (owner || turn.CanCreateProjectTask() && workspaceTaskRequest(msg)) {
 		tools = append(tools, env.projectPeerWrites(turn, msg)...)

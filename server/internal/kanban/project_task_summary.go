@@ -181,6 +181,7 @@ func projectTaskAdvice(progress map[string]any, recovery string, hasSource bool)
 }
 
 func projectTaskSummary(ctx context.Context, svc *Service, store *TaskStore, task Task, progress, row map[string]any) map[string]any {
+	captureProjectWorker(ctx, store, task.ID, nil, nil)
 	out := map[string]any{"advisory": true}
 	row["execution_state"] = "unavailable"
 	run, err := projectBoundRun(ctx, store, task.ID)
@@ -195,6 +196,9 @@ func projectTaskSummary(ctx context.Context, svc *Service, store *TaskStore, tas
 	}
 	if hint := projectCloseoutRun(ctx, store, task.ID); hint != nil && hint.RunID == progressRun {
 		row["execution"], row["execution_state"] = hint, "known"
+		if run != nil {
+			captureProjectWorker(ctx, store, task.ID, run, out)
+		}
 	}
 	if run != nil {
 		out["current_run"] = map[string]any{"run_id": run.ID, "revision": run.Revision, "graph_hash": run.GraphHash}

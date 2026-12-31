@@ -152,3 +152,21 @@ func TestManagedChannelReportWithoutRun(t *testing.T) {
 		}
 	}
 }
+
+// Generic session sends cannot prove a prior request or a target Router.
+// Task reports and the separate identity-bound review-reply endpoint do not
+// traverse this route.
+func TestWorkerCannotSendGenericSessionMessages(t *testing.T) {
+	f := newGovernanceFixture(t)
+	token := f.handler.CallerRegistry.Issue(agentgw.CallerIdentity{Role: agentgw.RoleWorker, UserID: "u1", NodeName: "home", RootID: f.root.ID, TaskID: f.taskID, SessionKey: "worker"})
+	for _, path := range []string{
+		"/local/api/agent/sessions/other/messages",
+		"/local/api/agent/sessions/other/messages/",
+		"/local/api/agent/sessions/other/messages?node=remote&confirm=1",
+	} {
+		rec := f.do(t, http.MethodPost, path, token, `{"message":"hello","request_id":"forged","sender":{"from_session_key":"other"}}`)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "worker_session_send_denied") {
+			t.Fatalf("%s: got %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}

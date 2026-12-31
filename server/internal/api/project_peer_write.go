@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -20,7 +21,7 @@ func peerIntakeKey(parts ...string) string {
 
 // Use the target's workspace, approval service and durable task receipts.
 // Never initialize an inactive project or renew a grant from a relay.
-func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Request, c *PilotControl, cmd projectPeerCommand) {
+func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Request, c *PilotControl, cmd projectPeerCommand, sourceCheck func(context.Context) error) {
 	ctx := r.Context()
 	denied := func() { respondError(w, 409, errInvalidRequest("peer project unavailable or changed")) }
 	write := cmd.Write
@@ -28,7 +29,14 @@ func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Req
 		denied()
 		return
 	}
-	check := func() error { return h.ProjectPeerStatusRecheck(ctx, cmd.Ref) }
+	check := func() error {
+		if sourceCheck != nil {
+			if err := sourceCheck(ctx); err != nil {
+				return err
+			}
+		}
+		return h.ProjectPeerStatusRecheck(ctx, cmd.Ref)
+	}
 	if cmd.Action == agentgw.ActionProjectRouterSelect {
 		c.mu.Lock()
 		defer c.mu.Unlock()

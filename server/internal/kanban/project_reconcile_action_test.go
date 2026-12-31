@@ -107,6 +107,19 @@ func TestProjectManageReconcileAction(t *testing.T) {
 				return errors.New("mixed operation accepted")
 			}
 			delete(management, "check")
+			batch, _ := json.Marshal(map[string]any{"management": projectManagement{Op: "reconcile_actions", Actions: []projectReconcileItem{{a.TaskID, a.ID}, {a.TaskID, "unknown"}, {a.TaskID, a.ID}}}})
+			for range 2 {
+				raw, err := tool.Handler(ctx, batch)
+				var receipt struct {
+					Items []struct {
+						State  string
+						Result struct{ Status string }
+					}
+				}
+				if err != nil || json.Unmarshal([]byte(raw), &receipt) != nil || len(receipt.Items) != 3 || receipt.Items[0].Result.Status != "execution_unknown" || receipt.Items[1].State != "denied" || receipt.Items[2].State != "duplicate" {
+					return fmt.Errorf("batch %s %v", raw, err)
+				}
+			}
 			for _, status := range []PendingAskStatus{PendingAskStatusExecutionUnknown, PendingAskStatusExecuted, PendingAskStatusExecuted} {
 				reply, err := call()
 				if err != nil {

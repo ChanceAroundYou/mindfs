@@ -73,6 +73,9 @@ func TestProjectIntakeBoundaries(t *testing.T) {
 					t.Fatalf("lost or misrepresented partial result: %s %v", out, err)
 				}
 				if source == "pending" {
+					if _, err := create.Handler(ctx, []byte(`{"name":"blocked","task_seq":3,"launch":"ordinary"}`)); err == nil {
+						t.Fatal("non-owner direct launch allowed")
+					}
 					for _, raw := range []string{`{"name":"second","task_seq":1,"goal":"verify only"}`, `{"name":"second","goal":"verify only","task_seq":1}`} {
 						if _, err := create.Handler(ctx, []byte(raw)); err != nil {
 							t.Fatal(err)

@@ -46,10 +46,10 @@ test("TaskMessageInput carries the same add-file button and attachment strip as 
   assert.match(html, /pic\.png/);
   assert.match(html, /notes\.txt/);
   assert.match(html, /blob:preview/);
-  // 工作流选择器是编辑器右下角控件行里的图标按钮，不再另起一行。
+  // 高级设置入口仍在编辑器控件行；展开后可选择工作流（浏览器回归覆盖）。
   assert.match(
     html,
-    /data-testid="task-message-input"[\s\S]*data-testid="workflow-selector-trigger"[\s\S]*data-testid="task-message-send"/,
+    /data-testid="task-message-input"[\s\S]*data-testid="task-advanced-controls"[\s\S]*data-testid="task-message-send"/,
   );
 });
 

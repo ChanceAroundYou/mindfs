@@ -140,7 +140,7 @@ func (h *HTTPHandler) handleProjectViaController(w http.ResponseWriter, r *http.
 			return
 		}
 		if cmd.Write != nil {
-			h.executeProjectPeerWrite(w, r, c, cmd)
+			h.executeProjectPeerWrite(w, r, c, cmd, nil)
 		} else {
 			h.projectStatus(w, r, c, cmd.Root)
 		}

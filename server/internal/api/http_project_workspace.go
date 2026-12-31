@@ -373,7 +373,7 @@ func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) kanban.Proj
 			return "", err
 		}
 		split, _ := kanban.ProjectTaskSplitFromContext(ctx)
-		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body, CreateWorktree: tree || split.CreateWorktree}
+		in := kanban.CreateTaskInput{RootID: main.RootID, Name: name, Input: body, CreateWorktree: tree || split.CreateWorktree, Agent: split.Agent, Model: split.Model, Effort: split.Effort}
 		detail, replay, complete, err := svc.CreateBoundProjectTaskOnce(ctx, in, main)
 		if err != nil {
 			if detail.Task.ID != "" {
@@ -393,7 +393,21 @@ func (c *PilotControl) projectTaskIntake(app *AppContext, tree bool) kanban.Proj
 			}
 			return id, nil
 		}
-		if err = c.takeNewTask(ctx, svc, v, id, in); err != nil {
+		if split.Launch == "ordinary" {
+			if err = svc.SyncBoundProjectTaskIndex(ctx, main, id); err == nil {
+				err = recheck()
+			}
+			if err == nil {
+				var handled bool
+				handled, err = svc.StartOrdinaryTask(ctx, main.RootID, id)
+				if err == nil && !handled {
+					err = errors.New("ordinary intake unavailable")
+				}
+			}
+		} else {
+			err = c.takeNewTask(ctx, svc, v, id, in)
+		}
+		if err != nil {
 			return id, err
 		}
 		if err = svc.CompleteProjectTaskIntake(ctx, main.RootID, id); err != nil {

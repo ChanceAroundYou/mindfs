@@ -1,5 +1,6 @@
 import { InlineEditor } from "../common/InlineEditor";
-import React from "react";
+import React, { useCallback, useState } from "react";
+import type { TaskExecutor } from "./taskExecutors";
 import { PanelShell } from "../shell/PanelShell";
 import { PencilIcon } from "../action/composerIcons";
 import { useI18n } from "../../i18n/index";
@@ -13,6 +14,7 @@ import { TASK_CONTROL_GAP, taskActionIconStyle } from "./taskStyles";
 import { TASK_ACTION_BUTTON_META, taskActionButtons, type TaskActionButtonKey } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
+import { TaskHighlights } from "./TaskHighlights";
 import { useTaskDetailPanel } from "./useTaskDetailPanel";
 
 export type TaskDetailPanelProps = {
@@ -30,6 +32,10 @@ export type TaskDetailPanelProps = {
 
 export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTaskGone, nodeId, nodeColor, agents }: TaskDetailPanelProps) {
   const { t } = useI18n();
+  const executorKey = JSON.stringify([nodeId, detail?.task.root_id, detail?.task.id, detail?.task.updated_at, detail?.task.status]);
+  const [executorSnapshot, setExecutorSnapshot] = useState<{ key: string; items: TaskExecutor[] }>();
+  const setExecutors = useCallback((items: TaskExecutor[]) => setExecutorSnapshot({ key: executorKey, items }), [executorKey]);
+  const executors = executorSnapshot?.key === executorKey ? executorSnapshot.items : [];
   const panel = useTaskDetailPanel({ detail, nodeId, onClose, onMoved, onTaskGone, t: t as (key: any, fallback?: any) => string });
   // Router 会话不挂在 props 上：它由任务这一轮的实际 Router 记录决定，按任务 + 根
   // 查询。放在早退之前，保证 hooks 顺序稳定；空 id 时 hook 自己跳过请求。
@@ -177,6 +183,7 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
           「输入框 ↔ 执行详情/监管记录胶囊」之间堆出一道死区（用户要求收紧）。
           左右内边距走 .task-detail-content：桌面 14px，移动端再收窄（index.css）。 */}
       <div className="task-detail-content" style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0, flex: "1 0 auto" }}>
+        <TaskHighlights task={task} executors={executors} onOpenSession={onOpenSession} />
         <ConversationView
           task={task}
           projectManaged={task.project_managed}
@@ -206,6 +213,7 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
             task={task}
             projectManaged={task.project_managed}
             onOpenSession={onOpenSession}
+            onExecutorsChange={setExecutors}
           />
         </div>
       </div>

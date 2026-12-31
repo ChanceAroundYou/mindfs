@@ -61,13 +61,12 @@ assert.match(
 
 // 3) 详情面板内部所有「打开会话」入口继续汇到同一个 onOpenSession（别只改其中一处）。
 //    S9 起对话流内联渲染 Router 会话转录，ConversationView 不再有自己的会话入口；
-//    面板里只剩执行详情/监管记录这一处。
+//    概况与执行详情都复用同一个导航回调。
 const panel = read("src/components/task/TaskDetailPanel.tsx");
-assert.equal(
-  (panel.match(/onOpenSession=\{onOpenSession\}/g) || []).length,
-  1,
-  "TaskInspectEntries is the only panel entry that still opens a session",
-);
+assert.match(panel, /<TaskHighlights[^>]*onOpenSession=\{onOpenSession\}/, "executor entry must use the shared handler");
+assert.match(panel, /<TaskInspectEntries[\s\S]*?onOpenSession=\{onOpenSession\}/, "inspection entry must use the shared handler");
+const highlights = read("src/components/task/TaskHighlights.tsx");
+assert.match(highlights, /onOpenSession\(executor\.sessionKey\)/, "executor must open its own session");
 const inspect = read("src/components/task/TaskInspectEntries.tsx");
 assert.match(inspect, /onOpenSession=\{onOpenSession\}/, "run view must forward onOpenSession");
 const runView = read("src/components/task/RunViewEntry.tsx");

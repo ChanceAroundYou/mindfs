@@ -108,7 +108,7 @@ func projectIntakeDigest(v any) string {
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 func newProjectIntakeIdentity(root string, split ProjectTaskSplit, name, body string) projectIntakeIdentity {
-	return projectIntakeIdentity{
+	identity := projectIntakeIdentity{
 		key: projectIntakeDigest(struct {
 			Root, Message string
 			Sequence      int
@@ -119,6 +119,10 @@ func newProjectIntakeIdentity(root string, split ProjectTaskSplit, name, body st
 		}{strings.TrimSpace(name), strings.TrimSpace(split.Goal), body, split.CreateWorktree}),
 		messageID: split.MessageID, sequence: split.Sequence,
 	}
+	if split.Launch != "" {
+		identity.payload = projectIntakeDigest([]any{identity.payload, split.Launch, split.Agent, split.Model, split.Effort})
+	}
+	return identity
 }
 func (s *TaskStore) ensureProjectIntakeSchema(ctx context.Context) error {
 	s.intakeSchemaMu.Lock()

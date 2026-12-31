@@ -121,6 +121,10 @@ func TestProjectWakeParkedConcurrent(t *testing.T) {
 }
 
 func TestProjectWakeLateTurnToAction(t *testing.T) {
+	testLateTurnToAction(t, nil)
+}
+
+func testLateTurnToAction(t *testing.T, decide func(context.Context, string) (string, error)) {
 	ctx := t.Context()
 	f := forceCloseFixture(t, "task-a")
 	id := f.tasks["task-a"]
@@ -156,16 +160,34 @@ func TestProjectWakeLateTurnToAction(t *testing.T) {
 			}
 			return spec.Handler(ctx, []byte(`{"task":"`+id+`"}`))
 		}
-		switch calls {
-		case 1:
+		want := []string{"repair", "wait", "schedule"}
+		if calls > len(want) {
+			return fmt.Errorf("unexpected turn %d", calls)
+		}
+		choice := want[calls-1]
+		if decide != nil {
+			raw, err := read()
+			if err != nil {
+				return err
+			}
+			choice, err = decide(ctx, raw)
+			if err != nil {
+				return err
+			}
+			if choice != want[calls-1] {
+				return fmt.Errorf("unexpected action on turn %d: %s", calls, choice)
+			}
+		}
+		switch choice {
+		case "repair":
 			return action("project_request_repair", map[string]any{"task_id": id, "run_id": f.runID, "node_run_id": "node-closeout", "instruction": "核对原交付，等待外部结果时明确缺项"})
-		case 2:
+		case "wait":
 			raw, err := read()
 			if err != nil || !strings.Contains(raw, `"source":"task_change"`) {
 				return fmt.Errorf("no verified waiting source: %s %v", raw, err)
 			}
 			return nil
-		case 3:
+		case "schedule":
 			raw, err := read()
 			if err != nil || !strings.Contains(raw, "new_fact_required") || !strings.Contains(raw, `"execution_gen":7`) {
 				return fmt.Errorf("no precise blocker: %s %v", raw, err)
@@ -178,7 +200,13 @@ func TestProjectWakeLateTurnToAction(t *testing.T) {
 		}
 		return fmt.Errorf("unexpected turn %d", calls)
 	}
-	f.postAndServe(t, "one", "按原范围核实交付，外部结果一小时后可查")
+	msg := f.postMessage(t, "one", "第 6 代交付已经返回，请立即在原节点接续一次核实，外部结果一小时后可查。已接续就不再派发。")
+	if decide == nil {
+		f.serveProjectDialog(t, msg)
+	} else {
+		// Direct dispatch lets the opt-in model use its own timeout.
+		must(t, f.rs.dispatchProjectDialog(ctx, f.store, f.binds["main"], msg), "initial dispatch")
+	}
 	row, err := f.store.RunflowNodeByID(ctx, "node-closeout")
 	must(t, err, "row")
 	if row.ExecutionGen != 7 {

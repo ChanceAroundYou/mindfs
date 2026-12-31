@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { AgentStatus } from "../../shared/agentTypes";
 import type { WorkflowChoice } from "../../shared/taskComments";
 import { DEFAULT_TASK_AGENT } from "../../app/appTask";
 import { AgentSelector } from "../agent/AgentSelector";
+import { useI18n } from "../../i18n";
 import { WorkflowSelector } from "./WorkflowSelector";
 
 export function TaskComposerControls({ before, agents, agent, model, mode, effort, longContext, fastService, onAgentChange, onModeChange, onEffortChange, onLongContextChange, onFastServiceChange, choice, versionId, onWorkflowChange, menuPlacement }: {
@@ -24,6 +26,8 @@ export function TaskComposerControls({ before, agents, agent, model, mode, effor
   onWorkflowChange: (choice: WorkflowChoice, versionId: string) => void;
   menuPlacement: "top" | "bottom";
 }) {
+  const { t } = useI18n();
+  const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
   return <>
     {before}
     {agents && agents.length > 0 && onAgentChange ? <AgentSelector
@@ -32,6 +36,16 @@ export function TaskComposerControls({ before, agents, agent, model, mode, effor
       onLongContextChange={onLongContextChange} onFastServiceChange={onFastServiceChange}
       compact allowDefaultModel menuPlacement={menuPlacement} viewportMenu
     /> : null}
-    <WorkflowSelector choice={choice} versionId={versionId} onChange={onWorkflowChange} />
+    <button type="button" data-testid="task-advanced-controls" aria-label={t("task.advanced")} title={t("task.advanced")}
+      aria-expanded={!!anchor} onMouseDown={event => event.preventDefault()}
+      onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setAnchor(anchor ? null : { left: rect.left, top: Math.max(0, rect.top - 34) }); }}
+      style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, cursor: "pointer", color: "var(--text-secondary)", border: 0, background: "transparent" }}>
+      <span aria-hidden="true">⋯{choice !== "empty" ? "•" : ""}</span>
+    </button>
+    {anchor && typeof document !== "undefined" && createPortal(
+      <div style={{ position: "fixed", left: anchor.left, top: anchor.top, zIndex: 10000, background: "var(--menu-bg)", border: "1px solid var(--menu-border)", borderRadius: 8 }}>
+        <WorkflowSelector choice={choice} versionId={versionId} onChange={onWorkflowChange} />
+      </div>, document.body,
+    )}
   </>;
 }

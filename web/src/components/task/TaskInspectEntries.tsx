@@ -33,6 +33,7 @@ export type TaskInspectEntriesProps = {
   task?: import("../../shared/taskTypes").KanbanTask;
   projectManaged?: boolean;
   onOpenSession: (sessionKey: string) => void;
+  onExecutorsChange?: (executors: import("./taskExecutors").TaskExecutor[]) => void;
 };
 
 type InspectSection = "run" | "supervision";
@@ -49,6 +50,7 @@ export function TaskInspectEntries({
   task,
   projectManaged,
   onOpenSession,
+  onExecutorsChange,
 }: TaskInspectEntriesProps) {
   const { t } = useI18n();
   const [openSection, setOpenSection] = useState<InspectSection | null>(null);
@@ -91,6 +93,7 @@ export function TaskInspectEntries({
         task={task}
         projectManaged={projectManaged}
         onOpenSession={onOpenSession}
+        onExecutorsChange={onExecutorsChange}
       />
       <SupervisionEntry
         rootId={rootId}

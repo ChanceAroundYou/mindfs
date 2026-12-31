@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 
@@ -171,7 +172,7 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if cmd.Write != nil {
-		h.executeProjectPeerWrite(w, r, c, cmd)
+		h.executeProjectPeerWrite(w, r, c, cmd, nil)
 		return
 	}
 	h.projectStatus(w, r, c, cmd.Root)
@@ -194,7 +195,7 @@ func (h *HTTPHandler) WriteProjectPeerForTurn(ctx context.Context, turn *kanban.
 	return h.runProjectPeerForTurn(ctx, turn, node, root, &write, check)
 }
 func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, write *kanban.ProjectPeerWrite, sourceReadCheck func(context.Context) error) ([]byte, error) {
-	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || h.LocalAgentAuthority == nil || (h.NodeRole.IsController() && h.ProjectRouterPeerRecheck == nil) || sourceReadCheck == nil || h.ProjectRefs == nil || h.AgentRouter == nil || !h.DispatchRemoteEnabled || h.DispatchNodeToken == "" {
+	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || sourceReadCheck == nil || h.ProjectRefs == nil || h.ProjectPeerStatusRecheck == nil {
 		return nil, errors.New("project peer authority unavailable")
 	}
 	svc := h.AppContext.Kanban
@@ -215,6 +216,62 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.Pr
 	source, err := h.ProjectRefs.ResolveProjectRef(from, turn.RootID)
 	if err != nil || source != turn.Ref {
 		return nil, errors.New("source project binding changed")
+	}
+	path := kanban.ProjectPeerReadPathFromContext(ctx)
+	if path != "" && (write != nil || node != from) {
+		return nil, errors.New("project file read unavailable")
+	}
+	if node == from {
+		if !turn.LiveProjectOwner(ctx) {
+			return nil, errors.New("project owner required")
+		}
+		if root == "" || root == turn.RootID {
+			return nil, errors.New("distinct target project required")
+		}
+		ref, err := h.ProjectRefs.ResolveProjectRef(from, root)
+		if err != nil || ref.NodeID != from || ref.RootID != root || ref.ProjectID == "" || ref.RootInstance == "" || ref.Revision <= 0 || ref.ProjectID == turn.ProjectID {
+			return nil, errors.New("target project unavailable")
+		}
+		check := func(call context.Context) error {
+			if !turn.LiveProjectOwner(call) {
+				return errors.New("project owner revoked")
+			}
+			if err := svc.RecheckProjectPeerSource(call, turn); err != nil {
+				return err
+			}
+			if !h.activePeerAccount(account) {
+				return errors.New("account no longer active")
+			}
+			current, err := h.ProjectRefs.ResolveProjectRef(from, turn.RootID)
+			if err != nil || current != turn.Ref {
+				return errors.New("source project binding changed")
+			}
+			if err := sourceReadCheck(call); err != nil {
+				return err
+			}
+			return h.ProjectPeerStatusRecheck(call, turn.Ref)
+		}
+		if path != "" {
+			both := func(call context.Context) error {
+				if err := check(call); err != nil {
+					return err
+				}
+				c := h.AppContext.ProjectPilotControl
+				if c == nil || c.Workspace == nil {
+					return errors.New("target workspace unavailable")
+				}
+				v, err := c.Workspace(call, root)
+				if err != nil || v.RootID != root || v.Main.Ref != ref || !v.Enabled || !v.Active || !v.Ready {
+					return errors.New("target workspace changed")
+				}
+				return h.ProjectPeerStatusRecheck(call, ref)
+			}
+			return svc.ReadLocalPeerDocument(ctx, ref, path, both)
+		}
+		return h.executeLocalProjectPeer(ctx, h.AppContext.ProjectPilotControl, projectPeerCommand{Target: from, Account: account, Root: root, Action: agentgw.ActionKind(write.Action()), Ref: ref, Write: write}, check)
+	}
+	if h.LocalAgentAuthority == nil || h.NodeRole.IsController() && h.ProjectRouterPeerRecheck == nil || h.AgentRouter == nil || !h.DispatchRemoteEnabled || h.DispatchNodeToken == "" {
+		return nil, errors.New("project peer connection unavailable")
 	}
 	peer, ok := h.AgentRouter.SessionPeer(ctx, node)
 	if !ok || peer.ID == from {
@@ -267,4 +324,21 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.Pr
 		return nil, fmt.Errorf("project peer command failed: HTTP %d", resp.StatusCode)
 	}
 	return resp.Body, nil
+}
+
+func (h *HTTPHandler) executeLocalProjectPeer(ctx context.Context, c *PilotControl, cmd projectPeerCommand, check func(context.Context) error) ([]byte, error) {
+	if c == nil || c.Workspace == nil || h.ProjectPeerStatusRecheck == nil || check == nil || check(ctx) != nil || h.ProjectPeerStatusRecheck(ctx, cmd.Ref) != nil {
+		return nil, errors.New("project source or target unavailable")
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+	if cmd.Write == nil {
+		h.projectStatus(w, r, c, cmd.Root)
+	} else {
+		h.executeProjectPeerWrite(w, r, c, cmd, check)
+	}
+	if w.Code != http.StatusOK {
+		return nil, fmt.Errorf("project peer command failed: HTTP %d", w.Code)
+	}
+	return w.Body.Bytes(), nil
 }

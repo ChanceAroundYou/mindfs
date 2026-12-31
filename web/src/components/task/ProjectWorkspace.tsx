@@ -120,9 +120,9 @@ function NodeWorkspace({ root, rootColor: fallbackColor, node, name, mobile, cou
         {selected && <aside hidden={!visible} className="pr-panel" data-chat-drop-scope data-chat-drop-target style={{ position: "relative", flexBasis: showBoard ? w.width + "%" : "100%" }}>
           {view && (
             <div className="pr-head">
-              <ProjectPlanRow root={root} plan={view} counts={counts} />
               <ManagedTaskList root={root} node={node} tasks={tasks || []} managedTasks={view.managed_tasks} projectID={view.project_id}
                 firstInputs={taskFirstInputById} onOpenTask={onOpenTask} />
+              <ProjectPlanRow root={root} plan={view} counts={counts} />
             </div>
           )}
           <SessionViewer

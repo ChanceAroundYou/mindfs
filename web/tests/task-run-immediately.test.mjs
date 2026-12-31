@@ -111,7 +111,8 @@ test("组件输出：开关是方形图标键，排队列表按有无留言决�
 
   // 详情输入框：只有工作流选择器，没有派发按钮。
   const without = render(React.createElement(TaskMessageInput, inputProps));
-  assert.match(without, /data-testid="workflow-selector-trigger"/);
+  assert.match(without, /data-testid="task-advanced-controls"/);
+  assert.match(without, /aria-expanded="false"/);
   assert.doesNotMatch(without, /task-queue-run-now|run-immediately/);
 
   // 排队列表：有留言才有按钮与取消键；派发中禁用。
