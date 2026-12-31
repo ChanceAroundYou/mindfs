@@ -12,11 +12,12 @@ export function editKeyAction(event: Key, multiline = false) {
 type Actions = {
   busy?: boolean;
   disabled?: boolean;
+  accentColor?: string;
   onSave: () => unknown;
   onCancel: () => void;
 };
 
-export function EditActions({ busy, disabled, onSave, onCancel }: Actions) {
+export function EditActions({ busy, disabled, accentColor, onSave, onCancel }: Actions) {
   const { t } = useI18n();
   return <span style={{ display: "inline-flex", flexShrink: 0, gap: 2 }}>
     {[true, false].map(save => {
@@ -27,7 +28,7 @@ export function EditActions({ busy, disabled, onSave, onCancel }: Actions) {
         onClick={e => { e.stopPropagation(); if (save) void onSave(); else onCancel(); }}
         style={{ display: "grid", placeItems: "center", width: 26, height: 28, padding: 0,
           border: 0, background: "transparent", cursor: "pointer",
-          color: "var(--text-secondary)" }}>
+          color: save ? accentColor || "var(--accent-color)" : "var(--text-secondary)" }}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d={save ? "M4 12l5 5L20 6" : "M6 6l12 12M18 6L6 18"} />
@@ -41,11 +42,11 @@ export const editorStyle: React.CSSProperties = {
   minWidth: 0, flex: 1, boxSizing: "border-box", padding: "3px 7px",
   fontFamily: "inherit", fontSize: 13, lineHeight: 1.5, fontWeight: 500,
   color: "inherit", background: "transparent", borderRadius: 6,
-  border: "1px solid var(--text-secondary)",
+  border: "1px solid var(--accent-color)",
 };
 
 // The owner decides how editing starts (menu or pencil) and when a save succeeds.
-export function InlineEditor({ value, onChange, label, inputRef, busy, disabled, onSave, onCancel }: Actions & {
+export function InlineEditor({ value, onChange, label, inputRef, busy, disabled, accentColor, onSave, onCancel }: Actions & {
   value: string;
   onChange: (value: string) => void;
   label: string;
@@ -85,8 +86,8 @@ export function InlineEditor({ value, onChange, label, inputRef, busy, disabled,
         e.preventDefault();
         if (action === "save") void save();
         else onCancel();
-      }} style={editorStyle} />
-    <EditActions busy={blocked} disabled={invalid} onSave={save} onCancel={onCancel} />
+      }} style={{ ...editorStyle, ...(accentColor && { borderColor: accentColor }) }} />
+    <EditActions busy={blocked} disabled={invalid} accentColor={accentColor} onSave={save} onCancel={onCancel} />
     {error && <span role="alert" style={{ flexBasis: "100%", whiteSpace: "normal", fontSize: 12 }}>{error}</span>}
   </span>;
 }

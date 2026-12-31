@@ -1,11 +1,19 @@
 import { expect, test } from "vitest";
-import { editKeyAction, editorStyle } from "../src/components/common/InlineEditor";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { I18nProvider } from "../src/i18n";
+import { editKeyAction, InlineEditor } from "../src/components/common/InlineEditor";
 import { readFileSync } from "node:fs";
 
-test("inline rename controls use neutral colors", () => {
-  expect(editorStyle.border).toBe("1px solid var(--text-secondary)");
-  const source = readFileSync(new URL("../src/components/common/InlineEditor.tsx", import.meta.url), "utf8");
-  expect(source).not.toContain("var(--accent-color)");
+test("session rename controls use the session node color", () => {
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(InlineEditor, { value: "Name", label: "Rename", accentColor: "#cc8844", onChange: () => {}, onSave: () => {}, onCancel: () => {} })));
+  expect(html).toContain("border-color:#cc8844");
+  expect(html).toContain("color:#cc8844");
+  const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
+  expect(read("components/session/SessionCard.tsx")).toContain("accentColor={effectiveNodeColor || undefined}");
+  expect(read("components/session/SessionViewerHeader.tsx")).toContain("accentColor={accent}");
+  expect(read("app/useAppSessionView.tsx")).toContain('getDisplayNodeColor(String(selectedSession?.root_id || currentRootId || ""), headerMenuNodeId)');
 });
 
 test("editor separates IME, line breaks, explicit save and cancellation", () => {
