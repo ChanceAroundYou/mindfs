@@ -1,3 +1,90 @@
+# Project Router 工具：源码契约与目标操作映射
+
+> 证据范围：本地派发基线 `28530643` 的源码、CLI help 和仓库 golden。该基线没有线上核验。本页把可定位的当前注册与 12 月 31 日目标操作分开；`目标`栏不是当前可调用 API。
+>
+> 产品原则见[Project Router 基线](../project-router.md)，分阶段工作见[生命周期计划](../plans/2026-12-23-task-lifecycle.md#p0–p5-目标路线与退出条件)。
+
+## 读工具时的规则
+
+1. MCP/Router 工具以当前运行版本的 schema 和 `server/internal/kanban/router_tools_specs.go` 为准。CLI 以 `mindfs task --help`、`mindfs project --help` 为准。网页和其他客户端有各自版本。
+2. 注册表存在只证明源码包含该工具，不证明某节点已部署或当前会话有权限。`project_inspect` 空结果只代表对应视图无记录；错误/缺表必须显示不可用。
+3. 先核对对象、项目/任务、来源和权限，再读完整历史或执行操作。跨节点请求用稳定 key；受理、送达、执行和结果分别查回执。
+4. 离线 trace、只读页面分析和隔离真实 Browser 是三种不同能力。`router_browser_inspect` 一类 trace 读取不代表已连接真实浏览器。
+
+## 当前源码可定位入口
+
+| 当前入口/工具族 | 当前能证明的事 | 不能从名称推出的事 | 主要实现/注册 |
+|---|---|---|---|
+| Router canonical registry | 任务、Workflow、Runflow、Node、User 以及只读检查的工具 schema 和 handler 在一处注册；旧名不保证有 alias | 不是对象化项目全景 API，也不是所有项目工具都在此表 | `server/internal/kanban/router_tools_specs.go`、`router_tools.go` |
+| Task: inspect/rename/complete/archive | 当前任务可检查、改名、完成或归档等；操作要按当轮边界授权 | 完成和归档不是“验收成功”的同义词；归档不代表部署或合入 | router registry；普通 CLI 为 `task get`, `task complete`, `task archive` 等 |
+| Workflow / Runflow | 可列读/改 Workflow、检查/启动/暂停或编辑运行副本；复杂图的实际节点执行有持久记录 | 普通 Task 不应被迫先手工组织 Workflow/Runflow；工具存在不等于普通任务默认使用它 | registry、`workflow_builtin`、Runflow runtime |
+| Node / Session | 检查节点、读关联会话、发送指令、答复及选择配置等受限操作 | Worker 自报、消息排队或 Node 状态不能单独证明交付 | registry、`project_dialog_*`、执行回执 |
+| 只读项目/代码证据 | 项目检查视图、文件/日志/Git/资源查询等可查当前有权限的范围 | 只读命令不等于任意 Shell；分页没读完不能称完整历史 | `project_observation.go`、`router_tools_*`、read boundary |
+| 项目 CLI | `mindfs project status --root <id> [--node <node>]`；`select`；`create-task` 支持 `--task-key`、`--worktree`；还有 `review-reply` | CLI help 不证明远端执行成功或系统版本部署 | `cli/cmd/agent_cli_project.go`，以 `mindfs project --help` 为准 |
+| 普通任务 CLI | `task create` 有 agent/model/effort/defer/worktree/Workflow 选项；`task message/get/runs/list` 查任务与执行 | 默认直接执行不能被误述成 Router 先规划；命令受理不能当 Worker 启动回执 | `cli/cmd/agent_cli_task.go`，以 `mindfs task --help` 为准 |
+| 项目专用工具/peer | 项目建卡、项目检查和 peer 状态/选择/建卡有独立处理路径 | 不假设任一项目操作能跨项目、跨节点写入或自动通过审批 | `project_native_intake.go`、`project_exec_gate.go`、项目 API/工具；具体 schema 逐版本看注册 |
+
+当前项目回合还会动态绑定一组非 `router_tools_specs.go` 工具。源码可定位名包括只读 `project_tasks`、`project_inspect`、`project_find_files`、`router_capabilities` 和 `project_peer_status`，以及写入 `project_create_task`、`project_peer_select`、`project_peer_create_task`、`project_manage`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、`project_control_node`、`project_control_run` 与 `project_review`。可见集合按回合来源和能力动态缩小；此清单是源码名，不是任一部署或调用方的完整可用清单。
+
+三份 golden 分别钉住不同工具面，不能互相替代：`server/internal/kanban/testdata/router_surface.json` + `TestRouterToolSurfaceMatchesGolden` 是普通 Router registry；`server/internal/kanban/testdata/project_router_surface.json` 由 API `project_surface_test.go` 的 `checkOwnerSurface` 读取，`TestProjectDialogActualBindingsAdmission` 与 Codex `TestProjectRouterWireTools` 核对项目回合实际绑定；`cli/cmd/testdata/surface_inventory.json` + `TestSurfaceInventoryMatchesGolden` 是 CLI/MCP 动词。增加、删除或改名必须同步实际受影响的 golden 与使用文档。验证命令为：
+
+```sh
+go test ./server/internal/kanban -run '^TestRouterToolSurfaceMatchesGolden$' -count=1
+go test ./server/internal/api -run '^TestProjectDialogActualBindingsAdmission$' -count=1
+go test ./server/internal/agent/codex -run '^TestProjectRouterWireTools$' -count=1
+go test ./cli/cmd -run '^TestSurfaceInventoryMatchesGolden$' -count=1
+mindfs task --help
+mindfs project --help
+```
+
+上述是复现路径；本卡是否执行测试按实施核验记录报告。帮助命令展示本机安装版本，不自动代表源码二进制或其他节点。
+
+## 目标操作映射
+
+| 目标对象与意图 | 典型输入 | 期望输出/失败语义 | 当前迁移来源 |
+|---|---|---|---|
+| 项目全景：目标、阶段、近况、阻塞、依赖、冲突、待答和待审批 | project ID/root、分页游标、关注范围 | 一份按更新时间增量的全景；每项带源 ID/版本。权限外项目拒绝；视图缺失返回不可用，不能回空成功 | 当前 `project_inspect`、`project_tasks`、`router_capabilities`、`project_peer_status` 和工作台状态；P1 聚合 |
+| 单卡聚合：原始要求、执行者、Session、完整历史、问题、回执、成果 | Task ID 或唯一项目内编号、事件/附件/历史游标 | 稳定分页，明确截断和下一游标；合并 Worker 事实与负责人解释但保留来源。未知回执不推断失败 | `project_tasks`、`project_inspect` 的 task/events/runs/nodes/receipts/acceptance/worktrees 等可用视图，CLI `task get/runs/message` |
+| 继续/分工/批量 | Task IDs、每项目标/执行限制、幂等 key | 每项返回 accepted/denied/unknown/completed 和原始 request/action ID；局部失败留在对应项，不掩盖其他结果 | CLI `task message`；项目 `project_create_task` 可建卡但自身不启动；`project_peer_create_task` 跨项目建卡与独立动作回执 |
+| Worker/跨项目协作 | 发件人身份、来源任务、目标项目/任务、正文、request key | 目标端重验绑定和限制；同项目报告沿原路径进入 Router，跨项目越界需授权申请；断线标 pending/unknown | `task_message`、`project_peer_status`、`project_peer_select`、`project_peer_create_task`、`mindfs project create-task --task-key` |
+| 交付与收尾 | 交付版本、原要求、证据引用、复核范围、风险类别 | 分开记录补证、工具故障、真实缺陷、独审、验收、完成、归档；逐项回执。证据不足保持未决 | `project_review`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、普通 Task complete/archive |
+| Harness 原生执行与 Skills | 项目授权上下文、目标、Skill 版本与工作区 | 文件/搜索/Shell/Git/Browser 由 Harness 原生适配；Browser 需隔离。越界资源给申请而非静默扩权 | 当前只读 Router 工具、项目 Skills、Harness adapter；真实 Browser 集成待验证 |
+
+## 协议与恢复要求
+
+- **逐项回执**：批量操作逐项有请求 ID、对象 ID、状态、错误类别、目标端回执和后续查询指针。不能用批次整体 200 覆盖部分失败。
+- **幂等与未知**：相同请求 ID 和相同参数回原结果；参数冲突报冲突。启动后若缺少效果证据，状态为 unknown，先按原请求号对账，不建新请求重放。
+- **版本与迟到回调**：绑定、Task/Run 代次、配置快照和交付版本共同约束写入。过期或迟到结果可记入历史供查证，不能改当前投影或复活终态。
+- **历史与压缩**：项目概要说明水位、最近变化和待看项；原文/附件/事件按需读取，分页有稳定游标。摘要必须保留来源引用，压缩和恢复不创建新的业务事实。
+- **权限**：目标节点再次核对调用者、项目实例、当前绑定、用户限制和停止/撤销。收到消息或认识同一账户不等于获得写权限。必须用户决定的操作保持审批待办，不代批。
+- **失败分类**：读取失败、工具 schema 错、超时、远端不可达、权限拒绝、业务缺陷和结果未知应区分。修复工具通道不能伪装成产品缺陷；队列 accepted 不算执行完成。
+
+## 性能与端到端比较
+
+统一场景固定版本、模型、节点、权限、数据规模和工作树策略；候选/基线交错运行并记录原始时间戳和 token/字节。最少包括单卡、返修、批量、跨节点、阻塞后恢复和未知回执。
+
+| 度量 | 算法 | 当前基线 |
+|---|---|---|
+| 模型往返 | 每项交付从用户首条意图到验收完成的 Router 与 Worker 请求总数、失败重试另计 | 待测 |
+| 重复查询 | 相同事实与版本重复读取/检查次数，分页前进不算重复 | 待测 |
+| 上下文体积 | 每模型请求输入 token、工具输出字节、历史原文/引用字节；报累计和峰值 | 待测 |
+| 启动耗时 | task accepted 到执行器/远端明确 started 收据的分布 | 待测 |
+| 端到端耗时 | 用户意图受理到证据匹配的验收完成；拆执行、等待、复核、恢复 | 待测 |
+| 重复效果数 | 同 key 重试产生的多余 Run、消息、写入或模型启动，目标 0 | 待测 |
+
+离线 trace、隔离库测试、真实设备测量与线上已部署测量单独列列，不能拼成同一基线。性能改善不能以放松授权、丢弃历史或降低验收要求换取。
+
+## 保留的历史与隔离材料
+
+本文件此前的工具矩阵按 12 月 27 日候选视角记录了授权策略、旧工具缺口、双端客户端测试与隔离用例。历史数字和测试边界继续保留在对应报告与 task-lifecycle 计划的实施记录中；它们不能直接作为 `28530643` 当前线上能力或本次方案完成证据。旧 Task Router/试点入口只用于迁移定位，不是今天推荐的用户操作方式。
+
+---
+
+## 2026-12-27 原矩阵（历史记录）
+
+以下原文保留当日的候选工具、审批规则和隔离验收材料。字段、工具可见性和节点能力均按当时上下文描述；用于追溯历史裁决，不覆盖上文的 2026-12-31 源码分层，也不证明当前线上行为。
+历史原文把旧 Task Router 的 `router_surface.json` 与项目主对话工具混写；现行项目绑定必须按上文的 `project_router_surface.json` 及其实际绑定测试核对。
+
 # 项目负责人实际工具与验收矩阵
 
 2026-12-27。本文回答三个问题：本轮实际能调用什么、每个写入动作由谁决定、结果怎么查和怎么恢复。产品口径见[策略放行与人工确认](../project-router.md#策略放行与人工确认)，实施进度与验收记录见[接管计划](../plans/2026-12-23-task-lifecycle.md#接管与退役验收)。

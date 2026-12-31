@@ -29378,7 +29378,9 @@ groups:
       - server/internal/kanban/project_run_restart_test.go
       - server/internal/kanban/stop_scope_schema_compat_test.go
       - server/internal/kanban/project_run_restart.go
+      - server/internal/kanban/testdata/project_router_surface.json
       - docs/plans/2026-12-28-project-router-task-management.md
+      - docs/analysis/2026-12-31-project-router-doc-rewrite.md
       - server/app/project_owner_evidence_test.go
       - server/internal/kanban/project_closeout_owner_binding_test.go
       - server/internal/kanban/project_cutover_transitions_history_test.go
@@ -29411,6 +29413,10 @@ groups:
       - server/internal/kanban/stop_scope_terminal_recovery_test.go
       - server/internal/kanban/stop_scope_terminal_regression_test.go
       - server/internal/api/http_task_project_pilot_test.go
+      - server/internal/kanban/router_surface_golden_test.go
+      - server/internal/api/project_context_capability_binding_test.go
+      - server/internal/agent/codex/router_wire_filter_test.go
+      - cli/cmd/surface_inventory_test.go
     anchors:
       - 'server/internal/kanban/project_primary_tree_test.go:func TestProjectPrimaryAutoBranch('
       - 'server/internal/kanban/project_read_scope.go:func projectPrimaryReadBranch('
@@ -29421,6 +29427,10 @@ groups:
       - 'server/internal/kanban/stop_scope_schema_compat_test.go:func TestStopScopeSchemaCompletesAfterLegacyTableUpgrade('
       - 'docs/plans/2026-12-28-project-router-task-management.md:同一缺陷没有新事实时，新增写入派发为零。'
       - 'docs/plans/2026-12-28-project-router-task-management.md:任务整行只有一个详情入口。'
+      - 'docs/analysis/2026-12-31-project-router-doc-rewrite.md:## 方案映射和现状来源'
+      - 'server/internal/kanban/testdata/project_router_surface.json:"project_tasks": "read"'
+      - 'server/internal/api/project_context_capability_binding_test.go:func TestProjectDialogActualBindingsAdmission('
+      - 'server/internal/agent/codex/router_wire_filter_test.go:func TestProjectRouterWireTools('
       - 'server/internal/kanban/project_native.go:CREATE VIEW IF NOT EXISTS project_task_routes'
       - 'server/internal/kanban/project_native_intake.go:func bindProjectIntakeTx('
       - 'server/internal/kanban/project_task_visibility.go:const visibleTasksCTE'
