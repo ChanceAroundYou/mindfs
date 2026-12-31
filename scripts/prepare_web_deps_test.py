@@ -60,6 +60,16 @@ class PrepareWebDepsTest(unittest.TestCase):
             hidden_path.write_text(json.dumps(hidden), encoding="utf-8")
             self.assertFalse(installed_tree_matches(root / "web"))
 
+    def test_missing_installed_version_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_install(root, {})
+            hidden_path = root / "web" / "node_modules" / ".package-lock.json"
+            hidden = json.loads(hidden_path.read_text(encoding="utf-8"))
+            del hidden["packages"]["node_modules/vite"]["version"]
+            hidden_path.write_text(json.dumps(hidden), encoding="utf-8")
+            self.assertFalse(installed_tree_matches(root / "web"))
+
     def test_missing_required_package_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

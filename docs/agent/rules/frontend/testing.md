@@ -11,7 +11,7 @@
 
 Vitest 默认复用 VM 线程池，每个文件使用独立上下文。19 个只读源码拆分守卫、整树命名规则与 UI 复用审计合并在 `source-architecture-contracts.test.mjs`，共享文件上下文和命名测试的源码/AST 缓存，原测试模块和各自断言仍由分组入口加载。依赖 Node 模块加载器或跨上下文严格原型比较的文件，在 `web/vitest.config.ts` 的 `poolMatchGlobs` 中单列为 `forks`；glob 以 `webRoot` 绝对路径匹配。诊断环境差异可用 `npm test -- --pool=forks` 对照。渲染测试把大型静态依赖放在模块顶层导入，避免把首次编译耗时计入单条交互断言。
 
-`make web-deps` 会复用同仓库中清单与已安装锁记录完全匹配的 worktree 依赖；没有匹配安装时明确提示执行 `npm ci`，不会自动下载。已有本地 `node_modules` 不会被替换。Vite 与 Vitest 缓存写入各自 worktree 的 `web/.vite`，依赖目录可以安全共享。`make dev-web`、`make build-web`、web 测试和 E2E web 构建都会先检查依赖。
+`make web-deps` 会复用同仓库中清单与已安装锁记录完全匹配的 worktree 依赖；没有匹配安装时明确提示执行 `npm ci`，不会自动下载。主树保留唯一已验证安装，二级工作树只接受软连接；发现私有 `node_modules` 时停止并报告，不替换或删除在用目录。Vite 与 Vitest 缓存写入各自 worktree 的 `web/.vite`，依赖目录可以安全共享。`make dev-web`、`make build-web`、web 测试和 E2E web 构建都会先检查依赖。
 
 ## 测试命令
 
