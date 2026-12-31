@@ -61,6 +61,9 @@ func (s *Service) workflowNodeAgentDoneOutput(ctx context.Context, store *TaskSt
 	found := false
 	for _, ev := range events {
 		if ev.Type == WorkflowEventNodeAgentDone && ev.RunflowNodeID == nr.ID {
+			if _, tagged := ev.Payload["binding_version"]; tagged && !matchesRecoveredResult(ev, nr) {
+				continue
+			}
 			// 旧事件没有代次，只能证明首次执行已返回。
 			raw, present := ev.Payload["execution_gen"]
 			gen, valid := toInt(raw)
@@ -82,6 +85,10 @@ func (s *Service) workflowNodeAgentDoneOutput(ctx context.Context, store *TaskSt
 // RunflowNode：merge 自身幂等（已合过不会产生第二个合并提交），冲突/脏主树转
 // waiting_user，其它 merge 失败转 unknown 保留现场。此路径永远不调用 agent。
 func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store *TaskStore, runID string, nr RunflowNode, output map[string]any) (bool, error) {
+	return s.resumeRecoveredMerge(ctx, store, runID, nr, output, nil)
+}
+
+func (s *Service) resumeRecoveredMerge(ctx context.Context, store *TaskStore, runID string, nr RunflowNode, output map[string]any, watch *recoveredExecution) (bool, error) {
 	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return false, err
@@ -140,6 +147,13 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 		unlock()
 		releaseGate()
 		return false, nil
+	}
+	if watch != nil {
+		if ready, err := s.liveRecoveryReady(ctx, store, *watch); err != nil || !ready {
+			unlock()
+			releaseGate()
+			return false, err
+		}
 	}
 	nr = fresh
 
@@ -364,6 +378,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			case nr.Status == RunflowNodeRunning:
 				live, ok := s.sessionLiveState(nr.SessionKey)
 				if ok && live.Active || s.sessionRunning(nr.SessionKey) {
+					s.watchRecoveredExecution(rootID, b.taskID, nr)
 					continue
 				}
 				// 继续同一会话也会新发 prompt。没有原回调或持久结果时，按未知副作用停放。

@@ -127,6 +127,9 @@ func (s *TaskStore) transitionRunflowNode(ctx context.Context, n RunflowNode, fr
 		args := append([]any{to, pendingReason, stamp, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)
 		if guard != "" {
 			args = append(args, n.SessionKey, n.Output["reason"])
+		} else if eventType == WorkflowEventNodeUnknown && payload["reason"] == lateRecoveryReason {
+			guard = " AND session_key=? AND run_id=? AND node_id=? AND pending_reason='' AND " + liveRecoveryAllowed
+			args = append(args, n.SessionKey, n.RunID, n.NodeID, n.RunID)
 		}
 		res, err = tx.ExecContext(ctx,
 			`UPDATE runflow_nodes SET status=?, pending_reason=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`+guard, args...)

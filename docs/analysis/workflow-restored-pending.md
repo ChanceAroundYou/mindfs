@@ -82,3 +82,32 @@ ok  	mindfs/server/internal/kanban	3.669s
 $ GOMAXPROCS=2 go test . -run '^Test(StartupExternalEffectNoReplay|StartupUnboundSnapshotAfterSessionBind|RestoredPendingOriginalDriver|RestoredPendingTwoCards)$' -count=10
 ok  	mindfs/server/internal/kanban	12.493s
 ```
+
+## 追加复现：新实例没有原驱动，启动时会话仍活跃
+
+基线 `cfae819586e7f35c88dcf0171e91b1057d4f1671`。在隔离库创建 running 任务和绑定会话的 running 节点，关闭旧测试 Service，再用新 Service 打开同一数据库。启动对账与首轮巡检都看到活跃会话。随后探针变为不活跃，SettleSessionTurn 成功写入事件。没有旧内存回调，原巡检只查取消或待核实行，三次巡检后仍未收口。以下为初版单用例原行，命令均在 `server/internal/kanban` 执行。
+
+```text
+$ GOMAXPROCS=2 go test . -run '^TestStartupLiveWithoutDriver$' -count=1
+2026/12/31 07:33:21 [kanban/recover] root=root elapsed=62.479655ms tool_replay=16.26µs
+--- FAIL: TestStartupLiveWithoutDriver (0.16s)
+    workflow_recovery_live_test.go:44: settled=true status=running pending_reason="" calls=0
+FAIL
+FAIL	mindfs/server/internal/kanban	0.515s
+FAIL
+```
+
+新实例只登记启动对账遇到的活跃绑定执行。Router 巡检按 root、任务、Run、节点行、图节点、会话、执行代次和绑定版本复核，单次最多核查 16 项。同一登记项并发只允许一个核查者。原驱动已接管、探针仍活跃或无法判断时保留现场。停止、暂停、未决提问和审批均阻止接续。再次退出后由下一次启动对账重新判定。
+
+- 生产执行器在独立树合并前写入的 `node_agent_done` 增记会话和绑定版本。晚到结果必须与本次执行匹配并带结构化输出，沿原合并与收尾路径继续，由驱动计算下游，整卡仍待验收。
+- 没有匹配结果时，节点保留原代次和绑定，写入一次 `startup_live_session_result_unknown`，停在 `pending / recovery_required`。没有其他开放节点且任务仍符合条件时，任务头回到 pending。旧版缺少绑定证据的晚到记录须人工核实。即使已有 turn_settled，也不能据此重发或签收。
+- 测试用四个并发巡检和一次重复巡检，覆盖有效结果、错绑定结果、换代、换绑、会话变化、取消、暂停、停止、待答、审批、活跃探针及本地 driver 接管。有效结果用隔离账本注入，断言成功一次且只派发下游一次。未执行真实工作树合并、生产重启或 Go 竞态检测。收口依赖 Router 后续巡检及可用的会话探针。
+
+```text
+$ GOMAXPROCS=2 go test . -run '^TestStartupLiveWithoutDriver$' -count=1
+ok  	mindfs/server/internal/kanban	2.246s
+$ GOMAXPROCS=2 go test . -run 'Test(Startup|WorkflowRecoveryResumesLoopInnerAgentDone|RestoredPending|Recheck|RecoveredUnknown|RunflowNodeWorkspaceWrites|ProjectCorrection.*Recovery|RecoverOnStartupForRoot|ReopenKeepsQueue|WorkflowHumanGate|RunflowtimeStartup|RunflowtimePause|RunflowtimeCancel|RestoreRunflowNode|NodeSessionRebind|LCStopScopeCancelTaskLateReply)' -count=1
+ok  	mindfs/server/internal/kanban	7.965s
+$ GOMAXPROCS=2 go test . -run '^Test(StartupLiveWithoutDriver|StartupExternalEffectNoReplay|StartupUnboundSnapshotAfterSessionBind|RestoredPendingOriginalDriver|RestoredPendingTwoCards)$' -count=5
+ok  	mindfs/server/internal/kanban	11.400s
+```

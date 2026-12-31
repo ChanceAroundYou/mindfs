@@ -15,6 +15,9 @@ func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, n
 	if err != nil {
 		return err
 	}
+	if err := s.recheckLiveExecutions(ctx, rootID, store); err != nil {
+		return err
+	}
 	runIDs, err := store.ListRunflowIDsWithUnresolvedNodes(ctx)
 	if err != nil {
 		return err
