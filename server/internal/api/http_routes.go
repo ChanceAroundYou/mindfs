@@ -336,6 +336,8 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Get("/api/agents/codex/rate-limits", h.handleCodexRateLimitsGet)
 	r.Post("/api/agents/codex/rate-limit-reset", h.handleCodexRateLimitReset)
 	r.Get("/api/agents/antigravity/quota", h.handleAntigravityQuotaGet)
+	r.Get("/api/agents/antigravity/native-compact", h.handleAGYNativeCompactGet)
+	r.Put("/api/agents/antigravity/native-compact", h.handleAGYNativeCompactPut)
 	r.Get("/api/agent-config/defaults", h.handleAgentConfigDefaults)
 	r.Get("/api/agent-config/backups", h.handleAgentConfigBackupsList)
 	r.Post("/api/agent-config/backups", h.handleAgentConfigBackupCreate)

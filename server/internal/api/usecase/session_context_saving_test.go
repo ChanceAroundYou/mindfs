@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/agent/fold"
 	"mindfs/server/internal/agent/proxy"
 	agenttypes "mindfs/server/internal/agent/types"
 	rootfs "mindfs/server/internal/fs"
@@ -93,6 +95,62 @@ func TestGetSessionContextSavingResolvesPoolSessionKey(t *testing.T) {
 	}
 	if saving.Requests != 1 || saving.Latest.SavedBytes <= 0 {
 		t.Fatalf("usecase did not resolve the pool key: %+v", saving)
+	}
+	if saving.NativeCompact != nil {
+		t.Fatalf("non-AGY session received native compact view: %+v", saving.NativeCompact)
+	}
+	body, err := json.Marshal(saving)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), `"native_compact"`) {
+		t.Fatalf("legacy context-saving response grew native_compact field: %s", body)
+	}
+}
+
+func TestGetSessionContextSavingNativeCompactOnlyForOrdinaryAGYChat(t *testing.T) {
+	registry, service, _, rootID := newContextSavingFixture(t)
+	ctx := context.Background()
+	ordinary, err := registry.manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "antigravity"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.manager.UpdateAgentState(ctx, ordinary, "antigravity", 1, "agy-session"); err != nil {
+		t.Fatal(err)
+	}
+	log := fold.NewFirstForwardLog(filepath.Join(registry.archiveDir, "antigravity"), "antigravity-"+ordinary.Key)
+	log.Append([]fold.FirstForwardRecord{{Name: "native", Native: true, OriginalBytes: 240, CompactBytes: 90}})
+	view, err := service.GetSessionContextSaving(ctx, GetSessionContextSavingInput{RootID: rootID, Key: ordinary.Key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.NativeCompact == nil || view.NativeCompact.Results != 1 || view.NativeCompact.LatestSavedBytes != 150 || view.NativeCompact.TotalSavedBytes != 150 {
+		t.Fatalf("ordinary AGY native snapshot = %+v", view.NativeCompact)
+	}
+	project, err := registry.manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "antigravity", TaskID: "task-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.manager.UpdateAgentState(ctx, project, "antigravity", 1, "agy-project-session"); err != nil {
+		t.Fatal(err)
+	}
+	view, err = service.GetSessionContextSaving(ctx, GetSessionContextSavingInput{RootID: rootID, Key: project.Key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.NativeCompact != nil {
+		t.Fatalf("project session received native compact snapshot: %+v", view.NativeCompact)
+	}
+	router, err := registry.manager.Create(ctx, session.CreateInput{Type: session.TypeRouter, Agent: "antigravity"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = service.GetSessionContextSaving(ctx, GetSessionContextSavingInput{RootID: rootID, Key: router.Key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.NativeCompact != nil {
+		t.Fatalf("router session received native compact snapshot: %+v", view.NativeCompact)
 	}
 }
 
