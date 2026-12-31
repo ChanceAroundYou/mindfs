@@ -2,7 +2,6 @@ package agent
 
 import (
 	"errors"
-	"strings"
 
 	"mindfs/server/internal/agent/proxy"
 )
@@ -16,6 +15,7 @@ func (p *Pool) AGYNativeCompactSetting() (AGYNativeCompactSetting, error) {
 	}
 	return p.compactProxy.AGYNativeCompactSetting()
 }
+
 func (p *Pool) SetAGYNativeCompactEnabled(enabled bool) (AGYNativeCompactSetting, error) {
 	if p == nil || p.compactProxy == nil {
 		return AGYNativeCompactSetting{}, errors.New("native compact unavailable")
@@ -30,43 +30,36 @@ func (p *Pool) AGYNativeCompactSnapshot(sessionKey string) *AGYNativeCompactView
 	p.mu.Lock()
 	e := p.sessions[sessionKey]
 	var token, conversation string
-	var restricted, conflict, gateway bool
+	var restricted, conflict bool
 	if e != nil && !e.closing {
 		token, conversation, restricted = e.proxyToken, e.conversationID, e.compactRestricted
+	}
+	if token != "" && conversation != "" {
 		for _, other := range p.sessions {
-			if other != nil && other != e && !other.closing && token != "" && conversation != "" && other.proxyToken == token && other.conversationID == conversation {
+			if other != nil && other != e && !other.closing &&
+				other.proxyToken == token && other.conversationID == conversation {
 				conflict = true
 				break
 			}
 		}
 	}
-	// The ordinary AGY chat key is prefixed by its configured agent name.
-	for _, def := range p.cfg.Agents {
-		if strings.HasPrefix(strings.ToLower(sessionKey), strings.ToLower(def.Name)+"-") && agyNativeCommand(def.Command, def.Args) {
-			env := def.Env
-			if override, ok := p.runtimeEnv[def.Name]; ok {
-				env = override
-			}
-			gateway = !agyNativeEligible(env, def.Args)
-			break
-		}
-	}
+	def, configured := p.cfg.GetAgent("antigravity")
 	p.mu.Unlock()
-	if gateway {
-		return nil
-	}
+
 	if conflict {
 		return &AGYNativeCompactView{Status: "guarded"}
 	}
 	if token != "" {
-		if native, exists := p.compactProxy.AGYNativeTokenStatus(token); exists && !native {
-			return nil
-		}
 		view := p.compactProxy.AGYNativeCompactSnapshot(token, conversation, sessionKey)
-		if restricted && view.Status == "ready" {
+		if view != nil && restricted && view.Status == "ready" {
 			view.Status = "guarded"
 		}
 		return view
+	}
+	// Only unbound sessions need to infer their transport from configuration.
+	if configured && agyNativeCommand(def.Command, def.Args) &&
+		!agyNativeEligible(p.runtimeChildEnv(ProtocolACP, def.Env, ""), def.Args) {
+		return nil
 	}
 	view := p.compactProxy.AGYNativeCompactSnapshot("", "", sessionKey)
 	if restricted && view.Status == "unknown" {

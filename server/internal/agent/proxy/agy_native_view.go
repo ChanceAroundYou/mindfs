@@ -93,9 +93,15 @@ func (s *Server) AGYNativeCompactSnapshot(token, conversationID, sessionKey stri
 	s.mu.Lock()
 	process := s.sessions[token]
 	st := s.sessions[antigravityConversationStateKey(token, conversationID)]
-	bound := token != "" && validConversationID(conversationID) && process != nil && process.agyNative && st != nil && st.transport == process && st.sessionKey == sessionKey
+	bound := token != "" && validConversationID(conversationID) &&
+		process != nil && process.agyNative && st != nil &&
+		st.transport == process && st.sessionKey == sessionKey
 	allowed := bound && st.foldAllowed
+	gateway := token != "" && process != nil && !process.agyNative
 	s.mu.Unlock()
+	if gateway {
+		return nil
+	}
 	setting, err := s.AGYNativeCompactSetting()
 	switch {
 	case err != nil || !setting.Available:

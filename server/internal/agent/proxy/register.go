@@ -124,11 +124,3 @@ func (s *Server) IsAGYNative(token string) bool {
 	st := s.sessions[token]
 	return st != nil && st.agyNative
 }
-
-// AGYNativeTokenStatus distinguishes a missing transport from a gateway transport.
-func (s *Server) AGYNativeTokenStatus(token string) (native, exists bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st := s.sessions[token]
-	return st != nil && st.agyNative, st != nil
-}

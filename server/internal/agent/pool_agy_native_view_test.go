@@ -1,8 +1,9 @@
 package agent
 
 import (
-	"mindfs/server/internal/agent/proxy"
 	"testing"
+
+	"mindfs/server/internal/agent/proxy"
 )
 
 func TestPoolAGYNativeViewBindingAndGateway(t *testing.T) {
@@ -44,5 +45,25 @@ func TestPoolAGYNativeViewBindingAndGateway(t *testing.T) {
 	s.RegisterSessionWithHarness("t", "http://127.0.0.1:1", "", "antigravity", true)
 	if v := p.AGYNativeCompactSnapshot(e.sessionKey); v != nil {
 		t.Fatalf("gateway: %+v", v)
+	}
+}
+
+// A running process keeps the transport it was started with. Config changes
+// affect the fallback for an unbound session, never an active native binding.
+func TestAGYChipUsesLiveTransportBeforeConfiguredGateway(t *testing.T) {
+	p := NewPoolWithOptions(defaultConfig(), PoolOptions{LiveCompactMode: "on", LiveCompactArchiveDir: t.TempDir()})
+	defer p.CloseAll()
+	const key = "antigravity-active"
+	const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	t.Setenv("AGY_LLM_GATEWAY_URL", "https://gateway.example")
+	if view := p.AGYNativeCompactSnapshot(key); view != nil {
+		t.Fatalf("unbound gateway received native status: %+v", view)
+	}
+	p.compactProxy.RegisterAGYNative("test")
+	p.compactProxy.RegisterConversation("test", id, key, true)
+	p.sessions[key] = &sessionEntry{sessionKey: key, proxyToken: "test", conversationID: id}
+	defer delete(p.sessions, key)
+	if v := p.AGYNativeCompactSnapshot(key); v == nil || v.Status != "ready" {
+		t.Fatalf("existing native session hidden by a later gateway setting: %+v", v)
 	}
 }
