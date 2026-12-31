@@ -42,8 +42,8 @@ type reviewProcessReady struct {
 }
 
 // This test uses two OS processes, real HTTP handlers and the production
-// delivery path. A scripted isolated Claude stream receives the steer; the
-// fixture sends the worker's correlated reply after inspecting that receipt.
+// delivery path. A scripted isolated Claude stream reads the request number
+// and sends its own reply through its process-bound local agent channel.
 func TestProjectReviewRemoteProcesses(t *testing.T) {
 	for _, loseAck := range []bool{false, true} {
 		t.Run(map[bool]string{false: "confirmed_submission", true: "lost_delivery_ack"}[loseAck], func(t *testing.T) { testProjectReviewRemoteProcesses(t, loseAck) })
@@ -248,7 +248,6 @@ func testProjectReviewRemoteProcesses(t *testing.T, loseAck bool) {
 		t.Fatal(err)
 	}
 	checkStatus("unavailable")
-	replyBody := `{"request_id":"` + receipt.RequestID + `","reply":"fixture reply"}`
 	post := func(body string) (int, string) {
 		resp, e := http.Post(workerURL+"/test/reply", "application/json", strings.NewReader(body))
 		if e != nil {
@@ -260,17 +259,17 @@ func testProjectReviewRemoteProcesses(t *testing.T, loseAck bool) {
 	}
 	if loseAck {
 		simulatePendingReviewDelivery(t, ready.DBPath, receipt.RequestID, func() {
-			if code, _ := post(replyBody); code != http.StatusConflict || wakeCount.Load() != 0 {
+			if code, _ := post("same"); code != http.StatusConflict || wakeCount.Load() != 0 {
 				t.Fatal("reply accepted without a peer receipt")
 			}
 		})
 	}
 	revoked.Store(true)
-	if code, _ := post(replyBody); code == http.StatusAccepted || wakeCount.Load() != 0 {
+	if code, _ := post("same"); code == http.StatusAccepted || wakeCount.Load() != 0 {
 		t.Fatal("reply accepted after revocation")
 	}
 	revoked.Store(false)
-	code, body := post(replyBody)
+	code, body := post("same")
 	if loseAck {
 		if code != http.StatusConflict || !lostReplyAck.Load() {
 			t.Fatalf("lost reply ack %d %s", code, body)
@@ -282,11 +281,11 @@ func testProjectReviewRemoteProcesses(t *testing.T, loseAck bool) {
 	if err != nil || !status.ReplyReceived || status.WakeMessageID == "" || status.LastError != "" {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
-	code, body = post(replyBody)
+	code, body = post("same")
 	if code != http.StatusAccepted || !strings.Contains(body, `"wake_dispatched":false`) {
 		t.Fatalf("duplicate %d %s", code, body)
 	}
-	code, _ = post(`{"request_id":"` + receipt.RequestID + `","reply":"different reply"}`)
+	code, _ = post("different")
 	if code == http.StatusAccepted {
 		t.Fatal("accepted conflicting reply")
 	}
@@ -369,24 +368,15 @@ func TestProjectReviewRemoteChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	program := filepath.Join(dir, "claude-fixture")
-	script := `#!/usr/bin/env python3
-import json, sys, os
-count = 0
-for line in sys.stdin:
-    m = json.loads(line)
-    if m.get("type") == "control_request":
-        print(json.dumps({"type":"control_response", "response":{"subtype":"success", "request_id":m["request_id"], "response":{}}}), flush=True)
-    elif m.get("type") == "user":
-        count += 1
-        with open(os.environ["FIXTURE_PREFIX"] + (".started" if count == 1 else ".seen"), "a") as f: f.write(line)
-`
-	if err = os.WriteFile(program, []byte(script), 0700); err != nil {
+	if err = os.WriteFile(program, []byte(reviewWorkerScript), 0700); err != nil {
 		t.Fatal(err)
 	}
-	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "claude-test", Protocol: agent.ProtocolClaudeSDK, Command: program, Env: map[string]string{"FIXTURE_PREFIX": program}}}})
+	channel := newReviewWorkerChannel(t, h)
+	defer channel.close()
+	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "claude-test", Protocol: agent.ProtocolClaudeSDK, Command: program, Env: map[string]string{"FIXTURE_PREFIX": program, "TEST_BINARY": os.Args[0]}}}})
 	defer pool.CloseAll()
 	h.AppContext.Agents = pool
-	workerSession, err := pool.GetOrCreate(ctx, agenttypes.OpenSessionInput{SessionKey: wsAgentPoolSessionKey("worker-session", "claude-test"), AgentName: "claude-test", RootPath: project})
+	workerSession, err := pool.GetOrCreate(ctx, agenttypes.OpenSessionInput{SessionKey: wsAgentPoolSessionKey("worker-session", "claude-test"), AgentName: "claude-test", RootPath: project, SessionChannel: channel.address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +396,7 @@ for line in sys.stdin:
 	if active == nil || !active() || !caller.WorkerBound {
 		t.Fatal("worker channel unavailable")
 	}
-	token := reg.Issue(caller)
+	channel.bind(t, caller, active, workerSession)
 	childServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/project-command":
@@ -424,13 +414,7 @@ for line in sys.stdin:
 			}
 			http.Error(w, "steer not observed", http.StatusNotFound)
 		case "/test/reply":
-			req := httptest.NewRequest("POST", "/local/api/agent/project-session-review/reply", r.Body)
-			req.RemoteAddr = "127.0.0.1:50000"
-			req.Host = "127.0.0.1:7433"
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set(localHeaderName, localHeaderValue)
-			req.Header.Set(callerTokenHeaderName, token)
-			h.handleProjectSessionReviewReply(w, req)
+			triggerReviewWorkerReply(w, r, program)
 		default:
 			http.NotFound(w, r)
 		}

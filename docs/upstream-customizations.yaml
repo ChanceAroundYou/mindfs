@@ -31278,6 +31278,8 @@ groups:
       - web/tests/task-detail-header.test.mjs
       - web/tests/task-router-session-jump.test.mjs
       - web/tests/task-supervision-entry.test.mjs
+      - server/internal/api/project_session_review_process_channel_test.go
+      - server/internal/mindfs/project_wake_independent_recovery_test.go
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31354,6 +31356,8 @@ groups:
       - web/tests/task-detail-header.test.mjs
       - web/tests/task-router-session-jump.test.mjs
       - web/tests/task-supervision-entry.test.mjs
+      - server/internal/api/project_session_review_process_channel_test.go
+      - server/internal/mindfs/project_wake_independent_recovery_test.go
     anchors:
       - 'server/internal/mindfs/project_document.go:func publishProjectDocument('
       - 'server/internal/mindfs/project_document_test.go:func TestProjectDocumentStopAtPublish('
