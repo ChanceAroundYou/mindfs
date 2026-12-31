@@ -228,7 +228,7 @@ test("两个胶囊同排渲染：始终存在、默认收起、带人字箭头 i
   // 展开/收起是同一枚 SVG 箭头旋转 90°，不再是 ▸/▾ 字符。
   assert.equal((html.match(/viewBox="0 0 24 24"/g) || []).length, 2, "两个胶囊各带一枚箭头");
   assert.ok(html.includes("rotate(0deg)"), "收起状态箭头指向右");
-  assert.ok(html.includes(translateNow("task.runTimeline.label")));
+  assert.ok(html.includes(translateNow("task.runTimeline.advancedLabel")));
   assert.ok(html.includes(translateNow("task.supervision.label")));
   assert.doesNotMatch(html, /data-testid="run-view-entry"/, "收起时不渲染面板内容");
   assert.doesNotMatch(html, /data-testid="supervision-entry"/);

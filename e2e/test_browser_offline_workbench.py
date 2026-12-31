@@ -125,8 +125,17 @@ def test_offline_workbench(tmp_path):
                 assert not [item for item in failures if '/context-saving' in item[1]], failures
                 assert all(url.startswith(f'http://127.0.0.1:{port}/') or url.startswith(f'ws://127.0.0.1:{port}/') for url in requests), requests
                 assert sockets and all(url.startswith(f'ws://127.0.0.1:{port}/') for url in sockets), sockets
+                assert not page_errors and not errors and not failures, (page_errors, errors, failures)
                 context.tracing.stop(path=str(tmp_path / 'desktop-trace.zip'))
+                observations = {'desktop': {'console_errors': list(errors), 'page_errors': list(page_errors),
+                                            'http_errors': list(failures), 'websockets': list(sockets),
+                                            'requests': list(requests)}}
                 context.tracing.start(screenshots=True, snapshots=True, sources=True)
+                requests.clear()
+                errors.clear()
+                page_errors.clear()
+                failures.clear()
+                sockets.clear()
                 page.set_viewport_size({'width': 390, 'height': 844})
                 page.reload()
                 page.get_by_role('tab', name='Chat', exact=True).click()
@@ -134,8 +143,20 @@ def test_offline_workbench(tmp_path):
                 row.wait_for(timeout=30000)
                 assert row.get_by_title(attachment_path, exact=True).inner_text() == 'attachment.txt'
                 page.screenshot(path=str(tmp_path / 'mobile.png'))
+                assert requests, 'mobile viewport must exercise HTTP requests'
+                assert all(url.startswith(f'http://127.0.0.1:{port}/') for url in requests), requests
+                assert sockets and all(url.startswith(f'ws://127.0.0.1:{port}/') for url in sockets), sockets
+                assert not [item for item in failures if item[0] >= 500], failures
+                assert not [item for item in failures if '/context-saving' in item[1]], failures
+                assert not page_errors and not errors and not failures, (page_errors, errors, failures)
                 context.tracing.stop(path=str(tmp_path / 'mobile-trace.zip'))
-                (tmp_path / 'browser-observations.json').write_text(json.dumps({'console_errors': errors, 'page_errors': page_errors, 'http_errors': failures, 'websockets': sockets, 'sent_message_bodies': [item['body'] for item in sent_messages]}, indent=2))
+                observations['mobile'] = {'console_errors': list(errors), 'page_errors': list(page_errors),
+                                          'http_errors': list(failures), 'websockets': list(sockets),
+                                          'requests': list(requests)}
+                (tmp_path / 'browser-observations.json').write_text(json.dumps({
+                    'viewports': observations,
+                    'sent_message_bodies': [item['body'] for item in sent_messages],
+                }, indent=2))
                 assert not [url for url in requests if '/context-saving' in url], requests
                 assert not page_errors and not errors and not failures, (page_errors, errors, failures)
                 browser.close()

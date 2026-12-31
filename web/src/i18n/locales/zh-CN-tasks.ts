@@ -122,6 +122,7 @@ export const zhCNTasks = {
   "task.reopen": "回到待处理，继续对话",
   // 两个入口是同一行的小胶囊，展开/收起靠箭头记号；文案只说明内容，不随状态变化。
   "task.runTimeline.label": "执行详情",
+  "task.runTimeline.advancedLabel": "高级执行详情",
   "task.runTimeline.loading": "加载运行…",
   // 直连对话本身就是一个节点：没有 WorkflowRun 时按节点行展示，不给提示文案。
   "task.runTimeline.directNode": "直连对话",
@@ -201,8 +202,6 @@ export const zhCNTasks = {
   "task.runTimeline.approve": "批准",
   "task.runTimeline.reject": "驳回",
   // Router 会话：不出现在会话列表里的控制面会话，只从任务顶栏进入。
-  "task.routerSession.label": "Router 会话",
-  "task.routerSession.none": "该任务还没有 Router 会话",
   // 监管记录（S4）：Router 自己动过手的记录，触发 → 动作 → 结果。
   "task.supervision.label": "监管记录",
   "task.supervision.empty": "该任务还没有监管记录",

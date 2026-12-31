@@ -7,13 +7,11 @@ import { useI18n } from "../../i18n/index";
 import { pencilStyle, tagStyle } from "./taskDetailStyles";
 import { ConversationView } from "./ConversationView";
 import { TaskInspectEntries } from "./TaskInspectEntries";
-import { useTaskRouterSession } from "./useTaskRouterSession";
 import type { TaskDetail } from "../../shared/taskTypes";
 import type { AgentStatus } from "../../shared/agentTypes";
 import { TASK_CONTROL_GAP, taskActionIconStyle } from "./taskStyles";
 import { TASK_ACTION_BUTTON_META, taskActionButtons, type TaskActionButtonKey } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
-import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import { TaskHighlights } from "./TaskHighlights";
 import { useTaskDetailPanel } from "./useTaskDetailPanel";
 
@@ -37,14 +35,6 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
   const setExecutors = useCallback((items: TaskExecutor[]) => setExecutorSnapshot({ key: executorKey, items }), [executorKey]);
   const executors = executorSnapshot?.key === executorKey ? executorSnapshot.items : [];
   const panel = useTaskDetailPanel({ detail, nodeId, onClose, onMoved, onTaskGone, t: t as (key: any, fallback?: any) => string });
-  // Router 会话不挂在 props 上：它由任务这一轮的实际 Router 记录决定，按任务 + 根
-  // 查询。放在早退之前，保证 hooks 顺序稳定；空 id 时 hook 自己跳过请求。
-  const routerSession = useTaskRouterSession(
-    detail?.task.root_id || "",
-    detail?.task.id || "",
-    nodeId,
-    detail?.task.updated_at,
-  );
   if (!panel || !detail) return null;
   const {
     task,
@@ -136,28 +126,6 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
         // （taskActionIcons）、同一档配色（taskActionIconStyle）→ 22×22 / 圆角 6；
         // 键间距也取同一条 TASK_CONTROL_GAP（移动端换行时行距一并跟随）。
         <div data-testid="task-detail-actions" style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: TASK_CONTROL_GAP }}>
-          {/* Router 会话是任务的隐藏控制面会话：不出现在会话列表里，只能从这里进入。
-              点了走 onOpenSession，视图与普通会话完全一致（不另做只读面板）。
-              入口用会话列表同款「会话跳转」图标（SessionTypeIcon），不写文字；
-              title / aria-label 保留可读文案。 */}
-          <button
-            type="button"
-            data-testid="task-router-session"
-            title={routerSession.session?.key ? t("task.routerSession.label") : t("task.routerSession.none")}
-            aria-label={t("task.routerSession.label")}
-            disabled={!routerSession.session?.key}
-            onClick={() => {
-              const key = routerSession.session?.key;
-              if (key) onOpenSession(key);
-            }}
-            style={{
-              ...taskActionIconStyle("default"),
-              opacity: routerSession.session?.key ? 1 : 0.4,
-              cursor: routerSession.session?.key ? "pointer" : "not-allowed",
-            }}
-          >
-            <SessionTypeIcon type="task" agent={routerSession.session?.agent || ""} />
-          </button>
           {actions.map((action) => (
             <button
               key={action.key}

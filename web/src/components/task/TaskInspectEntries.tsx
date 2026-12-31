@@ -69,7 +69,7 @@ export function TaskInspectEntries({
         <InspectCapsule
           testId="run-view-toggle"
           controls="task-run-panel"
-          label={t("task.runTimeline.label")}
+          label={t("task.runTimeline.advancedLabel")}
           open={openSection === "run"}
           onClick={() => toggle("run")}
         />
