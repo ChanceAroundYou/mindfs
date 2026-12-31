@@ -141,19 +141,11 @@ if [[ -n "$MESSAGE" ]]; then
 fi
 
 # ── 2. 门禁：推送前跑测试 ──
-step "门禁：Go 测试 + web 类型检查 + web 测试"
-( go test ./... ) >/tmp/mindfs-go-test.log 2>&1 \
-  || { tail -30 /tmp/mindfs-go-test.log >&2; die "go test 失败，见 /tmp/mindfs-go-test.log"; }
-ok "go test 通过"
-
-( cd web && ./node_modules/.bin/tsc --noEmit -p tsconfig.json ) >/tmp/mindfs-tsc.log 2>&1 \
-  || { tail -30 /tmp/mindfs-tsc.log >&2; die "tsc 失败，见 /tmp/mindfs-tsc.log"; }
-ok "tsc 通过"
-
-( cd web && npm test ) >/tmp/mindfs-web-test.log 2>&1 \
-  || { tail -40 /tmp/mindfs-web-test.log >&2; die "web 测试失败，见 /tmp/mindfs-web-test.log"; }
-VITEST_COUNT="$(grep -oE 'Tests[[:space:]]+[0-9]+ passed' /tmp/mindfs-web-test.log | tail -1 | grep -oE '[0-9]+' | head -1 || true)"
-ok "web 测试通过（Vitest ${VITEST_COUNT:-0} 项通过）"
+step "门禁：完整 Go + Web 类型检查 + Vitest"
+( make test-all ) >/tmp/mindfs-test-all.log 2>&1 \
+  || { tail -50 /tmp/mindfs-test-all.log >&2; die "完整测试门禁失败，见 /tmp/mindfs-test-all.log"; }
+VITEST_COUNT="$(grep -oE 'Tests[[:space:]]+[0-9]+ passed' /tmp/mindfs-test-all.log | tail -1 | grep -oE '[0-9]+' | head -1 || true)"
+ok "完整测试门禁通过（Vitest ${VITEST_COUNT:-0} 项通过）"
 
 # fork 定制清单门禁（组号唯一、计划 Scope 已登记、delta 全被覆盖）。
 # 它检查的是「已提交」的文件，所以必须放在推送之前：漏登记的定制一旦推到 origin，

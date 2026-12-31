@@ -29,10 +29,11 @@ mindfs 项目主控与工作流测试对应 Go 包 `server/internal/kanban`，�
 | 慢包（按需） | `make test-mindfs` | 动了项目工作流 / 提交前自检 | `internal/kanban` 全量 |
 | 慢包并行（按需） | `make test-mindfs-sharded` | 内存充足时的快速反馈 | 同包全部顶层测试，按历史耗时分组 |
 | 全量门禁 | `make test`（= `go test ./...`） | 发布 / ship / 合并前 | 全部包，**不降级** |
+| 全量 Go + Web 门禁 | `make test-all` | 发布 / ship / 合并前 | Go 全量测试与 Web 类型检查、Vitest 并行运行 |
 
-- **`make test` 与 ship / `scripts/deploy-all.sh` 的全量门禁保持不变**：分层只服务开发内循环，
-  不削弱发布保护。慢包从「每次迭代默认跑」移到「按需 / 全量阶段跑」，这是本次唯一的触发
-  规则调整。
+- **`make test` 始终执行全量 Go 测试**。`make test-all` 并行执行 `make test` 和 `make test-web`；
+  `scripts/deploy-all.sh` 使用 `make test-all`。分层只服务开发内循环，不削弱发布保护。
+- `scripts/deploy-all.sh` 通过 `make test-all` 并行跑完整 Go 与 Web 门禁；任一失败都会阻止后续发布步骤。
 - `make test-fast` / `make test-changed` 依赖 Go 自带测试结果缓存：没改的包命中 `(cached)`，
   重复跑很快。变异验证仍要 `-count=1`（见下节）。
 - `make test-changed` 在 Go 变更仅涉及 `*_test.go` 时只跑所属包。其他 Go 改动覆盖改动包及其反向依赖（用 `go list` 的传递依赖反查，改共享包时会
@@ -47,7 +48,7 @@ mindfs 项目主控与工作流测试对应 Go 包 `server/internal/kanban`，�
 ### 项目工作流测试夹具
 
 - 收尾测试按进程构建文档版和代码版两个 Git 初始快照。每例复制到自己的目录，提交、合并、审批和复核仍在独立仓库执行。
-- 验证引擎测试两次使用离线空缓存沙箱。首次验证普通 Go 包的成功回执，第二次同时检查子包测试成功、主包测试失败和输出脱敏，避免重复冷编译测试框架。
+- 验证引擎测试一次使用离线空缓存沙箱，同时检查根包成功、子包失败和输出脱敏；成功 `git-diff-check` 路径继续校验完整回执字段，避免重复冷编译 Go 测试框架。
 - 更新分组耗时时要核对并行子用例的实际用时。Go 的顶层计时会排除暂停后并行执行的子用例。
 
 ### 任务库夹具

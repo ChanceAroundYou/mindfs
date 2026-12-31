@@ -3200,7 +3200,7 @@ groups:
       - web/package.json:vitest run
       - web/vitest.config.ts:include
       - web/tests/reusable-primitives.test.ts:reusable frontend primitives
-      - scripts/deploy-all.sh:cd web && npm test
+      - scripts/deploy-all.sh:make test-all
 
   - id: G-CO
     title: Frontend task view hardline splits
