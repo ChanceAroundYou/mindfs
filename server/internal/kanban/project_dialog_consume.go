@@ -207,7 +207,7 @@ func (s *Service) consumeProjectedDialogReceipt(ctx context.Context, c ProjectCo
 			if err != nil {
 				return err
 			}
-			current, err := projectTaskEventProjection(ctx, tx, c.RootID, p.Events)
+			current, err := projectTaskEventProjectionFor(ctx, tx, c.RootID, s.ApprovalUser(), p.Events)
 			if err != nil {
 				return err
 			}

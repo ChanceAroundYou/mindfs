@@ -30,7 +30,160 @@
 
 只扩展了原来允许例外核查的逆序 resume / reconcile。普通节点取消生产者只写原因。更早取消必须与前代见证、带 previous_status、previous_output、binding_version 和 previous_session_key 的原地排队、下一代重试、最终取消一致。前代绑定记录须与本行会话一致，最终取消原因须与节点结果一致。两次取消之间若有无法归属的操作、会话改变或重试乱序，仍拒绝。真实后续事件保留 `target_events_after_cancellation`。原动作快照、审批和认领冲突仍走原检查。只支持可证明的两次取消，更多取消须逐项查证。处置前和写事务共用检查，仅显式处置才记录 prior_cancel_seq 与 cancel_seq，不提升任何验收项。
 
-## 可复核的命令和原行
+## 独审后补的两条接续路径
+
+本轮从 `33d49fedd15e3d0fac5958e6b9e9cbc599278624` 接续。继续使用原项目的 `task_change` 订阅、收件箱和消费事务。没有新增定时器、存储表、审批入口或自动启动逻辑。
+
+### 节点已结算，任务头迟到
+
+旧版在宽限期过后，给 `running` 和 `pending` 生成同一版本。第一条已处理时单卡仍显示 `task_projection_pending`，等到允许采取下一步时，`observeTaskWake` 又把相同节点结果过滤了。`4e27acdce` 只在投影滞后的提示上加入阶段标记。正常投影和旧游标沿用原版本，执行仍须满足原有的 `pending` 等条件。
+
+| 任务头从 running 回到 pending 的时点 | 入箱数 | 实际后台回合 | 验证点 |
+| --- | ---: | ---: | --- |
+| 30 秒宽限期内 | 1 | 1 | 只有正常结算提醒 |
+| 滞后提醒已入箱，尚未消费 | 2 | 1 | 原收件按过期事件结清，只有新状态进入模型 |
+| 滞后提醒已处理 | 2 | 2 | 首轮只能核实投影，第二轮看到恢复后的动作或具体阻塞 |
+
+三个时点分别覆盖成功、失败和第 7 代 blocked。测试名中的 `pending` 是停驻节点的存储状态。只更新任务头，不换 Run、节点行、执行代次或结果。重复扫描和重开存储后核对实际回合数。
+
+### 未启动卡收到计划更新及前置完成
+
+`managementStamp` 和 `applyProjectTaskEdit` 要求卡处于 pending、未开始且没有 Run。旧扫描只为有 Run 的卡读取项目执行事实，恰好排除了可登记依赖的卡。
+
+- 以原管理动作和当前计划为准。核对项目绑定、代次、人工决定者、原提案、审批结果、已解决的执行认领和同事务写入的效果及计划回执。计划版本、内容和依赖集合必须相符。请求、仅认领、未知执行和控制器决定都不能代替人工执行成功。
+- 每个计划版本首次发现时，若仍有阻塞，`plan_updated` 提示查看单卡。只完成一部分前置不加发。最后一项同项目依赖成功后，依赖方收到 `dependencies_ready`。首次扫描时全部已满足则合为一次。前置显式重开时不再发旧更新，观察到重新阻塞再完成后可以再核实一次。
+- 任务状态、用户身份、计划和依赖就绪情况在投递及消费时重新核对。已经入箱的消息若过期，只结清原收件。已消费但结果未知时维持原认领。只把计划版本和核实提示带入事件，用户选择、启动、复核、审批和停止门禁沿用原路径。
+- 验证使用本机隔离 SQLite、当前 `project_task_routes` 视图、真实 `project_manage` 提案、审批生命周期、项目收件、消费和 `project_tasks` 单卡读取。两张前置卡的测试订阅均已显式取消。前置完成由隔离库的 `UpdateTaskStatus` 驱动，模型答复和扫描时点受控。测试核实依赖卡接到机会且没有创建 Run，不证明模型一定采取特定后续动作。
+
+### 修前命令与原行
+
+以下在 `server/internal/kanban` 中先加失败用例。无 Run 用例最初使用兼容路由夹具，修后改用现行项目路由并显式关闭前置卡的通知。原行保留各次运行时的行号。
+
+```text
+$ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakeTaskProjectionLag$' -v
+=== RUN   TestProjectWakeTaskProjectionLag/success/processed
+    project_wake_recovery_test.go:263: missing actionable pending wake after processed: messages=1 want=2
+=== RUN   TestProjectWakeTaskProjectionLag/fail/processed
+    project_wake_recovery_test.go:263: missing actionable pending wake after processed: messages=1 want=2
+=== RUN   TestProjectWakeTaskProjectionLag/pending/processed
+    project_wake_recovery_test.go:263: missing actionable pending wake after processed: messages=1 want=2
+=== RUN   TestProjectWakeTaskProjectionLag/pending/inbox
+    project_wake_recovery_test.go:254: superseded lag alert reached model
+--- FAIL: TestProjectWakeTaskProjectionLag (2.81s)
+FAIL	mindfs/server/internal/kanban	3.052s
+$ GOMAXPROCS=3 go test . -count=1 -run '^TestProjectWakePlan(Update|Dependencies)$' -v
+    project_wake_plan_test.go:117: dependent wake count=0 want=1
+--- FAIL: TestProjectWakePlanUpdate (0.16s)
+    project_wake_plan_test.go:137: dependent wake count=0 want=1
+--- FAIL: TestProjectWakePlanDependencies (0.23s)
+FAIL	mindfs/server/internal/kanban	0.614s
+$ GOMAXPROCS=3 go test . -count=1 -run '^Test(ProjectWake(TaskProjectionLag|PlanBetweenSweeps)|TaskWakeGenerationLegacyCursorMigration)$' -v
+    project_wake_plan_test.go:163: dependent wake count=0 want=1
+--- FAIL: TestProjectWakePlanBetweenSweeps (0.13s)
+--- PASS: TestProjectWakeTaskProjectionLag (3.64s)
+--- PASS: TestTaskWakeGenerationLegacyCursorMigration (0.04s)
+```
+
+### 修后隔离验证
+
+`37268c6f5` 包含第二项修复。以下命令从仓库根执行。前置重开、回执状态矛盾、原请求项目错配和消费时账户变化的追加反例也先在中间版复现，再逐项修复。审批决定和实际效果分开检查。计划替换后只看新依赖。入箱前中断、提示生成后换绑、已启动、暂停、停止、归档、主动延迟及已消费未知均有独立用例。
+
+```text
+$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProject(Wake(TaskProjectionLag|Plan.*|LateTurnToAction)|CancellationHistory)$' -v
+    project_cancellation_history_test.go:66: cancel seq17 (gen2) → queued/retried seq19/20 → cancel seq21 (gen3), approval=execution_unknown claim=unknown
+--- PASS: TestProjectCancellationHistory (0.44s)
+    project_wake_fact_test.go:238: users=1, gen7 turn_settled processed → seq35 node_blocked → wakes=1, scheduled_check=1, turns=3
+--- PASS: TestProjectWakeLateTurnToAction (1.08s)
+--- PASS: TestProjectWakePlanGuards (8.89s)
+--- PASS: TestProjectWakePlanRequiresExecution (0.90s)
+--- PASS: TestProjectWakePlanSuperseded (1.88s)
+--- PASS: TestProjectWakePlanStaleInFlight (4.58s)
+--- PASS: TestProjectWakePlanNoOldApprovalAfterReopen (0.89s)
+--- PASS: TestProjectWakePlanRestart (0.79s)
+--- PASS: TestProjectWakePlanUnknown (0.55s)
+--- PASS: TestProjectWakePlanRevalidateBeforePost (0.74s)
+--- PASS: TestProjectWakePlanDeferredInitial (0.79s)
+--- PASS: TestProjectWakePlanUpdate (1.15s)
+=== RUN   TestProjectWakePlanDependencies/blocked
+        - task_id=task-task-a reason=plan_updated number=1 evidence=plan_revision=1 核实当前计划、前置状态和原指令，不自动开工, blocked=true, receipt=processed, runs=0
+        - task_id=task-task-a reason=dependencies_ready number=1 evidence=plan_revision=1 核实当前计划、前置状态和原指令，不自动开工, blocked=false, receipt=processed, runs=0
+=== RUN   TestProjectWakePlanDependencies/ready
+        - task_id=task-task-a reason=dependencies_ready number=1 evidence=plan_revision=1 核实当前计划、前置状态和原指令，不自动开工, blocked=false, receipt=processed, runs=0
+--- PASS: TestProjectWakePlanDependencies (2.03s)
+--- PASS: TestProjectWakePlanBetweenSweeps (0.67s)
+=== RUN   TestProjectWakeTaskProjectionLag/success/processed
+    project_wake_recovery_test.go:278: gen7 processed: messages=2 turns=2 next=inspect_owner_evidence
+=== RUN   TestProjectWakeTaskProjectionLag/success/rapid
+    project_wake_recovery_test.go:278: gen7 rapid: messages=1 turns=1 next=inspect_owner_evidence
+=== RUN   TestProjectWakeTaskProjectionLag/success/inbox
+    project_wake_recovery_test.go:278: gen7 inbox: messages=2 turns=1 next=inspect_owner_evidence
+=== RUN   TestProjectWakeTaskProjectionLag/fail/processed
+    project_wake_recovery_test.go:278: gen7 processed: messages=2 turns=2 next=inspect_nodes
+=== RUN   TestProjectWakeTaskProjectionLag/fail/rapid
+    project_wake_recovery_test.go:278: gen7 rapid: messages=1 turns=1 next=inspect_nodes
+=== RUN   TestProjectWakeTaskProjectionLag/fail/inbox
+    project_wake_recovery_test.go:278: gen7 inbox: messages=2 turns=1 next=inspect_nodes
+=== RUN   TestProjectWakeTaskProjectionLag/pending/processed
+    project_wake_recovery_test.go:278: gen7 processed: messages=2 turns=2 next=project_request_repair
+=== RUN   TestProjectWakeTaskProjectionLag/pending/rapid
+    project_wake_recovery_test.go:278: gen7 rapid: messages=1 turns=1 next=project_request_repair
+=== RUN   TestProjectWakeTaskProjectionLag/pending/inbox
+    project_wake_recovery_test.go:278: gen7 inbox: messages=2 turns=1 next=project_request_repair
+--- PASS: TestProjectWakeTaskProjectionLag (12.48s)
+ok  	mindfs/server/internal/kanban	38.552s
+```
+
+### 本轮仓库门禁
+
+在任务独立树运行，Go 全量、定向竞态和工具约定检查均退出 0。竞态用例包括重启、在途变更、前台插话、多卡隔离、旧游标兼容、取消历史和本轮两条接续路径。
+
+```text
+$ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
+go test ./...
+ok  	mindfs/cli/cmd	2.402s
+ok  	mindfs/internal/agentskills	(cached)
+ok  	mindfs/server/app	88.698s
+ok  	mindfs/server/internal/api	174.981s
+ok  	mindfs/server/internal/kanban	392.531s
+packages_ok=56 no_test_files=11
+$ GOMAXPROCS=2 go test ./server/internal/kanban -list '^Test(Project(Wake(Plan.*|Parked.*|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|AcceptanceWakeWithoutPendingSweep|BackgroundDoesNotBlockWorkspace|InterruptedRepairRecovery|ReviewOutboxKeepsOtherDeliveries|Observation)|TaskWakeGenerationLegacyCursorMigration|DeferredBatchDoesNotBlockAnotherTask)$' | awk '/^Test/ {n++} END {print "selected_tests="n}'
+selected_tests=48
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Plan.*|Parked.*|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|AcceptanceWakeWithoutPendingSweep|BackgroundDoesNotBlockWorkspace|InterruptedRepairRecovery|ReviewOutboxKeepsOtherDeliveries|Observation)|TaskWakeGenerationLegacyCursorMigration|DeferredBatchDoesNotBlockAnotherTask)$'
+ok  	mindfs/server/internal/kanban	485.446s
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+--- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
+ok  	mindfs/cli/cmd	0.031s
+--- PASS: TestProjectRouterPromptContract (0.00s)
+--- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
+ok  	mindfs/server/internal/kanban	0.792s
+--- PASS: TestAllGoFilesStayBelowTheHardLine (0.21s)
+ok  	mindfs/server/internal/api	0.594s
+```
+
+### 本代候选预检
+
+本地 main 的合并记录已经包含上一版 `33d49fedd15e`。本轮只读核对，增量以该提交为基线。下方 `merge-tree` 对本轮源码生成虚拟树，不改变分支。主线和候选后续均可能变化，负责人在实际合入前仍须按当时的提交验证。
+
+```text
+$ git log --format='%H %P %s' -1 main
+c45053ce7d0d958474fa81e6eff816691c04d05d e7017257da073a4eefbb14ae47cfecde1a0f362a 33d49fedd15e3d0fac5958e6b9e9cbc599278624 Merge task worktree 'task-321' into 'main'
+$ git rev-parse 37268c6f5
+37268c6f52b8752826625c307db50b2ef0bcf17e
+$ git merge-base main 37268c6f5
+33d49fedd15e3d0fac5958e6b9e9cbc599278624
+$ git merge-tree --write-tree --name-only main 37268c6f5
+7944433d93ea08de396e0aed897ebe7ffe2cf0ee
+$ make check-upstream
+go run ./scripts/check-upstream
+· baseline = 9ab957221ee275820e7990017d9283f9fff16509（upstream/main）· 685 组
+✓ 全部通过：5313 个 delta 文件被 685 组完整覆盖
+$ MINDFS_CLI_ONLY=1 bash scripts/deploy-all.sh --no-push --skip pc-wsl,hasee-wsl,fn,windows --list-targets
+home
+```
+
+本轮没有更改前端。下文 Web 结果和进程记录来自上一轮预检。两次修复只覆盖可核实的执行事实，未恢复缺少原始审批、计划回执或执行认领的历史卡。快速投影保留正常游标。升级前若旧版已按正常游标消费了滞后提醒，库中没有区分阶段的标记，本轮不根据时间猜测并重发。此前已批准且证据完整的未启动计划在首次补扫时可能产生一次核实提示。未测试生产库、实际服务重启或此次增量在合入版本上的行为。
+
+## 首版候选的命令和原行
 
 以下是本机只读检查和隔离测试的节选。时间与进程号属于本次检查，发布时重新取值。
 

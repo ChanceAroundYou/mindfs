@@ -115,12 +115,12 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 		r.Reason = "awaiting_user"
 		r.AskID = ask
 		evidence = ask
-	case r.project != nil && r.RunID != "":
+	case r.project != nil && (r.RunID != "" || status == StatusPending && started == "" && lastError == ""):
 		fact, err := projectRunWakeFact(ctx, store.db, store.root.ID, r.TaskID, r.RunID, r.project.Generation)
 		if err != nil {
 			return "", false, err
 		}
-		if fact.generation == 0 || fact.version != "" && now.Before(fact.projectAfter) {
+		if fact.generation == 0 || fact.actor != "" && fact.actor != r.target.UserID || fact.version != "" && now.Before(fact.projectAfter) {
 			return "", false, nil
 		}
 		if fact.version != "" {

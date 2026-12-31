@@ -15,12 +15,16 @@ import (
 // background turn. A turn receipt is deliberately absent from the input.
 type projectRunFact struct {
 	generation                                      int64
+	actor                                           string
 	live                                            []RunflowNode
 	reason, version, attempt, legacy, node, summary string
 	started, projectAfter                           time.Time
 }
 
 func projectRunWakeFact(ctx context.Context, q messageQueueExecer, root, task, runID string, generation int64) (projectRunFact, error) {
+	if runID == "" {
+		return projectPlanWakeFact(ctx, q, root, task, generation)
+	}
 	var none projectRunFact
 	var fact projectRunFact
 	var status string
@@ -124,6 +128,12 @@ func projectRunWakeFact(ctx context.Context, q messageQueueExecer, root, task, r
 	if fact.reason == "" {
 		fact.live = nodes
 		return fact, nil
+	}
+	// A lag alert can only ask for projection verification. Keep the original
+	// pending cursor intact so completing the projection is actionable once.
+	if status == StatusRunning {
+		evidence += "\x00task_projection_pending"
+		fact.summary = strings.TrimSpace(fact.summary + " task_projection_pending")
 	}
 	fact.attempt, fact.started = taskWakeExecutionIdentity(nodes)
 	fact.legacy = projectPayloadHash(runID + "\x00" + fact.reason + "\x00" + evidence)

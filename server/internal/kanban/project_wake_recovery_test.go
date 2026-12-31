@@ -189,37 +189,95 @@ func TestProjectWakeParkedDuplicate(t *testing.T) {
 
 func TestProjectWakeTaskProjectionLag(t *testing.T) {
 	for _, outcome := range []string{NodeSuccess, NodeFail, NodePending} {
-		t.Run(outcome, func(t *testing.T) {
-			f, id := lcWakeResumableProject(t)
-			n := parkProjectAttempt(t, f, id, 7, "blocked")
-			// Simulate the gap after FinishRunflowNode but before task projection.
-			store := f.e.store
-			_, err := store.db.Exec("UPDATE tasks SET status='running',started_at=? WHERE id=?", formatProjectTime(time.Now().Add(-time.Minute)), id)
-			must(t, err, "running header")
-			if outcome != NodePending {
-				_, err = store.db.Exec("UPDATE runflow_nodes SET status='running' WHERE id=?", n.ID)
-				must(t, err, "start")
-				typ := WorkflowEventNodeSucceeded
-				if outcome == NodeFail {
-					typ = WorkflowEventNodeFailed
+		for _, when := range []string{"processed", "rapid", "inbox"} {
+			t.Run(outcome+"/"+when, func(t *testing.T) {
+				f, id := lcWakeResumableProject(t)
+				n := parkProjectAttempt(t, f, id, 7, "blocked")
+				// Simulate the gap after FinishRunflowNode but before task projection.
+				store := f.e.store
+				_, err := store.db.Exec("UPDATE tasks SET status='running',started_at=? WHERE id=?", formatProjectTime(time.Now().Add(-time.Minute)), id)
+				must(t, err, "running header")
+				if outcome != NodePending {
+					_, err = store.db.Exec("UPDATE runflow_nodes SET status='running' WHERE id=?", n.ID)
+					must(t, err, "start")
+					typ := WorkflowEventNodeSucceeded
+					if outcome == NodeFail {
+						typ = WorkflowEventNodeFailed
+					}
+					must(t, store.FinishRunflowNode(f.ctx, n, outcome, map[string]any{"outcome": outcome}, time.Now(), typ, nil), "late result")
 				}
-				must(t, store.FinishRunflowNode(f.ctx, n, outcome, map[string]any{"outcome": outcome}, time.Now(), typ, nil), "late result")
-			}
-			f.restart()
-			f.advance(2 * time.Minute)
-			f.sweepOK()
-			req := f.requestFor(id)
-			if req == "" {
-				t.Fatalf("missing %s after header lag", outcome)
-			}
-			f.process(req)
-			f.advance(time.Minute)
-			f.sweepOK()
-			f.sweepOK()
-			if len(f.messages()) != 1 {
-				t.Fatal("duplicate settlement")
-			}
-		})
+				var steps []map[string]any
+				f.agent.set(func(a *lcTaskEventAgent) {
+					a.run = func(ctx context.Context, _ RouterAgentRequest) {
+						task, err := f.e.store.GetTask(ctx, id)
+						if err != nil {
+							t.Error(err)
+							return
+						}
+						progress := projectTaskExecutionSummaries(ctx, f.e.store, []Task{task}, f.svc.ApprovalUser())[id]
+						steps = append(steps, projectTaskSummary(ctx, f.svc, f.e.store, task, progress, map[string]any{}))
+					}
+				})
+				f.sweepOK()
+				if len(f.messages()) != 0 {
+					t.Fatal("premature alert during projection grace")
+				}
+				var req string
+				wantCalls, wantMessages := 1, 1
+				if when != "rapid" {
+					f.restart()
+					f.advance(2 * time.Minute)
+					f.sweepOK()
+					req = f.requestFor(id)
+					if req == "" {
+						t.Fatal("missing alert after grace")
+					}
+					wantMessages++
+					if when == "processed" {
+						f.process(req)
+						if len(steps) != 1 || steps[0]["blocked_reason"] != "task_projection_pending" {
+							t.Fatalf("did not retain projection gate: %+v", steps)
+						}
+						wantCalls++
+						f.advance(time.Minute)
+						f.sweepOK()
+						f.sweepOK()
+						if len(f.messages()) != 1 {
+							t.Fatal("duplicate lag alert")
+						}
+					}
+				}
+				must(t, f.e.store.UpdateTaskStatus(f.ctx, id, StatusPending, false), "project same result")
+				if when == "inbox" {
+					f.process(req)
+					if len(steps) != 0 {
+						t.Fatal("superseded lag alert reached model")
+					}
+				}
+				f.restart()
+				f.advance(time.Minute)
+				f.sweepOK()
+				f.sweepOK()
+				next := f.requestFor(id)
+				if next == "" || next == req || len(f.messages()) != wantMessages {
+					t.Fatalf("missing actionable pending wake after %s: messages=%d want=%d", when, len(f.messages()), wantMessages)
+				}
+				f.process(next)
+				f.advance(time.Minute)
+				f.sweepOK()
+				f.restart()
+				f.sweepOK()
+				f.sweepOK()
+				if len(steps) != wantCalls || len(f.messages()) != wantMessages || len(f.wakes(id)) != wantMessages {
+					t.Fatalf("unexpected delivery: steps=%d messages=%d wakes=%d", len(steps), len(f.messages()), len(f.wakes(id)))
+				}
+				got := steps[len(steps)-1]
+				if got["state"] != "ok" || got["blocked_reason"] != nil || got["next_action"] == "wait" || got["next_action"] == nil {
+					t.Fatalf("pending fact did not permit inspection: %+v", got)
+				}
+				t.Logf("gen7 %s: messages=%d turns=%d next=%s", when, wantMessages, wantCalls, got["next_action"])
+			})
+		}
 	}
 }
 
