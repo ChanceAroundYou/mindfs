@@ -21,7 +21,7 @@ func projectFixedCommitRegularBlob(ctx context.Context, root, commit, rel string
 	if !projectReviewCanonicalPath(rel) {
 		return "", errors.New("project review: committed file blob unavailable")
 	}
-	out, err := projectBaselineGit(ctx, root, "--literal-pathspecs", "ls-tree", "-z", commit, "--", rel)
+	out, err := ownerGitOutput(ctx, root, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-z", commit, "--", rel)
 	if err != nil {
 		return "", err
 	}
@@ -66,7 +66,7 @@ func projectReviewVerifiedCommit(ctx context.Context, baseline ProjectDeliveryBa
 	if err != nil {
 		return out
 	}
-	blob, err := ownerGitOutput(ctx, baseline.Root, "cat-file", "blob", blobOID)
+	blob, err := ownerGitOutput(ctx, baseline.Root, "--no-replace-objects", "cat-file", "blob", blobOID)
 	if err != nil || !bytes.Equal(content, blob) {
 		return out
 	}
@@ -76,11 +76,92 @@ func projectReviewVerifiedCommit(ctx context.Context, baseline ProjectDeliveryBa
 	}
 	commitJSON, _ := json.Marshal(baseline.Commit)
 	fields["verified_commit"] = commitJSON
+	if change, ok := projectReviewSinglePathChange(ctx, baseline.Root, baseline.Commit, rel, blobOID); ok {
+		changeJSON, _ := json.Marshal(change)
+		fields["verified_single_path_change"] = changeJSON
+	}
 	updated, err := json.Marshal(fields)
 	if err != nil {
 		return out
 	}
 	return string(updated)
+}
+
+func projectReviewSinglePathChange(ctx context.Context, root, commit, rel, blobOID string) (string, bool) {
+	if !projectReviewGitOID(commit) || !projectReviewGitOID(blobOID) {
+		return "", false
+	}
+	commitData, err := ownerGitOutput(ctx, root, "--no-replace-objects", "cat-file", "commit", commit)
+	if err != nil {
+		return "", false
+	}
+	headers, _, hasBody := strings.Cut(string(commitData), "\n\n")
+	if !hasBody {
+		return "", false
+	}
+	parents := 0
+	parent := ""
+	trees := 0
+	for _, line := range strings.Split(headers, "\n") {
+		if strings.HasPrefix(line, "tree ") {
+			trees++
+			if !projectReviewGitOID(strings.TrimPrefix(line, "tree ")) {
+				return "", false
+			}
+		}
+		if strings.HasPrefix(line, "parent ") {
+			parents++
+			parent = strings.TrimPrefix(line, "parent ")
+		}
+	}
+	if trees != 1 || parents != 1 || !projectReviewGitOID(parent) {
+		return "", false
+	}
+	shallow, err := ownerGitOutput(ctx, root, "--no-replace-objects", "rev-parse", "--is-shallow-repository")
+	if err != nil || strings.TrimSpace(string(shallow)) != "false" {
+		return "", false
+	}
+	raw, err := ownerGitOutput(ctx, root, "--no-replace-objects", "diff-tree", "-r", "--raw", "-z", "--no-abbrev", "--no-commit-id", "--no-renames", "--ignore-submodules=none", "--no-relative", parent, commit, "--")
+	if err != nil {
+		return "", false
+	}
+	meta, rest, ok := strings.Cut(string(raw), "\x00")
+	listedPath, trailing, hasPath := strings.Cut(rest, "\x00")
+	if !ok || !hasPath || trailing != "" || listedPath != filepath.ToSlash(rel) {
+		return "", false
+	}
+	parts := strings.Fields(meta)
+	if len(parts) != 5 {
+		return "", false
+	}
+	oldMode := strings.TrimPrefix(parts[0], ":")
+	oldOID, newOID, status := parts[2], parts[3], parts[4]
+	if parts[1] != "100644" || newOID != blobOID {
+		return "", false
+	}
+	switch status {
+	case "A":
+		if oldMode == "000000" {
+			return "added", true
+		}
+	case "M":
+		if oldMode == "100644" && oldOID != newOID {
+			return "modified", true
+		}
+	}
+	return "", false
+}
+
+func projectReviewGitOID(oid string) bool {
+	if len(oid) != 40 && len(oid) != 64 {
+		return false
+	}
+	for _, c := range oid {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func projectReviewCanonicalPath(path string) bool {

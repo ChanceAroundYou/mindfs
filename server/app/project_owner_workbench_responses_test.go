@@ -57,9 +57,23 @@ func workbenchOutput(raw []byte, callID string) (string, bool) {
 	return "", false
 }
 
+func workbenchReviewCommit(output string) (string, error) {
+	var evidence struct {
+		VerifiedCommit           string `json:"verified_commit"`
+		VerifiedSinglePathChange string `json:"verified_single_path_change"`
+	}
+	if json.Unmarshal([]byte(output), &evidence) != nil || evidence.VerifiedCommit == "" {
+		return "", fmt.Errorf("independent reviewer received no verified_commit")
+	}
+	if evidence.VerifiedSinglePathChange != "added" {
+		return "", fmt.Errorf("independent reviewer did not receive verified_single_path_change=added: %q", evidence.VerifiedSinglePathChange)
+	}
+	return evidence.VerifiedCommit, nil
+}
+
 func TestOwnerWorkbenchOutputCorrelation(t *testing.T) {
 	request := map[string]any{"input": []any{
-		map[string]any{"type": "function_call_output", "call_id": "old", "output": "391"},
+		map[string]any{"type": "function_call_output", "call_id": "old", "output": `{"verified_single_path_change":"added"}`},
 		map[string]any{"type": "function_call", "call_id": "target", "arguments": "{}"},
 	}}
 	raw, _ := json.Marshal(request)
@@ -70,6 +84,23 @@ func TestOwnerWorkbenchOutputCorrelation(t *testing.T) {
 	raw, _ = json.Marshal(request)
 	if output, ok := workbenchOutput(raw, "target"); !ok || !strings.Contains(output, `"verified_commit":"actual"`) {
 		t.Fatalf("matched output %q %t", output, ok)
+	}
+	output, _ := workbenchOutput(raw, "target")
+	if _, err := workbenchReviewCommit(output); err == nil {
+		t.Fatal("accepted another call's single-path evidence")
+	}
+	for _, tc := range []struct {
+		output string
+		wantOK bool
+	}{
+		{`{"verified_commit":"actual"}`, false},
+		{`{"verified_commit":"actual","verified_single_path_change":"modified"}`, false},
+		{`{"verified_commit":"actual","verified_single_path_change":"added"}`, true},
+	} {
+		commit, err := workbenchReviewCommit(tc.output)
+		if (err == nil) != tc.wantOK || tc.wantOK && commit != "actual" {
+			t.Fatalf("review evidence %s: commit=%q err=%v", tc.output, commit, err)
+		}
 	}
 }
 func (s *ownerWorkbenchResponses) next(ctx context.Context, raw []byte, names map[string]bool) (string, error) {
@@ -92,13 +123,11 @@ func (s *ownerWorkbenchResponses) next(ctx context.Context, raw []byte, names ma
 			if !ok || !strings.Contains(output, "391") {
 				return "", fmt.Errorf("independent reviewer did not receive artifact")
 			}
-			var evidence struct {
-				VerifiedCommit string `json:"verified_commit"`
+			commit, err := workbenchReviewCommit(output)
+			if err != nil {
+				return "", err
 			}
-			if json.Unmarshal([]byte(output), &evidence) != nil || evidence.VerifiedCommit == "" {
-				return "", fmt.Errorf("independent reviewer received no verified_commit")
-			}
-			s.verifiedCommit = evidence.VerifiedCommit
+			s.verifiedCommit = commit
 			s.reviewPhase = 2
 			return workbenchText("review", `{"verdict":"pass","findings":["notes.md 结论及验算式均为 391"],"missing":[],"evidence_missing":[],"defect":null}`), nil
 		default:

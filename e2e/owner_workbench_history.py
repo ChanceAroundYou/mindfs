@@ -9,7 +9,7 @@ base, root, node = sys.argv[1:4]
 mode = sys.argv[4] if len(sys.argv) > 4 else "history"
 full = mode in {"real", "complete"}
 dispatch = mode in {"dispatch", "real", "complete"}
-request_text = "这是新建的空仓库，原本没有 notes.md。请新建一张普通任务，派一位执行者在本项目 Git 根计算 17 乘 23，把结论与验算式写入 notes.md 并提交；随后独立复核、完成并归档。"
+request_text = "请新建一张普通任务，派一位执行者在本项目 Git 根计算 17 乘 23，把结论与验算式写入 notes.md 并提交；随后独立复核、完成并归档。"
 origin = urlsplit(base)
 query = urlencode({"view": "board", "root": root, "node": node, "router": "chat"})
 
