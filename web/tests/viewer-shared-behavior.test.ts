@@ -5,8 +5,9 @@ import { normalizeRelatedSessions } from "../src/shared/relatedSessions";
 import { useResponsive as appResponsive } from "../src/app/appMisc";
 import { useResponsive, isMobileWidth } from "../src/hooks/useResponsive";
 import { Breadcrumbs } from "../src/components/file/Breadcrumbs";
+import { fullFilePath } from "../src/components/file/fullFilePath";
 
-vi.mock("../src/layout/ProjectNavigation", () => ({ ProjectPicker: ({ children }: any) => createElement("div", { "data-picker": true }, children) }));
+vi.mock("../src/layout/ProjectChatBadge", () => ({ ProjectChatBadge: ({ rootDisplayName }: any) => createElement("button", { "data-project-chat": true }, rootDisplayName) }));
 vi.mock("../src/i18n/index", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 describe("shared viewer behavior", () => {
@@ -25,17 +26,17 @@ describe("shared viewer behavior", () => {
     expect(appResponsive).toBe(useResponsive);
     expect([767, 768, 769].map(isMobileWidth)).toEqual([true, false, false]);
   });
-  it("preserves project pickers and directory versus file and diff leaf behavior", () => {
+  it("uses the project chat link for file and directory roots without changing diff breadcrumbs", () => {
     const render = (kind: "directory" | "file" | "diff") => renderToStaticMarkup(createElement(Breadcrumbs, { kind, root: "/project", path: "dir/file" }));
     const directory = render("directory"), file = render("file"), diff = render("diff");
-    expect(directory).toContain('data-picker="true"');
-    expect(file).toContain('data-picker="true"');
-    expect(diff).not.toContain('data-picker="true"');
+    expect(directory).toContain('data-project-chat="true"');
+    expect(file).toContain('data-project-chat="true"');
+    expect(diff).not.toContain('data-project-chat="true"');
     expect(directory).toMatch(/cursor:pointer[^>]*>file/);
     expect(file).toMatch(/cursor:default[^>]*>file/);
     expect(diff).toMatch(/cursor:default[^>]*>file/);
   });
-  it("routes root, directory, and leaf clicks according to view kind", () => {
+  it("routes directory and file path segments without treating the project chat link as a path", () => {
     for (const kind of ["directory", "file", "diff"] as const) {
       const click = vi.fn();
       const tree = Breadcrumbs({ kind, root: "/project", path: "dir/file", onPathClick: click }) as any;
@@ -47,11 +48,17 @@ describe("shared viewer behavior", () => {
         walk(value.props.children);
       };
       walk(tree);
-      for (const label of ["/project", "dir", "file"]) {
+      for (const label of ["dir", "file"]) {
         nodes.find(node => node.props.children === label && node.props.onClick)?.props.onClick();
       }
-      expect(click.mock.calls.map(call => call[0])).toEqual(kind === "directory" ? [".", "dir", "dir/file"] : [".", "dir"]);
+      expect(click.mock.calls.map(call => call[0])).toEqual(kind === "directory" ? ["dir", "dir/file"] : ["dir"]);
     }
+  });
+
+  it("joins the project root and file path using the root platform separator", () => {
+    expect(fullFilePath("/srv/projects/mindfs/", "docs/README.md")).toBe("/srv/projects/mindfs/docs/README.md");
+    expect(fullFilePath("C:\\work\\mindfs\\", "docs/README.md")).toBe("C:\\work\\mindfs\\docs\\README.md");
+    expect(fullFilePath("/srv/mindfs", "/tmp/absolute.txt")).toBe("/tmp/absolute.txt");
   });
 
 });

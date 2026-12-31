@@ -31237,3 +31237,27 @@ groups:
       - scripts/check-upstream/main_test.go
     anchors:
       - 'docs/plans/2026-12-31-session-wake.md:## 使用契约'
+
+  - id: G-WVW
+    title: "文件视图项目主控入口与完整路径复制"
+    kind: fix
+    symptom: "文件与文件夹面包屑的项目名出现下拉选择器，间距和其他页面不一致；文件预览操作菜单无法复制文件完整路径。"
+    why: "项目名在各视图统一作为项目主控快捷入口，直接复用 ProjectChatBadge 保持图标和间距一致。复制路径按项目实际根目录与文件路径组合，支持 POSIX 和 Windows 节点，并复用平台剪贴板能力。"
+    files:
+      - docs/plans/2026-12-31-file-project-header.md
+      - web/src/components/file/Breadcrumbs.tsx
+      - web/src/components/file/FileOperations.tsx
+      - web/src/components/file/FileViewer.tsx
+      - web/src/components/file/fullFilePath.ts
+      - web/src/i18n/locales/zh-CN-projects.ts
+      - web/src/i18n/locales/en-US-projects.ts
+      - web/tests/viewer-shared-behavior.test.ts
+    tests:
+      - web/tests/viewer-shared-behavior.test.ts
+      - web/tests/project-accent.test.mjs
+      - web/tests/project-workspace-layout.test.mjs
+    anchors:
+      - 'web/src/components/file/Breadcrumbs.tsx:<ProjectChatBadge rootId={root}'
+      - 'web/src/components/file/FileViewer.tsx:<span>{t("fileOperation.copyFullPath")}</span>'
+      - 'web/src/components/file/fullFilePath.ts:export function fullFilePath'
+      - 'web/tests/viewer-shared-behavior.test.ts:joins the project root and file path using the root platform separator'

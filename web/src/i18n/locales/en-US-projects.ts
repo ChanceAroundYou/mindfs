@@ -229,6 +229,8 @@ export const enUSProjects = {
   "directory.gitHistory": "Git history",
   "fileOperation.delete": "Delete",
   "fileOperation.download": "Download",
+  "fileOperation.copyFullPath": "Copy full path",
+  "fileOperation.pathCopied": "Full path copied",
   "fileOperation.menu": "File actions",
   "fileOperation.menuFor": "File actions: {name}",
   "fileOperation.rename": "Rename",

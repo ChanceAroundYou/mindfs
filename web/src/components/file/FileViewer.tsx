@@ -18,9 +18,12 @@ import { FileOperationItems, FileMenuIcon, fileMenuItemStyle, MoreMenuButton, mo
 import { RefreshIcon } from "./icons";
 import { useFileViewer, type FileViewerProps } from "./useFileViewer";
 import { useSelectionContainment } from "../../hooks/useSelectionContainment";
+import { copyText } from "../../platform/clipboard";
+import { fullFilePath } from "./fullFilePath";
 
-function FileViewerMenu({ root, rootPath, path, downloading, onDownload, onEdit, onComplete, onRename }: {
+function FileViewerMenu({ root, rootPath, path, downloading, onDownload, onEdit, onComplete, onRename, onCopyPath }: {
   onRename: () => void;
+  onCopyPath: () => void;
   root: string; rootPath?: string; path: string; downloading: boolean; onDownload: () => void;
   onEdit?: () => void; onComplete?: () => void | Promise<void>;
 }) {
@@ -38,6 +41,7 @@ function FileViewerMenu({ root, rootPath, path, downloading, onDownload, onEdit,
     <MoreMenuButton open={open} label={t("fileOperation.menu")} onClick={() => { setMoveOpen(false); setOpen(value => !value); }} />
     {open && <div role="menu" style={moreMenuPopoverStyle}>
       <button type="button" role="menuitem" style={fileMenuItemStyle} disabled={!root || downloading} onClick={() => { setOpen(false); onDownload(); }}><FileMenuIcon action="download" /><span>{t("fileOperation.download")}</span></button>
+      <button type="button" role="menuitem" style={fileMenuItemStyle} disabled={!rootPath} onClick={() => { setOpen(false); onCopyPath(); }}><FileMenuIcon action="copy" /><span>{t("fileOperation.copyFullPath")}</span></button>
       {onEdit && <button type="button" role="menuitem" style={fileMenuItemStyle} onClick={() => { setOpen(false); onEdit(); }}><FileMenuIcon action="edit" /><span>{t("fileEditor.edit")}</span></button>}
       {root && !/^(?:\/|[A-Za-z]:)/.test(path) && <FileOperationItems root={root} path={path} onRename={() => { setOpen(false); onRename(); }} onMove={() => { setOpen(false); setMoveOpen(true); }} onComplete={async () => { await onComplete?.(); setOpen(false); }} />}
     </div>}
@@ -91,6 +95,15 @@ export function FileViewer(props: FileViewerProps) {
       if (ok === false) showToast(t("fileViewer.reloadFailed"), false);
     } catch {
       showToast(t("fileViewer.reloadFailed"), false);
+    }
+  };
+  const copyFullPath = async () => {
+    if (!file) return;
+    try {
+      await copyText(fullFilePath(rootPath, file.path));
+      showToast(t("fileOperation.pathCopied"), true);
+    } catch {
+      showToast(t("clipboard.copyFailed"), false);
     }
   };
 
@@ -252,7 +265,7 @@ export function FileViewer(props: FileViewerProps) {
             </button>
           )}
           <span className="file-editor-actions" ref={setEditorActions} />
-          {!renaming && !editSession && <FileViewerMenu onRename={() => setRenaming(true)} key={editKey} root={file.root || ""} rootPath={rootPath} path={file.path} downloading={isDownloading} onDownload={() => { void handleDownload(); }} onEdit={canEdit ? () => { void editStore.open(file.root!, file.path); } : undefined} onComplete={onFileOperationComplete} />}
+          {!renaming && !editSession && <FileViewerMenu onRename={() => setRenaming(true)} onCopyPath={() => { void copyFullPath(); }} key={editKey} root={file.root || ""} rootPath={rootPath} path={file.path} downloading={isDownloading} onDownload={() => { void handleDownload(); }} onEdit={canEdit ? () => { void editStore.open(file.root!, file.path); } : undefined} onComplete={onFileOperationComplete} />}
         </div>
       </ViewHeader>
 

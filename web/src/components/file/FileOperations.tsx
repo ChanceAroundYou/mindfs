@@ -6,7 +6,7 @@ import { LocalPanel } from "./ProjectAddPopover";
 import { useFileOperationActions } from "../../hooks/useFileOperationActions";
 import { useFileOperationMove } from "../../hooks/useFileOperationMove";
 
-export function FileMenuIcon({ action }: { action: "download" | "edit" | "delete" | "rename" | "move" }) {
+export function FileMenuIcon({ action }: { action: "download" | "edit" | "delete" | "rename" | "move" | "copy" }) {
   let icon: React.ReactNode;
   if (action === "edit") {
     icon = renderToolIcon("edit");
@@ -16,6 +16,8 @@ export function FileMenuIcon({ action }: { action: "download" | "edit" | "delete
     icon = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path fill="currentColor" d="M16.59 9H15V4c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v5H7.41c-.89 0-1.34 1.08-.71 1.71l4.59 4.59c.39.39 1.02.39 1.41 0l4.59-4.59c.63-.63.19-1.71-.7-1.71M5 19c0 .55.45 1 1 1h12c.55 0 1-.45 1-1s-.45-1-1-1H6c-.55 0-1 .45-1 1" />
     </svg>;
+  } else if (action === "copy") {
+    icon = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></svg>;
   } else {
     icon = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {action === "rename" ? <EditIcon size={14} /> : <><path d="M20 10V7a2 2 0 0 0-2-2h-6l-2-2H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7" /><path d="M14 16h8m-3-3 3 3-3 3" /></>}
