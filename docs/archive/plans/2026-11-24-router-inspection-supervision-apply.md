@@ -31,7 +31,7 @@
   `router_escalate`，决策必须 `applied`，库里必须出现
   `route-notify:<decision>:0` / `route-escalate:<decision>:0` 的 attention 系统行。
 - 变异：把白名单恢复成只有 say / ask_user，两条用例都必须重新变红。
-- GREEN：定向用例与 `go test ./server/internal/kanban/ -count=1` 全绿。
+- GREEN：定向用例与 `go test ./server/internal/mindfs/ -count=1` 全绿。
 
 ## 边界
 

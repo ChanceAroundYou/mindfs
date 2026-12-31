@@ -12,7 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -82,9 +82,9 @@ func TestWorkflowNodeSessionBroadcastsSessionCreated(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := &AppContext{Dirs: registry, Prober: testProberWithAgents("claude")}
-	svc := kanban.NewService(app)
+	svc := mindfs.NewService(app)
 	app.Kanban = svc
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{
 		RootID: root.ID,
 		Name:   "看板任务",
 	})
@@ -93,10 +93,10 @@ func TestWorkflowNodeSessionBroadcastsSessionCreated(t *testing.T) {
 	}
 	conn := dialHub(t, app.GetSessionStreamHub())
 
-	exec := kanban.WorkflowNodeExecution{
+	exec := mindfs.WorkflowNodeExecution{
 		RootID: root.ID,
 		Task:   detail.Task,
-		Node:   kanban.BuiltinWorkflowDefinition().Nodes[0],
+		Node:   mindfs.BuiltinWorkflowDefinition().Nodes[0],
 	}
 	key, err := app.EnsureWorkflowNodeSession(context.Background(), exec)
 	if err != nil {

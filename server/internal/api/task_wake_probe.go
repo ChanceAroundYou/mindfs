@@ -6,7 +6,7 @@ import (
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 只在当前执行的内存状态中保留仍在执行的命令 ID。磁盘残留、读取、
@@ -36,8 +36,8 @@ func (s *SessionPendingState) trackWakeTool(event StreamEvent) {
 	s.runningCommands[id] = struct{}{}
 }
 
-func (r routerTranscriptReader) ReadRunningToolCall(ctx context.Context, rootID, sessionKey string, _ time.Time) (kanban.TaskWakeLiveTool, bool, error) {
-	var zero kanban.TaskWakeLiveTool
+func (r routerTranscriptReader) ReadRunningToolCall(ctx context.Context, rootID, sessionKey string, _ time.Time) (mindfs.TaskWakeLiveTool, bool, error) {
+	var zero mindfs.TaskWakeLiveTool
 	if r.app == nil || rootID == "" || sessionKey == "" || ctx.Err() != nil {
 		return zero, false, ctx.Err()
 	}
@@ -49,9 +49,9 @@ func (r routerTranscriptReader) ReadRunningToolCall(ctx context.Context, rootID,
 		return zero, false, nil
 	}
 	for id := range s.runningCommands {
-		return kanban.TaskWakeLiveTool{RootID: rootID, SessionKey: sessionKey, TurnID: s.MindFSID, CallID: id, Kind: string(agenttypes.ToolKindExecute)}, true, nil
+		return mindfs.TaskWakeLiveTool{RootID: rootID, SessionKey: sessionKey, TurnID: s.MindFSID, CallID: id, Kind: string(agenttypes.ToolKindExecute)}, true, nil
 	}
 	return zero, false, nil
 }
 
-var _ kanban.TaskWakeLiveToolReader = routerTranscriptReader{}
+var _ mindfs.TaskWakeLiveToolReader = routerTranscriptReader{}

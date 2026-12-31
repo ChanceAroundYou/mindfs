@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // stubRepointSession 是 repointSessionService 的桩，只返回预设 error，
@@ -23,7 +23,7 @@ func (s stubRepointSession) RepointSession(context.Context, usecase.RepointSessi
 // 视作 no-op 成功：目标已达成，不该让整条决策 failed（task 185 的 10:22 失败决策就是这条）。
 func TestRepointSessionForRouterTreatsNoOpAsSuccess(t *testing.T) {
 	r := kanbanSessionRepointer{svc: stubRepointSession{err: usecase.ErrSessionAlreadyInTargetDir}}
-	if err := r.RepointSessionForRouter(context.Background(), kanban.SessionRepointInput{RootID: "mindfs"}); err != nil {
+	if err := r.RepointSessionForRouter(context.Background(), mindfs.SessionRepointInput{RootID: "mindfs"}); err != nil {
 		t.Fatalf("no-op repoint should be success for router, got %v", err)
 	}
 }
@@ -32,7 +32,7 @@ func TestRepointSessionForRouterTreatsNoOpAsSuccess(t *testing.T) {
 func TestRepointSessionForRouterPassesOtherErrors(t *testing.T) {
 	other := errors.New("boom")
 	r := kanbanSessionRepointer{svc: stubRepointSession{err: other}}
-	if err := r.RepointSessionForRouter(context.Background(), kanban.SessionRepointInput{RootID: "mindfs"}); !errors.Is(err, other) {
+	if err := r.RepointSessionForRouter(context.Background(), mindfs.SessionRepointInput{RootID: "mindfs"}); !errors.Is(err, other) {
 		t.Fatalf("non-no-op error should pass through, got %v", err)
 	}
 }

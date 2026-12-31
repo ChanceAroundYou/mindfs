@@ -35,7 +35,7 @@
 **结论：部分属实。**
 
 - 「FIFO 无抢占」属实且仍是实际默认行为：投递工具描述明示「由运行层在该节点回合结束后按 FIFO 投递」
-  （`server/internal/kanban/router_tools_specs.go:346`）；FIFO 只在节点终态回调消费
+  （`server/internal/mindfs/router_tools_specs.go:346`）；FIFO 只在节点终态回调消费
   （`workflow_executor.go:439-445`、`workflow_comments.go:32`）。
 - G-WS（`a01207cb`）已装 steer 端口（`activity_route_deliver.go:72` `trySteerComment`，10s 超时注入
   `:81-83`），但 rejected 无条件退回 FIFO（`:98-99`），且**全仓没有任何 agent 适配器实现
@@ -148,7 +148,7 @@ Begin 的 queued→running CAS（`:195-210`）。同 attempt 号双跑不可能�
 
 修复：最小——提示词与注释对齐（`router_prompt.md:74`、`workflow_completion.go:43`，成本最低）；
 彻底——相对路径走多根命中 + 把持久工作树输出目录约定端进仓（brief 渲染或 router_prompt）。
-验收：补相对路径写兄弟工作树通过用例；`go test ./server/internal/kanban/ -run 'TestCompletion|TestEvidence'`。
+验收：补相对路径写兄弟工作树通过用例；`go test ./server/internal/mindfs/ -run 'TestCompletion|TestEvidence'`。
 
 ## #5 活动流包含 user_message 回显、role/status 多为 null
 
@@ -545,7 +545,7 @@ pending_approval 只打印 approval_id 提示等待 `agent_cli.go:385-386`）。
 测试：Stop 三条验收（在途收敛/直连收敛/Resume 续跑）；cancel 多节点一轮；
 gate CLI 三态（approve 推进/reject 终态/403 自批）；存量 paused 迁移单测
 （造 paused 行启动后断言 waiting_user）；brief pending_deliveries 快照断言；
-`go test ./internal/kanban -run 'Pause|Stop|Cancel|HumanGate|Brief' -count=1` +
+`go test ./internal/mindfs -run 'Pause|Stop|Cancel|HumanGate|Brief' -count=1` +
 CLI `--help` 与 gate 子命令 smoke。
 
 **B 档（A + 证据门残余）**：加前报告 #4 的提示词对齐（`router_prompt.md:74` 改文案，

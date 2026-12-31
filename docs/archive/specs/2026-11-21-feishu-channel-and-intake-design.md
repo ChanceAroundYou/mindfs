@@ -31,7 +31,7 @@
 | bot 可发交互卡片 | 卡片发送返回 `ok`，message_id `om_x100b7f3bdef414a0cf53cda279a0232` |
 | 卡片回调需要后台订阅 `card.action.trigger` | 未订阅时 `lark-cli event consume` 返回 `failed_precondition` + 一键订阅链接 |
 | 订阅后长连接可建立 | `[source] feishu-websocket: connected`，`event status` 显示 bus running |
-| MindFS 已有入站形状但端口未接线 | `server/internal/kanban/intake_policy.go` 文件头：TaskIntake 保持未实现、未注册 |
+| MindFS 已有入站形状但端口未接线 | `server/internal/mindfs/intake_policy.go` 文件头：TaskIntake 保持未实现、未注册 |
 | 现有通知只有 Web Push / 安卓 | `server/internal/notify` + `http_webpush.go`；无 IM 通道 |
 | worker 已经会「把通知交给控制节点代发」 | `webpush.Service.SetRelayURL` + `POST /api/web-push/relay`（`server/internal/webpush/relay.go`），控制节点持有订阅与密钥 |
 | 任务模型按项目分区 | `CreateTask` 需要 `root_id`；`root_id` 决定任务库与项目目录，是数据面事实，不是用户输入 |

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -78,7 +78,7 @@ func TestLCHandoffRoundTrip(t *testing.T) {
 			if fx.runtime.deliverCalls != 0 || len(fx.runtime.switchCalls) != 0 {
 				t.Fatalf("blocked rebind delivered/switched: deliver=%d switch=%d", fx.runtime.deliverCalls, len(fx.runtime.switchCalls))
 			}
-			if wait := fx.waitStatus(fx.waitID); wait.Status != kanban.ProjectWaitStatusWaiting || wait.OwnerRef != fx.role.ownerRef {
+			if wait := fx.waitStatus(fx.waitID); wait.Status != mindfs.ProjectWaitStatusWaiting || wait.OwnerRef != fx.role.ownerRef {
 				t.Fatalf("wait changed during blocked rebind: %+v", wait)
 			}
 
@@ -127,7 +127,7 @@ func TestLCHandoffRoundTrip(t *testing.T) {
 				fx.runtime.paidCalls != 0 || len(fx.runtime.actions) != 1 || fx.runtime.actions[0] != "continue" {
 				t.Fatalf("fake harness actions = %+v", fx.runtime)
 			}
-			if wait := fx.waitStatus(fx.waitID); wait.Status != kanban.ProjectWaitStatusWaiting || wait.OwnerRef != fx.role.ownerRef {
+			if wait := fx.waitStatus(fx.waitID); wait.Status != mindfs.ProjectWaitStatusWaiting || wait.OwnerRef != fx.role.ownerRef {
 				t.Fatalf("wait was rebound to old thread or cancelled: %+v", wait)
 			}
 
@@ -174,7 +174,7 @@ func TestLCHandoffRoundTrip(t *testing.T) {
 			if err := HandoffCheckBindingAction(fx.rootID, fx.session.Key, quotaGen); err != nil {
 				t.Fatalf("quota exhaustion disrupted active binding: %v", err)
 			}
-			if wait := fx.waitStatus(fx.waitID); wait.Status != kanban.ProjectWaitStatusWaiting {
+			if wait := fx.waitStatus(fx.waitID); wait.Status != mindfs.ProjectWaitStatusWaiting {
 				t.Fatalf("wait lost after quota exhaustion: %+v", wait)
 			}
 			recoveredReq := fx.rebindRequest("claude", "claude", HandoffAuthorityAuto)

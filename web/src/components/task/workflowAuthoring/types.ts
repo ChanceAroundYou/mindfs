@@ -4,7 +4,7 @@ import type {
   WorkflowPatchOperation,
 } from "../../../services/task/workflowDraft";
 
-// Mirrors kanban.WorkflowPatchMaxOperations. The server remains authoritative;
+// Mirrors mindfs.WorkflowPatchMaxOperations. The server remains authoritative;
 // this bound only keeps an oversized Agent response out of the review state.
 export const WORKFLOW_AUTHORING_MAX_OPERATIONS = 200;
 

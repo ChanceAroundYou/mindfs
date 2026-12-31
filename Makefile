@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web web-deps build-web build build-android build-ios install uninstall build-all start start-server test test-all test-affected test-fast test-mindfs test-mindfs-sharded test-kanban test-kanban-sharded test-changed test-web test-web-changed router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
+.PHONY: help dev dev-backend dev-web web-deps build-web build build-android build-ios install uninstall build-all start start-server test test-all test-affected test-fast test-mindfs test-mindfs-sharded test-changed test-web test-web-changed router-s12 brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
 
 GO ?= go
 NPM ?= npm
@@ -120,15 +120,13 @@ test-affected:
 	@$(MAKE) test-web-changed BASE="$(BASE)"
 
 # 分层测试（见 docs/agent/rules/backend/testing.md）。
-# test 是全量发布门禁，以下仅用于开发反馈。旧命令保留为别名。
+# test 是全量发布门禁，以下仅用于开发反馈。
 test-fast:
 	@bash scripts/test.sh fast
 
-test-kanban: test-mindfs
 test-mindfs:
 	@bash scripts/test.sh mindfs
 
-test-kanban-sharded: test-mindfs-sharded
 test-mindfs-sharded:
 	@bash scripts/test.sh mindfs-sharded
 

@@ -26,7 +26,7 @@ import (
 
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 只替换 CLI 对端。先完成权限问答再确认初始化，避免靠轮询取证。
@@ -93,13 +93,13 @@ func TestLCProjectClaudeCapability(t *testing.T) {
 	defer pool.CloseAll()
 	app := &AppContext{Dirs: dirs, AccountDir: dir, Agents: pool}
 	defer app.ReleaseRootResources(root.ID)
-	turn := &kanban.ProjectContextTurn{ProjectID: "project", ContextKey: kanban.ProjectMainContextKey, RootID: root.ID}
+	turn := &mindfs.ProjectContextTurn{ProjectID: "project", ContextKey: mindfs.ProjectMainContextKey, RootID: root.ID}
 	cfg, work, err := app.projectContextDirs(turn.ProjectID, turn.ContextKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := kanban.RouterToolSpec{Name: "router_read_file", Class: kanban.RouterToolRead, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}
-	req := kanban.RouterAgentRequest{Agent: "claude", Tools: []kanban.RouterToolSpec{spec}, ToolPolicy: kanban.DefaultRouterToolPolicy()}
+	spec := mindfs.RouterToolSpec{Name: "router_read_file", Class: mindfs.RouterToolRead, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}
+	req := mindfs.RouterAgentRequest{Agent: "claude", Tools: []mindfs.RouterToolSpec{spec}, ToolPolicy: mindfs.DefaultRouterToolPolicy()}
 	input := func() usecase.SendMessageInput {
 		return usecase.SendMessageInput{RootID: root.ID, Agent: req.Agent, TurnScopedTools: true, ConfigDir: cfg, RuntimeRootPath: work, Tools: routerAgentToolSpecs(req.Tools), ToolPolicy: routerAgentToolPolicy(req.ToolPolicy)}
 	}
@@ -181,16 +181,16 @@ func TestLCProjectClaudeReadSendNeedsRuntimeEvidence(t *testing.T) {
 	defer pool.CloseAll()
 	app := &AppContext{Dirs: dirs, AccountDir: dir, Agents: pool}
 	defer app.ReleaseRootResources(root.ID)
-	turn := &kanban.ProjectContextTurn{
-		ProjectID: "project", ContextKey: kanban.ProjectMainContextKey,
+	turn := &mindfs.ProjectContextTurn{
+		ProjectID: "project", ContextKey: mindfs.ProjectMainContextKey,
 		RootID: root.ID, SessionKey: "must-not-create", TurnID: "turn",
 	}
 	for _, name := range []string{"router_read_file", "router_read_log", "router_read_git_diff"} {
 		t.Run(name, func(t *testing.T) {
-			req := kanban.RouterAgentRequest{
+			req := mindfs.RouterAgentRequest{
 				RootID: root.ID, Agent: "claude", Prompt: "question", DeveloperInstructions: "instructions",
-				ToolPolicy: kanban.DefaultRouterToolPolicy(),
-				Tools: []kanban.RouterToolSpec{{Name: name, Class: kanban.RouterToolRead, Handler: func(context.Context, json.RawMessage) (string, error) {
+				ToolPolicy: mindfs.DefaultRouterToolPolicy(),
+				Tools: []mindfs.RouterToolSpec{{Name: name, Class: mindfs.RouterToolRead, Handler: func(context.Context, json.RawMessage) (string, error) {
 					t.Fatal("unverified read handler was called")
 					return "", nil
 				}}},
@@ -198,7 +198,7 @@ func TestLCProjectClaudeReadSendNeedsRuntimeEvidence(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			_, err := app.runProjectContextRouterTurn(ctx, req, turn)
-			if !errors.Is(err, kanban.ErrRouterReadCapabilityUnverified) || !strings.Contains(err.Error(), "live session evidence") {
+			if !errors.Is(err, mindfs.ErrRouterReadCapabilityUnverified) || !strings.Contains(err.Error(), "live session evidence") {
 				t.Fatalf("missing runtime admission: %v", err)
 			}
 		})
@@ -232,10 +232,10 @@ func TestLCProjectCodexCapability(t *testing.T) {
 	pool := agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "codex", Protocol: agent.ProtocolCodexSDK, Command: cli}}})
 	defer pool.CloseAll()
 	app := &AppContext{Dirs: dirs, AccountDir: dir, Agents: pool}
-	app.Kanban = kanban.NewService(app)
-	app.Kanban.SetRouterConfig(kanban.RouterConfig{Agent: "codex"})
+	app.Kanban = mindfs.NewService(app)
+	app.Kanban.SetRouterConfig(mindfs.RouterConfig{Agent: "codex"})
 	defer app.ReleaseRootResources(root.ID)
-	req := kanban.ProjectDialogReadGrantRequest{Adapter: "codex", ProjectID: "project", ContextKey: kanban.ProjectMainContextKey, RootPath: root.RootPath}
+	req := mindfs.ProjectDialogReadGrantRequest{Adapter: "codex", ProjectID: "project", ContextKey: mindfs.ProjectMainContextKey, RootPath: root.RootPath}
 	if err := checkCodexTempRoot(os.TempDir()); err == nil {
 		t.Fatal("project root containing codex cwd accepted")
 	}
@@ -243,13 +243,13 @@ func TestLCProjectCodexCapability(t *testing.T) {
 	if err != nil || !cap.Verified || cap.Adapter != "codex" {
 		t.Fatalf("capability: %+v %v", cap, err)
 	}
-	turn := &kanban.ProjectContextTurn{ProjectID: req.ProjectID, ContextKey: req.ContextKey, RootID: root.ID}
+	turn := &mindfs.ProjectContextTurn{ProjectID: req.ProjectID, ContextKey: req.ContextKey, RootID: root.ID}
 	cfg, work, err := app.projectContextDirs(req.ProjectID, req.ContextKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := kanban.RouterToolSpec{Name: "router_read_file", Class: kanban.RouterToolRead, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}
-	send := kanban.RouterAgentRequest{Agent: "codex", Tools: []kanban.RouterToolSpec{spec}, ToolPolicy: kanban.DefaultRouterToolPolicy()}
+	spec := mindfs.RouterToolSpec{Name: "router_read_file", Class: mindfs.RouterToolRead, Handler: func(context.Context, json.RawMessage) (string, error) { return "", nil }}
+	send := mindfs.RouterAgentRequest{Agent: "codex", Tools: []mindfs.RouterToolSpec{spec}, ToolPolicy: mindfs.DefaultRouterToolPolicy()}
 	input := func() usecase.SendMessageInput {
 		return usecase.SendMessageInput{RootID: root.ID, Agent: "codex", TurnScopedTools: true, ConfigDir: cfg, RuntimeRootPath: work, Tools: routerAgentToolSpecs(send.Tools), ToolPolicy: routerAgentToolPolicy(send.ToolPolicy)}
 	}
@@ -260,13 +260,13 @@ func TestLCProjectCodexCapability(t *testing.T) {
 	if err := requireProjectReadSendEvidence(turn, "codex", send.Tools); err != nil {
 		t.Fatal(err)
 	}
-	app.Kanban.SetRouterConfig(kanban.RouterConfig{Agent: "claude"})
+	app.Kanban.SetRouterConfig(mindfs.RouterConfig{Agent: "claude"})
 	in = input()
 	if err := app.checkProjectSend(context.Background(), turn, send, &in); err == nil {
 		t.Fatal("changed workspace adapter accepted")
 	}
-	app.Kanban.SetRouterConfig(kanban.RouterConfig{Agent: "codex"})
-	send.Tools = append(send.Tools, kanban.RouterToolSpec{Name: "router_start_runflow", Class: kanban.RouterToolWrite, Handler: spec.Handler})
+	app.Kanban.SetRouterConfig(mindfs.RouterConfig{Agent: "codex"})
+	send.Tools = append(send.Tools, mindfs.RouterToolSpec{Name: "router_start_runflow", Class: mindfs.RouterToolWrite, Handler: spec.Handler})
 	in = input()
 	if err := app.checkProjectSend(context.Background(), turn, send, &in); err == nil {
 		t.Fatal("mixed write tools accepted")
@@ -398,18 +398,18 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 	defer pool.CloseAll()
 	app := &AppContext{Dirs: dirs, Agents: pool, AccountDir: dir}
 	defer app.ReleaseRootResources(root.ID)
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	app.Kanban = svc
 	svc.SetRouterAgent(app)
-	svc.SetRouterConfig(kanban.RouterConfig{Agent: "codex", Model: "gpt-6.3-astra", Mode: kanban.RouterModeRoute})
+	svc.SetRouterConfig(mindfs.RouterConfig{Agent: "codex", Model: "gpt-6.3-astra", Mode: mindfs.RouterModeRoute})
 	defer svc.RouterServiceForRoot(root.ID).Close()
 	ref := projectref.ProjectRef{ProjectID: "proj_codex", RootID: root.ID, NodeID: "local", RootInstance: "instance", Revision: 1}
-	cap, err := app.ProjectCodexReadCapability(kanban.ProjectDialogReadGrantRequest{Adapter: "codex", ProjectID: ref.ProjectID, ContextKey: kanban.ProjectMainContextKey, RootPath: root.RootPath})
+	cap, err := app.ProjectCodexReadCapability(mindfs.ProjectDialogReadGrantRequest{Adapter: "codex", ProjectID: ref.ProjectID, ContextKey: mindfs.ProjectMainContextKey, RootPath: root.RootPath})
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.SetProjectDialogReadGrant(&kanban.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
-	input := kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: kanban.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"}
+	svc.SetProjectDialogReadGrant(&mindfs.ProjectDialogReadGrant{ActorID: "owner", ProjectID: ref.ProjectID, RootInstance: ref.RootInstance, RootPath: root.RootPath, Capability: cap})
+	input := mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Body: "读取 note.txt", Origin: mindfs.ProjectDialogOriginUser, Source: "test", ClientMessageID: "read"}
 	if query {
 		seedObservedTask(t, svc, root.ID)
 	}
@@ -420,7 +420,7 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 		input.Timeline = "project-main"
 		svc.SetApprovalCreator(&recordingApprovalCreator{})
 		svc.SetApprovalUserProvider(func() string { return "owner" })
-		svc.ProjectTaskIntake = func(ctx context.Context, c kanban.ProjectContext, name, body string, check func() error) (string, error) {
+		svc.ProjectTaskIntake = func(ctx context.Context, c mindfs.ProjectContext, name, body string, check func() error) (string, error) {
 			if c.Ref != ref || name != "intake" || body != input.Body || check() != nil {
 				return "", errors.New("invalid intake binding")
 			}
@@ -451,7 +451,7 @@ func checkCodexDialogMode(t *testing.T, intake, query, vision bool) {
 		t.Fatalf("post: %v queued=%v", err, queued)
 	}
 	if intake {
-		c, ok, err := svc.ResolveProjectContext(t.Context(), root.ID, ref.ProjectID, kanban.ProjectMainContextKey)
+		c, ok, err := svc.ResolveProjectContext(t.Context(), root.ID, ref.ProjectID, mindfs.ProjectMainContextKey)
 		if err != nil || !ok {
 			t.Fatal(err)
 		}
@@ -484,11 +484,11 @@ func TestProjectCloseoutToolWhitelist(t *testing.T) {
 		if !projectWriteTool(name) {
 			t.Fatalf("%s not recognized as write", name)
 		}
-		specs := []kanban.RouterToolSpec{{Name: name, Class: kanban.RouterToolWrite, Handler: handler}}
+		specs := []mindfs.RouterToolSpec{{Name: name, Class: mindfs.RouterToolWrite, Handler: handler}}
 		if err := checkProjectTools(specs, routerAgentToolSpecs(specs)); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		specs[0].Class = kanban.RouterToolRead
+		specs[0].Class = mindfs.RouterToolRead
 		if err := checkProjectTools(specs, routerAgentToolSpecs(specs)); err == nil {
 			t.Fatalf("%s accepted as read", name)
 		}

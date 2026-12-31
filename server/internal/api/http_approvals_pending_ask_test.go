@@ -8,27 +8,27 @@ import (
 
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func setupPendingAskApprovalHTTP(t *testing.T) (*HTTPHandler, *kanban.Service, *kanban.PendingAskApprovalLifecycle, fs.RootInfo) {
+func setupPendingAskApprovalHTTP(t *testing.T) (*HTTPHandler, *mindfs.Service, *mindfs.PendingAskApprovalLifecycle, fs.RootInfo) {
 	t.Helper()
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	root := fs.NewRootInfo("root-1", "root-1", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	if _, err := svc.TaskStoreForRoot(root.ID); err != nil {
 		t.Fatalf("TaskStoreForRoot: %v", err)
 	}
-	lifecycle := kanban.NewPendingAskApprovalLifecycle(svc, func() string { return "acct-1" })
+	lifecycle := mindfs.NewPendingAskApprovalLifecycle(svc, func() string { return "acct-1" })
 	appCtx := &AppContext{Kanban: svc}
 	appCtx.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "acct-1")
 	h := &HTTPHandler{AppContext: appCtx, NodeName: "home"}
 	return h, svc, lifecycle, root
 }
 
-func mirrorApprovalToPendingAsk(t *testing.T, ctx context.Context, lifecycle *kanban.PendingAskApprovalLifecycle, id string, expires time.Time, payload map[string]any, userID string) {
+func mirrorApprovalToPendingAsk(t *testing.T, ctx context.Context, lifecycle *mindfs.PendingAskApprovalLifecycle, id string, expires time.Time, payload map[string]any, userID string) {
 	t.Helper()
-	in := kanban.TaskApprovalRequest{
+	in := mindfs.TaskApprovalRequest{
 		UserID:       userID,
 		OriginNode:   "home",
 		OriginRootID: "root-1",
@@ -54,9 +54,9 @@ func TestLocalApprovalCancelOwnedOnly(t *testing.T) {
 	for _, tc := range []struct {
 		id, user string
 		code     int
-		want     kanban.PendingAskStatus
+		want     mindfs.PendingAskStatus
 	}{
-		{"foreign", "other", 404, kanban.PendingAskStatusPending}, {"owned", "acct-1", 200, kanban.PendingAskStatusCancelled}, {"missing", "", 404, ""},
+		{"foreign", "other", 404, mindfs.PendingAskStatusPending}, {"owned", "acct-1", 200, mindfs.PendingAskStatusCancelled}, {"missing", "", 404, ""},
 	} {
 		if tc.user != "" {
 			mirrorApprovalToPendingAsk(t, ctx, l, tc.id, time.Now().Add(time.Hour), map[string]any{"session_key": "private"}, tc.user)

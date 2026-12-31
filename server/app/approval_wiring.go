@@ -6,14 +6,14 @@ import (
 	"log"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler) {
 	if services == nil || services.Kanban == nil || handler == nil {
 		return
 	}
-	pending := kanban.NewPendingAskApprovalLifecycle(services.Kanban, services.RuntimeUserID)
+	pending := mindfs.NewPendingAskApprovalLifecycle(services.Kanban, services.RuntimeUserID)
 	if err := recoverPendingAskApprovalExecutions(context.Background(), pending); err != nil {
 		log.Printf("[approvals] recover.error err=%v", err)
 		return
@@ -28,24 +28,24 @@ func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler) {
 }
 
 type approvalCreatorAdapter struct {
-	pending *kanban.PendingAskApprovalLifecycle
+	pending *mindfs.PendingAskApprovalLifecycle
 	app     *api.AppContext
 }
 
-func (a approvalCreatorAdapter) CreateTaskApproval(ctx context.Context, in kanban.TaskApprovalRequest) (string, error) {
+func (a approvalCreatorAdapter) CreateTaskApproval(ctx context.Context, in mindfs.TaskApprovalRequest) (string, error) {
 	owner := a.app.RuntimeUserID()
 	if owner == "" || (in.UserID != "" && in.UserID != owner) {
-		return "", kanban.ErrPendingAskUnauthorized
+		return "", mindfs.ErrPendingAskUnauthorized
 	}
 	in.UserID = owner
 	ask, created, err := a.pending.CreateOrReplayTaskApproval(ctx, in)
-	if errors.Is(err, kanban.ErrPendingAskDecisionConflict) {
+	if errors.Is(err, mindfs.ErrPendingAskDecisionConflict) {
 		return "", agentgw.ErrApprovalDecisionConflict
 	}
 	if err != nil {
 		return "", err
 	}
-	if created && ask.Status == kanban.PendingAskStatusPending {
+	if created && ask.Status == mindfs.PendingAskStatusPending {
 		if err := a.app.NotifyPendingApprovalCreated(ctx, ask); err != nil {
 			log.Printf("[approvals] notice.error id=%s err=%v", ask.ID, err)
 		}

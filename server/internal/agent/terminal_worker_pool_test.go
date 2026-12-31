@@ -11,7 +11,7 @@ import (
 	"mindfs/server/internal/agent/claude"
 	"mindfs/server/internal/agent/types"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type terminalFakeSession struct {
@@ -42,17 +42,17 @@ func (r terminalRoot) GetRoot(id string) (fs.RootInfo, error) {
 	return r.root, nil
 }
 
-func terminalWorkerFixture(t *testing.T) (context.Context, *agent.Pool, *kanban.Service, kanban.Task, string, string) {
+func terminalWorkerFixture(t *testing.T) (context.Context, *agent.Pool, *mindfs.Service, mindfs.Task, string, string) {
 	t.Helper()
 	ctx := context.Background()
 	rootDir := t.TempDir()
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	root := fs.NewRootInfo("tw-root", "tw-root", rootDir)
 	p := agent.NewTerminalTestPool(func(_ context.Context, opts claude.OpenOptions) (types.Session, error) {
 		return &terminalFakeSession{lease: opts.WorkerLease}, nil
 	})
 	t.Cleanup(p.CloseAll)
-	svc := kanban.NewService(terminalRoot{root})
+	svc := mindfs.NewService(terminalRoot{root})
 	svc.WorkerRevoker = p
 	store, err := svc.TaskStoreForRoot(root.ID)
 	if err != nil {
@@ -60,16 +60,16 @@ func terminalWorkerFixture(t *testing.T) (context.Context, *agent.Pool, *kanban.
 	}
 	t.Cleanup(func() { store.Close() })
 
-	task := kanban.Task{ID: "tw-task", RootID: root.ID, Name: "terminal worker", Status: kanban.StatusRunning, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
-	if _, err := store.CreateTask(ctx, task, kanban.TaskEvent{ID: "tw-task-created", TaskID: task.ID, Type: "created", CreatedAt: time.Now().UTC()}); err != nil {
+	task := mindfs.Task{ID: "tw-task", RootID: root.ID, Name: "terminal worker", Status: mindfs.StatusRunning, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	if _, err := store.CreateTask(ctx, task, mindfs.TaskEvent{ID: "tw-task-created", TaskID: task.ID, Type: "created", CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	sessionKey := "tw-session"
-	run := &kanban.Runflow{ID: "tw-run", TaskID: task.ID, Revision: 1, Graph: kanban.WorkflowDefinition{Defaults: &kanban.WorkflowDefaults{Model: "sonnet"}, Nodes: []kanban.WorkflowNode{{ID: "impl", Kind: "agent", Name: "impl"}}}}
+	run := &mindfs.Runflow{ID: "tw-run", TaskID: task.ID, Revision: 1, Graph: mindfs.WorkflowDefinition{Defaults: &mindfs.WorkflowDefaults{Model: "sonnet"}, Nodes: []mindfs.WorkflowNode{{ID: "impl", Kind: "agent", Name: "impl"}}}}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	node := kanban.RunflowNode{ID: "tw-node", RunID: run.ID, NodeID: "impl", Status: kanban.RunflowNodePending}
+	node := mindfs.RunflowNode{ID: "tw-node", RunID: run.ID, NodeID: "impl", Status: mindfs.RunflowNodePending}
 	claimed, won, err := store.ClaimRunflowNode(ctx, node)
 	if err != nil || !won {
 		t.Fatalf("ClaimRunflowNode won=%v err=%v", won, err)
@@ -156,14 +156,14 @@ func TestLCTerminalWorkerPool(t *testing.T) {
 			ctx, p, svc, task, rootDir, sessionKey := terminalWorkerFixture(t)
 			sess, lease := openTerminalBoundedSession(t, ctx, p, rootDir, sessionKey, "dlg-tw")
 			other, otherLease := openTerminalBoundedSession(t, ctx, p, rootDir, "tw-other", "dlg-other")
-			want := kanban.StatusSuccess
+			want := mindfs.StatusSuccess
 			if terminal == "complete" {
-				if _, err := svc.Complete(ctx, kanban.MoveInput{RootID: task.RootID, TaskID: task.ID, Reason: "done"}); err != nil {
+				if _, err := svc.Complete(ctx, mindfs.MoveInput{RootID: task.RootID, TaskID: task.ID, Reason: "done"}); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				want = kanban.StatusCancelled
-				res, err := svc.ApplyStopScope(ctx, kanban.StopScopeRequest{Kind: kanban.StopScopeCancelTask, RootID: task.RootID, TaskID: task.ID, Actor: "alice", Reason: "stop"})
+				want = mindfs.StatusCancelled
+				res, err := svc.ApplyStopScope(ctx, mindfs.StopScopeRequest{Kind: mindfs.StopScopeCancelTask, RootID: task.RootID, TaskID: task.ID, Actor: "alice", Reason: "stop"})
 				if err != nil {
 					t.Fatal(err)
 				}

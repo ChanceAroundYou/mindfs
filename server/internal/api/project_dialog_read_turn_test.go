@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestLCDialogReadTurnAPIBinding(t *testing.T) {
@@ -20,11 +20,11 @@ func TestLCDialogReadTurnAPIBinding(t *testing.T) {
 		t.Fatalf("write note: %v", err)
 	}
 	b := newRouterToolBindings()
-	specs := []kanban.RouterToolSpec{{
+	specs := []mindfs.RouterToolSpec{{
 		Name:   "router_read_file",
-		Class:  kanban.RouterToolRead,
+		Class:  mindfs.RouterToolRead,
 		Action: "read_file",
-		Object: kanban.RouterToolTask,
+		Object: mindfs.RouterToolTask,
 		Handler: func(_ context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
 				Path string `json:"path"`

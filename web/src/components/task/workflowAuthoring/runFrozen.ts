@@ -4,7 +4,7 @@
 // （node_id / loop_path）和图结构（Loop 容器的内层图），是纯派生逻辑；
 // 画布、Loop 子画布与 run 编辑器共用同一份，避免各处各写一套。
 //
-// 规则（与 kanban.WorkflowRun.FrozenNodeIDs + workflowRunFrozenNodes 对齐）：
+// 规则（与 mindfs.WorkflowRun.FrozenNodeIDs + workflowRunFrozenNodes 对齐）：
 //   1. run.node_states[id] 存在、非空且不是 "pending" → 冻结；
 //   2. 本轮每条 NodeRun 的 node_id 冻结；loop_path（Loop 容器 id）冻结；
 //   3. Loop 容器被冻结 → 它内部的所有节点只读（嵌套 Loop 递归展开）。

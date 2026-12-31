@@ -8,7 +8,7 @@ import (
 	"net/http"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func peerCommandAllowed(a agentgw.ActionKind) bool {
@@ -81,9 +81,9 @@ func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Req
 		}
 		respondJSON(w, 200, map[string]string{"root_id": cmd.Root, "agent": write.Agent, "model": write.Model})
 	case agentgw.ActionProjectRouterCreate:
-		split := kanban.ProjectTaskSplit{MessageID: write.RequestID, Sequence: write.Sequence, Goal: write.Goal, CreateWorktree: write.Worktree}
+		split := mindfs.ProjectTaskSplit{MessageID: write.RequestID, Sequence: write.Sequence, Goal: write.Goal, CreateWorktree: write.Worktree}
 		intake := c.projectTaskIntake(h.AppContext, write.Worktree)
-		id, err := intake(kanban.WithProjectTaskSplit(ctx, split), v.Main, write.Name, write.Input, check)
+		id, err := intake(mindfs.WithProjectTaskSplit(ctx, split), v.Main, write.Name, write.Input, check)
 		if id == "" {
 			denied()
 			return

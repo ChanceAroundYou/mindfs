@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -49,7 +49,7 @@ func (h *HTTPHandler) handleKanbanTaskBeginFinish(w http.ResponseWriter, r *http
 	// 退给 agent 那条路，让人去看一眼。
 	plan, planErr := svc.PlanFinishWorktree(ctx, rootID, taskID)
 	if planErr != nil {
-		plan = kanban.FinishPlan{Mechanical: false, Reason: "收尾判定失败：" + planErr.Error()}
+		plan = mindfs.FinishPlan{Mechanical: false, Reason: "收尾判定失败：" + planErr.Error()}
 	}
 	teardownTried := false
 	var teardownReport FinishTeardownReport
@@ -72,7 +72,7 @@ func (h *HTTPHandler) handleKanbanTaskBeginFinish(w http.ResponseWriter, r *http
 		})
 		return
 	}
-	detail, err := svc.BeginFinishWorktree(ctx, kanban.BeginFinishInput{
+	detail, err := svc.BeginFinishWorktree(ctx, mindfs.BeginFinishInput{
 		RootID: rootID,
 		TaskID: taskID,
 	})
@@ -107,7 +107,7 @@ func (h *HTTPHandler) handleKanbanTaskBeginFinish(w http.ResponseWriter, r *http
 // 在这里就把 409 抛出去的话，用户拿到的是一句他无从下手的报错，而机器其实还有
 // 一条路没走（2026-10-08 用户实测：「不应该报错，而是应该把 comment 提交给 agent，
 // 进入 agent 合并流程」）。
-func (h *HTTPHandler) teardownFinishWorktree(w http.ResponseWriter, rootID, taskID string, plan kanban.FinishPlan) (bool, FinishTeardownReport) {
+func (h *HTTPHandler) teardownFinishWorktree(w http.ResponseWriter, rootID, taskID string, plan mindfs.FinishPlan) (bool, FinishTeardownReport) {
 	report := h.AppContext.FinishWorktreeAndRepoint(rootID, taskID)
 	if report.Error != "" {
 		return false, report
@@ -127,7 +127,7 @@ func (h *HTTPHandler) teardownFinishWorktree(w http.ResponseWriter, rootID, task
 // 省不掉的时候就得把活交出去 —— agent 能 commit、能解冲突、能判断哪些改动该留。
 // 只把原因收进一句人话 + 一份文件清单：前端会把它们拼成
 // 「收尾已发起：agent 正在提交并合并 — 涉及文件：… — <原因>」。
-func agentFallbackPlan(report FinishTeardownReport) kanban.FinishPlan {
+func agentFallbackPlan(report FinishTeardownReport) mindfs.FinishPlan {
 	// 三个清单在实现里互斥（一次清场只会因为一个原因停），所以取第一个非空的。
 	// 原因写在这里而不是直接搬 report.Error：那些句子是**对用户说的**
 	// （「先提交或暂存后再收尾」），拼进「已交给 agent」里会自相矛盾。
@@ -141,7 +141,7 @@ func agentFallbackPlan(report FinishTeardownReport) kanban.FinishPlan {
 	case len(report.UserChanges) > 0:
 		cause, files = "worktree 里还有没提交的改动", report.UserChanges
 	}
-	return kanban.FinishPlan{
+	return mindfs.FinishPlan{
 		Mechanical: false,
 		Reason:     "机械合并没能直接做完（" + cause + "）",
 		Files:      files,

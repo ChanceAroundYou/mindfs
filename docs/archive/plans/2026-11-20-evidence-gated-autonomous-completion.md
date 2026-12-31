@@ -38,15 +38,15 @@
 
 | 文件 | 责任 |
 |---|---|
-| `server/internal/kanban/workflow_node_holds.go`（新） | 配额挂起：`not_before` 读写、是否到期、按 Run 查到期行 |
-| `server/internal/kanban/workflow_completion.go`（新） | 契约类型 + `EvaluateCompletion` 纯读求值器 |
-| `server/internal/kanban/workflow_completion_rules.go`（新） | 四种 kind 各自的判据与路径安全 |
-| `server/internal/kanban/service_completion.go`（新） | `complete_task` 的应用路径：commit / block / 编号缺口 |
-| `server/internal/kanban/service_completion_verifier.go`（新） | 异步复核回合与结论回写 |
-| `server/internal/kanban/completion_store.go`（新） | `task_completion` 表读写 |
-| `server/internal/kanban/router_tools_complete.go`（新） | `router_complete_task` 工具规格 |
-| `server/internal/kanban/workflow_node_repair.go`（新） | 信封修复轮 |
-| `server/internal/kanban/intake_policy.go`（新） | 入站校验形状 + 默认审核分类 |
+| `server/internal/mindfs/workflow_node_holds.go`（新） | 配额挂起：`not_before` 读写、是否到期、按 Run 查到期行 |
+| `server/internal/mindfs/workflow_completion.go`（新） | 契约类型 + `EvaluateCompletion` 纯读求值器 |
+| `server/internal/mindfs/workflow_completion_rules.go`（新） | 四种 kind 各自的判据与路径安全 |
+| `server/internal/mindfs/service_completion.go`（新） | `complete_task` 的应用路径：commit / block / 编号缺口 |
+| `server/internal/mindfs/service_completion_verifier.go`（新） | 异步复核回合与结论回写 |
+| `server/internal/mindfs/completion_store.go`（新） | `task_completion` 表读写 |
+| `server/internal/mindfs/router_tools_complete.go`（新） | `router_complete_task` 工具规格 |
+| `server/internal/mindfs/workflow_node_repair.go`（新） | 信封修复轮 |
+| `server/internal/mindfs/intake_policy.go`（新） | 入站校验形状 + 默认审核分类 |
 | `server/internal/agent/conformance/`（新目录） | 跨 harness 探针 |
 | `scripts/mutate.sh`、`scripts/crash-sim.sh`（新） | 工程工具 |
 | 既有文件改动 | 见各任务 Files 段 |
@@ -56,23 +56,23 @@
 ### Task 1: 配额挂起到重置（A1）
 
 **Files:**
-- Modify: `server/internal/kanban/workflow_types.go`（`NodeRun` 加 `NotBefore string`）
-- Modify: `server/internal/kanban/task_store_workflow_runs.go`（列迁移表加
+- Modify: `server/internal/mindfs/workflow_types.go`（`NodeRun` 加 `NotBefore string`）
+- Modify: `server/internal/mindfs/task_store_workflow_runs.go`（列迁移表加
   `{"workflow_node_runs", "not_before", "TEXT NOT NULL DEFAULT ''"}`）
-- Modify: `server/internal/kanban/task_store_workflow_node_runs.go`（所有 `NodeRun` 的
+- Modify: `server/internal/mindfs/task_store_workflow_node_runs.go`（所有 `NodeRun` 的
   scan / insert / upsert 补 `not_before`）
-- Modify: `server/internal/kanban/workflow_driver.go`（`advanceWorkflowNode` 的 agent 分支：
+- Modify: `server/internal/mindfs/workflow_driver.go`（`advanceWorkflowNode` 的 agent 分支：
   行仍 `queued` 且 `NotBefore` 在未来 → 返回 `false, nil`，不 claim）
-- Modify: `server/internal/kanban/router_supervision.go`（新增
+- Modify: `server/internal/mindfs/router_supervision.go`（新增
   `SupervisionFailureQuota SupervisionFailureKind = "quota"`；分类时把 `rate limit` / `429` /
   `usage limit` / `overloaded` 判成 quota 而不是 retryable）
-- Modify: `server/internal/kanban/router_supervision_actions.go`（quota 类允许 `retry_node` 且
+- Modify: `server/internal/mindfs/router_supervision_actions.go`（quota 类允许 `retry_node` 且
   带 `not_before`，不消耗 `RetriesUsed`）
-- Modify: `server/internal/kanban/router_types.go`（`RouterSupervisionConfig` 加
+- Modify: `server/internal/mindfs/router_types.go`（`RouterSupervisionConfig` 加
   `QuotaHold time.Duration`，`Normalized()` 缺省 15m 夹 [1m,6h]）
-- Modify: `server/internal/kanban/router_coordinate.go`（每拍末尾：到期行改回 `queued` 并
+- Modify: `server/internal/mindfs/router_coordinate.go`（每拍末尾：到期行改回 `queued` 并
   `WakeWorkflowRun`）
-- Test: `server/internal/kanban/workflow_node_holds_test.go`（新）
+- Test: `server/internal/mindfs/workflow_node_holds_test.go`（新）
 
 **Interfaces:**
 - Produces:
@@ -90,10 +90,10 @@
     `advanceWorkflowNode` 返回 `advanced=false, err=nil`，且 NodeRun 仍 `queued`、未被绑定会话。
   - `TestReleaseDueNodeHoldsWakesRun`：`NotBefore=now-1s` → 行改回 `queued` 且返回该 RunID；
     `NotBefore=now+1m` → 不返回。取消的 Run（`StatusCancelled`）即使到期也不唤醒。
-- [ ] **Step 2: 跑测试确认失败** — `go test ./server/internal/kanban/ -run 'QuotaHold|HeldNode|DueNodeHolds' -count=1`，期望 `undefined: quotaHoldUntil` 等编译失败。
+- [ ] **Step 2: 跑测试确认失败** — `go test ./server/internal/mindfs/ -run 'QuotaHold|HeldNode|DueNodeHolds' -count=1`，期望 `undefined: quotaHoldUntil` 等编译失败。
 - [ ] **Step 3: 实现**：先加列与字段（迁移用既有 `ensureColumn` 风格循环），再实现三个函数；
   driver 的 `advanced=false` 分支保持现有 `projectWorkflowTaskStatus` 语义不变。
-- [ ] **Step 4: 跑测试确认通过** + `go test ./server/internal/kanban/ -run TestSupervision -count=1` 不回归。
+- [ ] **Step 4: 跑测试确认通过** + `go test ./server/internal/mindfs/ -run TestSupervision -count=1` 不回归。
 - [ ] **Step 5: 变异验证**：把 `advanceWorkflowNode` 的 hold 判断去掉 → `TestAdvanceSkipsHeldNode` 必须红；还原。
 - [ ] **Step 6: 提交** `feat(kanban): 撞用量上限的节点挂起到重置（Scope: G-NP）`。
 
@@ -102,9 +102,9 @@
 ### Task 2: 节点信封修复轮（A2）
 
 **Files:**
-- Create: `server/internal/kanban/workflow_node_repair.go`
-- Modify: `server/internal/kanban/workflow_node_executor.go`（信封解析失败分支调用修复）
-- Test: `server/internal/kanban/workflow_node_repair_test.go`（新）
+- Create: `server/internal/mindfs/workflow_node_repair.go`
+- Modify: `server/internal/mindfs/workflow_node_executor.go`（信封解析失败分支调用修复）
+- Test: `server/internal/mindfs/workflow_node_repair_test.go`（新）
 
 **Interfaces:**
 - Produces:
@@ -122,7 +122,7 @@
 - [ ] **Step 2: 跑测试确认失败**（编译失败即可）。
 - [ ] **Step 3: 实现** 修复轮；`workflow_node_executor.go` 在 `parseWorkflowNodeOutput` 返回错误、
   且该 attempt 尚未写过终态时触发。
-- [ ] **Step 4: 跑测试确认通过** + `go test ./server/internal/kanban/ -run 'WorkflowNode' -count=1`。
+- [ ] **Step 4: 跑测试确认通过** + `go test ./server/internal/mindfs/ -run 'WorkflowNode' -count=1`。
 - [ ] **Step 5: 变异验证**：把 `toolWrites` 核对去掉 → `TestRepairEnvelopeRejectsDoneWithoutWrites` 必须红；还原。
 - [ ] **Step 6: 提交** `feat(kanban): 信封解析失败先做格式修复轮（Scope: G-NP）`。
 
@@ -131,11 +131,11 @@
 ### Task 3: 完成契约类型 + 求值器 + 冻结守卫
 
 **Files:**
-- Modify: `server/internal/kanban/workflow_types.go`（`WorkflowDefinition` 加 `Completion *CompletionContract`）
-- Create: `server/internal/kanban/workflow_completion.go`、`workflow_completion_rules.go`
-- Modify: `server/internal/kanban/task_store_workflow_runs.go`（`EditWorkflowRunGraph` 与
+- Modify: `server/internal/mindfs/workflow_types.go`（`WorkflowDefinition` 加 `Completion *CompletionContract`）
+- Create: `server/internal/mindfs/workflow_completion.go`、`workflow_completion_rules.go`
+- Modify: `server/internal/mindfs/task_store_workflow_runs.go`（`EditWorkflowRunGraph` 与
   `SaveWorkflowRun` 的完成契约不可变守卫）
-- Test: `server/internal/kanban/workflow_completion_test.go`（新）
+- Test: `server/internal/mindfs/workflow_completion_test.go`（新）
 
 **Interfaces:**
 - Produces（与 spec §6.1/§6.2 逐字一致）：
@@ -159,7 +159,7 @@
   - `TestCompletionContractImmutable`：`EditWorkflowRunGraph` 改 `completion` → 返回错误，原文含「不能在中途修改」；改别的字段仍成功。
 - [ ] **Step 2: 跑测试确认失败**。
 - [ ] **Step 3: 实现**；`file_exists` 的工作区解析顺序：`NodeID` 最新 attempt 的 `WorktreePath` → 任务 worktree → 项目根；只 `Lstat`。
-- [ ] **Step 4: 跑测试确认通过** + `go test ./server/internal/kanban/ -run 'Completion' -count=1`。
+- [ ] **Step 4: 跑测试确认通过** + `go test ./server/internal/mindfs/ -run 'Completion' -count=1`。
 - [ ] **Step 5: 变异验证**：把「只取最新 attempt」改成「任一 attempt」→ `TestEvaluateCompletionOnlyLatestAttempt` 必须红；还原。
 - [ ] **Step 6: 提交** `feat(kanban): 完成契约与证据求值器（Scope: G-NP）`。
 
@@ -168,11 +168,11 @@
 ### Task 4: `complete_task` 动作、工具与校验
 
 **Files:**
-- Modify: `server/internal/kanban/router_types.go`（加 `RouterActionComplete`，删 `RouterActionSuggestFinish`）
-- Create: `server/internal/kanban/router_tools_complete.go`
-- Modify: `server/internal/kanban/router_tools.go`（`tools()` 注册；`validateRouterActions` 分支；删 suggest_finish 分支）
-- Modify: `server/internal/kanban/router_coordinate_turn.go`（`validateRuntimeEventActions` 白名单加 `complete_task`，不要求 supervision 段）
-- Test: `server/internal/kanban/router_tools_complete_test.go`（新）
+- Modify: `server/internal/mindfs/router_types.go`（加 `RouterActionComplete`，删 `RouterActionSuggestFinish`）
+- Create: `server/internal/mindfs/router_tools_complete.go`
+- Modify: `server/internal/mindfs/router_tools.go`（`tools()` 注册；`validateRouterActions` 分支；删 suggest_finish 分支）
+- Modify: `server/internal/mindfs/router_coordinate_turn.go`（`validateRuntimeEventActions` 白名单加 `complete_task`，不要求 supervision 段）
+- Test: `server/internal/mindfs/router_tools_complete_test.go`（新）
 
 **Interfaces:**
 - Produces: `RouterActionComplete RouterActionKind = "complete_task"`；
@@ -186,7 +186,7 @@
   （`validateRouterActions` 收到 `suggest_finish` → `invalid action kind`）。
 - [ ] **Step 2: 跑测试确认失败**。
 - [ ] **Step 3: 实现**。
-- [ ] **Step 4: 跑测试确认通过** + `go test ./server/internal/kanban/ -run 'Router' -count=1`。
+- [ ] **Step 4: 跑测试确认通过** + `go test ./server/internal/mindfs/ -run 'Router' -count=1`。
 - [ ] **Step 5: 变异验证**：去掉互斥检查 → `TestCompleteTaskConflictsWithExecution` 必须红；还原。
 - [ ] **Step 6: 提交** `feat(kanban): Router 新增 complete_task 动作（Scope: G-NP）`。
 
@@ -195,10 +195,10 @@
 ### Task 5: `task_completion` 表 + 同步应用路径（commit / block）
 
 **Files:**
-- Create: `server/internal/kanban/completion_store.go`、`server/internal/kanban/service_completion.go`
-- Modify: `server/internal/kanban/task_store.go` 或 `task_store_schema*.go` 的 `migrateSchema`（建表）
-- Modify: `server/internal/kanban/activity_route_apply.go`（`RouterActionComplete` 分支）
-- Test: `server/internal/kanban/service_completion_test.go`（新）
+- Create: `server/internal/mindfs/completion_store.go`、`server/internal/mindfs/service_completion.go`
+- Modify: `server/internal/mindfs/task_store.go` 或 `task_store_schema*.go` 的 `migrateSchema`（建表）
+- Modify: `server/internal/mindfs/activity_route_apply.go`（`RouterActionComplete` 分支）
+- Test: `server/internal/mindfs/service_completion_test.go`（新）
 
 **Interfaces:**
 - Produces:
@@ -226,15 +226,15 @@
 ### Task 6: `completion_blocked` 事件 + brief 段 + 自动补做
 
 **Files:**
-- Modify: `server/internal/kanban/router_event_types.go`（新 kind + trigger 常量）
-- Modify: `server/internal/kanban/router_event_store.go`（空 RunID 白名单加该 kind）
-- Modify: `server/internal/kanban/router_coordinate.go`（`routerTriggerForEvent` 映射）
-- Modify: `server/internal/kanban/router_brief.go` + `router_brief_cap.go`（`Completion *RouterBriefCompletion`）
-- Modify: `server/internal/kanban/router_supervision.go`（`supervisionActionsLastHour` 的 IN 列表加
+- Modify: `server/internal/mindfs/router_event_types.go`（新 kind + trigger 常量）
+- Modify: `server/internal/mindfs/router_event_store.go`（空 RunID 白名单加该 kind）
+- Modify: `server/internal/mindfs/router_coordinate.go`（`routerTriggerForEvent` 映射）
+- Modify: `server/internal/mindfs/router_brief.go` + `router_brief_cap.go`（`Completion *RouterBriefCompletion`）
+- Modify: `server/internal/mindfs/router_supervision.go`（`supervisionActionsLastHour` 的 IN 列表加
   `completion_blocked`；`SupervisionObservation` 增 `EvidenceFailedNodes`）
-- Modify: `server/internal/kanban/router_supervision_actions.go`（允许对 `evidence_failed` 节点 `retry_node`）
-- Modify: `server/internal/kanban/router_prompt.md`（补「证据缺口」段）
-- Test: `server/internal/kanban/router_completion_event_test.go`（新）
+- Modify: `server/internal/mindfs/router_supervision_actions.go`（允许对 `evidence_failed` 节点 `retry_node`）
+- Modify: `server/internal/mindfs/router_prompt.md`（补「证据缺口」段）
+- Test: `server/internal/mindfs/router_completion_event_test.go`（新）
 
 **Interfaces:**
 - Produces: `RouterEventCompletionBlocked RouterEventKind = "completion_blocked"`；
@@ -252,7 +252,7 @@
 - [x] **Step 2: 跑测试确认失败**（未定义符号，RED）。
 - [x] **Step 3: 实现**。
 - [x] **Step 4: 跑测试确认通过**：定向 7/7；提交后在本提交的干净 worktree 上跑全包
-  `go test ./server/internal/kanban/ -count=1` → ok 228.6s。
+  `go test ./server/internal/mindfs/ -count=1` → ok 228.6s。
 - [x] **Step 5: 变异验证**：计划指定的「去掉唯一键里的 reportHash」**不会**打红
   `TestCompletionBlockedEventDeduped`（同缺口去重照样成立，它只压掉「缺口变了」这一半）。
   补 `TestCompletionBlockedNewGapIsNewEvent`：在变异下先红，还原后绿。
@@ -272,10 +272,10 @@ success/cancelled），并对这些节点跳过每节点重试上限（预算已
 ### Task 7: 异步复核回合
 
 **Files:**
-- Create: `server/internal/kanban/service_completion_verifier.go`
+- Create: `server/internal/mindfs/service_completion_verifier.go`
 - Modify: `server/internal/api/router_runtime.go`（`RunRouterTurn` 支持 `SessionKeyOverride` 与只读工具集）
-- Modify: `server/internal/kanban/router_service_recovery.go` 或启动对账入口（把 `verifying` 收口成 `blocked`）
-- Test: `server/internal/kanban/service_completion_verifier_test.go`（新）
+- Modify: `server/internal/mindfs/router_service_recovery.go` 或启动对账入口（把 `verifying` 收口成 `blocked`）
+- Test: `server/internal/mindfs/service_completion_verifier_test.go`（新）
 
 **Interfaces:**
 - Produces:
@@ -294,7 +294,7 @@ success/cancelled），并对这些节点跳过每节点重试上限（预算已
   `verifying`，放开后才收尾。
 - [x] **Step 2: 跑测试确认失败**（`go vet` → `verifyCompletion undefined`）。
 - [x] **Step 3: 实现**；apply 只落 `verifying` 并起 goroutine，不阻塞回合。
-- [x] **Step 4: 跑测试确认通过**（`go test ./server/internal/kanban/ -run Verifier -count=1`
+- [x] **Step 4: 跑测试确认通过**（`go test ./server/internal/mindfs/ -run Verifier -count=1`
   → ok 4.1s）。
 - [x] **Step 5: 变异验证**：把非法 JSON 的默认结论改成 `pass` → `TestVerifierGarbageIsUncertain`
   红（`garbage verdict = "pass"`）；还原后绿。
@@ -314,7 +314,7 @@ api 层 `RunRouterTurn` 新增 `ReadOnly` 分支：`ensureVerifierSession` 建�
 清掉）。重启对账把 `verifying` 收口成 `blocked` + 「复核被重启打断」确定行。
 一处测试调整：`TestVerifierReusesVerdictByReportHash` 原先在 begin 之后又同步调
 `verifyCompletion`，而 begin 已经起了后台复核 —— 会跑两次模型；改成等 `blocked` 再断言调用数，
-复用语义不变。门禁：`go test ./server/internal/kanban/ -count=1` → ok 327.8s，
+复用语义不变。门禁：`go test ./server/internal/mindfs/ -count=1` → ok 327.8s，
 `go test ./server/internal/api/ -count=1` → ok 69.0s。
 
 ---
@@ -355,7 +355,7 @@ api 层 `RunRouterTurn` 新增 `ReadOnly` 分支：`ensureVerifierSession` 建�
 中会被 esbuild 当 JS 解析而报 `Expected ',', got '{'`，改为纯 JS 对象与 `translateNow` 取文案，
 顺带让断言不依赖运行环境语言。变异：把「模型判定」换成 `model` → 复核用例红；还原后绿。
 门禁：`go test ./server/internal/api/ -run TestTaskCompletionRoute` ok、
-`go test ./server/internal/kanban/ -run TestRouterStatusCountsCompletionBlocks` ok、
+`go test ./server/internal/mindfs/ -run TestRouterStatusCountsCompletionBlocks` ok、
 `tsc -b --noEmit` clean、`npx vitest run` 254 文件 / 804 通过 / 6 跳过。
 
 ---
@@ -414,9 +414,9 @@ api 层 `RunRouterTurn` 新增 `ReadOnly` 分支：`ensureVerifierSession` 建�
 ### Task 11: 入站准入与默认审核分类（B2）
 
 **Files:**
-- Create: `server/internal/kanban/intake_policy.go`
-- Modify: `server/internal/kanban/router_prompt.md`（`policy_hints` 增审核分类）
-- Test: `server/internal/kanban/intake_policy_test.go`
+- Create: `server/internal/mindfs/intake_policy.go`
+- Modify: `server/internal/mindfs/router_prompt.md`（`policy_hints` 增审核分类）
+- Test: `server/internal/mindfs/intake_policy_test.go`
 
 **Interfaces:**
 - `type IntakeRequest struct { RootID, Title, Body, Source string }`；
@@ -434,7 +434,7 @@ api 层 `RunRouterTurn` 新增 `ReadOnly` 分支：`ensureVerifierSession` 建�
 `ReviewCategoriesHint()` 写进 `brief.policy_hints`，并被 `TestRouterPromptListsReviewCategories`
 钉住与 `router_prompt.md` 第 17 条一致 —— 两份拷贝漂移时 Router 会按过时清单判断「要不要
 问人」。两条变异（校验器遇错即返、brief 那行只带第一类）各自打红对应用例后还原；全包
-`go test ./server/internal/kanban/` 两轮各 360s / 280s，唯一红项是既有 flake
+`go test ./server/internal/mindfs/` 两轮各 360s / 280s，唯一红项是既有 flake
 `TestCoordinatorTickReclaimsStaleClaims`（TempDir 清理竞态，隔离复跑绿）。本轮不实现、
 不注册 `TaskIntake` 端口（spec §6.11 最后一条）。
 
@@ -471,10 +471,10 @@ api 层 `RunRouterTurn` 新增 `ReadOnly` 分支：`ensureVerifierSession` 建�
 ### Task 13: 回合用量差分（B4）
 
 **Files:**
-- Create: `server/internal/kanban/completion_usage.go`
+- Create: `server/internal/mindfs/completion_usage.go`
 - Modify: `server/internal/api/http_task_completion.go`（响应加 `usage` 块）
 - Modify: `server/internal/agent/fold/ledger.go`（若无 `Baseline` 字段则加；按会话首行时间戳兜底）
-- Test: `server/internal/kanban/completion_usage_test.go`
+- Test: `server/internal/mindfs/completion_usage_test.go`
 
 **Interfaces:**
 - `func (s *Service) completionUsage(ctx context.Context, task Task, run *WorkflowRun) (CompletionUsage, bool)`
@@ -501,7 +501,7 @@ api 层 `RunRouterTurn` 新增 `ReadOnly` 分支：`ensureVerifierSession` 建�
 断言读口从未被调用）、proxy 2 条、agent 2 条、usecase 2 条、adapter 3 条，全部先红后绿；
 7 处变异（返回 0 值、忽略 missing、去窗口起点、右界恒取 UpdatedAt、账本不写 output、忽略
 usage_source、适配层字段错位）各自打红后还原，`make mutate` killed=14 survived=0；
-`go test ./server/internal/kanban/ -count=1` 全绿（452.8s）、`./server/internal/agent/...` 与
+`go test ./server/internal/mindfs/ -count=1` 全绿（452.8s）、`./server/internal/agent/...` 与
 `./server/internal/api/...` 全绿。Scope: G-NP / 登记组 G-NS。
 
 ---

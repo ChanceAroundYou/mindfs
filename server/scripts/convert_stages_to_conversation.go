@@ -3,8 +3,8 @@
 //
 // 用法：
 //
-//	go run ./server/scripts/convert_stages_to_conversation --db /path/to/task-kanban.db --dry-run
-//	go run ./server/scripts/convert_stages_to_conversation --db /path/to/task-kanban.db
+//	go run ./server/scripts/convert_stages_to_conversation --db /path/to/task-mindfs.db --dry-run
+//	go run ./server/scripts/convert_stages_to_conversation --db /path/to/task-mindfs.db
 //
 // 只应针对**副本**运行；生产库由服务启动时自动执行同一迁移。转换是单向的，
 // 旧行会先复制到 tasks_backup_legacy_stages / stage_runs_backup_legacy。
@@ -21,13 +21,13 @@ import (
 	"strings"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	_ "modernc.org/sqlite"
 )
 
 func main() {
-	dbPath := flag.String("db", "", "task-kanban.db 路径（必填）")
+	dbPath := flag.String("db", "", "task-mindfs.db 路径（必填）")
 	dryRun := flag.Bool("dry-run", false, "只统计，不写库（在临时副本上执行）")
 	logPath := flag.String("log", "", "迁移日志路径（默认放在 DB 同目录）")
 	flag.Parse()
@@ -52,7 +52,7 @@ func main() {
 		}
 		cleanup = func() { _ = os.RemoveAll(dir) }
 		defer cleanup()
-		target = filepath.Join(dir, "task-kanban.db")
+		target = filepath.Join(dir, "task-mindfs.db")
 		if err := vacuumInto(path, target); err != nil {
 			fmt.Fprintf(os.Stderr, "dry-run snapshot: %v\n", err)
 			os.Exit(1)
@@ -69,12 +69,12 @@ func main() {
 
 	ctx := context.Background()
 	// dry-run 在临时副本上补齐 schema，原库一个字节都不动；非 dry-run 直接补齐目标库。
-	if err := kanban.MigrateTaskSchema(db); err != nil {
+	if err := mindfs.MigrateTaskSchema(db); err != nil {
 		fmt.Fprintf(os.Stderr, "migrate schema: %v\n", err)
 		os.Exit(1)
 	}
 
-	stats, err := kanban.ConvertStagesToConversation(ctx, db, kanban.StageConversionOptions{
+	stats, err := mindfs.ConvertStagesToConversation(ctx, db, mindfs.StageConversionOptions{
 		DryRun:  *dryRun,
 		Now:     time.Now().UTC(),
 		LogPath: *logPath,

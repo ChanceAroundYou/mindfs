@@ -159,8 +159,8 @@ AskUserQuestion 被重问过，旧卡仍有效。行内二次清扫是空操作�
 
 线上 `q-84825203e4fe3902` 不改库：下次服务启动由这条清扫收口；直接写库需另行授权。
 
-门禁：`go test ./server/internal/kanban/ -run 'TestRecoverOnStartupClosesSupersededQuestionCards|TestCloseOpenTaskQuestions|TestRecordTaskQuestion' -count=1` 绿、
-`go vet ./server/internal/kanban/` clean。
+门禁：`go test ./server/internal/mindfs/ -run 'TestRecoverOnStartupClosesSupersededQuestionCards|TestCloseOpenTaskQuestions|TestRecordTaskQuestion' -count=1` 绿、
+`go vet ./server/internal/mindfs/` clean。
 
 ## 4. 边界
 
@@ -186,7 +186,7 @@ AskUserQuestion 被重问过，旧卡仍有效。行内二次清扫是空操作�
 筛选口径 —— 升级前遗留的多张等待卡必须被 `CloseOpenTaskQuestions` 全部收掉、别会话与已答的
 不动、二次调用幂等返回 0。
 
-门禁：`go test ./server/internal/kanban/ -count=1` EXIT=0（379 s）、
+门禁：`go test ./server/internal/mindfs/ -count=1` EXIT=0（379 s）、
 `make check-upstream` 2625 delta / 383 组全绿。
 
 ### 批次 3 · 第 5 项（Scope: G-QG）—— 已实现，门禁绿
@@ -215,7 +215,7 @@ AskUserQuestion 被重问过，旧卡仍有效。行内二次清扫是空操作�
 自相矛盾的 `budget exhausted (0/3)`）。改为按调用时刻取锚点，并新增 `consumeEventsAt`
 让按时刻造的现场用同一个时钟消费事件。
 
-门禁：`go test ./server/internal/kanban/ -count=1` EXIT=0、`go test ./server/internal/api/ -count=1` 绿。
+门禁：`go test ./server/internal/mindfs/ -count=1` EXIT=0、`go test ./server/internal/api/ -count=1` 绿。
 
 ### 批次 3 · 第 6 项（Scope: G-QI）—— 已实现，门禁绿
 
@@ -245,7 +245,7 @@ AskUserQuestion 被重问过，旧卡仍有效。行内二次清扫是空操作�
 （从纯文本嗅探决策项）按用户裁定不做。摘要窗口同组放宽（400 → 1000），理由见上表：
 #68 的待拍板事项排在收尾说明之前，旧窗口只留得住末尾的收尾。
 
-门禁：`go test ./server/internal/kanban/ -run 'TestRouteAskUser|TestAnswerQuestionCard' -count=1`
+门禁：`go test ./server/internal/mindfs/ -run 'TestRouteAskUser|TestAnswerQuestionCard' -count=1`
 绿、`tsc -b --noEmit` clean、`npx vitest run tests/task-router-question-card.test.mjs` 3/3、
 `make check-upstream` 见提交记录。前端未部署、未重启任何节点。
 

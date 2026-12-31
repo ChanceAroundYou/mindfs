@@ -171,7 +171,7 @@ if __name__ == "__main__":
     parser.add_argument("--baseline", action="store_true")
     args = parser.parse_args()
     log = args.log.read_text() if args.log else subprocess.check_output(
-        ["go", "test", "./server/internal/kanban", "-run", "^TestProjectChatVisibility$", "-count=1", "-v"], text=True)
+        ["go", "test", "./server/internal/mindfs", "-run", "^TestProjectChatVisibility$", "-count=1", "-v"], text=True)
     with TemporaryDirectory() as tmp:
         bundle = args.bundle.resolve() if args.bundle else Path(tmp) / "bundle"
         if not args.bundle:

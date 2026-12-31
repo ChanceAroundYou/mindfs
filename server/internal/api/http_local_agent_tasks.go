@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // localTaskGatewayKey marks requests authenticated by the local task gateway.
@@ -143,7 +143,7 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		if action == agentgw.ActionTaskDelete || (r.Method == http.MethodGet && strings.HasSuffix(suffix, "/runflow/nodes")) {
-			// The kanban DELETE handler reads root_id; the CLI sends root.
+			// The mindfs DELETE handler reads root_id; the CLI sends root.
 			q, _ := url.ParseQuery(query) // already validated by prepareLocalAgentForwardQuery
 			if root := q.Get("root"); root != "" {
 				q.Set("root_id", root)
@@ -216,34 +216,34 @@ func (h *HTTPHandler) localAgentTaskDetail(
 	userID, targetNode string,
 	isLocal bool,
 	rootID, taskRef string,
-) (kanban.TaskDetail, bool, error) {
+) (mindfs.TaskDetail, bool, error) {
 	wantID, wantNumber := normalizeTaskRef(taskRef)
 	if wantID == "" && wantNumber <= 0 {
-		return kanban.TaskDetail{}, false, nil
+		return mindfs.TaskDetail{}, false, nil
 	}
-	var details []kanban.TaskDetail
+	var details []mindfs.TaskDetail
 	if isLocal {
 		if h.AppContext == nil || h.AppContext.Kanban == nil {
-			return kanban.TaskDetail{}, false, errInvalidRequest("kanban service not available")
+			return mindfs.TaskDetail{}, false, errInvalidRequest("mindfs service not available")
 		}
 		if wantID != "" {
 			detail, err := h.AppContext.Kanban.GetTask(r.Context(), rootID, wantID)
 			if errors.Is(err, sql.ErrNoRows) {
-				return kanban.TaskDetail{}, false, nil
+				return mindfs.TaskDetail{}, false, nil
 			}
 			if err != nil {
-				return kanban.TaskDetail{}, false, err
+				return mindfs.TaskDetail{}, false, err
 			}
 			return detail, true, nil
 		}
-		items, err := h.AppContext.Kanban.ListTaskDetails(r.Context(), rootID, kanban.ListTasksOptions{TaskNumber: wantNumber, Limit: 1})
+		items, err := h.AppContext.Kanban.ListTaskDetails(r.Context(), rootID, mindfs.ListTasksOptions{TaskNumber: wantNumber, Limit: 1})
 		if err != nil {
-			return kanban.TaskDetail{}, false, err
+			return mindfs.TaskDetail{}, false, err
 		}
 		details = items
 	} else {
 		if h.AgentRouter == nil {
-			return kanban.TaskDetail{}, false, errInvalidRequest("agent gateway router not available")
+			return mindfs.TaskDetail{}, false, errInvalidRequest("agent gateway router not available")
 		}
 		q := url.Values{}
 		q.Set("root", rootID)
@@ -256,13 +256,13 @@ func (h *HTTPHandler) localAgentTaskDetail(
 		}
 		resp, err := h.AgentRouter.DoNode(r.Context(), userID, targetNode, http.MethodGet, "/api/tasks?"+q.Encode(), nil)
 		if err != nil {
-			return kanban.TaskDetail{}, false, err
+			return mindfs.TaskDetail{}, false, err
 		}
 		var payload struct {
-			Items []kanban.TaskDetail `json:"items"`
+			Items []mindfs.TaskDetail `json:"items"`
 		}
 		if err := json.Unmarshal(resp.Body, &payload); err != nil {
-			return kanban.TaskDetail{}, false, err
+			return mindfs.TaskDetail{}, false, err
 		}
 		details = payload.Items
 	}
@@ -274,7 +274,7 @@ func (h *HTTPHandler) localAgentTaskDetail(
 			return d, true, nil
 		}
 	}
-	return kanban.TaskDetail{}, false, nil
+	return mindfs.TaskDetail{}, false, nil
 }
 
 func normalizeTaskRef(ref string) (string, int) {

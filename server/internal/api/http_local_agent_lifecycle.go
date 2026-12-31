@@ -14,7 +14,7 @@ import (
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -65,7 +65,7 @@ func writeLifecycleFailure(w http.ResponseWriter, status int, code, msg string) 
 func writeLifecycleGateError(w http.ResponseWriter, err error) {
 	status, code := http.StatusForbidden, "grant_recheck"
 	switch {
-	case errors.Is(err, kanban.ErrProjectGrantUnsupported):
+	case errors.Is(err, mindfs.ErrProjectGrantUnsupported):
 		status, code = http.StatusConflict, "project_grant_unsupported"
 	case errors.Is(err, actionclass.ErrGrantNotFound):
 		status, code = http.StatusConflict, "grant_not_found"
@@ -330,18 +330,18 @@ func (h *HTTPHandler) prepareLifecycleGrantRequest(ctx context.Context, originNo
 
 func (h *HTTPHandler) recordLifecycleAuthorizedAction(ctx context.Context, req actionclass.GrantRequest, scope string) error {
 	if h.AppContext == nil || h.AppContext.Kanban == nil {
-		return errors.New("kanban service unavailable")
+		return errors.New("mindfs service unavailable")
 	}
 	store, err := h.AppContext.Kanban.TaskStoreForRoot(req.RootID)
 	if err != nil {
 		return err
 	}
-	own := kanban.NewProjectOwnership(store, req.TargetNode, nil)
+	own := mindfs.NewProjectOwnership(store, req.TargetNode, nil)
 	ref := controlsync.ProjectRef{
 		ProjectID: req.ProjectID, NodeID: req.TargetNode, RootID: req.RootID,
 		RootInstance: req.RootInstance, Revision: req.Revision,
 	}
-	return own.RecordAuthorizedAction(ctx, ref, kanban.ProjectAuthorizedAction{ActionID: req.ActionID, Scope: scope})
+	return own.RecordAuthorizedAction(ctx, ref, mindfs.ProjectAuthorizedAction{ActionID: req.ActionID, Scope: scope})
 }
 
 // handleLifecycleGrantCommit 是目标端提交端点：只接受携带节点令牌且绑定到

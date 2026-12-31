@@ -12,7 +12,7 @@ import (
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 
 	"github.com/go-chi/chi/v5"
@@ -20,12 +20,12 @@ import (
 
 type recordingApprovalCreator struct {
 	mu    sync.Mutex
-	calls []kanban.TaskApprovalRequest
+	calls []mindfs.TaskApprovalRequest
 	id    string
 	err   error
 }
 
-func (r *recordingApprovalCreator) CreateTaskApproval(_ context.Context, in kanban.TaskApprovalRequest) (string, error) {
+func (r *recordingApprovalCreator) CreateTaskApproval(_ context.Context, in mindfs.TaskApprovalRequest) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, in)
@@ -38,11 +38,11 @@ func (r *recordingApprovalCreator) CreateTaskApproval(_ context.Context, in kanb
 	return r.id, nil
 }
 
-func (r *recordingApprovalCreator) lastCall() (kanban.TaskApprovalRequest, bool) {
+func (r *recordingApprovalCreator) lastCall() (mindfs.TaskApprovalRequest, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.calls) == 0 {
-		return kanban.TaskApprovalRequest{}, false
+		return mindfs.TaskApprovalRequest{}, false
 	}
 	return r.calls[len(r.calls)-1], true
 }
@@ -50,7 +50,7 @@ func (r *recordingApprovalCreator) lastCall() (kanban.TaskApprovalRequest, bool)
 type governanceFixture struct {
 	handler   *HTTPHandler
 	router    http.Handler
-	svc       *kanban.Service
+	svc       *mindfs.Service
 	root      fs.RootInfo
 	taskID    string
 	workerTok string
@@ -62,10 +62,10 @@ type governanceFixture struct {
 func newGovernanceFixture(t *testing.T) *governanceFixture {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStore(t.TempDir())
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: root.ID})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStore(t.TempDir())
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: root.ID})
 	if err != nil {
 		t.Fatalf("create task: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestGatewayWorkerL2WriteAllowedWithoutConfirmAndAudits(t *testing.T) {
 	}
 	found := false
 	for _, event := range events {
-		if event.Type == kanban.WorkerAuditEventType &&
+		if event.Type == mindfs.WorkerAuditEventType &&
 			strings.Contains(event.Payload, "task.message") &&
 			strings.Contains(event.Payload, "progressing my own task") {
 			found = true
@@ -258,8 +258,8 @@ func TestGatewayL3WithoutApprovalStoreFailsClosed(t *testing.T) {
 func TestGatewayWorkflowPublishDraftFirstThenApproval(t *testing.T) {
 	ctx := context.Background()
 	f := newGovernanceFixture(t)
-	if _, err := f.svc.Workflows.CreateDraft(ctx, "wf-gw", f.root.ID, "agent", kanban.WorkflowDefinition{
-		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
+	if _, err := f.svc.Workflows.CreateDraft(ctx, "wf-gw", f.root.ID, "agent", mindfs.WorkflowDefinition{
+		Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
 	}); err != nil {
 		t.Fatalf("create draft: %v", err)
 	}
@@ -281,8 +281,8 @@ func TestGatewayWorkflowPublishDraftFirstThenApproval(t *testing.T) {
 func TestGatewayGlobalWorkflowPublishRequiresApproval(t *testing.T) {
 	ctx := context.Background()
 	f := newGovernanceFixture(t)
-	if _, err := f.svc.Workflows.CreateDraft(ctx, "wf-global", "", "agent", kanban.WorkflowDefinition{
-		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
+	if _, err := f.svc.Workflows.CreateDraft(ctx, "wf-global", "", "agent", mindfs.WorkflowDefinition{
+		Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
 	}); err != nil {
 		t.Fatalf("create draft: %v", err)
 	}
@@ -363,12 +363,12 @@ func TestGatewayOperatorProtectedRoutes(t *testing.T) {
 	store, password := gatewayOperatorStore(t)
 	f.handler.AppContext.Auth = store
 	ctx := context.Background()
-	db, err := kanban.NewTaskStore(f.root)
+	db, err := mindfs.NewTaskStore(f.root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	run := &kanban.Runflow{ID: "operator-gate", TaskID: f.taskID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "gate", Kind: kanban.NodeKindHumanGate, Params: map[string]any{"prompt": "review"}}, {ID: "done", Kind: kanban.NodeKindNotify, Params: map[string]any{"message": "ok"}}}, Edges: []kanban.WorkflowEdge{{From: "gate", To: "done"}}}}
+	run := &mindfs.Runflow{ID: "operator-gate", TaskID: f.taskID, Revision: 1, Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "gate", Kind: mindfs.NodeKindHumanGate, Params: map[string]any{"prompt": "review"}}, {ID: "done", Kind: mindfs.NodeKindNotify, Params: map[string]any{"message": "ok"}}}, Edges: []mindfs.WorkflowEdge{{From: "gate", To: "done"}}}}
 	if err := db.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}

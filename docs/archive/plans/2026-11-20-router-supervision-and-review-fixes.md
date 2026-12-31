@@ -49,7 +49,7 @@
 
 ### 门禁
 
-- `go test ./internal/kanban/ -count=1` 全绿（269.7s）；`go test ./internal/agent/claude/` 全绿。
+- `go test ./internal/mindfs/ -count=1` 全绿（269.7s）；`go test ./internal/agent/claude/` 全绿。
 - 未动前端；`make check-upstream` 结果见提交后记录。
 
 ---
@@ -151,7 +151,7 @@ already_escalated       // 本 attempt 是否已升级过
 ### 交付记录（2026-11-20 16:40）
 
 - 提交：`f1293e7a`（主体，15 文件）+ `ad4db85a`（用例注释去掉 `''`，gofmt 会把它改写成右引号）。均已随 origin/main 推送。
-- 门禁：`go test ./internal/kanban/ -count=1` 全绿（269.7s）；`go test ./internal/agent/claude/` 全绿；`go build ./server/... ./cli/...` OK；干净 worktree（HEAD）`make check-upstream` 绿 —— 2119 个 delta 文件被 344 组完整覆盖。
+- 门禁：`go test ./internal/mindfs/ -count=1` 全绿（269.7s）；`go test ./internal/agent/claude/` 全绿；`go build ./server/... ./cli/...` OK；干净 worktree（HEAD）`make check-upstream` 绿 —— 2119 个 delta 文件被 344 组完整覆盖。
 - 安装：从干净 worktree 构建并 `make install`，本机已装 `v0.5.5-1200-72-gad4db85a`；运行中进程仍为旧版，**待用户 `sudo systemctl restart mindfs`** 后五项修复（尤其 legacy 快照结算）才在生产生效。
 - 未部署其他节点。Part B 只写设计，等用户对 B8 四个口径拍板后再拆执行计划。
 
@@ -208,7 +208,7 @@ already_escalated       // 本 attempt 是否已升级过
   （配置归一化、观测内容、payload 块、shadow 模式）。
 - 7 处变异各自打红后还原：去重试幂等检查、无条件暴露监管工具、影子模式照常 apply、
   允许重试 uncertain、关掉两条预算判断、notify effect ID 改随机、`turnBrief` 不重算观测。
-- 门禁：`go test ./server/internal/kanban/ -count=1` 全绿（196.7s，重跑一次因既有 sqlite
+- 门禁：`go test ./server/internal/mindfs/ -count=1` 全绿（196.7s，重跑一次因既有 sqlite
   readonly flake）。`go build ./server/...` 当前被另一条会话在飞的 `agent/fold/anthropic`
   挡住（与本组无关），本组只依赖 kanban 包。
 - **未部署、未重启任何节点**；`router.supervision.mode` 缺省 `off`，部署了也不改变行为。
@@ -322,7 +322,7 @@ shadow 只记录。
   坏时间容错、i18n 键映射、列表渲染、源码契约），六处变异各自打红后还原（去掉
   `direct_stalled`、不过滤动作、不排序、面板不挂载、空列表仍渲染、service 丢 `nodeId`）。
 - 门禁：`npx tsc -b --noEmit` clean；`npx vitest run` 253 文件 / 799 通过 / 6 跳过；
-  `go build ./server/...` OK；`go test -count=1 ./server/internal/kanban/` 全绿（193.2s）。
+  `go build ./server/...` OK；`go test -count=1 ./server/internal/mindfs/` 全绿（193.2s）。
 - **已提交并推送 origin main**：`7373d8fc`（S3-1/S3-2/S3-3 + S4）、`9019fa5f`（拆分后
   G-MH/G-MP 锚点跟随：`router_event_payload.go`、`router_tools_inspect.go`）、`68678fdc`
   （监管记录 hook 收尾）。干净 detached worktree 上 `go build ./...` + `go test -count=1 ./...`
@@ -411,4 +411,4 @@ attempt 2 后再失败，事件键不变 → `INSERT OR IGNORE` 静默丢弃，R
 默认收起、`aria-expanded=false`，展开后 3 行：`执行失败 → 重试节点 已执行` ×2、
 `执行失败 → 告知用户 已执行`；8/8 断言 PASS。
 
-门禁：`go test -count=1 ./server/internal/kanban/` 全绿（233.7s），全仓 `go test ./...` 见提交记录。
+门禁：`go test -count=1 ./server/internal/mindfs/` 全绿（233.7s），全仓 `go test ./...` 见提交记录。

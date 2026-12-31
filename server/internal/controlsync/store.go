@@ -15,7 +15,7 @@ import (
 
 // 主节点与边缘共用同一份 DDL。
 //
-// 教训来自 kanban 的 EnsureOutboxTables：两处各写一份表定义、谁先跑谁定结构，
+// 教训来自 mindfs 的 EnsureOutboxTables：两处各写一份表定义、谁先跑谁定结构，
 // 后来按新结构写的查询会在旧结构上因缺列而全挂。这里只有一份，角色差异只体现在
 // 「用哪几张表」：主节点用 records/changes/applied_changes，边缘用 records（自身副本）
 // 与 pending/state；conflicts 两边同构，UI 只写一套读取逻辑。

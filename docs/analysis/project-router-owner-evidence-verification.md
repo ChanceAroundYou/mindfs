@@ -37,9 +37,9 @@ exit=0
 
 ### 旧式负责人登记的复核路径
 
-- `server/internal/kanban/project_pilot_control.go:138–191` 和 `server/internal/kanban/project_pilot_store.go:72–98` 区分持久负责人登记与限时登记。前者的 `ownerRevision` 为正且无到期时间，旧式限时登记的 `ownerRevision` 为零且保留到期时间。
-- `server/internal/kanban/project_owner_legacy.go:24–46` 调用 `server/app/project_dialog_grant.go:302` 的 `ProjectOwnerAccess` 核实当前工作台账户。`server/internal/kanban/project_dialog_action.go:107–155` 和 `server/internal/kanban/project_pilot_preflight.go:121–136` 可据此显示旧式登记具备资格并隐藏到期时间。该显示不会改写持久登记。
-- `server/internal/kanban/project_closeout_owner_evidence.go:311–344` 在两个身份 ID 不同时仍要求 `ownerRevision > 0` 且无到期时间。因此即使预检显示 eligible，旧式限时登记也无法通过这条双身份核验。相关对照见 `server/internal/kanban/project_owner_access_test.go`、`server/internal/kanban/project_owner_policy_test.go` 和 `server/internal/kanban/project_closeout_owner_binding_test.go`。真实卡的登记类型尚未核实。
+- `server/internal/mindfs/project_pilot_control.go:138–191` 和 `server/internal/mindfs/project_pilot_store.go:72–98` 区分持久负责人登记与限时登记。前者的 `ownerRevision` 为正且无到期时间，旧式限时登记的 `ownerRevision` 为零且保留到期时间。
+- `server/internal/mindfs/project_owner_legacy.go:24–46` 调用 `server/app/project_dialog_grant.go:302` 的 `ProjectOwnerAccess` 核实当前工作台账户。`server/internal/mindfs/project_dialog_action.go:107–155` 和 `server/internal/mindfs/project_pilot_preflight.go:121–136` 可据此显示旧式登记具备资格并隐藏到期时间。该显示不会改写持久登记。
+- `server/internal/mindfs/project_closeout_owner_evidence.go:311–344` 在两个身份 ID 不同时仍要求 `ownerRevision > 0` 且无到期时间。因此即使预检显示 eligible，旧式限时登记也无法通过这条双身份核验。相关对照见 `server/internal/mindfs/project_owner_access_test.go`、`server/internal/mindfs/project_owner_policy_test.go` 和 `server/internal/mindfs/project_closeout_owner_binding_test.go`。真实卡的登记类型尚未核实。
 
 ### 实际恢复状态
 
@@ -75,7 +75,7 @@ $ git rev-parse HEAD:server
 | B | 应用层缺委托 | 0 | 1 | 1 | 2 | 0 | 0 |
 | C | Kanban 定向回归 | 0 | 17 | 90 | 107 | 0 | 0 |
 
-A 和 C 重复运行了 `mindfs/server/internal/kanban` 下的 `TestProjectOwnerEvidenceReadBinding` 及其 15 个子测试。共 126 条结果，扣除 16 条重复后为 110 条。包级 `PASS` 和 `ok` 行不计数。以下命令从附件逐行复算，按每个包末尾的 `ok` 行归属测试。
+A 和 C 重复运行了 `mindfs/server/internal/mindfs` 下的 `TestProjectOwnerEvidenceReadBinding` 及其 15 个子测试。共 126 条结果，扣除 16 条重复后为 110 条。包级 `PASS` 和 `ok` 行不计数。以下命令从附件逐行复算，按每个包末尾的 `ok` 行归属测试。
 
 ```bash
 awk '
@@ -119,10 +119,10 @@ repeated 16 unique 110 top 19
 
 ### 复核入口和依赖
 
-- 从 [project_observation.go](../../server/internal/kanban/project_observation.go#L197) 的 `projectInspect` 进入，第 222 行解析回合读取目标，第 251–255 行检查任务、Run 选择器和逐卡资格并调用 `pages.inspect`。第 414 行的 `projectPreflight` 只展示状态。
+- 从 [project_observation.go](../../server/internal/mindfs/project_observation.go#L197) 的 `projectInspect` 进入，第 222 行解析回合读取目标，第 251–255 行检查任务、Run 选择器和逐卡资格并调用 `pages.inspect`。第 414 行的 `projectPreflight` 只展示状态。
 - 回合与绑定依次核对 `project_dialog_read.go:167`、`project_dialog_action.go:107`、`project_multi.go:57` 和 `project_pilot_store.go:72`。应用层核对 `server/app/workspace_build.go` 的来源装配及 `server/app/project_dialog_grant.go:138,302` 的授权解析与账户核实。
-- [project_closeout_owner_evidence.go](../../server/internal/kanban/project_closeout_owner_evidence.go#L33) 第 33、88、311 行分别处理分页、证据和绑定。工作树及读取边界依赖 `project_closeout_evidence.go:141`、`project_read_scope.go:91`、`router_read_boundary.go:138`。裁决复算入口为 `project_closeout_owner_decision.go:114`。
-- 双卡断言见 `server/app/project_owner_evidence_test.go`，身份矩阵见 `server/internal/kanban/project_closeout_owner_binding_test.go`。原有主树夹具和验收门槛回归见 `project_closeout_owner_decision_test.go` 与 `project_closeout_owner_audit_test.go`。未写目录的 Go 文件均在 `server/internal/kanban/`。
+- [project_closeout_owner_evidence.go](../../server/internal/mindfs/project_closeout_owner_evidence.go#L33) 第 33、88、311 行分别处理分页、证据和绑定。工作树及读取边界依赖 `project_closeout_evidence.go:141`、`project_read_scope.go:91`、`router_read_boundary.go:138`。裁决复算入口为 `project_closeout_owner_decision.go:114`。
+- 双卡断言见 `server/app/project_owner_evidence_test.go`，身份矩阵见 `server/internal/mindfs/project_closeout_owner_binding_test.go`。原有主树夹具和验收门槛回归见 `project_closeout_owner_decision_test.go` 与 `project_closeout_owner_audit_test.go`。未写目录的 Go 文件均在 `server/internal/mindfs/`。
 
 ## 原始基线与复现范围
 
@@ -147,7 +147,7 @@ $ git status --porcelain=v1 --branch --untracked-files=all
 | `task-violet` | `run-violet` | `.worktree/task-violet` | `task-violet` |
 
 1. `PostProjectDialogMessage` 触发主对话调度。测试在同一回合调用真实工具 Handler。主树省略选择器，任务树用 `task_id` 调 `router_git_inspect` 和 `router_read_file`，分别核实 HEAD、清洁状态与 `main.go` 内容。证据请求形如 `{"view":"owner_evidence","task":"task-amber","run_id":"run-amber","offset":0}`。
-2. `server/internal/kanban/project_dialog_read.go` 的 `projectDialogToolSpecs` 绑定回合并动态核对项目、根路径、有效期和能力。`project_observation.go` 的 `projectInspect` 先检查回合读取目标、唯一任务和逐卡资格。`projectPreflight` 只展示状态。资格缺失会返回 `ErrProjectDialogActionNotPiloted`，错误 Run 在 `ownerEvidencePages.inspect` 返回 `ErrProjectCutoverTargetMismatch`。
+2. `server/internal/mindfs/project_dialog_read.go` 的 `projectDialogToolSpecs` 绑定回合并动态核对项目、根路径、有效期和能力。`project_observation.go` 的 `projectInspect` 先检查回合读取目标、唯一任务和逐卡资格。`projectPreflight` 只展示状态。资格缺失会返回 `ErrProjectDialogActionNotPiloted`，错误 Run 在 `ownerEvidencePages.inspect` 返回 `ErrProjectCutoverTargetMismatch`。
 3. `server/app/project_dialog_grant.go` 的 `resolveMandate` 核对索引、本地归属及决定版本。已核实的本地工作台负责人有既存的负责人读取路径，解析返回的 ActorID 为主对话 OwnerID，即 `project-main`。`server/internal/api/http_project_workspace.go` 和 `http_project_pilot_control.go` 调用 `BindProjectTask` 时使用 `ApprovalUser()`，持久登记的是工作台账户。应用层 `ProjectOwnerAccess` 能核实这两种身份的关系。非负责人缺少必要委托时，解析器直接拒绝。
 4. `project_closeout_owner_evidence.go` 基线第 322 行在 `ownerReadBinding` 因 `pilot.ActorID != grant.ActorID` 返回 `ErrRouterReadUnauthorized`，早于选树、读取差异和分页。原 `project_closeout_owner_decision_test.go` 的 `ownerFixture` 把静态读取者设为 `ApprovalUser()`，因此原用例通过。新增主树对照仅切换为经核实的双身份模型也能复现。卡数、工作树位置和相同代次均非触发此错误的必要条件。
 
@@ -155,9 +155,9 @@ $ git status --porcelain=v1 --branch --untracked-files=all
 
 | 文件 | 变化 |
 |---|---|
-| `server/internal/kanban/project_closeout_owner_evidence.go` | 复用同一个实时来源核实身份，把已授权目标传给差异读取 |
+| `server/internal/mindfs/project_closeout_owner_evidence.go` | 复用同一个实时来源核实身份，把已授权目标传给差异读取 |
 | `server/app/project_owner_evidence_test.go` | 双卡真实入口、分页、重读、错卡、版本及工作树检查 |
-| `server/internal/kanban/project_closeout_owner_binding_test.go` | 主树身份对照及回合内失效矩阵 |
+| `server/internal/mindfs/project_closeout_owner_binding_test.go` | 主树身份对照及回合内失效矩阵 |
 | `docs/analysis/project-router-owner-evidence-verification.md` | 本报告 |
 
 两个 ID 不同时，须同时满足动态来源确认 WorkspaceOwner、主对话负责人和读取者均为 project-main、根与版本匹配、无期限的持久负责人登记、登记账户等于当前工作台账户，以及同一来源再次通过 `ProjectOwnerAccess`。新路径将账户和 ownerRevision 纳入摘要。同 ID 的原有绑定摘要保持不变。限时委托仍要求身份一致。读边界继续验证能力和期限，任务树复用 `project_read_scope.go` 的 `projectWorktreeTarget` 检查根内路径、符号链接、Git 登记和分支。差异读取直接使用该目标。声明独立树但缺树或错绑时拒绝。
@@ -175,7 +175,7 @@ d=$(mktemp -d "$HOME/.cache/mindfs-313.XXXXXXXX")
 isolated_go() {
   env -i PATH="$PATH" HOME="$d" TMPDIR="$d" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPROXY=off GIT_CONFIG_NOSYSTEM=1 go "$@"
 }
-isolated_go test -count=1 ./server/app ./server/internal/kanban -run '^(TestLCProjectPilotRootRegistration|TestProjectOwnerDecisionReproduction)$' -v
+isolated_go test -count=1 ./server/app ./server/internal/mindfs -run '^(TestLCProjectPilotRootRegistration|TestProjectOwnerDecisionReproduction)$' -v
 ```
 
 基线既有对照通过，2 个顶层测试，另有 3 个子测试。
@@ -184,13 +184,13 @@ isolated_go test -count=1 ./server/app ./server/internal/kanban -run '^(TestLCPr
 --- PASS: TestLCProjectPilotRootRegistration (0.27s)
 ok  	mindfs/server/app	0.624s
 --- PASS: TestProjectOwnerDecisionReproduction (0.98s)
-ok  	mindfs/server/internal/kanban	1.304s
+ok  	mindfs/server/internal/mindfs	1.304s
 ```
 
 先仅新增测试，运行下列命令。基线退出 1，两个顶层测试失败，15 个子测试中 14 通过，1 失败。
 
 ```bash
-isolated_go test -count=1 -v ./server/app ./server/internal/kanban -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$'
+isolated_go test -count=1 -v ./server/app ./server/internal/mindfs -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$'
 ```
 
 ```text
@@ -207,17 +207,17 @@ FAIL	mindfs/server/app	1.961s
     project_closeout_owner_binding_test.go:86: verified owner: router read boundary unauthorized
 --- FAIL: TestProjectOwnerEvidenceReadBinding (7.87s)
     --- FAIL: TestProjectOwnerEvidenceReadBinding/workspace (0.69s)
-FAIL	mindfs/server/internal/kanban	8.311s
+FAIL	mindfs/server/internal/mindfs	8.311s
 ```
 
 修复后用 overlay 仅替换回基线实现，保留测试与工作树不变。再次退出 1。
 
 ```bash
 base=94ab4bc7fe88cae9b5e191b132f6e03bc3356e09
-file=server/internal/kanban/project_closeout_owner_evidence.go
+file=server/internal/mindfs/project_closeout_owner_evidence.go
 git show "$base:$file" > "$d/baseline.go"
 printf '{"Replace":{"%s":"%s"}}\n' "$PWD/$file" "$d/baseline.go" > "$d/overlay.json"
-isolated_go test -overlay="$d/overlay.json" -count=1 -v ./server/app ./server/internal/kanban -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$'
+isolated_go test -overlay="$d/overlay.json" -count=1 -v ./server/app ./server/internal/mindfs -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$'
 ```
 
 ```text
@@ -225,13 +225,13 @@ isolated_go test -overlay="$d/overlay.json" -count=1 -v ./server/app ./server/in
     project_owner_evidence_test.go:243: task-violet owner_evidence offset=0: router read boundary unauthorized
 FAIL	mindfs/server/app	0.951s
     project_closeout_owner_binding_test.go:86: verified owner: router read boundary unauthorized
-FAIL	mindfs/server/internal/kanban	4.850s
+FAIL	mindfs/server/internal/mindfs	4.850s
 ```
 
 移除命令行 overlay 后重跑，退出 0，两个顶层测试和 15 个子测试全部通过。
 
 ```bash
-isolated_go test -count=1 -v ./server/app ./server/internal/kanban -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$'
+isolated_go test -count=1 -v ./server/app ./server/internal/mindfs -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$'
 ```
 
 ```text
@@ -242,7 +242,7 @@ isolated_go test -count=1 -v ./server/app ./server/internal/kanban -run '^TestPr
 --- PASS: TestProjectOwnerEvidenceWorkspace (2.05s)
 ok  	mindfs/server/app	2.369s
 --- PASS: TestProjectOwnerEvidenceReadBinding (3.56s)
-ok  	mindfs/server/internal/kanban	3.879s
+ok  	mindfs/server/internal/mindfs	3.879s
 ```
 
 定向回归包含原有负责人决策、分页、复核、读取回合和缺委托测试。`all_pass` 包含顶层和子测试。与修复后双包命令按名称去重共 **19 个顶层测试、110 条 PASS 测试记录**，无失败或跳过。
@@ -250,7 +250,7 @@ ok  	mindfs/server/internal/kanban	3.879s
 ```bash
 set -o pipefail
 isolated_go test -count=1 -v ./server/app -run '^TestLCProjectDialogGrantLifecycle$/^未授权不触发$' | awk '/^--- PASS:/ {top++} /--- PASS:/ {all++} /--- (FAIL|SKIP):/ {bad++; print} /^(ok[[:space:]]|FAIL|PASS$)/ {print} END {printf "top_pass=%d all_pass=%d fail_or_skip=%d\n",top,all,bad}'
-isolated_go test -count=1 -v ./server/internal/kanban -run '^Test(ProjectOwner(Decision.*|EffectiveAccess|EvidenceReadBinding)|Audit(Unknown.*|MergedToolFailureOwnerDecision)|LCDialogReadTurn|ProjectCapabilitiesMixedOwnerAndDelegation)$' | awk '/^--- PASS:/ {top++} /--- PASS:/ {all++} /--- (FAIL|SKIP):/ {bad++; print} /^(ok[[:space:]]|FAIL|PASS$)/ {print} END {printf "top_pass=%d all_pass=%d fail_or_skip=%d\n",top,all,bad}'
+isolated_go test -count=1 -v ./server/internal/mindfs -run '^Test(ProjectOwner(Decision.*|EffectiveAccess|EvidenceReadBinding)|Audit(Unknown.*|MergedToolFailureOwnerDecision)|LCDialogReadTurn|ProjectCapabilitiesMixedOwnerAndDelegation)$' | awk '/^--- PASS:/ {top++} /--- PASS:/ {all++} /--- (FAIL|SKIP):/ {bad++; print} /^(ok[[:space:]]|FAIL|PASS$)/ {print} END {printf "top_pass=%d all_pass=%d fail_or_skip=%d\n",top,all,bad}'
 ```
 
 ```text
@@ -258,7 +258,7 @@ PASS
 ok  	mindfs/server/app	0.560s
 top_pass=1 all_pass=2 fail_or_skip=0
 PASS
-ok  	mindfs/server/internal/kanban	60.985s
+ok  	mindfs/server/internal/mindfs	60.985s
 top_pass=17 all_pass=107 fail_or_skip=0
 ```
 

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Project Router 3d（G-WTQ）：HTTP 与 WebSocket 的人类消息共用这一条受管会话检查。
@@ -31,7 +31,7 @@ type directInterventionAPIInput struct {
 type directInterventionOutcome struct {
 	Managed       bool
 	StopHandled   bool
-	Record        *kanban.DirectIntervention
+	Record        *mindfs.DirectIntervention
 	RecordCreated bool
 }
 
@@ -58,10 +58,10 @@ func applySessionDirectIntervention(ctx context.Context, app *AppContext, in dir
 	}
 	kind := strings.TrimSpace(in.Kind)
 	if kind == "" {
-		kind = kanban.DirectInterventionKindInstruction
+		kind = mindfs.DirectInterventionKindInstruction
 	}
 	switch kind {
-	case kanban.DirectInterventionKindInstruction, kanban.DirectInterventionKindConsultation, kanban.DirectInterventionKindStop:
+	case mindfs.DirectInterventionKindInstruction, mindfs.DirectInterventionKindConsultation, mindfs.DirectInterventionKindStop:
 	default:
 		return directInterventionOutcome{}, &directInterventionAPIError{
 			Status: 400, Code: "direct_intervention_invalid",
@@ -75,7 +75,7 @@ func applySessionDirectIntervention(ctx context.Context, app *AppContext, in dir
 			Message: "authorized user required for managed session intervention",
 		}
 	}
-	input := kanban.DirectInterventionInput{
+	input := mindfs.DirectInterventionInput{
 		InterventionID: directInterventionID(in.RootID, target.TaskID, in.SessionKey, in.RequestID),
 		RootID:         in.RootID, TaskID: target.TaskID, SessionKey: in.SessionKey,
 		RunflowID: target.RunflowID, RunflowNodeID: target.RunflowNodeID, NodeID: target.NodeID,
@@ -83,7 +83,7 @@ func applySessionDirectIntervention(ctx context.Context, app *AppContext, in dir
 		BindingVersion: target.BindingVersion, ExecutionGen: target.ExecutionGen,
 		Body: in.Content, At: in.At,
 	}
-	if kind == kanban.DirectInterventionKindStop {
+	if kind == mindfs.DirectInterventionKindStop {
 		rec, created, err := svc.StopDirectIntervention(ctx, input)
 		if err != nil {
 			return directInterventionOutcome{}, mapDirectInterventionError(err)
@@ -114,13 +114,13 @@ func mapDirectInterventionError(err error) *directInterventionAPIError {
 	status := 500
 	code := "direct_intervention_failed"
 	switch {
-	case errors.Is(err, kanban.ErrDirectInterventionInvalid):
+	case errors.Is(err, mindfs.ErrDirectInterventionInvalid):
 		status, code = 400, "direct_intervention_invalid"
-	case errors.Is(err, kanban.ErrDirectInterventionConflict):
+	case errors.Is(err, mindfs.ErrDirectInterventionConflict):
 		status, code = 409, "direct_intervention_conflict"
-	case errors.Is(err, kanban.ErrDirectInterventionNotFound):
+	case errors.Is(err, mindfs.ErrDirectInterventionNotFound):
 		status, code = 404, "direct_intervention_not_found"
-	case errors.Is(err, kanban.ErrDirectInterventionUnavailable):
+	case errors.Is(err, mindfs.ErrDirectInterventionUnavailable):
 		status, code = 503, "direct_intervention_unavailable"
 	}
 	return &directInterventionAPIError{Status: status, Code: code, Message: err.Error()}
@@ -131,7 +131,7 @@ func mapDirectInterventionError(err error) *directInterventionAPIError {
 func (h *WSHandler) applyWSDirectIntervention(ctx context.Context, conn *websocket.Conn, clientID string, req WSRequest, rootID, key, content, requestID, kind string, at time.Time) (string, bool) {
 	outcome, apiErr := applySessionDirectIntervention(ctx, h.AppContext, directInterventionAPIInput{
 		RootID: rootID, SessionKey: key, Content: content,
-		Source: kanban.DirectInterventionSourceWebSocket, Kind: kind,
+		Source: mindfs.DirectInterventionSourceWebSocket, Kind: kind,
 		RequestID: requestID, At: at,
 	})
 	if apiErr != nil {
@@ -152,7 +152,7 @@ func (h *WSHandler) applyWSDirectIntervention(ctx context.Context, conn *websock
 }
 
 func isConsultationInterventionJob(job sessionMessageJob) bool {
-	return job.DirectInterventionKind == kanban.DirectInterventionKindConsultation
+	return job.DirectInterventionKind == mindfs.DirectInterventionKindConsultation
 }
 
 func addDirectInterventionFields(payload map[string]any, outcome directInterventionOutcome) {

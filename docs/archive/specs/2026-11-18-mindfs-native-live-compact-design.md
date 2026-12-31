@@ -345,7 +345,7 @@ max_fold 256 KiB / large_block 32k，随 `v0.5.5-1200-22-g1937d04d` 部署。WSL
   只影响 B1 指针摘录宽度，不影响是否折叠。
 - **急停文件**：`app.Start` 在未显式配置时拼 `<config-dir>/context/DISABLED`；代理内 1 秒 stat 缓存。
 - **诊断接口**：新增 `(*proxy.Server).SessionFoldAllowed(token)`，供 pool 测试与后续 B2 诊断使用。
-- **测试证据**：`go test -count=1 ./...` 全绿；`go test -race -count=1 ./server/internal/agent/... ./server/internal/kanban/`
+- **测试证据**：`go test -count=1 ./...` 全绿；`go test -race -count=1 ./server/internal/agent/... ./server/internal/mindfs/`
   全绿；`go build ./...`、`gofmt`、`go vet` 干净。覆盖 estimate、usage、wire 解析/配对/候选/drift、
   shadow 字节透传、off/shadow 坏 body、小 body 跳过、`count_tokens` 越界、并发同 token、压缩流、急停开/关/恢复、
   observe-only 会话、配置优先级，以及 turn 配对（4 例，做过变异验证）与队列字节预算（2 例）。

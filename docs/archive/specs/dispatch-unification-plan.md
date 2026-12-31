@@ -3,7 +3,7 @@
 > 状态：路线 D 已最终收口（P1–P6）。三个 harness 只保留 Turn 执行路径，旧 argv/HTTP adapter 与 `MINDFS_DISPATCH_ENGINE` 回退开关已删除，见 4.3.6。
 > 日期：2026-12-10
 > 证据基线：`ec29d96a`（含 P0 显式模型校验）
-> 范围：`internal/dispatch`、`server/internal/dispatchjob`、session/turn 层（`server/internal/api/usecase`、`server/internal/api/appcontext_workflow.go`、`server/internal/session`）、workflow 引擎（`server/internal/kanban`）、CLI/MCP 入口
+> 范围：`internal/dispatch`、`server/internal/dispatchjob`、session/turn 层（`server/internal/api/usecase`、`server/internal/api/appcontext_workflow.go`、`server/internal/session`）、workflow 引擎（`server/internal/mindfs`）、CLI/MCP 入口
 
 ## 0. 结论先行
 
@@ -25,7 +25,7 @@
 | workflow 节点绑定会话、执行回合、取消 | `server/internal/api/appcontext_workflow.go:57/158/247` |
 | 模型归一（短名 → 规范名） | 会话/任务侧复用 `claude.CanonicalModel` |
 
-workflow 引擎不导入 `internal/dispatch`（P0 之前），通过 `RunWorkflowNodeAttempt`（`server/internal/kanban/workflow_executor.go:17`）→ `AppContext.RunWorkflowNode` → `SendMessage` 使用这一层。worktree 生命周期、验收门、DAG 驱动都在 kanban，不在执行引擎里。
+workflow 引擎不导入 `internal/dispatch`（P0 之前），通过 `RunWorkflowNodeAttempt`（`server/internal/mindfs/workflow_executor.go:17`）→ `AppContext.RunWorkflowNode` → `SendMessage` 使用这一层。worktree 生命周期、验收门、DAG 驱动都在 kanban，不在执行引擎里。
 
 ### 1.2 `internal/dispatch`（一次性执行 + harness 适配器）
 
@@ -87,7 +87,7 @@ workflow 引擎不导入 `internal/dispatch`（P0 之前），通过 `RunWorkflo
 | `server/internal/session` | 会话管理/持久化下沉到 dispatch 或改为 dispatch 的存储实现 |
 | `server/internal/api`（WS、HTTP） | 全部 handler 改为消费 dispatch 会话事件；turn 身份与前端状态映射 |
 | `server/internal/api/usecase` | SendMessage 变为 dispatch.RunTurn 的薄包装 |
-| `server/internal/kanban` | 不变（worktree/验收仍在外层） |
+| `server/internal/mindfs` | 不变（worktree/验收仍在外层） |
 | `server/internal/dispatchjob` | 改为 dispatch 会话的排队形态 |
 | CLI/MCP | 直接获得完整会话语义（但当前并不需要） |
 
@@ -131,7 +131,7 @@ CLI / MCP / 跨节点 job / workflow 节点
 | `server/app` | 构造并用真实引擎注入 dispatch | `cli/cmd` 已导入 `mindfs/server/app`（`startup.go:11`），CLI 进程内可拿到同一引擎 |
 | `server/internal/dispatchjob` | `Submit` 改为提交 Turn；新增 Cancel；job 状态由 turn 状态投影 | 长轮询、节点令牌、TTL 语义不变；`context.Background()` 换成 job 可取消 ctx |
 | `cli/cmd/agent_cli_dispatch.go` / `agent_cli_mcp.go` | 只保留解析与输出 | 外部 flag、退出码、回执字段不变 |
-| `server/internal/kanban` | 模型解析改调唯一目录 | worktree/验收/DAG 不动；P0 guard 保留位置、换数据源 |
+| `server/internal/mindfs` | 模型解析改调唯一目录 | worktree/验收/DAG 不动；P0 guard 保留位置、换数据源 |
 | 测试 | 新增「dispatch 回执 × 引擎模型」对照矩阵 | 复用现有 `dispatch_test.go` 场景 |
 
 ### 4.3 迁移与兼容策略

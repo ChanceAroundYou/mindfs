@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // WorkflowPublishRequest 是 worker 向主控追加一个已发布版本的请求。
@@ -24,8 +24,8 @@ type WorkflowPublishRequest struct {
 	Name        string                     `json:"name"`
 	Description string                     `json:"description"`
 	RootID      string                     `json:"root_id"`
-	Graph       kanban.WorkflowDefinition  `json:"graph"`
-	Parameters  []kanban.WorkflowParameter `json:"parameters,omitempty"`
+	Graph       mindfs.WorkflowDefinition  `json:"graph"`
+	Parameters  []mindfs.WorkflowParameter `json:"parameters,omitempty"`
 	RequestID   string                     `json:"request_id"`
 }
 
@@ -39,10 +39,10 @@ type WorkflowDeleteRequest struct {
 // WorkflowCatalog 是主控控制面工作流库的只读目录。Deleted 是墓碑：
 // worker 拉取后据此清掉镜像与存量缓存里的残留。
 type WorkflowCatalog struct {
-	Metas    []kanban.WorkflowMeta      `json:"metas"`
-	Drafts   []kanban.WorkflowDraft     `json:"drafts"`
-	Versions []kanban.WorkflowVersion   `json:"versions"`
-	Deleted  []kanban.WorkflowTombstone `json:"deleted"`
+	Metas    []mindfs.WorkflowMeta      `json:"metas"`
+	Drafts   []mindfs.WorkflowDraft     `json:"drafts"`
+	Versions []mindfs.WorkflowVersion   `json:"versions"`
+	Deleted  []mindfs.WorkflowTombstone `json:"deleted"`
 }
 
 // WorkflowRelayOptions 是 worker → 主控工作流 relay 客户端的连接参数。
@@ -101,12 +101,12 @@ func NewWorkflowRelayClient(opts WorkflowRelayOptions) (*WorkflowRelayClient, er
 	}, nil
 }
 
-func (c *WorkflowRelayClient) Publish(ctx context.Context, req WorkflowPublishRequest) (kanban.WorkflowVersion, error) {
+func (c *WorkflowRelayClient) Publish(ctx context.Context, req WorkflowPublishRequest) (mindfs.WorkflowVersion, error) {
 	var out struct {
-		Version kanban.WorkflowVersion `json:"version"`
+		Version mindfs.WorkflowVersion `json:"version"`
 	}
 	if err := c.do(ctx, http.MethodPost, "/api/control-sync/workflows/publish", req, &out); err != nil {
-		return kanban.WorkflowVersion{}, err
+		return mindfs.WorkflowVersion{}, err
 	}
 	return out.Version, nil
 }
@@ -123,21 +123,21 @@ func (c *WorkflowRelayClient) Catalog(ctx context.Context) (WorkflowCatalog, err
 	return out, nil
 }
 
-// PullWorkflowCatalog 实现 kanban.WorkflowRemoteSource：worker 的解析/列表
+// PullWorkflowCatalog 实现 mindfs.WorkflowRemoteSource：worker 的解析/列表
 // 路径通过它按需拉取主控目录。草稿属于主控作者工作区，不进入镜像。
-func (c *WorkflowRelayClient) PullWorkflowCatalog(ctx context.Context) (kanban.WorkflowRemoteCatalog, error) {
+func (c *WorkflowRelayClient) PullWorkflowCatalog(ctx context.Context) (mindfs.WorkflowRemoteCatalog, error) {
 	catalog, err := c.Catalog(ctx)
 	if err != nil {
-		return kanban.WorkflowRemoteCatalog{}, err
+		return mindfs.WorkflowRemoteCatalog{}, err
 	}
-	return kanban.WorkflowRemoteCatalog{
+	return mindfs.WorkflowRemoteCatalog{
 		Metas:    catalog.Metas,
 		Versions: catalog.Versions,
 		Deleted:  catalog.Deleted,
 	}, nil
 }
 
-var _ kanban.WorkflowRemoteSource = (*WorkflowRelayClient)(nil)
+var _ mindfs.WorkflowRemoteSource = (*WorkflowRelayClient)(nil)
 
 func (c *WorkflowRelayClient) do(ctx context.Context, method, apiPath string, reqBody any, out any) error {
 	var body []byte

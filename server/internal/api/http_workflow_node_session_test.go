@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestRunflowNodeSessionHTTPUnbindAndRestoreHistory(t *testing.T) {
 	ctx := context.Background()
 	h, svc, rootID := workflowsHandler(t)
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootID, Input: ""})
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: rootID, Input: ""})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -20,16 +20,16 @@ func TestRunflowNodeSessionHTTPUnbindAndRestoreHistory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TaskStoreForRoot: %v", err)
 	}
-	run := &kanban.Runflow{
+	run := &mindfs.Runflow{
 		ID: "rf-node-session-http", TaskID: detail.Task.ID, Revision: 1,
-		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent}}},
+		Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent}}},
 	}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	node, claimed, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{
+	node, claimed, err := store.ClaimRunflowNode(ctx, mindfs.RunflowNode{
 		ID: "nrs-http", RunID: run.ID, NodeID: "a",
-		Status: kanban.RunflowNodePending, SessionKey: "sess-old",
+		Status: mindfs.RunflowNodePending, SessionKey: "sess-old",
 	})
 	if err != nil || !claimed {
 		t.Fatalf("ClaimRunflowNode claimed=%v err=%v", claimed, err)
@@ -37,7 +37,7 @@ func TestRunflowNodeSessionHTTPUnbindAndRestoreHistory(t *testing.T) {
 	if err := store.BeginRunflowNode(ctx, node, time.Now()); err != nil {
 		t.Fatalf("BeginRunflowNode: %v", err)
 	}
-	if err := store.FinishRunflowNode(ctx, node, kanban.RunflowNodeFail, nil, time.Now(), kanban.WorkflowEventNodeFailed, nil); err != nil {
+	if err := store.FinishRunflowNode(ctx, node, mindfs.RunflowNodeFail, nil, time.Now(), mindfs.WorkflowEventNodeFailed, nil); err != nil {
 		t.Fatalf("FinishRunflowNode: %v", err)
 	}
 	path := "/api/tasks/" + detail.Task.ID + "/runflow/nodes/a/session?root_id=" + rootID
@@ -73,7 +73,7 @@ func TestRunflowNodeSessionHTTPUnbindAndRestoreHistory(t *testing.T) {
 
 func TestRunflowNodeSessionHTTPRejectsInvalidOperation(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: ""})
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: rootID, Input: ""})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestRunflowNodeSessionHTTPRejectsInvalidOperation(t *testing.T) {
 func TestRunflowNodeSessionSettingsPreserveBinding(t *testing.T) {
 	ctx := context.Background()
 	h, svc, root := workflowsHandler(t)
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root})
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,14 +95,14 @@ func TestRunflowNodeSessionSettingsPreserveBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := &kanban.Runflow{ID: "r-settings", TaskID: detail.Task.ID, Revision: 1, Graph: kanban.WorkflowDefinition{
-		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "claude", "prompt": "before"}}}}}
+	run := &mindfs.Runflow{ID: "r-settings", TaskID: detail.Task.ID, Revision: 1, Graph: mindfs.WorkflowDefinition{
+		Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"agent": "claude", "prompt": "before"}}}}}
 	prior := *run
 	prior.ID = "earlier"
 	if err := store.CreateRunflowAndSetEngine(ctx, &prior); err != nil {
 		t.Fatal(err)
 	}
-	old, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "prior-node", RunID: prior.ID, NodeID: "a", SessionKey: "prior-key", Status: kanban.RunflowNodePending})
+	old, ok, err := store.ClaimRunflowNode(ctx, mindfs.RunflowNode{ID: "prior-node", RunID: prior.ID, NodeID: "a", SessionKey: "prior-key", Status: mindfs.RunflowNodePending})
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
@@ -116,10 +116,10 @@ func TestRunflowNodeSessionSettingsPreserveBinding(t *testing.T) {
 	if err := store.BeginRunflowNode(ctx, old, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishRunflowNode(ctx, old, kanban.RunflowNodeSuccess, nil, time.Now(), kanban.WorkflowEventNodeSucceeded, nil); err != nil {
+	if err := store.FinishRunflowNode(ctx, old, mindfs.RunflowNodeSuccess, nil, time.Now(), mindfs.WorkflowEventNodeSucceeded, nil); err != nil {
 		t.Fatal(err)
 	}
-	other, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root})
+	other, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,14 +135,14 @@ func TestRunflowNodeSessionSettingsPreserveBinding(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	row, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "n-settings", RunID: run.ID, NodeID: "a", SessionKey: "keep", Status: kanban.RunflowNodePending})
+	row, ok, err := store.ClaimRunflowNode(ctx, mindfs.RunflowNode{ID: "n-settings", RunID: run.ID, NodeID: "a", SessionKey: "keep", Status: mindfs.RunflowNodePending})
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
 	if err := store.BeginRunflowNode(ctx, row, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishRunflowNode(ctx, row, kanban.RunflowNodeSuccess, nil, time.Now(), kanban.WorkflowEventNodeSucceeded, nil); err != nil {
+	if err := store.FinishRunflowNode(ctx, row, mindfs.RunflowNodeSuccess, nil, time.Now(), mindfs.WorkflowEventNodeSucceeded, nil); err != nil {
 		t.Fatal(err)
 	}
 	base := "/api/tasks/" + detail.Task.ID + "/runflow/nodes/a/"
@@ -167,7 +167,7 @@ func TestRunflowNodeSessionSettingsPreserveBinding(t *testing.T) {
 	check("POST", "session", `{"run_id":"r-settings","operation":"bind","session_key":"outside"}`, 409)
 	check("POST", "session", `{"run_id":"wrong","operation":"unbind"}`, 409)
 	current, err := store.RunflowNodeByID(ctx, row.ID)
-	if err != nil || current.SessionKey != "keep" || current.Status != kanban.RunflowNodeSuccess || current.BindingVersion != row.BindingVersion {
+	if err != nil || current.SessionKey != "keep" || current.Status != mindfs.RunflowNodeSuccess || current.BindingVersion != row.BindingVersion {
 		t.Fatalf("%+v %v", current, err)
 	}
 	check("POST", "session", `{"run_id":"r-settings","operation":"unbind"}`, 200)

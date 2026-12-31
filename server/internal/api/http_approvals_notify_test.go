@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/channels/feishu"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // TestApprovalCreationBroadcastsWSAndReadOnlyAlert 钉住审批卡的对外可见面：
@@ -28,8 +28,8 @@ func TestApprovalCreationBroadcastsWSAndReadOnlyAlert(t *testing.T) {
 
 	conn := dialHub(t, app.GetSessionStreamHub())
 	ctx := context.Background()
-	l := kanban.NewPendingAskApprovalLifecycle(app.Kanban, func() string { return "acct-1" })
-	in := kanban.TaskApprovalRequest{OriginRootID: rootID, OriginSession: sessionKey, OriginNode: "home", TargetNode: "wsl", ActionKind: "session.delete", Summary: "删除会话 sess1"}
+	l := mindfs.NewPendingAskApprovalLifecycle(app.Kanban, func() string { return "acct-1" })
+	in := mindfs.TaskApprovalRequest{OriginRootID: rootID, OriginSession: sessionKey, OriginNode: "home", TargetNode: "wsl", ActionKind: "session.delete", Summary: "删除会话 sess1"}
 	a, err := l.CreateTaskApprovalWithID(ctx, in, "appr_1", nil)
 	if err != nil {
 		t.Fatal(err)

@@ -7,7 +7,7 @@ import (
 
 	at "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestWorkflowWorkerApprovalAndRevocation(t *testing.T) {
@@ -15,7 +15,7 @@ func TestWorkflowWorkerApprovalAndRevocation(t *testing.T) {
 	defer cancel()
 	_, svc, root := workflowsHandler(t)
 	app := &AppContext{Kanban: svc, runtimeUserID: "user"}
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root})
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,18 +23,18 @@ func TestWorkflowWorkerApprovalAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := &kanban.Runflow{ID: "rf", TaskID: detail.Task.ID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"worker_files": []string{"output.txt"}}}}}}
+	run := &mindfs.Runflow{ID: "rf", TaskID: detail.Task.ID, Revision: 1, Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"worker_files": []string{"output.txt"}}}}}}
 	if err = store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	node, claimed, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "node", NodeID: "a", RunID: "rf", SessionKey: "sdk", Status: kanban.RunflowNodePending})
+	node, claimed, err := store.ClaimRunflowNode(ctx, mindfs.RunflowNode{ID: "node", NodeID: "a", RunID: "rf", SessionKey: "sdk", Status: mindfs.RunflowNodePending})
 	if err != nil || !claimed {
 		t.Fatalf("claim %v", err)
 	}
 	if err = store.BeginRunflowNode(ctx, node, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err = store.UpdateTaskStatus(ctx, detail.Task.ID, kanban.StatusRunning, false); err != nil {
+	if err = store.UpdateTaskStatus(ctx, detail.Task.ID, mindfs.StatusRunning, false); err != nil {
 		t.Fatal(err)
 	}
 	id := agentgw.CallerIdentity{Role: agentgw.RoleWorker, UserID: "user", RootID: root, TaskID: detail.Task.ID, SessionKey: "sdk", Agent: "claude", NodeName: "home"}
@@ -61,7 +61,7 @@ func TestWorkflowWorkerApprovalAndRevocation(t *testing.T) {
 			t.Fatal(ctx.Err())
 		case <-time.After(20 * time.Millisecond):
 		}
-		open, err := asks.ListOpenPendingAsks(ctx, kanban.PendingAskFilter{})
+		open, err := asks.ListOpenPendingAsks(ctx, mindfs.PendingAskFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,7 @@ func TestWorkflowWorkerApprovalAndRevocation(t *testing.T) {
 		if len(open) != 1 || open[0].ActionKind != "worker_files" {
 			t.Fatal("unexpected approval")
 		}
-		if _, err = asks.DecideApproval(ctx, open[0].ID, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "user"}); err != nil {
+		if _, err = asks.DecideApproval(ctx, open[0].ID, mindfs.PendingAskDecisionInput{Decision: mindfs.PendingAskDecisionApprove, ActorRole: mindfs.PendingAskActorUser, ActorUserID: "user"}); err != nil {
 			t.Fatal(err)
 		}
 		break
@@ -87,7 +87,7 @@ func TestWorkflowWorkerApprovalAndRevocation(t *testing.T) {
 	if got, err := result.b.Approval(ctx, req); err != nil || got != at.WorkerApprovalAllow {
 		t.Fatal("lost approval")
 	}
-	if err = store.FinishRunflowNode(ctx, node, kanban.RunflowNodeFail, nil, time.Now(), kanban.WorkflowEventNodeFailed, nil); err != nil {
+	if err = store.FinishRunflowNode(ctx, node, mindfs.RunflowNodeFail, nil, time.Now(), mindfs.WorkflowEventNodeFailed, nil); err != nil {
 		t.Fatal(err)
 	}
 	if valid() {

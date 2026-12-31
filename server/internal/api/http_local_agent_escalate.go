@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // serveLocalAgentTaskEscalate implements the dedicated worker escalation entry:
@@ -49,7 +49,7 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 		return
 	}
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
-		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]any{"error": "kanban service not available"})
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]any{"error": "mindfs service not available"})
 		return
 	}
 	rootID := firstNonEmpty(payload.RootID, payload.Root, r.URL.Query().Get("root"), r.URL.Query().Get("root_id"), identity.RootID)
@@ -57,13 +57,13 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 	fallbackReason := h.AppContext.Kanban.WorkerEscalationFallbackReason(rootID, action)
 	if fallbackReason != "" && rootID == identity.RootID && taskID == identity.TaskID {
 		p, err := h.AppContext.Kanban.ProjectTaskRoute(r.Context(), rootID, taskID)
-		if err == nil && p.Eligible && p.Owner == kanban.ProjectCutoverSideProject {
+		if err == nil && p.Eligible && p.Owner == mindfs.ProjectCutoverSideProject {
 			fallbackReason = ""
 		}
 	}
 	if fallbackReason == "" {
 		event, err := h.AppContext.Kanban.AppendWorkerRequestEvent(r.Context(), rootID, taskID, "", "",
-			kanban.WorkerRequestPayload{
+			mindfs.WorkerRequestPayload{
 				WorkerSessionKey: identity.SessionKey,
 				RequestedAction:  action,
 				Target:           payload.Target,
@@ -106,7 +106,7 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 		})
 		return
 	}
-	approvalID, err := h.ApprovalCreator.CreateTaskApproval(r.Context(), kanban.TaskApprovalRequest{
+	approvalID, err := h.ApprovalCreator.CreateTaskApproval(r.Context(), mindfs.TaskApprovalRequest{
 		UserID:        identity.UserID,
 		OriginNode:    identity.NodeName,
 		OriginRootID:  rootID,

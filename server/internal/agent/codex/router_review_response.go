@@ -41,7 +41,7 @@ func reviewOutput(item map[string]any) (*reviewMessage, error) {
 }
 
 // observe runs after the wire filter has verified the entire event, including
-// every output item. The final text is opaque here; kanban validates it once.
+// every output item. The final text is opaque here; mindfs validates it once.
 func (r *reviewResponse) observe(w io.Writer, event map[string]any) error {
 	switch event["type"] {
 	case "response.output_item.added", "response.output_item.done":

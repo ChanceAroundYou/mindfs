@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
@@ -35,16 +35,16 @@ func (f fakeRelayTokens) VerifyRelayToken(_ context.Context, instanceID, token s
 
 const relayWorkerToken = "worker-secret"
 
-func workflowRelayHandler(t *testing.T) (*HTTPHandler, *kanban.WorkflowStore) {
+func workflowRelayHandler(t *testing.T) (*HTTPHandler, *mindfs.WorkflowStore) {
 	t.Helper()
-	store := kanban.NewWorkflowStore(t.TempDir())
+	store := mindfs.NewWorkflowStore(t.TempDir())
 	tokens := fakeRelayTokens{
 		"wsl-1":  {token: relayWorkerToken, role: "worker"},
 		"fn-1":   {token: "fn-secret", role: "worker"},
 		"edge-1": {token: "edge-secret", role: "edge"},
 	}
 	h := &HTTPHandler{
-		AppContext:       &AppContext{Kanban: &kanban.Service{Workflows: store}},
+		AppContext:       &AppContext{Kanban: &mindfs.Service{Workflows: store}},
 		NodeRole:         nodeinfo.RoleController,
 		ControlSyncToken: "legacy-edge-token",
 		RelayTokens:      tokens,
@@ -113,7 +113,7 @@ func TestWorkflowRelayPublishAppendsAndIsIdempotent(t *testing.T) {
 			t.Fatalf("publish #%d = %d body=%s", i+1, rec.Code, rec.Body.String())
 		}
 		var resp struct {
-			Version kanban.WorkflowVersion `json:"version"`
+			Version mindfs.WorkflowVersion `json:"version"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("decode: %v", err)
@@ -152,8 +152,8 @@ func TestWorkflowRelayPublishRejectsTamperedBody(t *testing.T) {
 func TestWorkflowRelayCatalogOmitsTombstones(t *testing.T) {
 	ctx := context.Background()
 	h, store := workflowRelayHandler(t)
-	if _, err := store.AppendPublishedVersion(ctx, kanban.WorkflowVersionAppend{
-		WorkflowID: "wf-live", Name: "live", Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}}},
+	if _, err := store.AppendPublishedVersion(ctx, mindfs.WorkflowVersionAppend{
+		WorkflowID: "wf-live", Name: "live", Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}}},
 		RequestID: "req-live",
 	}, "node:wsl-1"); err != nil {
 		t.Fatalf("seed: %v", err)
@@ -168,8 +168,8 @@ func TestWorkflowRelayCatalogOmitsTombstones(t *testing.T) {
 		t.Fatalf("catalog = %d body=%s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		Metas   []kanban.WorkflowMeta      `json:"metas"`
-		Deleted []kanban.WorkflowTombstone `json:"deleted"`
+		Metas   []mindfs.WorkflowMeta      `json:"metas"`
+		Deleted []mindfs.WorkflowTombstone `json:"deleted"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)

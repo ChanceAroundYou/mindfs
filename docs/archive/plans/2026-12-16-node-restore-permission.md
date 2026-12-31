@@ -123,7 +123,7 @@ router_restore_node(node_id, reason?): 恢复已取消或未知的节点到 queu
 
 ## 相关文件
 
-- `server/internal/kanban/task_store_workflow_runtime.go`：状态转换方法
-- `server/internal/kanban/router_supervision_tools.go`：Router 工具
-- `server/internal/kanban/workflow_recovery.go`：启动对账
-- `server/internal/kanban/router_prompt.md`：提示词
+- `server/internal/mindfs/task_store_workflow_runtime.go`：状态转换方法
+- `server/internal/mindfs/router_supervision_tools.go`：Router 工具
+- `server/internal/mindfs/workflow_recovery.go`：启动对账
+- `server/internal/mindfs/router_prompt.md`：提示词

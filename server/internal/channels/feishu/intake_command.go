@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// SetReviewClassifier installs the message → kanban review-category matcher.
-// It is injected by the app layer because this package must not import kanban;
+// SetReviewClassifier installs the message → mindfs review-category matcher.
+// It is injected by the app layer because this package must not import mindfs;
 // the hits annotate a target confirmation card before the owner clicks.
 func (s *IntakeService) SetReviewClassifier(fn func(string) []string) {
 	s.mu.Lock()

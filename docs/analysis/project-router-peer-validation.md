@@ -24,10 +24,10 @@ peer relay 是测试内的内存回调：按固定 node 与目标 root 路由，
 ## 复跑
 
 ```bash
-go test ./server/internal/kanban -json -run '^(TestProjectPeerStatusToolRequiresActiveTurn|TestProjectPeerWritesBoundToUserTurn|TestProjectRouterPeerValidationIsolatedTwoEnds|TestProjectRouterSelection|TestProjectEffortNextTurn)$' -count=1
+go test ./server/internal/mindfs -json -run '^(TestProjectPeerStatusToolRequiresActiveTurn|TestProjectPeerWritesBoundToUserTurn|TestProjectRouterPeerValidationIsolatedTwoEnds|TestProjectRouterSelection|TestProjectEffortNextTurn)$' -count=1
 ```
 
-在提交 `88062705f61b6ad9e5cf19b09668a7de11549bbe` 的测试源码上运行，`go test` 实际退出码为 **0**。记录中的 5 个目标测试各有一条 `run` 和一条 `pass`，`skip=0`；包 `mindfs/server/internal/kanban` 有一条 `pass`，耗时 1.327 秒。隔离双端用例通过意味着其断言成立：回执丢失后原请求重放仍对应目标端一张卡、来源端零张卡。
+在提交 `88062705f61b6ad9e5cf19b09668a7de11549bbe` 的测试源码上运行，`go test` 实际退出码为 **0**。记录中的 5 个目标测试各有一条 `run` 和一条 `pass`，`skip=0`；包 `mindfs/server/internal/mindfs` 有一条 `pass`，耗时 1.327 秒。隔离双端用例通过意味着其断言成立：回执丢失后原请求重放仍对应目标端一张卡、来源端零张卡。
 
 实际 Go JSON 生命周期事件保存在 [project-router-peer-validation.go-test.jsonl](project-router-peer-validation.go-test.jsonl)，记录保留 Go 生成的时间、action、package、test 和 elapsed 字段，不含测试输出正文。核验记录：
 

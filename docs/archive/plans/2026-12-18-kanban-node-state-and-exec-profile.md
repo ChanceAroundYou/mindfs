@@ -23,7 +23,7 @@ Router 自己能发现；一口气改完，并加上运行期直接修改节点/
 两个消费方都读这个投影，所以两处都错：
 
 - `web/src/components/task/runGraphModel.ts:243` — `nodeStates[nodeID]` 优先于 NodeRun 行
-- `server/internal/kanban/router_brief_views.go:163,244` — brief 卡片状态取自 `run.NodeStates`
+- `server/internal/mindfs/router_brief_views.go:163,244` — brief 卡片状态取自 `run.NodeStates`
   再据此给动作白名单（`:281` 起）
 
 第二点更要紧：**Router 看到的也是 `pending`，它给的「可用动作」是按 pending 算的**。
@@ -56,7 +56,7 @@ live 配置零引用；只出现在 `docs/archive/analysis/dispatch-receipts-202
 ### 证据 4：节点可选参数零枚举校验
 
 `agent` / `model` / `mode` / `effort` / `fast_service` 全部无校验。全仓唯一一处
-`"enum"` 在 `server/internal/kanban/router_tool_finish_worktree.go:22`。
+`"enum"` 在 `server/internal/mindfs/router_tool_finish_worktree.go:22`。
 `ValidateWorkflowDefinition`（`workflow_validate.go:226`）只查 prompt 与占位符。
 
 坏值一律拖到执行期才炸——与我们刚修的 `9b1df7d9` 是同一类。
@@ -95,12 +95,12 @@ Router 在 #59 自报「我没有撤回队列留言的工具」，`pending_deliv
 读侧不再把 `node_states_json` 当首选。Go 侧 brief 卡片与投影、Web 侧 `nodeRunStatus`
 都改成「有 run 行读行，无 run 行读投影」。
 
-- `server/internal/kanban/router_brief_views.go`（:146/:163/:244）
-- `server/internal/kanban/router_brief_open_nodes.go:56`
+- `server/internal/mindfs/router_brief_views.go`（:146/:163/:244）
+- `server/internal/mindfs/router_brief_open_nodes.go:56`
 - `web/src/components/task/runGraphModel.ts:238-246`
 - 保留 `RestoreNoRunCancelledNodeStates` 的写入侧作用，但它的理由收窄到「无 run 行节点」
 
-验收：`go test ./server/internal/kanban`；`npx tsc --noEmit`；`npx vitest run`。
+验收：`go test ./server/internal/mindfs`；`npx tsc --noEmit`；`npx vitest run`。
 回归判据：构造「NodeStates=pending 而 NodeRun=running」的现场，断言卡片与 UI 都报 running。
 
 ### Task 2：运行期改状态的能力与工具
@@ -149,7 +149,7 @@ Router 现在被 `requireNodeAction`（`router_node_admin.go:34-46`）挡在 run
 
 ### Task 9：CLI / MCP / skill 对齐 + 门禁
 
-- `cli/cmd/testdata/surface_inventory.json` 与 `server/internal/kanban/testdata/router_surface.json`
+- `cli/cmd/testdata/surface_inventory.json` 与 `server/internal/mindfs/testdata/router_surface.json`
   同步增删
 - 内嵌 skill 正文里的 harness 措辞与旧工具名一并改
 - `make check-upstream`、`go test ./server/... ./cli/...`、`tsc --noEmit`、`vitest run` 全绿
@@ -203,7 +203,7 @@ harness，实现先保留 `router_events.harness` 列与 `RouterEvent.Harness` �
 
 门禁：原 G-WTN worktree 上 `go test ./server/... ./cli/...` 绿；`tsc --noEmit` 与
 `vitest run`（374 文件 / 1450 用例）绿；`make check-upstream` 绿。Router 会话补齐分支另验
-`go test ./server/internal/kanban ./server/internal/api ./internal/dispatch`，并单独重跑了
+`go test ./server/internal/mindfs ./server/internal/api ./internal/dispatch`，并单独重跑了
 会话选择、模型能力、session 引用清理和 Router surface 测试。
 
 删列的执行状态（2026-12-19）：

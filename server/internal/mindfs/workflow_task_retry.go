@@ -1,0 +1,76 @@
+package mindfs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+)
+
+// RetryWorkflowTask is the task-card continuation entry point. It selects the
+// latest actionable top-level node and delegates to the node retry method, so
+// card and node-level retry share the same evidence and concurrency guards.
+func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason string) (TaskDetail, error) {
+	store, task, err := s.loadForMove(ctx, rootID, taskID)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	if task.Status != StatusPending {
+		return TaskDetail{}, fmt.Errorf("workflow task is not retryable: %s", task.Status)
+	}
+	runs, err := store.ListRunflowsForTask(ctx, task.ID)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	if len(runs) == 0 {
+		return TaskDetail{}, fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
+	}
+	rows, err := store.ListRunflowNodes(ctx, runs[0].ID)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	latest := map[string]RunflowNode{}
+	for _, row := range rows {
+		if row.LoopPath != "" {
+			continue
+		}
+		if _, ok := latest[row.NodeID]; !ok {
+			latest[row.NodeID] = row
+		}
+	}
+	for _, row := range latest {
+		// 可重试：fail 或 recovery-pending。等用户答复/审批的行不重试，
+		// 它们由 answer/approval 路径收口。
+		if workflowNodeFailed(row) {
+			if _, err := s.RetryWorkflowNode(ctx, rootID, task.ID, row.ID, reason); err != nil {
+				return TaskDetail{}, err
+			}
+			return store.GetDetail(ctx, task.ID)
+		}
+	}
+	return TaskDetail{}, errors.New("workflow task has no actionable failed node")
+}
+
+func workflowTaskRetryable(ctx context.Context, store *TaskStore, taskID string) bool {
+	runs, err := store.ListRunflowsForTask(ctx, taskID)
+	if err != nil || len(runs) == 0 {
+		return false
+	}
+	rows, err := store.ListRunflowNodes(ctx, runs[0].ID)
+	if err != nil {
+		return false
+	}
+	latest := map[string]RunflowNode{}
+	for _, row := range rows {
+		if row.LoopPath == "" {
+			if _, ok := latest[row.NodeID]; !ok {
+				latest[row.NodeID] = row
+			}
+		}
+	}
+	for _, row := range latest {
+		if workflowNodeFailed(row) {
+			return true
+		}
+	}
+	return false
+}

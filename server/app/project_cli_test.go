@@ -10,7 +10,7 @@ import (
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/session"
 )
@@ -98,11 +98,11 @@ func TestProjectCLIHandOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	receipt, err := store.ProjectInbox().GetReceipt(ctx, "task-instruction:"+fmt.Sprint(message["id"]))
-	if err != nil || receipt.RootID != root.ID || receipt.State != kanban.ProjectInboxReceived {
+	if err != nil || receipt.RootID != root.ID || receipt.State != mindfs.ProjectInboxReceived {
 		t.Fatalf("missing project event: %+v %v", receipt, err)
 	}
 	own, err := ws.Kanban.ProjectTaskRoute(ctx, root.ID, id)
-	if err != nil || !own.Eligible || own.Owner != kanban.ProjectCutoverSideProject {
+	if err != nil || !own.Eligible || own.Owner != mindfs.ProjectCutoverSideProject {
 		t.Fatalf("owner: %+v %v", own, err)
 	}
 	view := send("GET", "", "", 200)
@@ -117,7 +117,7 @@ func TestProjectCLIHandOff(t *testing.T) {
 	if len(view["managed_tasks"].([]any)) != 2 {
 		t.Fatalf("pilot statuses: %v", view)
 	}
-	list, err := ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
+	list, err := ws.Kanban.ListTasks(ctx, root.ID, mindfs.ListTasksOptions{})
 	if err != nil || len(list) != 2 {
 		t.Fatalf("task count=%d err=%v", len(list), err)
 	}
@@ -162,12 +162,12 @@ func TestProjectCLIHandOff(t *testing.T) {
 			t.Fatalf("invalid actor or root: %d %s", response.Code, response.Body)
 		}
 	}
-	version, err := kanban.NewProjectOwnership(store, workspace.Main.Ref.NodeID, nil).ProjectDecisionVersion(ctx, workspace.ProjectID)
+	version, err := mindfs.NewProjectOwnership(store, workspace.Main.Ref.NodeID, nil).ProjectDecisionVersion(ctx, workspace.ProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ownership := kanban.NewProjectOwnership(store, workspace.Main.Ref.NodeID, nil)
-	_, err = ownership.RequestProjectStop(ctx, workspace.Main.Ref, kanban.ProjectStopRequest{RequestID: "stop-local-task", ActionID: "blocked-local-task", TargetNodeID: workspace.Main.Ref.NodeID, TargetRootID: root.ID, Reachable: true})
+	ownership := mindfs.NewProjectOwnership(store, workspace.Main.Ref.NodeID, nil)
+	_, err = ownership.RequestProjectStop(ctx, workspace.Main.Ref, mindfs.ProjectStopRequest{RequestID: "stop-local-task", ActionID: "blocked-local-task", TargetNodeID: workspace.Main.Ref.NodeID, TargetRootID: root.ID, Reachable: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 
 	"github.com/go-chi/chi/v5"
@@ -32,7 +32,7 @@ func (h *HTTPHandler) handleKanbanTaskArchive(w http.ResponseWriter, r *http.Req
 		Archived bool   `json:"archived"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
-	detail, err := svc.ArchiveTask(r.Context(), kanban.ArchiveTaskInput{
+	detail, err := svc.ArchiveTask(r.Context(), mindfs.ArchiveTaskInput{
 		RootID:   strings.TrimSpace(req.RootID),
 		TaskID:   strings.TrimSpace(chi.URLParam(r, "id")),
 		Archived: req.Archived,
@@ -40,7 +40,7 @@ func (h *HTTPHandler) handleKanbanTaskArchive(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		status := http.StatusBadRequest
 		switch {
-		case errors.Is(err, kanban.ErrTaskNotArchivable):
+		case errors.Is(err, mindfs.ErrTaskNotArchivable):
 			status = http.StatusConflict
 		case errors.Is(err, sql.ErrNoRows):
 			status = http.StatusNotFound
@@ -63,7 +63,7 @@ type taskSessionArchiveBackend interface {
 // taskSessionArchiver 把任务归档的级联落到本账户的 session manager 上。
 //
 // 归档范围 = 「这个任务名下的全部会话」+ 它们的整棵子会话子树：
-//   - 种子 key 来自 kanban（任务主会话、节点会话、活动会话、router 会话），
+//   - 种子 key 来自 mindfs（任务主会话、节点会话、活动会话、router 会话），
 //     兜住老数据 —— 老会话的 task_id 列可能还是空的；
 //   - task_id 命中的会话（新数据都带 task_id）；
 //   - 再从这些种子按 parent_session_key 递归收全部子会话（subagent 派生的会话
@@ -77,7 +77,7 @@ type taskSessionArchiver struct {
 
 // NewTaskSessionArchiver 供 workspace 装配使用（传 AppContext 即可，它同时实现
 // GetSessionManager 与 GetSessionStreamHub）。
-func NewTaskSessionArchiver(backend taskSessionArchiveBackend) kanban.SessionArchiver {
+func NewTaskSessionArchiver(backend taskSessionArchiveBackend) mindfs.SessionArchiver {
 	return taskSessionArchiver{backend: backend}
 }
 

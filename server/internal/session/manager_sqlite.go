@@ -287,7 +287,7 @@ func normalizeForkParentLinks(db *sql.DB) (int, error) {
 //   - 只有新列（新库）→ 跳过；
 //   - 两列都没有（很老的库）→ ADD COLUMN last_error。
 //
-// 折叠语义与 kanban 侧 retireAuxFlagColumns 一致：旧值不丢、只留一个真值源。
+// 折叠语义与 mindfs 侧 retireAuxFlagColumns 一致：旧值不丢、只留一个真值源。
 func renameSessionErrorColumn(db *sql.DB) error {
 	has, err := sessionColumnExists(db, "aux_session_error")
 	if err != nil {

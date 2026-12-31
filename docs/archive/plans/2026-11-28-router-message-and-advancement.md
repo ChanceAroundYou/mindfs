@@ -10,7 +10,7 @@
 
 **Architecture:** 在现有 Router 运行期事件白名单上按触发类型放开 `router_message_agent` / `router_run_workflow`，用任务状态、活动执行、事件新鲜度做硬闸；把 summary 从「最后一条 say 自动提升」改为「显式 summary，或任务已终态的 run 结算才回退」；在 `router_say` 落库前增加跨触发的进度去重与统一的转交抑制；由现有 task health sweep 新增 `turn_heartbeat` 事件，以 Router 最后可见消息 / 上次心跳为 30 分钟锚点。
 
-**Tech Stack:** Go 1.26.5、SQLite WAL、现有 `server/internal/kanban` 测试夹具；本期不改前端。
+**Tech Stack:** Go 1.26.5、SQLite WAL、现有 `server/internal/mindfs` 测试夹具；本期不改前端。
 
 **Spec:** `docs/superpowers/specs/2026-11-28-router-task-owner-design.md` §5.4、§5.5、§5.10、§6。
 
@@ -39,18 +39,18 @@
 
 ## File Structure
 
-- `server/internal/kanban/router_coordinate_turn.go` — 运行期动作白名单；检查点继续的硬闸。
-- `server/internal/kanban/activity_route_apply.go` — 无来源留言时的动作放行；summary 决策调用点；`run_workflow` 的 nil 安全。
-- `server/internal/kanban/activity_route_reply.go` — summary 选择与回退判据。
-- `server/internal/kanban/activity_route_say.go` — 转交抑制、跨轮进度去重、summary 提升。
-- `server/internal/kanban/inspection_dedupe.go` — 跨触发 `RepeatedReport`。
-- `server/internal/kanban/router_types.go` — `turn_heartbeat` 触发常量。
-- `server/internal/kanban/router_event_types.go` — `turn_heartbeat` 事件常量与已知类型。
-- `server/internal/kanban/router_task_health.go` — 心跳锚点、分类、事件写入。
-- `server/internal/kanban/router_coordinate.go` — 事件 → 触发映射。
-- `server/internal/kanban/service_turn_settled.go` — 无来源留言的事件放行。
-- `server/internal/kanban/router_event_brief.go` — 心跳事件的状态名。
-- `server/internal/kanban/router_prompt.md` — 规则 6 / 9 / 11 / 12 / 15 / 18 / 22 与工具清单。
+- `server/internal/mindfs/router_coordinate_turn.go` — 运行期动作白名单；检查点继续的硬闸。
+- `server/internal/mindfs/activity_route_apply.go` — 无来源留言时的动作放行；summary 决策调用点；`run_workflow` 的 nil 安全。
+- `server/internal/mindfs/activity_route_reply.go` — summary 选择与回退判据。
+- `server/internal/mindfs/activity_route_say.go` — 转交抑制、跨轮进度去重、summary 提升。
+- `server/internal/mindfs/inspection_dedupe.go` — 跨触发 `RepeatedReport`。
+- `server/internal/mindfs/router_types.go` — `turn_heartbeat` 触发常量。
+- `server/internal/mindfs/router_event_types.go` — `turn_heartbeat` 事件常量与已知类型。
+- `server/internal/mindfs/router_task_health.go` — 心跳锚点、分类、事件写入。
+- `server/internal/mindfs/router_coordinate.go` — 事件 → 触发映射。
+- `server/internal/mindfs/service_turn_settled.go` — 无来源留言的事件放行。
+- `server/internal/mindfs/router_event_brief.go` — 心跳事件的状态名。
+- `server/internal/mindfs/router_prompt.md` — 规则 6 / 9 / 11 / 12 / 15 / 18 / 22 与工具清单。
 
 ---
 
@@ -84,13 +84,13 @@ git commit -m "chore(upstream): 登记 Router 消息与推进定制（Scope: G-X
 ### Task 1: 检查点回合可以继续推进
 
 **Files:**
-- Modify: `server/internal/kanban/router_coordinate_turn.go:463-505`（`validateRuntimeEventActions`）
-- Modify: `server/internal/kanban/activity_route_apply.go:175-178`（无来源留言闸门）、`:389`（`userAct.ID`）
-- Modify: `server/internal/kanban/service_turn_settled.go:360-398`（同级新增 `routerTurnAllowsContinuation`）
-- Modify: `server/internal/kanban/router_prompt.md:6`、`:9-34`、`:52-58`
-- Modify: `server/internal/kanban/router_turn_settled_test.go:403-417`
-- Modify: `server/internal/kanban/router_prompt_guidance_test.go`
-- Test: `server/internal/kanban/router_continuation_test.go`（新建）
+- Modify: `server/internal/mindfs/router_coordinate_turn.go:463-505`（`validateRuntimeEventActions`）
+- Modify: `server/internal/mindfs/activity_route_apply.go:175-178`（无来源留言闸门）、`:389`（`userAct.ID`）
+- Modify: `server/internal/mindfs/service_turn_settled.go:360-398`（同级新增 `routerTurnAllowsContinuation`）
+- Modify: `server/internal/mindfs/router_prompt.md:6`、`:9-34`、`:52-58`
+- Modify: `server/internal/mindfs/router_turn_settled_test.go:403-417`
+- Modify: `server/internal/mindfs/router_prompt_guidance_test.go`
+- Test: `server/internal/mindfs/router_continuation_test.go`（新建）
 
 **Interfaces:**
 - Produces:
@@ -100,7 +100,7 @@ git commit -m "chore(upstream): 登记 Router 消息与推进定制（Scope: G-X
 
 - [ ] **Step 1: 写失败测试**
 
-新建 `server/internal/kanban/router_continuation_test.go`：
+新建 `server/internal/mindfs/router_continuation_test.go`：
 
 ```go
 func TestCheckpointTurnAllowsContinuationWithGuards(t *testing.T) {
@@ -165,7 +165,7 @@ if err := validateRuntimeEventActions(brief, []RouterAction{{Kind: RouterActionR
 
 - [ ] **Step 2: 跑测试确认失败**
 
-Run: `go test ./server/internal/kanban -run 'TestCheckpointTurnAllowsContinuationWithGuards|TestNoUserActivityContinuationGate' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestCheckpointTurnAllowsContinuationWithGuards|TestNoUserActivityContinuationGate' -count=1`
 Expected: FAIL，`routerTurnAllowsContinuation` / `routeActionAllowedWithoutUserActivity` 未定义，或 `validateRuntimeEventActions` 仍拒绝。
 
 - [ ] **Step 3: 实现**
@@ -224,7 +224,7 @@ case RouterActionMessageAgent, RouterActionRunWorkflow:
 
 - [ ] **Step 4: 跑测试确认通过**
 
-Run: `go test ./server/internal/kanban -run 'TestCheckpointTurnAllowsContinuationWithGuards|TestNoUserActivityContinuationGate|TestCheckpointTurnAllowsNotifyAndContinuation' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestCheckpointTurnAllowsContinuationWithGuards|TestNoUserActivityContinuationGate|TestCheckpointTurnAllowsNotifyAndContinuation' -count=1`
 Expected: PASS。
 
 - [ ] **Step 5: 更新提示词与提示词测试**
@@ -251,19 +251,19 @@ func TestRouterPromptStatesCheckpointContinuation(t *testing.T) {
 
 - [ ] **Step 6: 跑提示词测试并提交**
 
-Run: `go test ./server/internal/kanban -run 'TestRouterPromptStatesCheckpointContinuation|TestRouterPrompt' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestRouterPromptStatesCheckpointContinuation|TestRouterPrompt' -count=1`
 Expected: PASS。
 
 在 `docs/upstream-customizations.yaml` 的 G-XX 组里加入本任务改动的文件与测试。提交：
 
 ```bash
-git add server/internal/kanban/router_coordinate_turn.go \
-  server/internal/kanban/activity_route_apply.go \
-  server/internal/kanban/service_turn_settled.go \
-  server/internal/kanban/router_prompt.md \
-  server/internal/kanban/router_turn_settled_test.go \
-  server/internal/kanban/router_continuation_test.go \
-  server/internal/kanban/router_prompt_guidance_test.go \
+git add server/internal/mindfs/router_coordinate_turn.go \
+  server/internal/mindfs/activity_route_apply.go \
+  server/internal/mindfs/service_turn_settled.go \
+  server/internal/mindfs/router_prompt.md \
+  server/internal/mindfs/router_turn_settled_test.go \
+  server/internal/mindfs/router_continuation_test.go \
+  server/internal/mindfs/router_prompt_guidance_test.go \
   docs/upstream-customizations.yaml
 git commit -m "feat(router): 结算与巡检回合允许继续推进（Scope: G-XX）"
 ```
@@ -275,13 +275,13 @@ git commit -m "feat(router): 结算与巡检回合允许继续推进（Scope: G-
 ### Task 2: 总结只在收口出现
 
 **Files:**
-- Modify: `server/internal/kanban/activity_route_reply.go:80-98`（`settleSummaryActionSeq`）
-- Modify: `server/internal/kanban/activity_route_apply.go:61-76`（调用点）
-- Modify: `server/internal/kanban/router_prompt.md:59-74`（规则 15 / 18）
-- Modify: `server/internal/kanban/router_turn_settled_summary_test.go`
-- Modify: `server/internal/kanban/router_settle_summary_test.go`
-- Modify: `server/internal/kanban/turn_summary_ownership_test.go:187-200`
-- Test: `server/internal/kanban/router_settle_summary_test.go`（新增单元测试）
+- Modify: `server/internal/mindfs/activity_route_reply.go:80-98`（`settleSummaryActionSeq`）
+- Modify: `server/internal/mindfs/activity_route_apply.go:61-76`（调用点）
+- Modify: `server/internal/mindfs/router_prompt.md:59-74`（规则 15 / 18）
+- Modify: `server/internal/mindfs/router_turn_settled_summary_test.go`
+- Modify: `server/internal/mindfs/router_settle_summary_test.go`
+- Modify: `server/internal/mindfs/turn_summary_ownership_test.go:187-200`
+- Test: `server/internal/mindfs/router_settle_summary_test.go`（新增单元测试）
 
 **Interfaces:**
 - Consumes: Task 1 的检查点语义。
@@ -386,7 +386,7 @@ run 的 open / terminal 差异由上面的单元测试覆盖；`TestRunSettledPr
 
 - [ ] **Step 2: 跑测试确认失败**
 
-Run: `go test ./server/internal/kanban -run 'TestSettleSummaryRequiresExplicitSummaryUnlessClosing|TestTurnSettledProgressOnlyDoesNotWriteCard|TestTurnSettledExplicitSummaryWritesCard' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestSettleSummaryRequiresExplicitSummaryUnlessClosing|TestTurnSettledProgressOnlyDoesNotWriteCard|TestTurnSettledExplicitSummaryWritesCard' -count=1`
 Expected: FAIL，progress-only 仍被提升为 summary。
 
 - [ ] **Step 3: 实现**
@@ -446,7 +446,7 @@ if action.Purpose == "summary" && decisionHasHandoff(decision) {
 
 - [ ] **Step 4: 跑测试确认通过**
 
-Run: `go test ./server/internal/kanban -run 'TestSettleSummaryRequiresExplicitSummaryUnlessClosing|TestTurnSettledProgressOnlyDoesNotWriteCard|TestTurnSettledExplicitSummaryWritesCard|TestRunSettledProgressSay' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestSettleSummaryRequiresExplicitSummaryUnlessClosing|TestTurnSettledProgressOnlyDoesNotWriteCard|TestTurnSettledExplicitSummaryWritesCard|TestRunSettledProgressSay' -count=1`
 Expected: PASS。
 
 - [ ] **Step 5: 重写提示词规则 18 与相关测试**
@@ -468,19 +468,19 @@ Expected: PASS。
 
 - [ ] **Step 6: 跑测试并提交**
 
-Run: `go test ./server/internal/kanban -run 'TestRouterPromptStatesSummaryContract|TestTurnSettled|TestRunSettled' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestRouterPromptStatesSummaryContract|TestTurnSettled|TestRunSettled' -count=1`
 Expected: PASS。
 
 更新 `docs/upstream-customizations.yaml` 的 G-XX 组。提交：
 
 ```bash
-git add server/internal/kanban/activity_route_reply.go \
-  server/internal/kanban/activity_route_apply.go \
-  server/internal/kanban/activity_route_say.go \
-  server/internal/kanban/router_prompt.md \
-  server/internal/kanban/router_turn_settled_summary_test.go \
-  server/internal/kanban/router_settle_summary_test.go \
-  server/internal/kanban/turn_summary_ownership_test.go \
+git add server/internal/mindfs/activity_route_reply.go \
+  server/internal/mindfs/activity_route_apply.go \
+  server/internal/mindfs/activity_route_say.go \
+  server/internal/mindfs/router_prompt.md \
+  server/internal/mindfs/router_turn_settled_summary_test.go \
+  server/internal/mindfs/router_settle_summary_test.go \
+  server/internal/mindfs/turn_summary_ownership_test.go \
   docs/upstream-customizations.yaml
 git commit -m "feat(router): 总结只在收口出现（Scope: G-XX）"
 ```
@@ -492,16 +492,16 @@ git commit -m "feat(router): 总结只在收口出现（Scope: G-XX）"
 ### Task 3: 长任务 30 分钟心跳
 
 **Files:**
-- Modify: `server/internal/kanban/router_types.go:147-170`（新增触发常量）
-- Modify: `server/internal/kanban/router_event_types.go:18-45`、`:130-170`（事件常量、已知类型、实例键错误分支）
-- Modify: `server/internal/kanban/router_task_health.go`（常量、输入、查询、分类、事件写入）
-- Modify: `server/internal/kanban/router_coordinate.go:54-95`（事件映射）
-- Modify: `server/internal/kanban/service_turn_settled.go:360-398`（无来源留言放行）
-- Modify: `server/internal/kanban/inspection_dedupe.go:117-127`（心跳纳入巡检去重）
-- Modify: `server/internal/kanban/router_event_brief.go:358-385`（状态名）
-- Modify: `server/internal/kanban/router_task_health.go:300-340`（未验证证据）
-- Modify: `server/internal/kanban/router_prompt.md`（规则 12 / 新增 22）
-- Test: `server/internal/kanban/router_task_health_test.go`
+- Modify: `server/internal/mindfs/router_types.go:147-170`（新增触发常量）
+- Modify: `server/internal/mindfs/router_event_types.go:18-45`、`:130-170`（事件常量、已知类型、实例键错误分支）
+- Modify: `server/internal/mindfs/router_task_health.go`（常量、输入、查询、分类、事件写入）
+- Modify: `server/internal/mindfs/router_coordinate.go:54-95`（事件映射）
+- Modify: `server/internal/mindfs/service_turn_settled.go:360-398`（无来源留言放行）
+- Modify: `server/internal/mindfs/inspection_dedupe.go:117-127`（心跳纳入巡检去重）
+- Modify: `server/internal/mindfs/router_event_brief.go:358-385`（状态名）
+- Modify: `server/internal/mindfs/router_task_health.go:300-340`（未验证证据）
+- Modify: `server/internal/mindfs/router_prompt.md`（规则 12 / 新增 22）
+- Test: `server/internal/mindfs/router_task_health_test.go`
 
 **Interfaces:**
 - Produces:
@@ -587,7 +587,7 @@ func TestHeartbeatEventMapsToTrigger(t *testing.T) {
 
 - [ ] **Step 2: 跑测试确认失败**
 
-Run: `go test ./server/internal/kanban -run 'TestClassifyTaskHealthHeartbeatAnchor|TestTaskHealthSweepEmitsHeartbeatOncePerAnchor|TestHeartbeatEventMapsToTrigger' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestClassifyTaskHealthHeartbeatAnchor|TestTaskHealthSweepEmitsHeartbeatOncePerAnchor|TestHeartbeatEventMapsToTrigger' -count=1`
 Expected: FAIL，常量 / 字段 / 事件类型未定义。
 
 - [ ] **Step 3: 实现事件与触发**
@@ -704,7 +704,7 @@ func routerEventHeartbeatInstanceKey(kind RouterEventKind, ref string, anchor ti
 
 - [ ] **Step 5: 跑测试确认通过**
 
-Run: `go test ./server/internal/kanban -run 'TestClassifyTaskHealth|TestTaskHealthSweep|TestHeartbeatEventMapsToTrigger' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestClassifyTaskHealth|TestTaskHealthSweep|TestHeartbeatEventMapsToTrigger' -count=1`
 Expected: PASS。
 
 - [ ] **Step 6: 更新提示词并提交**
@@ -724,15 +724,15 @@ Expected: PASS。
 更新 `docs/upstream-customizations.yaml` 的 G-XX 组。提交：
 
 ```bash
-git add server/internal/kanban/router_types.go \
-  server/internal/kanban/router_event_types.go \
-  server/internal/kanban/router_task_health.go \
-  server/internal/kanban/router_coordinate.go \
-  server/internal/kanban/service_turn_settled.go \
-  server/internal/kanban/inspection_dedupe.go \
-  server/internal/kanban/router_event_brief.go \
-  server/internal/kanban/router_prompt.md \
-  server/internal/kanban/router_task_health_test.go \
+git add server/internal/mindfs/router_types.go \
+  server/internal/mindfs/router_event_types.go \
+  server/internal/mindfs/router_task_health.go \
+  server/internal/mindfs/router_coordinate.go \
+  server/internal/mindfs/service_turn_settled.go \
+  server/internal/mindfs/inspection_dedupe.go \
+  server/internal/mindfs/router_event_brief.go \
+  server/internal/mindfs/router_prompt.md \
+  server/internal/mindfs/router_task_health_test.go \
   docs/upstream-customizations.yaml
 git commit -m "feat(router): 长任务 30 分钟心跳探针（Scope: G-XX）"
 ```
@@ -744,11 +744,11 @@ git commit -m "feat(router): 长任务 30 分钟心跳探针（Scope: G-XX）"
 ### Task 4: 跨轮汇报去重与细节分层
 
 **Files:**
-- Modify: `server/internal/kanban/inspection_dedupe.go`（`reports` 映射与 `RepeatedReport`）
-- Modify: `server/internal/kanban/activity_route_say.go:26-75`（转交抑制、进度去重、顺序调整）
-- Modify: `server/internal/kanban/router_prompt.md:9`、`:12`、`:18`
-- Modify: `server/internal/kanban/route_say_repetition_test.go`
-- Test: `server/internal/kanban/route_say_repetition_test.go`
+- Modify: `server/internal/mindfs/inspection_dedupe.go`（`reports` 映射与 `RepeatedReport`）
+- Modify: `server/internal/mindfs/activity_route_say.go:26-75`（转交抑制、进度去重、顺序调整）
+- Modify: `server/internal/mindfs/router_prompt.md:9`、`:12`、`:18`
+- Modify: `server/internal/mindfs/route_say_repetition_test.go`
+- Test: `server/internal/mindfs/route_say_repetition_test.go`
 
 **Interfaces:**
 - Produces:
@@ -824,7 +824,7 @@ func TestRepeatedProgressAcrossTriggersIsHidden(t *testing.T) {
 
 - [ ] **Step 2: 跑测试确认失败**
 
-Run: `go test ./server/internal/kanban -run 'TestRepeatedReportIgnoresTriggerKind|TestRepeatedProgressAcrossTriggersIsHidden' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestRepeatedReportIgnoresTriggerKind|TestRepeatedProgressAcrossTriggersIsHidden' -count=1`
 Expected: FAIL，`RepeatedReport` 未定义。
 
 - [ ] **Step 3: 实现跨触发去重**
@@ -855,7 +855,7 @@ Expected: FAIL，`RepeatedReport` 未定义。
 
 - [ ] **Step 4: 跑测试确认通过**
 
-Run: `go test ./server/internal/kanban -run 'TestRepeatedReportIgnoresTriggerKind|TestRepeatedProgressAcrossTriggersIsHidden|TestInspectionDuplicateSayIsHidden' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestRepeatedReportIgnoresTriggerKind|TestRepeatedProgressAcrossTriggersIsHidden|TestInspectionDuplicateSayIsHidden' -count=1`
 Expected: PASS。
 
 - [ ] **Step 5: 更新提示词规则 9 / 12**
@@ -871,16 +871,16 @@ Expected: PASS。
 
 - [ ] **Step 6: 跑测试并提交**
 
-Run: `go test ./server/internal/kanban -run 'TestRepeatedReport|TestRepeatedProgress|TestInspectionDuplicate|TestInspectionDedupe|TestRouterPrompt' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestRepeatedReport|TestRepeatedProgress|TestInspectionDuplicate|TestInspectionDedupe|TestRouterPrompt' -count=1`
 Expected: PASS。
 
 更新 `docs/upstream-customizations.yaml` 的 G-XX 组。提交：
 
 ```bash
-git add server/internal/kanban/inspection_dedupe.go \
-  server/internal/kanban/activity_route_say.go \
-  server/internal/kanban/router_prompt.md \
-  server/internal/kanban/route_say_repetition_test.go \
+git add server/internal/mindfs/inspection_dedupe.go \
+  server/internal/mindfs/activity_route_say.go \
+  server/internal/mindfs/router_prompt.md \
+  server/internal/mindfs/route_say_repetition_test.go \
   docs/upstream-customizations.yaml
 git commit -m "feat(router): 跨轮汇报去重与细节分层（Scope: G-XX）"
 ```
@@ -894,7 +894,7 @@ git commit -m "feat(router): 跨轮汇报去重与细节分层（Scope: G-XX）"
 按顺序跑：
 
 ```bash
-go test ./server/internal/kanban -count=1
+go test ./server/internal/mindfs -count=1
 go test ./server/internal/api -count=1
 make test
 make check-upstream

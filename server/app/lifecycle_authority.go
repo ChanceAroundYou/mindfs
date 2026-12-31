@@ -9,7 +9,7 @@ import (
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -19,8 +19,8 @@ import (
 type lifecycleAuthorityResolver struct {
 	projects      *controlsync.ProjectMap
 	owners        *controlsync.ProjectOwnerIndex
-	kanban        *kanban.Service
-	link          kanban.ProjectPrimaryLink
+	mindfs        *mindfs.Service
+	link          mindfs.ProjectPrimaryLink
 	controllerID  string
 	localNodeID   string
 	localNodeName string
@@ -30,10 +30,10 @@ type lifecycleAuthorityResolver struct {
 func newLifecycleAuthorityResolver(
 	projects *controlsync.ProjectMap,
 	owners *controlsync.ProjectOwnerIndex,
-	svc *kanban.Service,
-	link kanban.ProjectPrimaryLink,
+	svc *mindfs.Service,
+	link mindfs.ProjectPrimaryLink,
 ) *lifecycleAuthorityResolver {
-	return &lifecycleAuthorityResolver{projects: projects, owners: owners, kanban: svc, link: link}
+	return &lifecycleAuthorityResolver{projects: projects, owners: owners, mindfs: svc, link: link}
 }
 
 // ResolveProjectRef 由服务端按目标节点与根解析项目引用；不信任客户端自报。
@@ -55,8 +55,8 @@ func (r *lifecycleAuthorityResolver) ResolveProjectRef(nodeID, rootID string) (c
 	return ref, nil
 }
 
-func (r *lifecycleAuthorityResolver) localOwnership(ref controlsync.ProjectRef, actor actionclass.ManagedActor) (*kanban.ProjectOwnership, error) {
-	if r == nil || r.owners == nil || r.kanban == nil {
+func (r *lifecycleAuthorityResolver) localOwnership(ref controlsync.ProjectRef, actor actionclass.ManagedActor) (*mindfs.ProjectOwnership, error) {
+	if r == nil || r.owners == nil || r.mindfs == nil {
 		return nil, actionclass.ErrOwnershipUnavailable
 	}
 	if strings.TrimSpace(ref.ProjectID) == "" || strings.TrimSpace(ref.RootID) == "" {
@@ -68,11 +68,11 @@ func (r *lifecycleAuthorityResolver) localOwnership(ref controlsync.ProjectRef, 
 	if r.controllerID != "" && ref.NodeID != r.controllerID {
 		root = actor.RootID
 	}
-	store, err := r.kanban.TaskStoreForRoot(root)
+	store, err := r.mindfs.TaskStoreForRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("%w: task store unavailable", actionclass.ErrOwnershipUnavailable)
 	}
-	return kanban.NewProjectOwnership(store, ref.NodeID, r.link), nil
+	return mindfs.NewProjectOwnership(store, ref.NodeID, r.link), nil
 }
 
 // ResolveMandate 返回控制端委托与 1b 本地归属核对后的有效委托。
@@ -202,7 +202,7 @@ func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req
 		}
 		return nil
 	}
-	if r == nil || r.projects == nil || r.owners == nil || r.kanban == nil {
+	if r == nil || r.projects == nil || r.owners == nil || r.mindfs == nil {
 		return actionclass.ErrOwnershipUnavailable
 	}
 	if err := r.projects.VerifyRef(ref); err != nil {
@@ -267,12 +267,12 @@ func (r *lifecycleAuthorityResolver) recheckTargetScope(ctx context.Context, req
 	localReview := req.Action == actionclass.ActionSessionSend && req.Actor.Role == actionclass.RoleRouter &&
 		exactScope == "session.send:"+req.Target.SessionKey && req.Actor.RootID == ref.RootID
 	if localReview {
-		main, ok, err := r.kanban.ResolveProjectContext(ctx, ref.RootID, ref.ProjectID, kanban.ProjectMainContextKey)
+		main, ok, err := r.mindfs.ResolveProjectContext(ctx, ref.RootID, ref.ProjectID, mindfs.ProjectMainContextKey)
 		if err != nil {
 			return actionclass.ErrOwnershipUnavailable
 		}
 		if !ok || main.Ref != ref || main.OwnerID != owner.OwnerID || main.SessionKey != req.Actor.SessionKey ||
-			req.Target.SessionKey == main.SessionKey || r.kanban.ApprovalUser() != req.Actor.UserID {
+			req.Target.SessionKey == main.SessionKey || r.mindfs.ApprovalUser() != req.Actor.UserID {
 			return actionclass.ErrMandateMissing
 		}
 	}
@@ -357,7 +357,7 @@ func localWorkspaceCommand(req actionclass.Request) bool {
 	return a.Role == actionclass.RoleChat && a.RootID == t.RootID && a.SessionKey != "" && a.SessionKey == t.SessionKey
 }
 
-func recheckProjectStops(ctx context.Context, own *kanban.ProjectOwnership, req actionclass.Request) error {
+func recheckProjectStops(ctx context.Context, own *mindfs.ProjectOwnership, req actionclass.Request) error {
 	stops, err := own.ListProjectStops(ctx, req.Target.ProjectRef)
 	if err != nil {
 		return fmt.Errorf("%w: %v", actionclass.ErrOwnershipUnavailable, err)
@@ -377,17 +377,17 @@ func recheckProjectStops(ctx context.Context, own *kanban.ProjectOwnership, req 
 // The primary has already authenticated the originating actor and issued the
 // one-use receipt; this check never manufactures a local actor identity.
 func (r *lifecycleAuthorityResolver) recheckPeerStatus(ctx context.Context, ref controlsync.ProjectRef) error {
-	if r == nil || r.projects == nil || r.owners == nil || r.kanban == nil {
+	if r == nil || r.projects == nil || r.owners == nil || r.mindfs == nil {
 		return actionclass.ErrOwnershipUnavailable
 	}
 	if err := r.projects.VerifyRef(ref); err != nil {
 		return err
 	}
-	store, err := r.kanban.TaskStoreForRoot(ref.RootID)
+	store, err := r.mindfs.TaskStoreForRoot(ref.RootID)
 	if err != nil {
 		return actionclass.ErrOwnershipUnavailable
 	}
-	own := kanban.NewProjectOwnership(store, ref.NodeID, r.link)
+	own := mindfs.NewProjectOwnership(store, ref.NodeID, r.link)
 	// The caller has just consumed a one-use receipt from the configured primary.
 	binding, ok, err := r.owners.Owner(ref.ProjectID)
 	if err != nil || !ok || binding.OwnerID == "" || binding.NodeID != ref.NodeID || binding.RootID != ref.RootID || binding.RootInstance != ref.RootInstance || binding.Revision != ref.Revision {
@@ -404,11 +404,11 @@ type unavailableProjectPrimary struct{}
 
 func (unavailableProjectPrimary) ProjectLinkAvailable() bool { return false }
 
-func (unavailableProjectPrimary) DeliverProjectForward(context.Context, kanban.ProjectForwardEnvelope) (kanban.ProjectReceipt, error) {
-	return kanban.ProjectReceipt{}, kanban.ErrProjectPrimaryUnavailable
+func (unavailableProjectPrimary) DeliverProjectForward(context.Context, mindfs.ProjectForwardEnvelope) (mindfs.ProjectReceipt, error) {
+	return mindfs.ProjectReceipt{}, mindfs.ErrProjectPrimaryUnavailable
 }
 
-func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc *kanban.Service) {
+func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc *mindfs.Service) {
 	link := shared.projectPrimaryLink
 	// 只有主控能在没有远程链路时直接使用本地授权事实。
 	if link == nil && !handler.NodeRole.IsController() {

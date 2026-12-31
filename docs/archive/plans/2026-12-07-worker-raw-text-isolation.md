@@ -32,10 +32,10 @@
 
 ## 验收
 
-- `go test ./server/internal/kanban/ -count=1` 通过。
+- `go test ./server/internal/mindfs/ -count=1` 通过。
 - 直连测试：完成行 body 为空、summary 为转述；压缩失败/缺失时 summary 为结构化文案；raw marker 不出现在活动行与任务行。
 - 工作流测试：结算写兜底而非节点原文；Router summary 发言清空旧 summary；settle 不覆盖 Router 正文。
-- `go vet ./server/internal/kanban/` 干净；`make check-upstream` 通过。
+- `go vet ./server/internal/mindfs/` 干净；`make check-upstream` 通过。
 
 ## 执行记录
 
@@ -43,5 +43,5 @@
 - 兜底：`relayPendingSummary` / `relayFailedSummary` 只由固定文案与用户诉求组成；压缩失败（报错 / 空 / 超长 / 原样回显）用 CAS 换成失败提示；直连 ≤200 字的原样返回视为转述。
 - 提示词：规则 12 允许 `direct_stalled` / `turn_stalled` 用 `router_read_session` 读会话并 1–2 句简报进度，仍不得宣告失败。
 - 测试：新增 `activity_worker_raw_isolation_test.go`（Router 清旧 summary、settle 不覆盖 Router 正文、无转述时只落提示）；重写直连摘要组；同步更新 10 处既有断言以匹配「只显示转述」。
-- 结果：`go test ./server/internal/kanban/ -count=1`、`go vet ./server/internal/kanban/`、`tsc --noEmit` 通过；`go test ./server/... -count=1` 仅剩 1 条既有失败（`server/app/workspace.go` 506 行 > 500，HEAD 自 `71225faf` 起已超线，与本次无关）。前端全量 vitest 同样仅 1 条既有失败（`web/tests/agent-docs.test.mjs`：HEAD 的 AGENTS.md 8438 B 超过 8 KiB 预算，来自 `2ee860f2`，与本次无关）。
+- 结果：`go test ./server/internal/mindfs/ -count=1`、`go vet ./server/internal/mindfs/`、`tsc --noEmit` 通过；`go test ./server/... -count=1` 仅剩 1 条既有失败（`server/app/workspace.go` 506 行 > 500，HEAD 自 `71225faf` 起已超线，与本次无关）。前端全量 vitest 同样仅 1 条既有失败（`web/tests/agent-docs.test.mjs`：HEAD 的 AGENTS.md 8438 B 超过 8 KiB 预算，来自 `2ee860f2`，与本次无关）。
 - 边界：未 push、未部署、未重启；历史活动不回填。

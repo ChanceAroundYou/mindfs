@@ -36,19 +36,19 @@
 
 ## File Map
 
-- `server/internal/kanban/workflow_types.go`, `workflow_store.go`, `task_store_workflow_runs.go`: canonical Workflow/Runflow models, persistence and atomic migration.
-- `server/internal/kanban/workflow_node_executor.go`, `workflow_driver.go`, `activity_service_turns.go`, `activity_route_apply.go`: NodeRun execution, session/worktree defaults and removal of direct execution.
-- `server/internal/kanban/service_worktree_noderun.go`, `router_tool_finish_worktree.go`: NodeRun-owned worktree lifecycle.
-- `server/internal/kanban/router_tools_specs.go`, `router_*`, `router_prompt.md`, `router_agent_types.go`: canonical tools, prompt, action routing and negative-boundary policy.
+- `server/internal/mindfs/workflow_types.go`, `workflow_store.go`, `task_store_workflow_runs.go`: canonical Workflow/Runflow models, persistence and atomic migration.
+- `server/internal/mindfs/workflow_node_executor.go`, `workflow_driver.go`, `activity_service_turns.go`, `activity_route_apply.go`: NodeRun execution, session/worktree defaults and removal of direct execution.
+- `server/internal/mindfs/service_worktree_noderun.go`, `router_tool_finish_worktree.go`: NodeRun-owned worktree lifecycle.
+- `server/internal/mindfs/router_tools_specs.go`, `router_*`, `router_prompt.md`, `router_agent_types.go`: canonical tools, prompt, action routing and negative-boundary policy.
 - `server/internal/api/router_runtime.go`, workflow/kanban API handlers: SDK bindings and public contract.
 - CLI workflow/task commands and `web/src` workflow/task surfaces: expose Workflow/Runflow names and user approval flow.
-- `server/internal/kanban/*_test.go`, `server/internal/api/*_test.go`, CLI golden inventory: behavior, migration, registry, UI/API contract tests.
+- `server/internal/mindfs/*_test.go`, `server/internal/api/*_test.go`, CLI golden inventory: behavior, migration, registry, UI/API contract tests.
 
 ## Tasks
 
 ### Task 1: Canonical Workflow and Runflow persistence contract
 
-**Files:** `server/internal/kanban/workflow_types.go`, `workflow_store.go`, `task_store_workflow_runs.go`; focused store tests.
+**Files:** `server/internal/mindfs/workflow_types.go`, `workflow_store.go`, `task_store_workflow_runs.go`; focused store tests.
 
 **Interfaces:** Produces distinct `Workflow` (ID, graph, revision) and `Runflow` (ID, workflow ID, graph snapshot, revision, lifecycle) repository contracts for later tasks. Enforce one active Runflow per Task transactionally in storage, including concurrent starts. Revision remains a CAS token, not a user-visible version chain.
 

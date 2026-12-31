@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	"mindfs/server/internal/channels/feishu"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodes"
 )
 
@@ -94,7 +94,7 @@ func AttachFeishuIntake(svc *feishu.Service, opts FeishuOptions, deps FeishuInta
 	})
 	// 目标确认卡与文本命令（#N / 切换 / 新任务）需要追加与任务目录；确认卡的
 	// 点击发生在另一条 goroutine，所以 Service 侧也装同一对依赖。审核分类由
-	// 这里注入，feishu 包不 import kanban。
+	// 这里注入，feishu 包不 import mindfs。
 	taskClient := newFeishuTaskClient(deps.Nodes, deps.Workspace, deps.NodeID)
 	taskCatalog := feishu.NewTaskCatalog(taskClient, 0, now)
 	intake.SetTargetDeps(taskClient, taskCatalog)
@@ -146,7 +146,7 @@ func (c *feishuTaskCreator) Create(ctx context.Context, nodeID, rootID, input st
 		if err != nil {
 			return "", err
 		}
-		detail, err := workspace.Kanban.CreateTask(ctx, kanban.CreateTaskInput{
+		detail, err := workspace.Kanban.CreateTask(ctx, mindfs.CreateTaskInput{
 			RootID: rootID, Input: input, Name: feishuTaskName(input),
 		})
 		if err != nil {

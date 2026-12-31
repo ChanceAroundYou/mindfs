@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // ProjectBound returns true when a link is pinned to at least one registered root.
@@ -57,7 +57,7 @@ func (p *sessionLinkPolicy) localMatches(ctx context.Context, root string, ref c
 	if err != nil {
 		return false
 	}
-	own := kanban.NewProjectOwnership(store, ref.NodeID, nil)
+	own := mindfs.NewProjectOwnership(store, ref.NodeID, nil)
 	stops, err := own.ListProjectStops(ctx, ref)
 	if err != nil {
 		return false

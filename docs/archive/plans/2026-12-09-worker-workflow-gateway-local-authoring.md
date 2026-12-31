@@ -88,7 +88,7 @@ mindfs workflow publish <id> --scope project
 ```bash
 go test ./server/internal/api/ -run 'TestWorkerGateway' -count=1
 go test ./server/internal/api/ -count=1
-go test ./server/internal/kanban/ -count=1
+go test ./server/internal/mindfs/ -count=1
 make check-upstream
 ```
 

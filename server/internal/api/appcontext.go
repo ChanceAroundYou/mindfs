@@ -13,7 +13,7 @@ import (
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/githubimport"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/notifyscript"
 	"mindfs/server/internal/pins"
@@ -47,7 +47,7 @@ type AppContext struct {
 	// 权威只在主节点 —— 运行节点上这份是空的，控制面端点一律 403。
 	Pins                *pins.Store
 	Scheduled           *scheduled.Service
-	Kanban              *kanban.Service
+	Kanban              *mindfs.Service
 	ProjectPilotControl *PilotControl
 	ChatProjects        *controlsync.ProjectMap        // Ordinary messaging follows this profile’s project registry.
 	ChatProjectOwners   *controlsync.ProjectOwnerIndex // The matching profile-local ownership index.
@@ -88,7 +88,7 @@ type AppContext struct {
 	workflowTurnOverride func(ctx context.Context, req workflowTurnRequest) (string, error)
 	// workflowOutputLLM 是 Router 的结果转换器：执行节点只写自然语言，由它把
 	// 原文整理成引擎需要的 outcome/summary。与 Router 共用 agent/model。
-	workflowOutputLLM kanban.LLMClient
+	workflowOutputLLM mindfs.LLMClient
 	// workflowAuthoringOverride 是 Agent 提案生成的单测接缝。它只影响生成文本，
 	// 校验、diff、dry-run 仍走生产路径；生产装配恒为 nil。
 	workflowAuthoringOverride func(ctx context.Context, req workflowAuthoringRequest) (string, error)
@@ -114,7 +114,7 @@ func (s *AppContext) SessionHygiene() *usecase.HygieneTracker {
 	return s.Hygiene
 }
 
-func (s *AppContext) TaskUpdated(rootID string, detail kanban.TaskDetail) {
+func (s *AppContext) TaskUpdated(rootID string, detail mindfs.TaskDetail) {
 	s.GetSessionStreamHub().BroadcastAll(WSResponse{
 		Type: "task.updated",
 		Payload: map[string]any{
@@ -154,7 +154,7 @@ func (s *AppContext) ReleaseFileWatcher(rootID, sessionKey string) {
 }
 
 // StopTaskExecution requests cancellation without releasing the scheduler slot.
-// The kanban runner releases it only after SendMessage returns.
+// The mindfs runner releases it only after SendMessage returns.
 func (s *AppContext) TaskDeleted(root, id string) {
 	s.GetSessionStreamHub().BroadcastAll(WSResponse{Type: "task.deleted", Payload: map[string]any{"root_id": root, "task_id": id}})
 }

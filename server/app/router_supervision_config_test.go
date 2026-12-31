@@ -4,10 +4,10 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-// 主动监管配置必须从 StartOptions 走到 kanban.RouterConfig：cli/cmd 只负责
+// 主动监管配置必须从 StartOptions 走到 mindfs.RouterConfig：cli/cmd 只负责
 // 解 config.json，app 负责归一化，中间少传一个字段就等于配置写了不生效。
 func TestRouterConfigFromOptionsCarriesSupervision(t *testing.T) {
 	cfg := routerConfigFromOptions(StartOptions{
@@ -18,7 +18,7 @@ func TestRouterConfigFromOptionsCarriesSupervision(t *testing.T) {
 		RouterSupervisionMaxActionsPerHour: 4,
 		RouterSupervisionQuotaHoldSeconds:  600,
 	})
-	if cfg.Supervision.Mode != kanban.RouterSupervisionShadow ||
+	if cfg.Supervision.Mode != mindfs.RouterSupervisionShadow ||
 		cfg.Supervision.MaxRetriesPerNode != 3 || cfg.Supervision.MaxActionsPerRun != 9 ||
 		cfg.Supervision.MaxActionsPerHour != 4 ||
 		cfg.Supervision.QuotaHold != 10*time.Minute {
@@ -27,7 +27,7 @@ func TestRouterConfigFromOptionsCarriesSupervision(t *testing.T) {
 
 	// 未配置 = off + 默认预算，不能因为空串被当成 on。
 	off := routerConfigFromOptions(StartOptions{})
-	if off.Supervision.Mode != kanban.RouterSupervisionOff {
+	if off.Supervision.Mode != mindfs.RouterSupervisionOff {
 		t.Fatalf("default supervision mode = %q, want off", off.Supervision.Mode)
 	}
 	if off.Supervision.MaxRetriesPerNode != 2 || off.Supervision.MaxActionsPerRun != 12 ||

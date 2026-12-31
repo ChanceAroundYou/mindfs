@@ -12,18 +12,18 @@ import (
 	"time"
 
 	"mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type explicitProjectApprovals struct {
-	*kanban.PendingAskApprovalLifecycle
+	*mindfs.PendingAskApprovalLifecycle
 }
 
-func (explicitProjectApprovals) RequiresProjectApproval(kanban.TaskApprovalRequest) bool { return true }
+func (explicitProjectApprovals) RequiresProjectApproval(mindfs.TaskApprovalRequest) bool { return true }
 
-type projectApprovalModelFunc func(context.Context, kanban.RouterAgentRequest) (kanban.RouterAgentResult, error)
+type projectApprovalModelFunc func(context.Context, mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error)
 
-func (f projectApprovalModelFunc) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+func (f projectApprovalModelFunc) RunRouterTurn(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
 	return f(ctx, req)
 }
 
@@ -57,9 +57,9 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 	t.Cleanup(func() { _ = store.Close() })
 	f.svc.SetApprovalCreator(explicitProjectApprovals{f.lifecycle})
 	f.svc.SetApprovalUserProvider(func() string { return "acct-1" })
-	f.svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeShadow, Agent: adapter})
+	f.svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeShadow, Agent: adapter})
 	var turns atomic.Int32
-	f.svc.SetRouterAgent(projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+	f.svc.SetRouterAgent(projectApprovalModelFunc(func(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
 		turns.Add(1)
 		for _, tool := range req.Tools {
 			if tool.Name != "router_start_runflow" {
@@ -67,11 +67,11 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 			}
 			args := fmt.Sprintf(`{"action_seq":0,"task_id":%q,"graph":{"nodes":[{"id":"notify","kind":"notify","params":{"message":"frozen approval graph"}}]}}`, f.taskID)
 			if body, err := tool.Handler(ctx, []byte(args)); err != nil || !strings.Contains(body, `"state":"approval_requested"`) {
-				return kanban.RouterAgentResult{}, fmt.Errorf("tool must require approval, got %v", err)
+				return mindfs.RouterAgentResult{}, fmt.Errorf("tool must require approval, got %v", err)
 			}
-			return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "等待批准"}, nil
+			return mindfs.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "等待批准"}, nil
 		}
-		return kanban.RouterAgentResult{}, errors.New("missing project start tool")
+		return mindfs.RouterAgentResult{}, errors.New("missing project start tool")
 	}))
 	rs := f.svc.RouterServiceForRoot(f.root.ID)
 	if rs == nil {
@@ -79,9 +79,9 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 	}
 	t.Cleanup(rs.Close)
 	ref := projectref.ProjectRef{ProjectID: "approval-project", NodeID: "home", RootID: f.root.ID, RootInstance: "approval-instance", Revision: 1}
-	for _, in := range []kanban.EnsureProjectContextInput{
-		{RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey},
-		{RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectTaskContextKey(f.taskID), OwnerID: kanban.ProjectMainContextKey, TaskID: f.taskID},
+	for _, in := range []mindfs.EnsureProjectContextInput{
+		{RootID: f.root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey},
+		{RootID: f.root.ID, Ref: ref, ContextKey: mindfs.ProjectTaskContextKey(f.taskID), OwnerID: mindfs.ProjectMainContextKey, TaskID: f.taskID},
 	} {
 		binding, err := rs.EnsureProjectContext(ctx, in)
 		if err != nil {
@@ -90,17 +90,17 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 		if in.TaskID == "" {
 			continue
 		}
-		state, err := store.ProjectCutover().CurrentOwner(ctx, kanban.ProjectCutoverQuery{RootID: f.root.ID, TaskID: f.taskID, Binding: binding})
+		state, err := store.ProjectCutover().CurrentOwner(ctx, mindfs.ProjectCutoverQuery{RootID: f.root.ID, TaskID: f.taskID, Binding: binding})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if state.Owner != kanban.ProjectCutoverSideProject {
+		if state.Owner != mindfs.ProjectCutoverSideProject {
 			t.Fatal("native project not active")
 		}
 	}
 
-	msg, _, err := f.svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{
-		RootID: f.root.ID, Ref: ref, Body: "准备执行", Origin: kanban.ProjectDialogOriginUser,
+	msg, _, err := f.svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{
+		RootID: f.root.ID, Ref: ref, Body: "准备执行", Origin: mindfs.ProjectDialogOriginUser,
 		Source: "desktop", Timeline: "main", ClientMessageID: "approval-message", ReplyID: "approval-reply",
 	})
 	if err != nil {
@@ -109,7 +109,7 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 	if _, err := f.svc.RunProjectDialogTurn(ctx, msg, time.Second); err != nil {
 		t.Fatal(err)
 	}
-	asks, err := f.store.ListOpenPendingAsks(ctx, kanban.PendingAskFilter{TaskID: f.taskID, Kind: kanban.PendingAskKindApproval})
+	asks, err := f.store.ListOpenPendingAsks(ctx, mindfs.PendingAskFilter{TaskID: f.taskID, Kind: mindfs.PendingAskKindApproval})
 	if err != nil || len(asks) != 1 || asks[0].ActionKind != projectStartApproval {
 		t.Fatalf("original approval cards: %+v; %v", asks, err)
 	}
@@ -119,7 +119,7 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 	}
 	const answer = `{"root_id":"root-1","action":"approve"}`
 	if recovery == "retry" {
-		if _, err := f.lifecycle.DecideTaskApproval(ctx, card.ID, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
+		if _, err := f.lifecycle.DecideTaskApproval(ctx, card.ID, mindfs.PendingAskDecisionInput{Decision: mindfs.PendingAskDecisionApprove, ActorRole: mindfs.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
 			t.Fatal(err)
 		}
 		if code, _ := postPendingAskAnswer(t, f.handler, f.taskID, card.ID, `{"root_id":"root-1","action":"approve","note":"amended"}`, nil); code != http.StatusConflict {
@@ -127,7 +127,7 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 		}
 	}
 	if recovery == "startup" {
-		if _, err := f.lifecycle.DecideTaskApproval(ctx, card.ID, kanban.PendingAskDecisionInput{Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
+		if _, err := f.lifecycle.DecideTaskApproval(ctx, card.ID, mindfs.PendingAskDecisionInput{Decision: mindfs.PendingAskDecisionApprove, ActorRole: mindfs.PendingAskActorUser, ActorUserID: "acct-1"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.httpHandler.RecoverApprovedProjectActions(ctx, f.lifecycle, "acct-1"); err != nil {
@@ -140,7 +140,7 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 		t.Fatalf("approve: HTTP %d %v", code, body)
 	}
 	final, err := f.store.GetPendingAsk(ctx, card.ID)
-	if err != nil || final.Status != kanban.PendingAskStatusExecuted {
+	if err != nil || final.Status != mindfs.PendingAskStatusExecuted {
 		t.Fatalf("receipt status=%s error=%q err=%v", final.Status, final.ExecutionError, err)
 	}
 	runID, _ := final.ExecutionResult["run_id"].(string)
@@ -159,7 +159,7 @@ func testProjectApprovalHTTP(t *testing.T, adapter, recovery string) {
 		t.Fatalf("replay via global approval: HTTP %d %s", w.Code, w.Body)
 	}
 	// A fresh service must find the original launch using only persisted evidence.
-	reopened := kanban.NewService(singleRootProviderT{root: f.root})
+	reopened := mindfs.NewService(singleRootProviderT{root: f.root})
 	reopenedStore, err := reopened.TaskStoreForRoot(f.root.ID)
 	if err != nil {
 		t.Fatal(err)

@@ -11,17 +11,17 @@ import (
 	"time"
 
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-type ordinaryWorker chan kanban.WorkflowNodeExecution
+type ordinaryWorker chan mindfs.WorkflowNodeExecution
 
-func (ordinaryWorker) EnsureWorkflowNodeSession(context.Context, kanban.WorkflowNodeExecution) (string, error) {
+func (ordinaryWorker) EnsureWorkflowNodeSession(context.Context, mindfs.WorkflowNodeExecution) (string, error) {
 	return "test-worker", nil
 }
-func (c ordinaryWorker) RunWorkflowNode(_ context.Context, e kanban.WorkflowNodeExecution) (kanban.WorkflowNodeResult, error) {
+func (c ordinaryWorker) RunWorkflowNode(_ context.Context, e mindfs.WorkflowNodeExecution) (mindfs.WorkflowNodeResult, error) {
 	c <- e
-	return kanban.WorkflowNodeResult{Outcome: kanban.WorkflowNodeDone, SessionKey: "test-worker", Output: map[string]any{"summary": "done"}}, nil
+	return mindfs.WorkflowNodeResult{Outcome: mindfs.WorkflowNodeDone, SessionKey: "test-worker", Output: map[string]any{"summary": "done"}}, nil
 }
 
 // Exercise the same gateway that ICE uses, with no Project Router agent or
@@ -34,27 +34,27 @@ func TestOrdinaryGatewayWithoutRouter(t *testing.T) {
 			var err error
 			runs := make(ordinaryWorker, 2)
 			f.svc.SetWorkflowNodeRunner(runs)
-			f.svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeOff})
-			var main kanban.ProjectContext
+			f.svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeOff})
+			var main mindfs.ProjectContext
 			ref := controlsync.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "instance-1", ProjectID: "project-ice", Revision: 1}
 			f.handler.AppContext.ProjectPilotControl = &PilotControl{
 				Workspace: func(ctx context.Context, root string) (ProjectWorkspace, error) {
 					v := ProjectWorkspace{RootID: root, Enabled: main.ProjectID != "", Main: main, Active: main.ProjectID != ""}
 					v.Access.Initialize = func(ctx context.Context) error {
 						var initErr error
-						main, initErr = f.svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: root, Ref: ref, ContextKey: kanban.ProjectMainContextKey})
+						main, initErr = f.svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: root, Ref: ref, ContextKey: mindfs.ProjectMainContextKey})
 						return initErr
 					}
 					return v, nil
 				},
-				Snapshot: func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
+				Snapshot: func(context.Context, mindfs.ProjectTaskRoute) (PilotSnapshot, error) {
 					t.Fatal("ordinary dispatch unexpectedly entered project planning")
 					return PilotSnapshot{}, nil
 				},
 			}
 			selection := `,"agent":"codex","model":"gpt-6.1-terra","effort":"high"`
 			if choice == "specified" {
-				graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "research", Name: "research", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "research"}}}}
+				graph := mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "research", Name: "research", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "research"}}}}
 				if _, err = f.svc.Workflows.CreateDraft(ctx, "ice", "", "tester", graph); err != nil {
 					t.Fatal(err)
 				}
@@ -62,7 +62,7 @@ func TestOrdinaryGatewayWithoutRouter(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"root_id":"root","input":"inspect {param.x} {previous_input} {task_number}","workflow_choice":%q%s}`, choice, selection)
 			rec := f.do(t, http.MethodPost, "/local/api/agent/tasks?root=root", f.chatTok, body)
-			var result kanban.TaskDetail
+			var result mindfs.TaskDetail
 			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.Task.ID == "" || result.DispatchError != "" || result.ProjectHandoffPending || result.Task.RunflowID == "" {
 				t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
 			}
@@ -100,7 +100,7 @@ func TestOrdinaryTaskRetainsLaunchFailure(t *testing.T) {
 	f := newGovernanceFixture(t)
 	rec := httptest.NewRecorder()
 	f.handler.handleKanbanTaskCreate(rec, httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(`{"root_id":"root","input":"hello","create_worktree":true}`)))
-	var got kanban.TaskDetail
+	var got mindfs.TaskDetail
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Task.ID == "" || got.DispatchError == "" || got.Task.RunflowID != "" {
 		t.Fatalf("expected retained card and failure: %d %s", rec.Code, rec.Body.String())
 	}

@@ -11,7 +11,7 @@ import (
 	"mindfs/server/internal/commandexec"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/githubimport"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/pins"
 	"mindfs/server/internal/preferences"
 	"mindfs/server/internal/promptstore"
@@ -37,7 +37,7 @@ func (s *AppContext) GetSessionManager(rootID string) (*session.Manager, error) 
 	return mgr, nil
 }
 
-func (s *AppContext) GetKanbanService() (*kanban.Service, error) {
+func (s *AppContext) GetKanbanService() (*mindfs.Service, error) {
 	if s == nil {
 		return nil, errors.New("app context required")
 	}
@@ -45,7 +45,7 @@ func (s *AppContext) GetKanbanService() (*kanban.Service, error) {
 	service := s.Kanban
 	s.mu.RUnlock()
 	if service == nil {
-		return nil, errors.New("kanban service not configured")
+		return nil, errors.New("mindfs service not configured")
 	}
 	return service, nil
 }

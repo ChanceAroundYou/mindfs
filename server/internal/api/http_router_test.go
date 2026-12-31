@@ -10,24 +10,24 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type staticRouterAgent struct{}
 
-func (staticRouterAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+func (staticRouterAgent) RunRouterTurn(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
 	for _, tool := range req.Tools {
 		if tool.Name != "router_message_user" {
 			continue
 		}
 		if _, err := tool.Handler(ctx, json.RawMessage(`{"body":"我先看一下","purpose":"chat"}`)); err != nil {
-			return kanban.RouterAgentResult{}, err
+			return mindfs.RouterAgentResult{}, err
 		}
 	}
-	return kanban.RouterAgentResult{
+	return mindfs.RouterAgentResult{
 		SessionKey: "router-test",
 		FinalText:  "我先看一下",
-		Meta:       kanban.RouterTurnMeta{PromptTokens: 11, CompletionTokens: 3},
+		Meta:       mindfs.RouterTurnMeta{PromptTokens: 11, CompletionTokens: 3},
 	}, nil
 }
 
@@ -35,18 +35,18 @@ func (staticRouterAgent) CloseRouterSession(context.Context, string, string) err
 
 // Historical receipts must remain readable after retirement. Seed the test
 // database explicitly so the public API test never needs a live task model.
-func archivedRouterStore(t *testing.T) *kanban.RouterStore {
+func archivedRouterStore(t *testing.T) *mindfs.RouterStore {
 	t.Helper()
-	return kanban.NewRouterStore(isolatedTaskDB(t))
+	return mindfs.NewRouterStore(isolatedTaskDB(t))
 }
 
 func isolatedTaskDB(t *testing.T) *sql.DB {
 	t.Helper()
-	dir := os.Getenv(kanban.TestTaskDBDirEnv)
+	dir := os.Getenv(mindfs.TestTaskDBDirEnv)
 	if dir == "" {
 		t.Fatal("isolated task directory required")
 	}
-	paths, err := filepath.Glob(filepath.Join(dir, "task-kanban-*", "task-kanban.db"))
+	paths, err := filepath.Glob(filepath.Join(dir, "task-kanban-*", "task-mindfs.db"))
 	if err != nil || len(paths) != 1 {
 		t.Fatalf("test DB: %v %v", paths, err)
 	}
@@ -59,9 +59,9 @@ func isolatedTaskDB(t *testing.T) *sql.DB {
 }
 
 func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	h, svc, rootID, taskID := activitiesHandler(t)
-	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeRoute, IdleClose: time.Hour})
+	svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeRoute, IdleClose: time.Hour})
 	svc.SetRouterAgent(staticRouterAgent{})
 	if router := svc.RouterServiceForRoot(rootID); router != nil {
 		t.Cleanup(router.Close)
@@ -89,10 +89,10 @@ func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
 	history := archivedRouterStore(t)
 	ctx := context.Background()
 	session := "router-test"
-	if err := history.InsertDecision(ctx, &kanban.RouterDecision{ID: "historical", BriefJSON: `{"source":"history"}`, RootID: rootID, TaskID: taskID, TurnID: "turn-historical", RouterSessionKey: session, TriggerKind: kanban.RouterTriggerUserMessage, UserActivityID: "message-archived", Status: kanban.RouterDecisionApplied, Agreement: kanban.RouterAgreementNoRouter, Actions: []kanban.RouterAction{{Kind: kanban.RouterActionSay, Body: "历史答复"}}}); err != nil {
+	if err := history.InsertDecision(ctx, &mindfs.RouterDecision{ID: "historical", BriefJSON: `{"source":"history"}`, RootID: rootID, TaskID: taskID, TurnID: "turn-historical", RouterSessionKey: session, TriggerKind: mindfs.RouterTriggerUserMessage, UserActivityID: "message-archived", Status: mindfs.RouterDecisionApplied, Agreement: mindfs.RouterAgreementNoRouter, Actions: []mindfs.RouterAction{{Kind: mindfs.RouterActionSay, Body: "历史答复"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := history.UpsertSession(ctx, &kanban.RouterSessionRecord{RootID: rootID, OwnerID: taskID, SessionKey: session, Agent: "claude", Model: "sonnet", Status: kanban.RouterSessionActive, LastTurnAt: time.Now()}); err != nil {
+	if err := history.UpsertSession(ctx, &mindfs.RouterSessionRecord{RootID: rootID, OwnerID: taskID, SessionKey: session, Agent: "claude", Model: "sonnet", Status: mindfs.RouterSessionActive, LastTurnAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	decisions = fetch()
@@ -100,7 +100,7 @@ func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
 		t.Fatalf("decisions = %#v, want one", decisions)
 	}
 	summary := decisions[0].(map[string]any)
-	if summary["status"] != string(kanban.RouterDecisionApplied) {
+	if summary["status"] != string(mindfs.RouterDecisionApplied) {
 		t.Fatalf("status = %v (error=%v)", summary["status"], summary["error"])
 	}
 	if summary["legacy_kind"] == "workflow" {
@@ -109,7 +109,7 @@ func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
 	if kinds, ok := summary["action_kinds"].([]any); !ok || len(kinds) != 1 || kinds[0] != "say" {
 		t.Fatalf("action_kinds = %#v", summary["action_kinds"])
 	}
-	if summary["agreement"] != kanban.RouterAgreementNoRouter {
+	if summary["agreement"] != mindfs.RouterAgreementNoRouter {
 		t.Fatalf("agreement = %v", summary["agreement"])
 	}
 
@@ -128,7 +128,7 @@ func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
 		t.Fatalf("session status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	sessionOut, _ := decodeBody(t, rec)["session"].(map[string]any)
-	if sessionOut == nil || sessionOut["key"] != "router-test" || sessionOut["status"] != string(kanban.RouterSessionActive) {
+	if sessionOut == nil || sessionOut["key"] != "router-test" || sessionOut["status"] != string(mindfs.RouterSessionActive) {
 		t.Fatalf("session = %#v", sessionOut)
 	}
 	if _, leaked := sessionOut["config_dir"]; leaked {
@@ -140,7 +140,7 @@ func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
 		t.Fatalf("status status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	status, _ := decodeBody(t, rec)["router"].(map[string]any)
-	if status == nil || status["mode"] != string(kanban.RouterModeRoute) || status["enabled"] != true {
+	if status == nil || status["mode"] != string(mindfs.RouterModeRoute) || status["enabled"] != true {
 		t.Fatalf("router status = %#v", status)
 	}
 }

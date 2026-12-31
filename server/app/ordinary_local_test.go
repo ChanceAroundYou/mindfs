@@ -12,7 +12,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/session"
 )
@@ -33,7 +33,7 @@ func TestOrdinaryLocalNodeTasks(t *testing.T) {
 			f.shared.callerRegistry = reg
 			mgr, ws := prmBuildWorkspaceRole(t, ctx, f.shared, role)
 			mgr.SetNodeIdentity(lcGrantNodeID, "ordinary-node")
-			ws.Kanban.SetWriterGate(kanban.NewWriterGate())
+			ws.Kanban.SetWriterGate(mindfs.NewWriterGate())
 			runner := &lifecycleRunner{}
 			ws.Kanban.SetWorkflowNodeRunner(runner)
 			root, err := ws.Dirs.Upsert(t.TempDir())
@@ -129,8 +129,8 @@ func TestOrdinaryLocalNodeTasks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			own := kanban.NewProjectOwnership(store, ref.NodeID, nil)
-			_, err = own.RequestProjectStop(ctx, ref, kanban.ProjectStopRequest{RequestID: "ordinary-stop", ActionID: "ordinary-blocked", TargetNodeID: ref.NodeID, TargetRootID: root.ID, Reachable: true})
+			own := mindfs.NewProjectOwnership(store, ref.NodeID, nil)
+			_, err = own.RequestProjectStop(ctx, ref, mindfs.ProjectStopRequest{RequestID: "ordinary-stop", ActionID: "ordinary-blocked", TargetNodeID: ref.NodeID, TargetRootID: root.ID, Reachable: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +186,7 @@ func TestOrdinaryLocalProfileTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	previous := workspaceBuildTestSeam
-	workspaceBuildTestSeam = workspaceBuildSeam{routerAgent: func(*api.AppContext) kanban.RouterAgent { return newLCSupervisorAgent() }}
+	workspaceBuildTestSeam = workspaceBuildSeam{routerAgent: func(*api.AppContext) mindfs.RouterAgent { return newLCSupervisorAgent() }}
 	defer func() { workspaceBuildTestSeam = previous }()
 	ws, err := mgr.Workspace("bob")
 	if err != nil {

@@ -11,7 +11,7 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/session"
 )
@@ -21,7 +21,7 @@ func TestLocalSessionSendGrant(t *testing.T) {
 	parent := t.TempDir()
 	dirs := fs.NewRegistry(filepath.Join(parent, "roots.json"))
 	appCtx := &api.AppContext{Dirs: dirs}
-	appCtx.Kanban = kanban.NewService(appCtx)
+	appCtx.Kanban = mindfs.NewService(appCtx)
 	appCtx.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "worker1"}, "acct")
 	chat := func(root string) string {
 		p := filepath.Join(parent, root)

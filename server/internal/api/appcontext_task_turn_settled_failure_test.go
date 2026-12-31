@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // H2：失败回合在结算事件里没有任何失败标记。
@@ -74,7 +74,7 @@ func TestEndSessionTurnClearsPreviousTurnFailure(t *testing.T) {
 	}
 }
 
-func findTurnSettled(t *testing.T, app *AppContext, rootID, taskID string) kanban.RouterEvent {
+func findTurnSettled(t *testing.T, app *AppContext, rootID, taskID string) mindfs.RouterEvent {
 	t.Helper()
 	svc, err := app.GetKanbanService()
 	if err != nil {
@@ -84,9 +84,9 @@ func findTurnSettled(t *testing.T, app *AppContext, rootID, taskID string) kanba
 	if err != nil {
 		t.Fatalf("ListRouterEventsForTask: %v", err)
 	}
-	var settled []kanban.RouterEvent
+	var settled []mindfs.RouterEvent
 	for _, ev := range events {
-		if ev.Kind == kanban.RouterEventTurnSettled {
+		if ev.Kind == mindfs.RouterEventTurnSettled {
 			settled = append(settled, ev)
 		}
 	}

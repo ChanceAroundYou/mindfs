@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Run 图编辑成功必须唤醒 driver：新增的未触发节点在 run 已静默后仍要被调度。
@@ -15,7 +15,7 @@ func TestRunflowEditWakesDriverForAddedNode(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf-wake","author":"agent","graph":`+wfGraphJSON+`}`)
 	doReq(t, h, http.MethodPost, "/api/workflows/wf-wake/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: ""})
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: rootID, Input: ""})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -41,12 +41,12 @@ func TestRunflowEditWakesDriverForAddedNode(t *testing.T) {
 		t.Fatalf("run: %v", err)
 	}
 	// 让任务重新处于 running，否则 driver 会因终态直接返回。
-	if err := store.UpdateTaskStatus(context.Background(), detail.Task.ID, kanban.StatusRunning, false); err != nil {
+	if err := store.UpdateTaskStatus(context.Background(), detail.Task.ID, mindfs.StatusRunning, false); err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	graph := run.Graph
-	graph.Nodes = append(graph.Nodes, kanban.WorkflowNode{
-		ID: "b", Name: "added", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "added later"},
+	graph.Nodes = append(graph.Nodes, mindfs.WorkflowNode{
+		ID: "b", Name: "added", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "added later"},
 	})
 	body, err := json.Marshal(map[string]any{"revision": run.Revision, "graph": graph})
 	if err != nil {
@@ -80,7 +80,7 @@ func TestRunflowEditConflictReportsCurrentRevision(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf-conflict","author":"agent","graph":`+wfGraphJSON+`}`)
 	doReq(t, h, http.MethodPost, "/api/workflows/wf-conflict/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: ""})
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: rootID, Input: ""})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

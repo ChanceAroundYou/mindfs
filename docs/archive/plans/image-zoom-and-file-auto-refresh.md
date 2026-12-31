@@ -118,7 +118,7 @@ WS 的 `file.changed` 只覆盖「本节点 + 文件视图可见」这一种情�
 - ship（`bash scripts/deploy-all.sh`）：门禁 `go test` / `tsc` / Vitest（465 通过、6 跳过）全绿；
   本机 / WSL / fn 版本号**逐字一致** `v0.5.5-1115-1-gf12a9ed7`（WSL 07:49:59、fn 07:50:06 已重启）；
   本机 bundle 对账 `assets/index-DuTgpA_o.js` == 刚装的那版。
-- **第一次 ship 被门禁拦下**：`server/internal/kanban` 的 `TestRebuildTaskWorktreeIsNoopWhenDirectoryExists`
+- **第一次 ship 被门禁拦下**：`server/internal/mindfs` 的 `TestRebuildTaskWorktreeIsNoopWhenDirectoryExists`
   报 TempDir 清理失败（`.../.mindfs/tasks: directory not empty`），同期日志满是
   `attempt to write a readonly database (1032)` / `disk I/O error (5898)`。单独重跑同一条命令
   （`cd server && go test ./...` → exit 0）与整包 kanban 都通过 —— 是并发负载下 `/var/tmp` 里临时

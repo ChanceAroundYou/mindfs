@@ -296,7 +296,7 @@ type startupRouterConfig struct {
 	Supervision *startupRouterSupervisionConfig `json:"supervision"`
 }
 
-// startupRouterSupervisionConfig 的零值 = off + 默认预算（由 kanban 归一化兜底）。
+// startupRouterSupervisionConfig 的零值 = off + 默认预算（由 mindfs 归一化兜底）。
 type startupRouterSupervisionConfig struct {
 	Mode              *string `json:"mode"`
 	MaxRetriesPerNode *int    `json:"max_retries_per_node"`

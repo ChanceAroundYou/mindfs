@@ -49,7 +49,7 @@
 
 ## 验收
 
-`go test ./server/internal/kanban/ -count=1`、`go test ./server/... -count=1`、`go vet`、
+`go test ./server/internal/mindfs/ -count=1`、`go test ./server/... -count=1`、`go vet`、
 `tsc --noEmit`、全量 vitest、`make check-upstream` 通过。
 
 ## 执行记录

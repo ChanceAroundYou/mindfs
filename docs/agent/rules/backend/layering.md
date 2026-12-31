@@ -1,7 +1,7 @@
 # 后端分层与并发铁律（长期规则）
 
 ```
-WS/HTTP (api/) → usecase/ → session/kanban/等域包 → SQLite (WAL)
+WS/HTTP (api/) → usecase/ → session/mindfs/等域包 → SQLite (WAL)
 ```
 
 ## 并发铁律（BLOCK 级）

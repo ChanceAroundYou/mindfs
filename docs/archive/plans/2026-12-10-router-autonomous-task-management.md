@@ -14,7 +14,7 @@
 
 ## 已确认的实现锚点
 
-- `server/internal/kanban/router_coordinate.go`：`coordinateTick` 是已有周期管理循环入口；结合 `router_event_lifecycle.go` 的持久事件账本、`router_task_health.go` 的健康巡检，不新建调度器。
+- `server/internal/mindfs/router_coordinate.go`：`coordinateTick` 是已有周期管理循环入口；结合 `router_event_lifecycle.go` 的持久事件账本、`router_task_health.go` 的健康巡检，不新建调度器。
 - `workflow_recovery.go`：只在正面证据证明会话不存在且工作区未变更时安全重排；证据不足的 `unknown` 是必须保留的副作用保护。
 - `router_supervision.go` / `router_supervision_actions.go` / `router_supervision_turn.go`：故障分类、幂等监管动作与预算检查集中于此；预算耗尽当前走 `stopSupervisionForUser`，进入 `waiting_user` 并产生 attention，是后端优先改造点。配额 hold 的有界重试与到期释放另有 `workflow_runtime.go` / coordinate tick 路径，需一并厘清但不能将普通只读核查误算为副作用动作。
 - `service_completion.go`：completion attention 正文与 `result_summary` 双写；`TaskCardRows.tsx` 分别渲染 latest attention / result summary。`task_card_prompts.go` 已有 `activity_id` 等稳定标识，可供待办投影去重；不能按相似文案猜测合并。
@@ -94,7 +94,7 @@
 
 `T0 → T3 → T4 → T5`（T3/T4 可在接口冻结后并行；Terra 与 Luna 不得写同一文件）
 
-预计 Terra 写集：`server/internal/kanban/router_*` 中由 T0 锁定的协调、恢复、监督文件；相关 `service_completion*.go`、`task_card_prompts.go` 与 Go 测试。预计 Luna 写集：`web/src/components/task/*` 归档/待办卡片与对应 `web/tests/*`；若 DTO 要改，由 T0 指定唯一后端 owner 并串行完成。文档登记文件和 scope ID 由 Opus 统一按项目约定处理，禁止执行者并行编辑共享登记文件。
+预计 Terra 写集：`server/internal/mindfs/router_*` 中由 T0 锁定的协调、恢复、监督文件；相关 `service_completion*.go`、`task_card_prompts.go` 与 Go 测试。预计 Luna 写集：`web/src/components/task/*` 归档/待办卡片与对应 `web/tests/*`；若 DTO 要改，由 T0 指定唯一后端 owner 并串行完成。文档登记文件和 scope ID 由 Opus 统一按项目约定处理，禁止执行者并行编辑共享登记文件。
 
 ## 项目登记与提交
 
@@ -125,9 +125,9 @@
 
 | 项 | 产物 | 验证 | 结果 |
 |---|---|---|---|
-| T1 退避与恢复对账 | `server/internal/kanban/router_probe_state.go`、`router_probe_backoff_test.go`、`workflow_recovery_recheck.go` | `go test ./server/internal/kanban -run 'TestTaskHealthStallBackoffGrowsAndSurvivesRestart\|TestDirectStalledBackoffGrowsAndSurvivesRestart' -count=1` | PASS |
-| T2 预算耗尽内部恢复 | `server/internal/kanban/router_supervision_budget_state.go`、`router_supervision_budget_test.go` | 预算定向用例（Run/Hour/豁免/真实 ask）`-count=1` | PASS |
-| T3 完成摘要只呈现一次 | `server/internal/kanban/service_completion.go`、`service_completion_summary_test.go` | `-run 'TestCompleteTaskCardShowsCompletionSummaryOnce\|TestLegacyCompletionEvidenceDoesNotDuplicateCardSummary\|TestCompleteTaskReplayKeepsSingleSummaryEntry\|TestCompletionSystemRowsAreDecisionScopedNotTextMerged'` | PASS |
+| T1 退避与恢复对账 | `server/internal/mindfs/router_probe_state.go`、`router_probe_backoff_test.go`、`workflow_recovery_recheck.go` | `go test ./server/internal/mindfs -run 'TestTaskHealthStallBackoffGrowsAndSurvivesRestart\|TestDirectStalledBackoffGrowsAndSurvivesRestart' -count=1` | PASS |
+| T2 预算耗尽内部恢复 | `server/internal/mindfs/router_supervision_budget_state.go`、`router_supervision_budget_test.go` | 预算定向用例（Run/Hour/豁免/真实 ask）`-count=1` | PASS |
+| T3 完成摘要只呈现一次 | `server/internal/mindfs/service_completion.go`、`service_completion_summary_test.go` | `-run 'TestCompleteTaskCardShowsCompletionSummaryOnce\|TestLegacyCompletionEvidenceDoesNotDuplicateCardSummary\|TestCompleteTaskReplayKeepsSingleSummaryEntry\|TestCompletionSystemRowsAreDecisionScopedNotTextMerged'` | PASS |
 | T4 待办合并与归档紧凑 | `web/src/components/task/taskTodoModel.ts`、`TaskCardRows.tsx` | `cd web && npx vitest run tests/task-todo-merge.test.mjs tests/task-archived-compact.test.mjs tests/task-decision-surfaces.test.mjs` | 13 tests PASS |
 | G-XM 门禁回归 | `ec30e236` | 文件行数、卡片字段守卫、upstream 锚点 | 提交已合入 |
 | 合并与清理 | 4 个合并提交 | `git merge-base --is-ancestor`、`git branch --list task-182`、worktree 目录检查 | PASS |
@@ -143,4 +143,4 @@
 
 **偏差与遗留**
 - `handoff` 节点输出带 `unverified: true`，完成声明因此驻留 `needs_you`；用户通过 `Complete` 人工确认完成，未重开任务重走证据门。
-- 全量 `go test ./server/... -count=1`：仅 `server/internal/kanban` 在并发测试争用下于 600s 超时，其余包通过；单包复跑 `go test ./server/internal/kanban -count=1 -timeout=25m` 通过（`ok 449.655s`）。未修改测试。
+- 全量 `go test ./server/... -count=1`：仅 `server/internal/mindfs` 在并发测试争用下于 600s 超时，其余包通过；单包复跑 `go test ./server/internal/mindfs -count=1 -timeout=25m` 通过（`ok 449.655s`）。未修改测试。

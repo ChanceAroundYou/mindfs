@@ -13,27 +13,27 @@ e8b100df2a3f0df58aeff28a29d8f37469d7bde7 server/app/project_read_mandate_test.go
 fc60ea2efe4ff30b11f70d1ad3b986baa2aab882 server/app/workspace_build.go
 3574c8f276c61c112e6b259c6df7753f3f283931 server/internal/api/http_project_pilot_control.go
 ee127cb868b49bd721331ecd5db9600bf77a458c server/internal/api/http_project_workspace.go
-f1738c7ec472fd4ebfe93e0fa327f94c5c9c286b server/internal/kanban/project_closeout_evidence.go
-93c0d8855c8593717159148e6bd6c7e47e398f4f server/internal/kanban/project_closeout_owner_audit_test.go
-a55daf11aba628489b491b0e23451873c51d5b15 server/internal/kanban/project_closeout_owner_binding_test.go
-7f643fc840cdb736f5a3ac5f36071e0b71b9c168 server/internal/kanban/project_closeout_owner_decision.go
-a4efe3f89103f3a082bdb1bd94bd7cbf3d6705da server/internal/kanban/project_closeout_owner_decision_test.go
-721a88dceedcfe7206a20b403da733530e387701 server/internal/kanban/project_closeout_owner_evidence.go
-baada6dc497b1a77338f1078fc2bd3b72487b371 server/internal/kanban/project_closeout_test.go
-916c42ce62dcc9942b6d734ddb45860ea555f16e server/internal/kanban/project_context_turns.go
-a009340a301609c335c0e9f2914b2dbf2508f891 server/internal/kanban/project_dialog_action.go
-48cd38e36707cfd9e2d55146412677879dfea1f2 server/internal/kanban/project_dialog_action_fixture_test.go
-d98e2aa06243e48b33dfa06613e6fb3c76bc5dd9 server/internal/kanban/project_dialog_read.go
-c1917d7ea89ec3debccc416d8e90b8e5130b0f71 server/internal/kanban/project_dialog_read_turn_test.go
-156aabd4b20a9c295b97230716c75ff88914625e server/internal/kanban/project_multi.go
-4b09ce1009f7fe7fdc87c1b9866de07540073473 server/internal/kanban/project_observation.go
-0a020fc44dad3f87a3ebb4fe25513c05d749009e server/internal/kanban/project_observation_policy_test.go
-805421954ded06555689145f32bcab9d5d06f73a server/internal/kanban/project_owner_access_test.go
-0f76b2c5371592a2d516aeeb53cc8b1216cda69f server/internal/kanban/project_owner_legacy.go
-4bad311a137a5c8d3357e0e0221a533b9d95531d server/internal/kanban/project_pilot_control.go
-16e750391686301a9de89c6239940a9285a80a4d server/internal/kanban/project_pilot_store.go
-f5791d5ee5e2a26e67610bd4429ac299d2959469 server/internal/kanban/project_read_scope.go
-e9ad7f16c4e7df98d79a8189959c0506f3a51dd6 server/internal/kanban/router_read_boundary.go
+f1738c7ec472fd4ebfe93e0fa327f94c5c9c286b server/internal/mindfs/project_closeout_evidence.go
+93c0d8855c8593717159148e6bd6c7e47e398f4f server/internal/mindfs/project_closeout_owner_audit_test.go
+a55daf11aba628489b491b0e23451873c51d5b15 server/internal/mindfs/project_closeout_owner_binding_test.go
+7f643fc840cdb736f5a3ac5f36071e0b71b9c168 server/internal/mindfs/project_closeout_owner_decision.go
+a4efe3f89103f3a082bdb1bd94bd7cbf3d6705da server/internal/mindfs/project_closeout_owner_decision_test.go
+721a88dceedcfe7206a20b403da733530e387701 server/internal/mindfs/project_closeout_owner_evidence.go
+baada6dc497b1a77338f1078fc2bd3b72487b371 server/internal/mindfs/project_closeout_test.go
+916c42ce62dcc9942b6d734ddb45860ea555f16e server/internal/mindfs/project_context_turns.go
+a009340a301609c335c0e9f2914b2dbf2508f891 server/internal/mindfs/project_dialog_action.go
+48cd38e36707cfd9e2d55146412677879dfea1f2 server/internal/mindfs/project_dialog_action_fixture_test.go
+d98e2aa06243e48b33dfa06613e6fb3c76bc5dd9 server/internal/mindfs/project_dialog_read.go
+c1917d7ea89ec3debccc416d8e90b8e5130b0f71 server/internal/mindfs/project_dialog_read_turn_test.go
+156aabd4b20a9c295b97230716c75ff88914625e server/internal/mindfs/project_multi.go
+4b09ce1009f7fe7fdc87c1b9866de07540073473 server/internal/mindfs/project_observation.go
+0a020fc44dad3f87a3ebb4fe25513c05d749009e server/internal/mindfs/project_observation_policy_test.go
+805421954ded06555689145f32bcab9d5d06f73a server/internal/mindfs/project_owner_access_test.go
+0f76b2c5371592a2d516aeeb53cc8b1216cda69f server/internal/mindfs/project_owner_legacy.go
+4bad311a137a5c8d3357e0e0221a533b9d95531d server/internal/mindfs/project_pilot_control.go
+16e750391686301a9de89c6239940a9285a80a4d server/internal/mindfs/project_pilot_store.go
+f5791d5ee5e2a26e67610bd4429ac299d2959469 server/internal/mindfs/project_read_scope.go
+e9ad7f16c4e7df98d79a8189959c0506f3a51dd6 server/internal/mindfs/router_read_boundary.go
 
 [Commands]
 d=$(mktemp -d "$HOME/.cache/mindfs-313.XXXXXXXX")
@@ -43,13 +43,13 @@ isolated_go() {
 set -o pipefail
 date -u '+%Y-%m-%dT%H:%M:%SZ'
 echo '[A]'
-isolated_go test -count=1 -v ./server/app ./server/internal/kanban -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$' 2>&1 | awk '/^[[:space:]]*--- (PASS|FAIL|SKIP): |^project_owner_evidence_test.go:|^[[:space:]]+project_owner_evidence_test.go:[0-9]+: (read actor=|router_git_inspect |task-)|^(PASS$|FAIL|ok[[:space:]])/ {print}'
+isolated_go test -count=1 -v ./server/app ./server/internal/mindfs -run '^TestProjectOwnerEvidence(Workspace|ReadBinding)$' 2>&1 | awk '/^[[:space:]]*--- (PASS|FAIL|SKIP): |^project_owner_evidence_test.go:|^[[:space:]]+project_owner_evidence_test.go:[0-9]+: (read actor=|router_git_inspect |task-)|^(PASS$|FAIL|ok[[:space:]])/ {print}'
 rc=$?; echo "exit=$rc"; if [ "$rc" -ne 0 ]; then exit "$rc"; fi
 echo '[B]'
 isolated_go test -count=1 -v ./server/app -run '^TestLCProjectDialogGrantLifecycle$/^未授权不触发$' 2>&1 | awk '/^[[:space:]]*--- (PASS|FAIL|SKIP): |^project_owner_evidence_test.go:|^[[:space:]]+project_owner_evidence_test.go:[0-9]+: (read actor=|router_git_inspect |task-)|^(PASS$|FAIL|ok[[:space:]])/ {print}'
 rc=$?; echo "exit=$rc"; if [ "$rc" -ne 0 ]; then exit "$rc"; fi
 echo '[C]'
-isolated_go test -count=1 -v ./server/internal/kanban -run '^Test(ProjectOwner(Decision.*|EffectiveAccess|EvidenceReadBinding)|Audit(Unknown.*|MergedToolFailureOwnerDecision)|LCDialogReadTurn|ProjectCapabilitiesMixedOwnerAndDelegation)$' 2>&1 | awk '/^[[:space:]]*--- (PASS|FAIL|SKIP): |^project_owner_evidence_test.go:|^[[:space:]]+project_owner_evidence_test.go:[0-9]+: (read actor=|router_git_inspect |task-)|^(PASS$|FAIL|ok[[:space:]])/ {print}'
+isolated_go test -count=1 -v ./server/internal/mindfs -run '^Test(ProjectOwner(Decision.*|EffectiveAccess|EvidenceReadBinding)|Audit(Unknown.*|MergedToolFailureOwnerDecision)|LCDialogReadTurn|ProjectCapabilitiesMixedOwnerAndDelegation)$' 2>&1 | awk '/^[[:space:]]*--- (PASS|FAIL|SKIP): |^project_owner_evidence_test.go:|^[[:space:]]+project_owner_evidence_test.go:[0-9]+: (read actor=|router_git_inspect |task-)|^(PASS$|FAIL|ok[[:space:]])/ {print}'
 rc=$?; echo "exit=$rc"; if [ "$rc" -ne 0 ]; then exit "$rc"; fi
 date -u '+%Y-%m-%dT%H:%M:%SZ'
 git rev-parse HEAD
@@ -88,7 +88,7 @@ ok  	mindfs/server/app	3.596s
     --- PASS: TestProjectOwnerEvidenceReadBinding/root_rebound (0.41s)
     --- PASS: TestProjectOwnerEvidenceReadBinding/capability_lost (0.43s)
 PASS
-ok  	mindfs/server/internal/kanban	6.688s
+ok  	mindfs/server/internal/mindfs	6.688s
 exit=0
 [B]
 --- PASS: TestLCProjectDialogGrantLifecycle (0.30s)
@@ -205,7 +205,7 @@ exit=0
     --- PASS: TestProjectOwnerEffectiveAccess/owner (0.26s)
     --- PASS: TestProjectOwnerEffectiveAccess/delegated (0.21s)
 PASS
-ok  	mindfs/server/internal/kanban	70.085s
+ok  	mindfs/server/internal/mindfs	70.085s
 exit=0
 2026-12-28T09:19:41Z
 6a6a71824467201c67408c786580dc399ba2f75e

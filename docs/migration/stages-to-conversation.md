@@ -11,7 +11,7 @@
 | 层 | 现状 |
 |---|---|
 | 任务类型 | `Task` 没有 `Stages` 字段；新建任务只收一条用户留言（`CreateTaskInput.Input`）。 |
-| 执行 | 每一轮由 Router（`kanban.ActivityService`）决定：命中 workflow 就跑 `WorkflowRun`；`workflow_choice=disabled` 或没有可用 workflow 时走直连执行器 `AppContext.RunDirectActivity`，在任务主会话里跑一轮普通对话并回写一条 Agent 回复。 |
+| 执行 | 每一轮由 Router（`mindfs.ActivityService`）决定：命中 workflow 就跑 `WorkflowRun`；`workflow_choice=disabled` 或没有可用 workflow 时走直连执行器 `AppContext.RunDirectActivity`，在任务主会话里跑一轮普通对话并回写一条 Agent 回复。 |
 | 收尾 | 也不再是"阶段"：`Service.runFinishTurn` 用固定提示词跑一轮普通对话，`Finishing` 是内存标记，不落任何阶段数据。 |
 | HTTP | `/api/tasks/{id}/comments` 与所有 `/stages*` 端点已删除；留言统一走 `GET/POST /api/tasks/{id}/messages` 与 `DELETE /api/tasks/{id}/messages/{messageId}`，对话读取走 `GET /api/tasks/{id}/router-session/transcript`；旧 `/activities` 运行时端点已删除。 |
 | 前端 | 没有 `StageTemplate`、阶段编辑器/选项条、默认流水、推进/立即执行按钮；任务详情只有一条 `ConversationView`，卡片只有完成/暂停/继续/取消/收尾/删除。 |
@@ -131,10 +131,10 @@ convert at <UTC 时间>: seen=64 converted=64 skipped=0 already=0 activities=128
 
 | 文件 | 作用 |
 |---|---|
-| `server/internal/kanban/task_store_convert_stages.go` | 转换实现（事务、备份、幂等、日志）。 |
-| `server/internal/kanban/task_store_migrate.go` | 启动时接线与 schema 迁移。 |
+| `server/internal/mindfs/task_store_convert_stages.go` | 转换实现（事务、备份、幂等、日志）。 |
+| `server/internal/mindfs/task_store_migrate.go` | 启动时接线与 schema 迁移。 |
 | `server/scripts/convert_stages_to_conversation.go` | 手动预演/转换脚本。 |
-| `server/internal/kanban/task_store_convert_stages_test.go` | 成功转换、跳过新任务、legacy Run 不阻断新留言/恢复。 |
-| `server/internal/kanban/activity_service.go` | Router：每轮留言决定走 workflow 还是直连回复。 |
+| `server/internal/mindfs/task_store_convert_stages_test.go` | 成功转换、跳过新任务、legacy Run 不阻断新留言/恢复。 |
+| `server/internal/mindfs/activity_service.go` | Router：每轮留言决定走 workflow 还是直连回复。 |
 | `server/internal/api/appcontext_activity.go` | 直连执行器 `RunDirectActivity`：复用任务主会话跑一轮普通对话。 |
-| `server/internal/kanban/worktree_finish_turn.go` | 收尾回合（固定提示词）与收尾幂等锁。 |
+| `server/internal/mindfs/worktree_finish_turn.go` | 收尾回合（固定提示词）与收尾幂等锁。 |

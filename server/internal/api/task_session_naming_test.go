@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func tempDirForSessionNaming(t *testing.T) string {
@@ -20,7 +20,7 @@ func mkdirAllForSessionNaming(path string) error {
 	return os.MkdirAll(path, 0o755)
 }
 
-func setupSessionNamingApp(t *testing.T) (*AppContext, *kanban.Service, fs.RootInfo) {
+func setupSessionNamingApp(t *testing.T) (*AppContext, *mindfs.Service, fs.RootInfo) {
 	t.Helper()
 	parent := tempDirForSessionNaming(t)
 	registry := fs.NewRegistry(filepath.Join(parent, "registry.json"))
@@ -33,18 +33,18 @@ func setupSessionNamingApp(t *testing.T) (*AppContext, *kanban.Service, fs.RootI
 		t.Fatalf("Upsert returned error: %v", err)
 	}
 	app := &AppContext{Dirs: registry, Prober: testProberWithAgents("claude")}
-	svc := kanban.NewService(app)
+	svc := mindfs.NewService(app)
 	app.Kanban = svc
 	return app, svc, root
 }
 
 // builtinNodeExec 构造内置单节点 Workflow 的节点执行档：普通留言与「不用
 // workflow」都从它开 Runflow，任务主会话由它的第一个可运行节点建立。
-func builtinNodeExec(rootID string, task kanban.Task) kanban.WorkflowNodeExecution {
-	return kanban.WorkflowNodeExecution{
+func builtinNodeExec(rootID string, task mindfs.Task) mindfs.WorkflowNodeExecution {
+	return mindfs.WorkflowNodeExecution{
 		RootID: rootID,
 		Task:   task,
-		Node:   kanban.BuiltinWorkflowDefinition().Nodes[0],
+		Node:   mindfs.BuiltinWorkflowDefinition().Nodes[0],
 	}
 }
 
@@ -52,7 +52,7 @@ func builtinNodeExec(rootID string, task kanban.Task) kanban.WorkflowNodeExecuti
 func TestEnsureWorkflowNodeSessionNamesSessionAfterTaskName(t *testing.T) {
 	app, svc, root := setupSessionNamingApp(t)
 	ctx := context.Background()
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root.ID, Name: "登录页闪退"})
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: root.ID, Name: "登录页闪退"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestEnsureWorkflowNodeSessionNamesSessionAfterTaskName(t *testing.T) {
 func TestEnsureWorkflowNodeSessionFallsBackToTaskNumber(t *testing.T) {
 	app, svc, root := setupSessionNamingApp(t)
 	ctx := context.Background()
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root.ID})
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: root.ID})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestEnsureWorkflowNodeSessionFallsBackToTaskNumber(t *testing.T) {
 func TestBindTaskSessionNamesKeepsNumberSuffix(t *testing.T) {
 	app, svc, root := setupSessionNamingApp(t)
 	ctx := context.Background()
-	created, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root.ID, Name: "旧名"})
+	created, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: root.ID, Name: "旧名"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestBindTaskSessionNamesKeepsNumberSuffix(t *testing.T) {
 	}
 	renamed.Task.MainSessionKey = key
 
-	want := kanban.TaskSessionName("新名", created.Task.TaskNumber)
+	want := mindfs.TaskSessionName("新名", created.Task.TaskNumber)
 	h := &HTTPHandler{AppContext: app}
 	h.bindTaskSessionNames(ctx, root.ID, renamed)
 

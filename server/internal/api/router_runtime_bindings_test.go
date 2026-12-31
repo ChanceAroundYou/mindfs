@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Router 会话在 agent pool 里是**长期存活**的：`router-<taskID>` 第一次
@@ -25,10 +25,10 @@ func TestRouterToolBindingsFollowCurrentTurn(t *testing.T) {
 	ctx := context.Background()
 	bindings := newRouterToolBindings()
 
-	turn1 := []kanban.RouterToolSpec{{
+	turn1 := []mindfs.RouterToolSpec{{
 		Name:        "router_message_user",
 		Description: "第一轮",
-		Class:       kanban.RouterToolWrite,
+		Class:       mindfs.RouterToolWrite,
 		Handler: func(context.Context, json.RawMessage) (string, error) {
 			return "turn-1", nil
 		},
@@ -45,10 +45,10 @@ func TestRouterToolBindingsFollowCurrentTurn(t *testing.T) {
 	}
 
 	// 第二轮的 env 换了：复用同一份句柄必须落到第二轮 handler。
-	turn2 := []kanban.RouterToolSpec{{
+	turn2 := []mindfs.RouterToolSpec{{
 		Name:        "router_message_user",
 		Description: "第二轮",
-		Class:       kanban.RouterToolWrite,
+		Class:       mindfs.RouterToolWrite,
 		Handler: func(context.Context, json.RawMessage) (string, error) {
 			return "turn-2", nil
 		},
@@ -67,17 +67,17 @@ func TestRouterToolBindingsFollowCurrentTurn(t *testing.T) {
 // 但 handler 必须按名字路由到当前轮。缺名字时明确报错，绝不静默落到旧轮。
 func TestRouterToolBindingsRejectUnknownTool(t *testing.T) {
 	bindings := newRouterToolBindings()
-	bindings.Set([]kanban.RouterToolSpec{{
+	bindings.Set([]mindfs.RouterToolSpec{{
 		Name:  "router_message_user",
-		Class: kanban.RouterToolWrite,
+		Class: mindfs.RouterToolWrite,
 		Handler: func(context.Context, json.RawMessage) (string, error) {
 			return "ok", nil
 		},
 	}})
 	registered := bindings.Specs()
-	bindings.Set([]kanban.RouterToolSpec{{
+	bindings.Set([]mindfs.RouterToolSpec{{
 		Name:  "router_deliver_to_active_run",
-		Class: kanban.RouterToolWrite,
+		Class: mindfs.RouterToolWrite,
 		Handler: func(context.Context, json.RawMessage) (string, error) {
 			return "delivered", nil
 		},
@@ -102,7 +102,7 @@ func TestRouterToolHandlesRebindAfterBindingsDrop(t *testing.T) {
 	ctx := context.Background()
 	s := &AppContext{}
 	const rootID, taskID = "root", "task"
-	s.routerToolBindings(rootID, taskID).Set([]kanban.RouterToolSpec{{
+	s.routerToolBindings(rootID, taskID).Set([]mindfs.RouterToolSpec{{
 		Name: "router_message_user",
 		Handler: func(context.Context, json.RawMessage) (string, error) {
 			return "turn-1", nil
@@ -116,7 +116,7 @@ func TestRouterToolHandlesRebindAfterBindingsDrop(t *testing.T) {
 		t.Fatalf("handle without bindings ran a stale turn: got %q", got)
 	}
 
-	s.routerToolBindings(rootID, taskID).Set([]kanban.RouterToolSpec{{
+	s.routerToolBindings(rootID, taskID).Set([]mindfs.RouterToolSpec{{
 		Name: "router_message_user",
 		Handler: func(context.Context, json.RawMessage) (string, error) {
 			return "turn-2", nil

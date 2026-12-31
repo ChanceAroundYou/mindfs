@@ -73,8 +73,8 @@ journalctl --user -u mindfs --since '2026-12-27 23:05:13' --until '2026-12-27 23
 本卡保留 `e1c50acb`、`a583640c`、`4b490b3a`。原任务树三包定向回归通过，SDK 指向回环假服务。五项归属和恢复测试在竞态检测下连续两轮通过。清单门禁按已提交文件计算，提交后执行。主线组合方法见下文。
 
 ```sh
-GOMAXPROCS=3 go test -count=1 -v -run '^(TestProjectReview.*|TestProjectDeliveryReview.*|TestProjectOrphanRecoveryWithoutInspect|TestProjectDirect.*(Review|Closeout).*|TestProjectNonfileReviewCloseout|TestProjectOwnerReplyReviewNeedsUser|TestProjectCloseout.*|TestLCProjectCloseout.*|TestScopedDeliveryBaseline|TestIdleWatchdog.*|TestRouterTurnOutputSchemaIsolation|TestRouterWindowIsLastRequestNotAggregate|TestAllGoFilesStayBelowTheHardLine|TestCodexTaskRouterVerifierScope|TestRouterExchange(ActivityWithoutDuplicateText|EarlyNotifications))$' ./server/internal/kanban ./server/internal/api ./server/internal/agent/codex
-GOMAXPROCS=3 go test -race -count=2 -run '^TestProject(DeliveryReviewRecoveryIsUnknown|ReviewSharedDatabase|ReviewRecoveryAndOutboxStayInRoot|OrphanRecoveryWithoutInspect|ReviewReceiptStopsRepeatedWork)$' ./server/internal/kanban
+GOMAXPROCS=3 go test -count=1 -v -run '^(TestProjectReview.*|TestProjectDeliveryReview.*|TestProjectOrphanRecoveryWithoutInspect|TestProjectDirect.*(Review|Closeout).*|TestProjectNonfileReviewCloseout|TestProjectOwnerReplyReviewNeedsUser|TestProjectCloseout.*|TestLCProjectCloseout.*|TestScopedDeliveryBaseline|TestIdleWatchdog.*|TestRouterTurnOutputSchemaIsolation|TestRouterWindowIsLastRequestNotAggregate|TestAllGoFilesStayBelowTheHardLine|TestCodexTaskRouterVerifierScope|TestRouterExchange(ActivityWithoutDuplicateText|EarlyNotifications))$' ./server/internal/mindfs ./server/internal/api ./server/internal/agent/codex
+GOMAXPROCS=3 go test -race -count=2 -run '^TestProject(DeliveryReviewRecoveryIsUnknown|ReviewSharedDatabase|ReviewRecoveryAndOutboxStayInRoot|OrphanRecoveryWithoutInspect|ReviewReceiptStopsRepeatedWork)$' ./server/internal/mindfs
 make check-upstream
 ```
 
@@ -119,7 +119,7 @@ from pathlib import Path
 import json, subprocess, sys
 d = Path(sys.argv[1])
 replacements = {}
-for path in ['server/internal/kanban/project_delivery_review.go',
+for path in ['server/internal/mindfs/project_delivery_review.go',
              'server/internal/agent/types/turn.go',
              'server/internal/agent/codex/router_rpc.go']:
     out = d / Path(path).name
@@ -133,7 +133,7 @@ GOMAXPROCS=3 go test -count=1 -overlay "$D/old.json" -run '^TestProjectDeliveryR
 当前实现的定向回归命令如下。
 
 ```sh
-GOMAXPROCS=3 go test -count=1 -v -run '^(TestProjectDeliveryReviewCodexSDK|TestRouterTurnOutputSchemaIsolation|TestAllGoFilesStayBelowTheHardLine|TestCodexTaskRouterVerifierScope|TestProjectReviewOutput)$' ./server/internal/agent/codex ./server/internal/api ./server/internal/kanban
+GOMAXPROCS=3 go test -count=1 -v -run '^(TestProjectDeliveryReviewCodexSDK|TestRouterTurnOutputSchemaIsolation|TestAllGoFilesStayBelowTheHardLine|TestCodexTaskRouterVerifierScope|TestProjectReviewOutput)$' ./server/internal/agent/codex ./server/internal/api ./server/internal/mindfs
 ```
 
 三个包均通过。SDK 的 9 个场景均实际执行。每例恰好一次复核回合，包含一次取工具请求和一次携带工具结果的续包。同号重放后，持久回执逐字段相同，假服务累计请求数仍为 2。基线不匹配时请求数为 0。RPC 对照另验普通回合没有 schema。
@@ -187,7 +187,7 @@ with tempfile.TemporaryDirectory(dir='.',prefix='.review-297-') as tmp:
     print(len(mapping), 'Go overlays',flush=True)
     sp.run(['go','test','-count=1','-v','-overlay',str(overlay),'-run',
             '^(TestProjectReviewSharedDatabase|TestProjectReviewRecoveryAndOutboxStayInRoot|TestProjectDeliveryReviewRecoveryIsUnknown|TestProjectOrphanRecoveryWithoutInspect|TestProjectReviewReceiptStopsRepeatedWork|TestRouterWindowIsLastRequestNotAggregate|TestRouterTurnOutputSchemaIsolation|TestProjectDeliveryReviewCodexSDK)$',
-            './server/internal/agent/codex','./server/internal/api','./server/internal/kanban'],check=True)
+            './server/internal/agent/codex','./server/internal/api','./server/internal/mindfs'],check=True)
 PY
 ```
 
@@ -244,12 +244,12 @@ stat -Lc '%n %d:%i birth=%w mtime=%y' "/proc/$p/exe" ~/.local/bin/mindfs
 sha256sum "/proc/$p/exe" /home/xiaokubao/projects/mindfs/mindfs
 git merge-base be4865b2 9c3501f4
 git merge-base 9c3501f4 30638c2a
-git diff be4865b2 30638c2a -- server/internal/kanban/project_delivery_review.go
+git diff be4865b2 30638c2a -- server/internal/mindfs/project_delivery_review.go
 ```
 
 ## 哪个时钟结束了回合
 
-1. **审批和异步边界。** `server/internal/kanban/project_closeout_resume.go` 校验审批、授权与快照，`project_extra.go` 的 `applyProjectExtra` 复核基线后调用 `StartProjectDeliveryReview`。后者用请求 ctx 检查任务、Run、输入、Git 基线并插入 running 回执。进程内按 root 和动作号去重，数据库按原动作号去重并校验身份与基线。只有首次插入才启动 goroutine。审批由上层执行，不能把直接调用 Start 当成取得审批。
+1. **审批和异步边界。** `server/internal/mindfs/project_closeout_resume.go` 校验审批、授权与快照，`project_extra.go` 的 `applyProjectExtra` 复核基线后调用 `StartProjectDeliveryReview`。后者用请求 ctx 检查任务、Run、输入、Git 基线并插入 running 回执。进程内按 root 和动作号去重，数据库按原动作号去重并校验身份与基线。只有首次插入才启动 goroutine。审批由上层执行，不能把直接调用 Start 当成取得审批。
 2. **总预算。** `project_delivery_review.go:runProjectDeliveryReview` 从 `context.Background()` 建立独立超时。审批请求返回后的取消不会终止已派发复核。总预算覆盖准备、模型回合和证据复查，事件不能延长。旧版 `3bcfadf6` 引入的项目路径使用 `completionVerifierIdleTimeout`（90 秒）。`9c3501f4` 改为 `completionVerifierMaxRuntime`（10 分钟）。两版 `RouterAgentRequest.Timeout` 都是 90 秒。常量见 `service_completion_verifier.go`。更早的 `696a9841` 已提供空闲看门狗，单靠它无法延长父 ctx。
 3. **空闲预算。** `api/router_runtime.go:RunRouterTurn` 准备只读会话与工具后，将 `newIdleWatchdog` 的子 ctx 交给 `usecase.SendMessage`。每个传到 `OnUpdate` 的事件都调用 `Touch`。按 `agent/codex/router_rpc.go`，动态工具开始和完成、推理或正文增量对应的 RouterActivity、最终正文等可刷新空闲计时。单独的 token 用量更新只记账。看门狗按事件判断活动，文件完整性另行验证。
 4. **错误传播。** `api/usecase/session_send.go` 和 `agent/codex/router_session.go` 逐层派生可取消 ctx。取消时 Codex 路径可返回 `ctx.Err()`。连续静默触发 `api/router_runtime_idle.go` 的 `errRouterTurnIdle`，`idleTurnError` 给错误加上“回合空闲超时”。父级取消或截止分别保留 `context canceled`、`context deadline exceeded`。复核捕获错误文本，用独立后台 ctx 写 failed 回执并尝试投递结果事件。服务日志在空闲翻译之前产生。
@@ -301,7 +301,7 @@ git diff be4865b2 30638c2a -- server/internal/kanban/project_delivery_review.go
 在 #297 工作树根目录使用 Go 1.26.5。第一条跑本次涉及的复核测试，第二条从文末附录提取独立脚本，生成临时夹具。预期失败的回执由测试断言，测试本身应该通过。
 
 ```sh
-GOMAXPROCS=2 go test -count=1 -run '^(TestProjectReview.*|TestProjectDeliveryReviewAndCloseout|TestProjectDeliveryReviewRecoveryIsUnknown|TestProjectDirectCloseoutWithoutRun|TestProjectNonfileReviewCloseout)$' ./server/internal/kanban
+GOMAXPROCS=2 go test -count=1 -run '^(TestProjectReview.*|TestProjectDeliveryReviewAndCloseout|TestProjectDeliveryReviewRecoveryIsUnknown|TestProjectDirectCloseoutWithoutRun|TestProjectNonfileReviewCloseout)$' ./server/internal/mindfs
 awk '/^<!-- begin-297 -->/{show=1;next} /^<!-- end-297 -->/{exit} show && !/^```/' docs/analysis/project-review-timeout.md | bash -e
 ```
 
@@ -314,7 +314,7 @@ awk '/^<!-- begin-297 -->/{show=1;next} /^<!-- end-297 -->/{exit} show && !/^```
 未缩时的仓库回归，Go 1.26.5，`-count=1`。
 
 ```sh
-go test -count=1 -run '^(TestProjectReview.*|TestProjectDeliveryReviewAndCloseout|TestProjectDeliveryReviewRecoveryIsUnknown|TestProjectOwnerReplyReviewNeedsUser|TestProjectCloseoutEffectRecovery|TestLCProjectCloseout.*|TestScopedDeliveryBaseline|TestIdleWatchdog.*|TestProjectCloseoutApproval.*)$' ./server/internal/kanban ./server/internal/api
+go test -count=1 -run '^(TestProjectReview.*|TestProjectDeliveryReviewAndCloseout|TestProjectDeliveryReviewRecoveryIsUnknown|TestProjectOwnerReplyReviewNeedsUser|TestProjectCloseoutEffectRecovery|TestLCProjectCloseout.*|TestScopedDeliveryBaseline|TestIdleWatchdog.*|TestProjectCloseoutApproval.*)$' ./server/internal/mindfs ./server/internal/api
 go test -count=1 -run '^TestRouterExchange(ActivityWithoutDuplicateText|EarlyNotifications)$' ./server/internal/agent/codex
 ```
 
@@ -498,7 +498,7 @@ GO
 cat > "$D/compare.py" <<'PY'
 import json, os, pathlib, subprocess, sys
 D = pathlib.Path(__file__).resolve().parent
-K = pathlib.Path("server/internal/kanban").resolve()
+K = pathlib.Path("server/internal/mindfs").resolve()
 def git(*args):
     return subprocess.check_output(["git", *args], text=True)
 def overlay(rev):
@@ -509,7 +509,7 @@ def overlay(rev):
         (tmp/name).write_text(text)
         files[str(K/name)] = str(tmp/name)
     if rev != "fixed":
-        for line in git("diff", "--name-status", rev, "--", "server/internal/kanban/*.go").splitlines():
+        for line in git("diff", "--name-status", rev, "--", "server/internal/mindfs/*.go").splitlines():
             op, path = line.split("\t")
             if op == "A":
                 files[str(pathlib.Path(path).resolve())] = ""
@@ -534,7 +534,7 @@ def overlay(rev):
     return str(path)
 for rev in sys.argv[1:]:
     print(rev, flush=True)
-    subprocess.run(["go", "test", "-overlay", overlay(rev), "-count=1", "-run", "^Test297$", "-v", "./server/internal/kanban"],
+    subprocess.run(["go", "test", "-overlay", overlay(rev), "-count=1", "-run", "^Test297$", "-v", "./server/internal/mindfs"],
                    env=dict(os.environ, REV=rev, GOMAXPROCS="2"), check=True)
 PY
 python3 "$D/compare.py" be4865b2 30638c2a fixed

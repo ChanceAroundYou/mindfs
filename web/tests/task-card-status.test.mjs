@@ -21,7 +21,7 @@ const viteConfig = read("vite.config.ts");
 // Go 侧按**包**读，不钉文件名：2026-10-16 的 B1–B10 拆分把 service.go /
 // service_tasks.go 切成职责文件（service_run_moves.go、service_create.go…），
 // 实现没少、只是搬了家。
-const serviceGo = readGoPackage("server/internal/kanban");
+const serviceGo = readGoPackage("server/internal/mindfs");
 
 // 8) 阶段编辑已随阶段模型删除：详情面板既不渲染阶段列表，也没有阶段级的
 //    保存/删除入口。历史任务在迁移时转成 activities，不再有只读兼容视图。

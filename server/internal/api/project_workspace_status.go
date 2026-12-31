@@ -7,7 +7,7 @@ import (
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -46,8 +46,8 @@ type projectSessionStatus struct {
 	TokenUsage    *types.TokenUsage         `json:"token_usage,omitempty"`
 }
 
-func (s *AppContext) projectSessionStatus(ctx context.Context, c kanban.ProjectContext) *projectSessionStatus {
-	if c.ContextKey != kanban.ProjectMainContextKey || c.SessionKey != kanban.ProjectContextSessionKey(c.ProjectID, c.ContextKey) {
+func (s *AppContext) projectSessionStatus(ctx context.Context, c mindfs.ProjectContext) *projectSessionStatus {
+	if c.ContextKey != mindfs.ProjectMainContextKey || c.SessionKey != mindfs.ProjectContextSessionKey(c.ProjectID, c.ContextKey) {
 		return nil
 	}
 	manager, err := s.GetSessionManager(c.RootID)

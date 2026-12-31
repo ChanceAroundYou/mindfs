@@ -19,7 +19,7 @@ import (
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/dispatchjob"
 	"mindfs/server/internal/githubimport"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/preferences"
 
@@ -66,7 +66,7 @@ type HTTPHandler struct {
 	WindowBlockBudget int
 	// WorkflowLLM 是 workflow 推荐使用的语言模型客户端。nil 表示没有模型可用，
 	// 推荐器退化为「第一个可自动选择的 workflow」；测试与后续接入点通过它注入。
-	WorkflowLLM kanban.LLMClient
+	WorkflowLLM mindfs.LLMClient
 	// ControlSync 是控制面同步的模式开关。nil = 没启用（端点不注册，保持改造前行为）。
 	ControlSync ControlSyncService
 	// ControlSyncPush 只在主节点侧存在：接收边缘推送。nil = 未启用。
@@ -111,7 +111,7 @@ type HTTPHandler struct {
 	AgentRouter *agentgw.Router
 	// ApprovalCreator 打开 L3 审批卡；nil 时 L3 请求 fail-closed 501。
 	// M3 测试注入 fake；M4 Task 13 接 SQLite ApprovalStore。
-	ApprovalCreator kanban.ApprovalCreator
+	ApprovalCreator mindfs.ApprovalCreator
 	// LocalAgentAuthority 是 1c 共享授权校验器。生产装配必须注入带
 	// 1a ProjectMap 与 1b 归属解析器的 Authorizer；依赖缺失时 fail-closed。
 	// nil 仅保留给尚未接入的既有单元测试构造。
@@ -132,7 +132,7 @@ type HTTPHandler struct {
 	// ProjectSessionReviewReceiptState 注入只读回执探针（已提交请求的送达确认
 	// 晋升用，绝不产生新的投递副作用）；nil 时用 AppContext 的真实探针。
 	ProjectSessionReviewRecheck     func(context.Context, actionclass.Request) error
-	ProjectSessionReviewDeliver     func(ctx context.Context, rootID, sessionKey, taskID string, worker kanban.RunflowNode, requestID, body string) (string, error)
+	ProjectSessionReviewDeliver     func(ctx context.Context, rootID, sessionKey, taskID string, worker mindfs.RunflowNode, requestID, body string) (string, error)
 	ProjectSessionReviewReceiptFunc func(ctx context.Context, rootID, sessionKey, requestID string) (string, bool, error)
 	// TargetExecutionRecheck 是目标端实际执行前的复核钩子。
 	TargetExecutionRecheck func(ctx context.Context, req actionclass.Request) error

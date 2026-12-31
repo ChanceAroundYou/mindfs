@@ -14,7 +14,7 @@ import (
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/githubimport"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/pins"
 	"mindfs/server/internal/scheduled"
 )
@@ -26,7 +26,7 @@ type workflowNodeCanceller struct {
 	svc    *api.AppContext
 }
 
-func (c workflowNodeCanceller) CancelWorkflowNode(ctx context.Context, runflowNode kanban.RunflowNode) error {
+func (c workflowNodeCanceller) CancelWorkflowNode(ctx context.Context, runflowNode mindfs.RunflowNode) error {
 	return c.svc.CancelWorkflowNode(ctx, c.rootID, runflowNode)
 }
 
@@ -37,9 +37,9 @@ type workflowNodeTerminator struct {
 	svc    *api.AppContext
 }
 
-var _ kanban.WorkflowNodeTerminator = workflowNodeTerminator{}
+var _ mindfs.WorkflowNodeTerminator = workflowNodeTerminator{}
 
-func (t workflowNodeTerminator) TerminateWorkflowNode(ctx context.Context, runflowNode kanban.RunflowNode) error {
+func (t workflowNodeTerminator) TerminateWorkflowNode(ctx context.Context, runflowNode mindfs.RunflowNode) error {
 	key := strings.TrimSpace(runflowNode.SessionKey)
 	if key == "" {
 		return nil
@@ -61,9 +61,9 @@ type kanbanSessionRepointer struct {
 	svc repointSessionService
 }
 
-var _ kanban.ActivitySessionRepointer = kanbanSessionRepointer{}
+var _ mindfs.ActivitySessionRepointer = kanbanSessionRepointer{}
 
-func (a kanbanSessionRepointer) RepointSessionForRouter(ctx context.Context, in kanban.SessionRepointInput) error {
+func (a kanbanSessionRepointer) RepointSessionForRouter(ctx context.Context, in mindfs.SessionRepointInput) error {
 	_, err := a.svc.RepointSession(ctx, usecase.RepointSessionInput{
 		RootID:     in.RootID,
 		Key:        in.SessionKey,
@@ -80,8 +80,8 @@ func (a kanbanSessionRepointer) RepointSessionForRouter(ctx context.Context, in 
 // workspaceBuildTestSeam 是真实工作区装配的单测注入点；生产保持零值。
 // 只有同包测试用它注入假 Router Agent 与项目主对话只读授权。
 type workspaceBuildSeam struct {
-	routerAgent func(*api.AppContext) kanban.RouterAgent
-	readGrant   func(*api.AppContext) *kanban.ProjectDialogReadGrant
+	routerAgent func(*api.AppContext) mindfs.RouterAgent
+	readGrant   func(*api.AppContext) *mindfs.ProjectDialogReadGrant
 }
 
 var workspaceBuildTestSeam workspaceBuildSeam
@@ -297,9 +297,9 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		probe := services.SessionStateProbeForRoot(root.ID)
 		if plan, err := services.Kanban.RecoverOnStartupForRoot(m.ctx, root.ID, probe); err != nil {
 			// DB 坏/ctx 取消不阻塞启动：request 行仍在，下次启动再恢复。
-			log.Printf("[kanban/recover] root=%s recover error=%v", root.ID, err)
+			log.Printf("[mindfs/recover] root=%s recover error=%v", root.ID, err)
 		} else if plan.NeedsUser {
-			log.Printf("[kanban/recover] root=%s needs-user unknown=%v", root.ID, plan.UnknownTaskIDs)
+			log.Printf("[mindfs/recover] root=%s needs-user unknown=%v", root.ID, plan.UnknownTaskIDs)
 		}
 	}
 	// 会话水位兜底（批次 4）：工具调用间隙没有帧，30s 节流不会触发，定时补写库内副本。
@@ -339,8 +339,8 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 }
 
 // 每个账户独立建看板，撤权始终走实际承载会话的执行池，包括后来加入的项目。
-func newWorkspaceKanban(services *api.AppContext) *kanban.Service {
-	svc := kanban.NewService(services)
+func newWorkspaceKanban(services *api.AppContext) *mindfs.Service {
+	svc := mindfs.NewService(services)
 	if pool := services.GetAgentPool(); pool != nil {
 		svc.WorkerRevoker = pool
 	}

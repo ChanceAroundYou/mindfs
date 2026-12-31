@@ -9,7 +9,7 @@ import (
 
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestGatewayWorkerMessageUsesVerifiedOriginAndTargetTask(t *testing.T) {
@@ -52,7 +52,7 @@ func TestGatewayWorkerMessageUsesVerifiedOriginAndTargetTask(t *testing.T) {
 
 func TestGatewayWorkerReportAcrossProjectTasks(t *testing.T) {
 	f := newGovernanceFixture(t)
-	detail, err := f.svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: f.root.ID})
+	detail, err := f.svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: f.root.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

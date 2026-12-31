@@ -10,7 +10,7 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestWorkerResourceResolverRechecksBothProjectsAndAccount(t *testing.T) {
@@ -38,7 +38,7 @@ func TestWorkerResourceResolverRechecksBothProjectsAndAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = kanban.NewProjectOwnership(store, "home", f.link).PutProjectOwner(f.ctx, ref, "owner-2", 0); err != nil {
+	if _, err = mindfs.NewProjectOwnership(store, "home", f.link).PutProjectOwner(f.ctx, ref, "owner-2", 0); err != nil {
 		t.Fatal(err)
 	}
 	inactive, changed := "", ""
@@ -50,7 +50,7 @@ func TestWorkerResourceResolverRechecksBothProjectsAndAccount(t *testing.T) {
 		if id == changed {
 			b.Revision++
 		}
-		return api.ProjectWorkspace{Enabled: true, Ready: true, Active: id != inactive, Main: kanban.ProjectContext{Ref: b, OwnerID: owner}}, nil
+		return api.ProjectWorkspace{Enabled: true, Ready: true, Active: id != inactive, Main: mindfs.ProjectContext{Ref: b, OwnerID: owner}}, nil
 	}}
 	lookup := newLifecycleAuthorityResolver(f.projects, f.owners, f.svc, f.link).workerResourceResolver(f.handler)
 	check := func(allowed bool) {

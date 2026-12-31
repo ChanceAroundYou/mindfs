@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // ClaimSessionQuestionAnswer 在把用户/路由答案交给 agent 前领取统一 PendingAsk。
@@ -28,25 +28,25 @@ func (s *AppContext) ClaimSessionQuestionAnswer(
 		return usecase.PendingQuestionClaim{}, nil
 	}
 	ask, err := store.GetPendingAskByToolCall(ctx, sessionKey, toolCallID)
-	if errors.Is(err, kanban.ErrPendingAskNotFound) {
+	if errors.Is(err, mindfs.ErrPendingAskNotFound) {
 		return usecase.PendingQuestionClaim{}, nil
 	}
 	if err != nil {
 		return usecase.PendingQuestionClaim{}, err
 	}
 	claim := usecase.PendingQuestionClaim{Managed: true, AskID: ask.ID}
-	if ask.Status == kanban.PendingAskStatusDelivered {
+	if ask.Status == mindfs.PendingAskStatusDelivered {
 		claim.AlreadyDelivered = true
 		return claim, nil
 	}
-	if ask.Status != kanban.PendingAskStatusPending {
-		return usecase.PendingQuestionClaim{}, fmt.Errorf("%w: status %s", kanban.ErrPendingAskAlreadyClaimed, ask.Status)
+	if ask.Status != mindfs.PendingAskStatusPending {
+		return usecase.PendingQuestionClaim{}, fmt.Errorf("%w: status %s", mindfs.ErrPendingAskAlreadyClaimed, ask.Status)
 	}
 	role, err := pendingAskActorRole(actor)
 	if err != nil {
 		return usecase.PendingQuestionClaim{}, err
 	}
-	converted, err := kanban.PendingAskAnswerFromLiveAnswers(ask, answers)
+	converted, err := mindfs.PendingAskAnswerFromLiveAnswers(ask, answers)
 	if err != nil {
 		return usecase.PendingQuestionClaim{}, err
 	}
@@ -54,7 +54,7 @@ func (s *AppContext) ClaimSessionQuestionAnswer(
 	if err != nil {
 		return usecase.PendingQuestionClaim{}, err
 	}
-	claimed, err := store.ClaimQuestionAnswer(ctx, ask.ID, kanban.PendingAskAnswerClaim{
+	claimed, err := store.ClaimQuestionAnswer(ctx, ask.ID, mindfs.PendingAskAnswerClaim{
 		Answers: converted, AnsweredBy: role, ClaimToken: token,
 	})
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *AppContext) AcknowledgeSessionQuestionAnswer(
 	if err != nil || store == nil {
 		return errors.New("pending ask store unavailable")
 	}
-	_, err = store.AcknowledgeAnswerDelivered(ctx, claim.AskID, kanban.PendingAskDeliveryAck{
+	_, err = store.AcknowledgeAnswerDelivered(ctx, claim.AskID, mindfs.PendingAskDeliveryAck{
 		ClaimToken: claim.ClaimToken, SessionKey: sessionKey, ToolCallID: toolCallID,
 	})
 	return err
@@ -93,15 +93,15 @@ func (s *AppContext) ReleaseSessionQuestionAnswer(ctx context.Context, rootID st
 	}
 	store, err := s.pendingAskStoreForRoot(rootID)
 	if err != nil || store == nil {
-		log.Printf("[kanban] pending ask release skipped root=%s ask=%s store=%v", rootID, claim.AskID, err)
+		log.Printf("[mindfs] pending ask release skipped root=%s ask=%s store=%v", rootID, claim.AskID, err)
 		return
 	}
 	if _, err := store.ReleaseQuestionAnswerClaim(ctx, claim.AskID, claim.ClaimToken); err != nil {
-		log.Printf("[kanban] pending ask release failed root=%s ask=%s err=%v", rootID, claim.AskID, err)
+		log.Printf("[mindfs] pending ask release failed root=%s ask=%s err=%v", rootID, claim.AskID, err)
 	}
 }
 
-// DeliverNodeQuestionAnswer 实现 kanban.NodeQuestionDeliverer：把 Router 已领取
+// DeliverNodeQuestionAnswer 实现 mindfs.NodeQuestionDeliverer：把 Router 已领取
 // 并转换好的答案交给等待中的节点会话。
 func (s *AppContext) DeliverNodeQuestionAnswer(ctx context.Context, rootID, sessionKey, toolCallID string, answers map[string]string) error {
 	rootID, err := s.resolvePendingAskRoot(ctx, rootID, sessionKey)
@@ -111,7 +111,7 @@ func (s *AppContext) DeliverNodeQuestionAnswer(ctx context.Context, rootID, sess
 	return usecase.DeliverSessionQuestionAnswer(ctx, s, rootID, sessionKey, toolCallID, answers)
 }
 
-func (s *AppContext) pendingAskStoreForRoot(rootID string) (*kanban.PendingAskStore, error) {
+func (s *AppContext) pendingAskStoreForRoot(rootID string) (*mindfs.PendingAskStore, error) {
 	if strings.TrimSpace(rootID) == "" {
 		return nil, errors.New("root id required")
 	}
@@ -144,14 +144,14 @@ func (s *AppContext) resolvePendingAskRoot(ctx context.Context, rootID, sessionK
 	return "", errors.New("root id required for pending ask")
 }
 
-func pendingAskActorRole(actor string) (kanban.PendingAskActorRole, error) {
+func pendingAskActorRole(actor string) (mindfs.PendingAskActorRole, error) {
 	switch strings.ToLower(strings.TrimSpace(actor)) {
 	case "", "user":
-		return kanban.PendingAskActorUser, nil
+		return mindfs.PendingAskActorUser, nil
 	case "router":
-		return kanban.PendingAskActorRouter, nil
+		return mindfs.PendingAskActorRouter, nil
 	case "controller":
-		return kanban.PendingAskActorController, nil
+		return mindfs.PendingAskActorController, nil
 	default:
 		return "", fmt.Errorf("unknown pending ask actor %q", actor)
 	}

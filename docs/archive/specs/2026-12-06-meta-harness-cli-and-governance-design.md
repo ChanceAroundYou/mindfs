@@ -88,8 +88,8 @@ CLI 与 HTTP 网关暴露，而多数 harness 侧只认 MCP 配置。用户裁�
    - `edge` 已具备基于 HTTPS + 可选 `ca_file` 的 `ControlProxy`（`server/internal/api/controlproxy.go:43-102`），离线可降级到本地副本，对账/冲突期写返回 `409`；
    - 目前 `localAdmin.Status` 仅从 `opts.ControlSync.PrimaryURL` 填充 `ControllerURL`（漏读 `opts.Relay.PrimaryURL`）；
    - **所有 worker 必须启用 `enrollment.relay` 且默认以节点名作为 relay 名称（用户裁定修订 #1）**：relay 是必须存在的基础通道，直连 URL 仅为可选加速项；任何尚未配齐 relay 的 worker 必须在 M1 补齐。
-5. **Router 现状与守卫**（`server/internal/kanban/`）：`router.mode` 默认 `off`（仅 `coordinate` 消费事件账本），`router.supervision.mode` 默认 `off`；`router_prompt.md` Rule 8 禁止跨任务操作，Rule 20 及节点管理校验禁止改动 `running` 态节点。
-6. **Workflow 既有规则冲突点**（`server/internal/kanban/workflow_publish.go:100-132`、`http_workflow_agent.go:178-219`）：既有 `workflowPublishNeedsApproval` 调 `store.WorkflowExists(id)`（草稿存在即返回 `true`），且 `WorkflowStore.publish_proposals` 与 daemon 本地审批分属两套存储。
+5. **Router 现状与守卫**（`server/internal/mindfs/`）：`router.mode` 默认 `off`（仅 `coordinate` 消费事件账本），`router.supervision.mode` 默认 `off`；`router_prompt.md` Rule 8 禁止跨任务操作，Rule 20 及节点管理校验禁止改动 `running` 态节点。
+6. **Workflow 既有规则冲突点**（`server/internal/mindfs/workflow_publish.go:100-132`、`http_workflow_agent.go:178-219`）：既有 `workflowPublishNeedsApproval` 调 `store.WorkflowExists(id)`（草稿存在即返回 `true`），且 `WorkflowStore.publish_proposals` 与 daemon 本地审批分属两套存储。
 7. **CLI 入口与分发约束**（`AGENTS.md`）：发布二进制入口是 `./cli/cmd`；`wsl`/`fn`/`pc` 上没有源码库；前端静态资源不 embed，仍走 `make build-web && make install`。
 8. **WS 单读、Interrupt 超时与 Fork 追踪**（`AGENTS.md`）：新增 WS 广播/处理器异步派发，取消/超时显式绑定 context，实施时登记 `docs/upstream-customizations.yaml`、留针对性测试、提交标 `Scope: G-XX`。
 
@@ -269,7 +269,7 @@ Agent (Claude / Codex / Antigravity / 人工终端)
 3. **单一审批源**：日常聊天会话触发 L3 workflow 发布时，**仅**在发起端 `action_approvals` 建一张审批卡（载荷含 `workflow_id`、`scope`、`base_draft_revision` 与变更摘要），人类点批准后由发起端网关直接调用主控发布端点并校验 `base_draft_revision` CAS；不再同时向控制面 `WorkflowStore.publish_proposals` 写第二条待批记录，避免双存储状态撕裂。
 
 #### 第 2 层 Worker → Router 升级细节（用户裁定 3A + 工程默认）
-- 在 `server/internal/kanban/router_event_types.go` 新增持久化事件类型：`RouterEventWorkerRequest RouterEventKind = "worker_request"`；**允许 `RunID == ""`**（与 `direct_stalled` / `turn_settled` 同口径，完整支持直连看板任务 `RunDirectActivity`）。
+- 在 `server/internal/mindfs/router_event_types.go` 新增持久化事件类型：`RouterEventWorkerRequest RouterEventKind = "worker_request"`；**允许 `RunID == ""`**（与 `direct_stalled` / `turn_settled` 同口径，完整支持直连看板任务 `RunDirectActivity`）。
 - 载荷遵守 `RouterEventMaxPayloadBytes = 8192`，字段：`{ worker_session_key, node_run_id?, requested_action, target, params, reason }`。
 - **生命周期为严格 fire-and-yield**（设计默认）：`mindfs task escalate` 落库事件、往任务活动流写入可见的「Worker 升级请求」条目后立即以退出码 `11` 返回（不提供回合内 `--wait`），提示 Worker 结束当前回合把控制权让给 Router，从而避免与 `router_prompt.md` Rule 20（禁止改动 `running` 态节点）冲突。
 - **非 `coordinate` 模式回退**（设计默认）：若该节点 `router.mode != coordinate`（或请求依赖监管动作而 `router.supervision.mode != on`），网关不写一条无人消费的孤儿事件，而是明确提示并**直接降级为任务活动流里的 L3 用户审批卡**（退出码 `12`）。

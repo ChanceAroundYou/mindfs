@@ -58,7 +58,7 @@ payload 的一部分下发给模型，也是校验层的授权依据。
 
 ## 测试
 
-`server/internal/kanban/router_user_turn_supervision_test.go`：
+`server/internal/mindfs/router_user_turn_supervision_test.go`：
 
 | 测试 | 钉住什么 |
 |---|---|
@@ -71,8 +71,8 @@ payload 的一部分下发给模型，也是校验层的授权依据。
 ## 验证
 
 ```bash
-go test ./server/internal/kanban/ -run 'TestUserTurn|TestValidateSupervisionRetryUncertain|TestSupervision' -count=1
-go test ./server/internal/kanban/ -count=1
+go test ./server/internal/mindfs/ -run 'TestUserTurn|TestValidateSupervisionRetryUncertain|TestSupervision' -count=1
+go test ./server/internal/mindfs/ -count=1
 make check-upstream
 ```
 

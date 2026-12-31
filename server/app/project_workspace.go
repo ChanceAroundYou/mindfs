@@ -9,7 +9,7 @@ import (
 
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDialogReadGrantSource, observeOnly bool) func(context.Context, string) (api.ProjectWorkspace, error) {
@@ -36,7 +36,7 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 		v.Effort = defaults.Normalized().Effort
 		v.Model = strings.TrimSpace(defaults.Agent + " " + defaults.Model)
 		if mapped {
-			main, found, err := svc.ResolveProjectContext(ctx, id, ref.ProjectID, kanban.ProjectMainContextKey)
+			main, found, err := svc.ResolveProjectContext(ctx, id, ref.ProjectID, mindfs.ProjectMainContextKey)
 			if err != nil || found && (main.Ref != ref || main.TaskID != "") {
 				return v, denied
 			}
@@ -104,7 +104,7 @@ func (m *workspaceManager) projectWorkspace(ws *api.AppContext, src *projectDial
 					return err
 				}
 			}
-			_, err := svc.EnsureProjectContext(ctx, kanban.EnsureProjectContextInput{RootID: id, Ref: target, ContextKey: kanban.ProjectMainContextKey})
+			_, err := svc.EnsureProjectContext(ctx, mindfs.EnsureProjectContextInput{RootID: id, Ref: target, ContextKey: mindfs.ProjectMainContextKey})
 			return err
 		}
 		if !src.role.IsController() && m.shared.projectPrimaryLink != nil {

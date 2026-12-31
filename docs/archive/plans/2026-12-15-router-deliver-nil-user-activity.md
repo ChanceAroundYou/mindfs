@@ -52,7 +52,7 @@ panic: runtime error: invalid memory address or nil pointer dereference
 
 ## 验证
 
-- `go test ./server/internal/kanban/ -count=1`：通过（87.6 s）
+- `go test ./server/internal/mindfs/ -count=1`：通过（87.6 s）
 - `make check-upstream`：通过
 - pc-wsl 重启后 `systemctl --user is-active mindfs` 稳定、崩溃决策落 failed
 

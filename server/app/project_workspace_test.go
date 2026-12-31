@@ -14,7 +14,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/session"
 )
@@ -118,9 +118,9 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	post("select_agent", cold, map[string]any{"agent": "claude", "model": "not-listed"}, 409)
 	if role == "edge" {
-		ws.Kanban.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeRoute, Agent: "codex", Model: "original"})
+		ws.Kanban.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeRoute, Agent: "codex", Model: "original"})
 		cold = get()
-		main, ok, err := ws.Kanban.ResolveProjectContext(ctx, root.ID, cold["project_id"].(string), kanban.ProjectMainContextKey)
+		main, ok, err := ws.Kanban.ResolveProjectContext(ctx, root.ID, cold["project_id"].(string), mindfs.ProjectMainContextKey)
 		if err != nil || !ok {
 			t.Fatal(err)
 		}
@@ -176,7 +176,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	post("stop", answered, map[string]any{"message_id": "missing"}, 409)
 	post("stop", answered, stopBody, 204)
 	waitForAnswer(1)
-	main, found, err := ws.Kanban.ResolveProjectContext(ctx, root.ID, ready["project_id"].(string), kanban.ProjectMainContextKey)
+	main, found, err := ws.Kanban.ResolveProjectContext(ctx, root.ID, ready["project_id"].(string), mindfs.ProjectMainContextKey)
 	if err != nil || !found {
 		t.Fatal("missing main context", err)
 	}
@@ -269,7 +269,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 
 	revoked := legacyPause()
 	post("message", revoked, map[string]any{"body": "blocked", "request_id": "blocked"}, 409)
-	ws.Kanban.SetWriterGate(kanban.NewWriterGate())
+	ws.Kanban.SetWriterGate(mindfs.NewWriterGate())
 	runner := &lifecycleRunner{}
 	ws.Kanban.SetWorkflowNodeRunner(runner)
 	origin = "https://localhost"
@@ -308,7 +308,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	if second["project_managed"] != true {
 		t.Fatalf("unmanaged: %v", second)
 	}
-	list, err := ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
+	list, err := ws.Kanban.ListTasks(ctx, root.ID, mindfs.ListTasksOptions{})
 	if err != nil || len(list) != 3 {
 		t.Fatal("expected three tasks", err)
 	}
@@ -354,7 +354,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 		t.Fatal(err)
 	}
 	taskMessages, err := activity.TaskMessages(ctx, deferredID, root.ID, "")
-	if err != nil || len(taskMessages) != 1 || taskMessages[0].State != string(kanban.MessageStateQueued) || taskMessages[0].Body != "review example" {
+	if err != nil || len(taskMessages) != 1 || taskMessages[0].State != string(mindfs.MessageStateQueued) || taskMessages[0].Body != "review example" {
 		t.Fatalf("deferred original message: %+v %v", taskMessages, err)
 	}
 	afterDeferred, err := ws.Kanban.ProjectDialogMessages(ctx, root.ID, main.ProjectID, main.ContextKey)
@@ -366,7 +366,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 			t.Fatalf("deferred task produced proposal: %+v %v", afterDeferred, err)
 		}
 	}
-	list, err = ws.Kanban.ListTasks(ctx, root.ID, kanban.ListTasksOptions{})
+	list, err = ws.Kanban.ListTasks(ctx, root.ID, mindfs.ListTasksOptions{})
 	if err != nil || len(list) != 4 {
 		t.Fatalf("expected four tasks after deferred creation: %d %v", len(list), err)
 	}
@@ -385,8 +385,8 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	}
 	// A stale prompt can still be stopped after the read grant is gone.
 	paused := legacyPause()
-	queued, _, err := ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{
-		RootID: root.ID, Ref: main.Ref, OwnerID: main.OwnerID, Origin: kanban.ProjectDialogOriginUser,
+	queued, _, err := ws.Kanban.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{
+		RootID: root.ID, Ref: main.Ref, OwnerID: main.OwnerID, Origin: mindfs.ProjectDialogOriginUser,
 		Source: "pilot", Timeline: "project-main", Body: "queued proposal", ClientMessageID: "stop-after-pause",
 	})
 	if err != nil {
@@ -402,7 +402,7 @@ func testProjectWorkspaceRole(t *testing.T, role nodeinfo.Role) {
 	after := get()
 	rows := after["messages"].([]any)
 	receipt, err := workspace.Store.ProjectInbox().GetReceipt(ctx, "dialog:"+queued.ID)
-	if err != nil || receipt.State != kanban.ProjectInboxRevoked || receipt.RevokeReason != "user_stopped" {
+	if err != nil || receipt.State != mindfs.ProjectInboxRevoked || receipt.RevokeReason != "user_stopped" {
 		t.Fatal("stop receipt", receipt, err)
 	}
 	if after["active"] != false || after["token"] != paused["token"] || len(after["managed_tasks"].([]any)) != 0 ||
@@ -435,7 +435,7 @@ func testAccountChat(t *testing.T, role nodeinfo.Role) {
 	}
 	prev := workspaceBuildTestSeam
 	defer func() { workspaceBuildTestSeam = prev }()
-	workspaceBuildTestSeam = workspaceBuildSeam{routerAgent: func(*api.AppContext) kanban.RouterAgent { return newLCSupervisorAgent() }}
+	workspaceBuildTestSeam = workspaceBuildSeam{routerAgent: func(*api.AppContext) mindfs.RouterAgent { return newLCSupervisorAgent() }}
 	other, err := mgr.Workspace("bob")
 	if err != nil {
 		t.Fatal(err)

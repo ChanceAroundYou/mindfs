@@ -2,7 +2,7 @@
 
 | 对象 | 规则 | 例 |
 |---|---|---|
-| 包名 | 全小写单数，域名词 | `session` `kanban` `gitview` `usecase` |
+| 包名 | 全小写单数，域名词 | `session` `mindfs` `gitview` `usecase` |
 | 文件 | `snake_case.go`，一域/一主题一文件 | `session_repoint.go` `http_tasks.go` |
 | 测试 | 同目录 `xxx_test.go`，与被测文件同名 | `manager_test.go` `session_repoint_test.go` |
 | 导出类型 | `PascalCase`，接口以能力命名 | `Session` `Manager` `Service` |

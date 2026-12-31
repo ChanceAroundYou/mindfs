@@ -35,7 +35,7 @@ C2 的落库口径：`MarkOutOfBand` / `ClearOutOfBand` / `LoadOutOfBand` / `Lis
 成功改状态之后落标记、`restoreOutOfBandTask` 开头先清标记。恢复动作的顺序是**先写事件、后改状态**，
 中途崩溃下一拍会重来且事件按 `oob:<task>:<started>` 幂等。终态/已归档任务只清标记不改状态。
 6 条新用例（`router_out_of_band_recovery_test.go`）+ 6 处变异各自打红；`go test
-./server/internal/kanban/` `ok 308.608s`，`server/app`、`server/internal/api` 全绿。
+./server/internal/mindfs/` `ok 308.608s`，`server/app`、`server/internal/api` 全绿。
 
 ## 3. 块流读取流式化（Scope: G-PY，`baca9439`）
 

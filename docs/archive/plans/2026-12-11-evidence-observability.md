@@ -27,5 +27,5 @@
 ## 验证
 
 ```bash
-go test ./server/internal/kanban/
+go test ./server/internal/mindfs/
 ```

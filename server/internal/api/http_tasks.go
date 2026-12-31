@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -22,7 +22,7 @@ func (h *HTTPHandler) handleKanbanTasksList(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	rootID := r.URL.Query().Get("root")
-	opts := kanban.ListTasksOptions{
+	opts := mindfs.ListTasksOptions{
 		Status: r.URL.Query().Get("status"),
 		TaskID: strings.TrimSpace(r.URL.Query().Get("task_id")),
 		After:  r.URL.Query().Get("after"),
@@ -61,10 +61,10 @@ func (h *HTTPHandler) handleKanbanTasksList(w http.ResponseWriter, r *http.Reque
 	var err error
 	index := r.URL.Query().Get("projection") == "index"
 	if index {
-		var tasks []kanban.Task
+		var tasks []mindfs.Task
 		tasks, err = svc.ListTasks(r.Context(), rootID, opts)
 		if err == nil {
-			details := make([]kanban.TaskDetail, len(tasks))
+			details := make([]mindfs.TaskDetail, len(tasks))
 			for i := range tasks {
 				details[i].Task = tasks[i]
 			}
@@ -75,7 +75,7 @@ func (h *HTTPHandler) handleKanbanTasksList(w http.ResponseWriter, r *http.Reque
 		}
 		items = tasks
 	} else {
-		var details []kanban.TaskDetail
+		var details []mindfs.TaskDetail
 		details, err = svc.ListTaskDetails(r.Context(), rootID, opts)
 		if err == nil {
 			err = h.attachTaskPendingAsks(r.Context(), rootID, details)
@@ -172,7 +172,7 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
-	create := kanban.CreateTaskInput{
+	create := mindfs.CreateTaskInput{
 		Wake:               taskWakeTarget(r, req.RootID),
 		RootID:             req.RootID,
 		Input:              req.Input,
@@ -252,7 +252,7 @@ func (h *HTTPHandler) handleKanbanTaskDelete(w http.ResponseWriter, r *http.Requ
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id and id required"))
 		return
 	}
-	if err := svc.DeleteTask(r.Context(), kanban.MoveInput{RootID: rootID, TaskID: taskID}); err != nil {
+	if err := svc.DeleteTask(r.Context(), mindfs.MoveInput{RootID: rootID, TaskID: taskID}); err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, sql.ErrNoRows) {
 			status = http.StatusNotFound
@@ -284,7 +284,7 @@ func (h *HTTPHandler) handleKanbanTaskRebuildWorktree(w http.ResponseWriter, r *
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id and id required"))
 		return
 	}
-	detail, err := svc.RebuildTaskWorktree(r.Context(), kanban.MoveInput{
+	detail, err := svc.RebuildTaskWorktree(r.Context(), mindfs.MoveInput{
 		RootID: rootID,
 		TaskID: taskID,
 		Reason: strings.TrimSpace(req.Reason),
@@ -323,7 +323,7 @@ func (h *HTTPHandler) handleKanbanTaskFinishWorktree(w http.ResponseWriter, r *h
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id and id required"))
 		return
 	}
-	result, err := svc.FinishTaskWorktree(r.Context(), kanban.FinishWorktreeInput{
+	result, err := svc.FinishTaskWorktree(r.Context(), mindfs.FinishWorktreeInput{
 		RootID:       rootID,
 		TaskID:       taskID,
 		Target:       strings.TrimSpace(req.Target),
@@ -336,7 +336,7 @@ func (h *HTTPHandler) handleKanbanTaskFinishWorktree(w http.ResponseWriter, r *h
 	// 三类「需要人处理」的失败走 409 并带上结构化清单，其余（root/task 找不到、
 	// worktree 身份对不上）走 400。清单**不进句子** —— 那是 UI 列表渲染的输入，
 	// 拼进 error 字符串的话三十个文件就是一句读不完的话。
-	var conflict *kanban.FinishWorktreeConflict
+	var conflict *mindfs.FinishWorktreeConflict
 	if errors.As(err, &conflict) {
 		respondJSON(w, http.StatusConflict, map[string]any{
 			"error":          conflict.Error(),
@@ -346,7 +346,7 @@ func (h *HTTPHandler) handleKanbanTaskFinishWorktree(w http.ResponseWriter, r *h
 		})
 		return
 	}
-	var dirty *kanban.FinishWorktreeDirty
+	var dirty *mindfs.FinishWorktreeDirty
 	if errors.As(err, &dirty) {
 		respondJSON(w, http.StatusConflict, map[string]any{
 			"error":       dirty.Error(),
@@ -355,7 +355,7 @@ func (h *HTTPHandler) handleKanbanTaskFinishWorktree(w http.ResponseWriter, r *h
 		})
 		return
 	}
-	var userChanges *kanban.FinishWorktreeUserChanges
+	var userChanges *mindfs.FinishWorktreeUserChanges
 	if errors.As(err, &userChanges) {
 		respondJSON(w, http.StatusConflict, map[string]any{
 			"error":        userChanges.Error(),
@@ -388,9 +388,9 @@ func (h *HTTPHandler) handleKanbanTaskMove(w http.ResponseWriter, r *http.Reques
 		Reason string `json:"reason"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
-	in := kanban.MoveInput{RootID: req.RootID, TaskID: chi.URLParam(r, "id"), Reason: req.Reason}
+	in := mindfs.MoveInput{RootID: req.RootID, TaskID: chi.URLParam(r, "id"), Reason: req.Reason}
 	var (
-		detail kanban.TaskDetail
+		detail mindfs.TaskDetail
 		err    error
 	)
 	switch action {

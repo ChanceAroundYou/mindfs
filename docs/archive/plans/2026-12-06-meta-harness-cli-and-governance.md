@@ -44,7 +44,7 @@ Execute this plan as **4 sequential MindFS Kanban Tasks** under project `root_id
 
 ### Reusable Project Workflow Definition (`workflow_id: "meta-harness-milestone-delivery"`, `root_id: "mindfs"`)
 
-Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kanban/workflow_validate.go`: DAG, valid node kinds, no terminal `human_gate`, 6 nodes ≤ 12):
+Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/mindfs/workflow_validate.go`: DAG, valid node kinds, no terminal `human_gate`, 6 nodes ≤ 12):
 
 ```json
 {
@@ -162,8 +162,8 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
 | `server/internal/api/usecase/session_runtime_ctx.go` | Create | ≤12-line `[MINDFS_RUNTIME]` builder + `CallerRegistry` wiring |
 | `server/internal/api/usecase/session_send.go`, `session_prompt.go` | Modify | Inject runtime context on every Claude/Codex open/resume and ACP initial/switch/post-compact turns |
 | `server/internal/agent/pool_open.go` | Modify | Inject node-level `MINDFS_*` env (plus Claude per-session `MINDFS_CALLER_TOKEN`) |
-| `server/internal/kanban/workflow_publish.go` | Modify | Add `HasPublishedVersions(ctx, id)` so unpublished project drafts publish at L2 |
-| `server/internal/kanban/router_event_types.go`, `router_coordinate*.go`, `router_tools_approval.go` | Modify/Create | `RouterEventWorkerRequest` (allows `RunID == ""`), `router_create_approval` tool, brief rendering |
+| `server/internal/mindfs/workflow_publish.go` | Modify | Add `HasPublishedVersions(ctx, id)` so unpublished project drafts publish at L2 |
+| `server/internal/mindfs/router_event_types.go`, `router_coordinate*.go`, `router_tools_approval.go` | Modify/Create | `RouterEventWorkerRequest` (allows `RunID == ""`), `router_create_approval` tool, brief rendering |
 | `internal/agentskills/` | Create | `embed.FS` for 5 focused Markdown skills + atomic startup materializer |
 | `cli/cmd/agent_cli*.go` | Create | Thin loopback CLI client + subcommand tree (`whoami/status/node/root/session/task/workflow/schedule/approval/skill`) |
 | `web/src/components/session/ActionApprovalCard.tsx`, `web/src/components/session/AgentSenderBadge.tsx` | Create | Inline approval confirmation card + agent-sender origin badge + WS wiring |
@@ -525,9 +525,9 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
 
 **Files:**
 - Create: `server/internal/agentgw/policy.go`
-- Modify: `server/internal/kanban/workflow_publish.go:99-135` (add `HasPublishedVersions` and update `workflowPublishNeedsApproval` for draft-first publish flow)
+- Modify: `server/internal/mindfs/workflow_publish.go:99-135` (add `HasPublishedVersions` and update `workflowPublishNeedsApproval` for draft-first publish flow)
 - Modify: `server/internal/api/http_local_agent.go` (evaluate policy before every mutating gateway call; write task activity audit row on confirmed worker L2 writes)
-- Test: `server/internal/agentgw/policy_test.go`, `server/internal/kanban/workflow_publish_test.go`
+- Test: `server/internal/agentgw/policy_test.go`, `server/internal/mindfs/workflow_publish_test.go`
 
 **Interfaces:**
 - Consumes: `agentgw.CallerIdentity`, `kanban.WorkflowStore`, `kanban.ActivityService`
@@ -545,7 +545,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
     - `TestWorkflowPublishNeedsApprovalAllowsFirstPublishOfProjectDraft`: newly created project draft with zero published versions returns `needsApproval == false`; once v1 is published, second publish returns `needsApproval == true`; any `scope == "global"` draft always returns `needsApproval == true`.
 
 - [ ] **Step 2: Run tests to verify failure**
-  Run: `go test ./server/internal/agentgw -run 'TestPolicy' -v && go test ./server/internal/kanban -run 'TestWorkflowPublishNeedsApprovalAllowsFirstPublish' -v`
+  Run: `go test ./server/internal/agentgw -run 'TestPolicy' -v && go test ./server/internal/mindfs -run 'TestWorkflowPublishNeedsApprovalAllowsFirstPublish' -v`
   Expected: FAIL.
 
 - [ ] **Step 3: Implement policy matrix, worker activity audit writer, and `HasPublishedVersions`**
@@ -553,7 +553,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - Keep existing `WorkflowPublishRequest` (full-graph Router path) working cleanly alongside draft-based `HasPublishedVersions`.
 
 - [ ] **Step 4: Run tests to verify pass and commit**
-  Run: `go test ./server/internal/agentgw/... ./server/internal/kanban -run 'TestPolicy|TestWorkflowPublish'`
+  Run: `go test ./server/internal/agentgw/... ./server/internal/mindfs -run 'TestPolicy|TestWorkflowPublish'`
   Expected: PASS.
   Commit: `git commit -m "feat(governance): 实现两层/三层策略引擎、Worker 留痕审计与未发布项目工作流判据\n\nScope: <G-XX>"`
 
@@ -562,12 +562,12 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
 ### Task 10: `RouterEventWorkerRequest`, Fire-and-Yield `escalate`, Non-`coordinate` Fallback & `router_create_approval` Tool `[Exec: claude/sonnet]`
 
 **Files:**
-- Modify: `server/internal/kanban/router_event_types.go:20-220` (add `RouterEventWorkerRequest = "worker_request"`, allow `RunID == ""` for direct-activity tasks)
-- Modify: `server/internal/kanban/router_event_brief.go`, `router_coordinate_turn.go`, `router_prompt.md` (render `worker_request` in brief; allow `router_create_approval` in runtime-event turns)
-- Create: `server/internal/kanban/router_tools_approval.go` (`router_create_approval` tool spec & action kind `RouterActionCreateApproval`)
-- Modify: `server/internal/kanban/router_tools_specs.go:28-50`, `router_types.go`, `router_service.go` (register tool + inject `ApprovalCreator` port)
+- Modify: `server/internal/mindfs/router_event_types.go:20-220` (add `RouterEventWorkerRequest = "worker_request"`, allow `RunID == ""` for direct-activity tasks)
+- Modify: `server/internal/mindfs/router_event_brief.go`, `router_coordinate_turn.go`, `router_prompt.md` (render `worker_request` in brief; allow `router_create_approval` in runtime-event turns)
+- Create: `server/internal/mindfs/router_tools_approval.go` (`router_create_approval` tool spec & action kind `RouterActionCreateApproval`)
+- Modify: `server/internal/mindfs/router_tools_specs.go:28-50`, `router_types.go`, `router_service.go` (register tool + inject `ApprovalCreator` port)
 - Modify: `server/internal/api/http_local_agent.go` (`POST /local/api/agent/tasks/{id}/escalate`)
-- Test: `server/internal/kanban/router_worker_request_test.go`
+- Test: `server/internal/mindfs/router_worker_request_test.go`
 
 **Interfaces:**
 - Consumes: `kanban.TaskStore.AppendRouterEvent`, `kanban.RouterService.ConsumeRouterEvents`
@@ -582,14 +582,14 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `TestEscalateFallsBackToL3WhenRouterNotCoordinate`: when `router.mode == "off"`, `/local/api/agent/tasks/{id}/escalate` does not enqueue an orphan `RouterEvent`, instead returns `action_status: "pending_approval"` with `fallback_reason: "router_not_coordinate"`.
 
 - [ ] **Step 2: Run tests to verify failure**
-  Run: `go test ./server/internal/kanban -run 'TestWorkerRequest|TestRouterCreateApproval' -v && go test ./server/internal/api -run 'TestEscalateFallsBack' -v`
+  Run: `go test ./server/internal/mindfs -run 'TestWorkerRequest|TestRouterCreateApproval' -v && go test ./server/internal/api -run 'TestEscalateFallsBack' -v`
   Expected: FAIL.
 
 - [ ] **Step 3: Implement `RouterEventWorkerRequest`, `router_create_approval`, and escalate handler**
   - Keep Router's existing toolset intact (do NOT add `patch_run_graph`/`pause_task`/`spawn_task` execution tools per ruling 3A); update `router_prompt.md` with concise instructions on handling `worker_request` events (execute via existing tools if in scope, else call `router_create_approval` or reject via `router_deliver_to_active_run` / `router_say`).
 
 - [ ] **Step 4: Run tests to verify pass and commit**
-  Run: `go test ./server/internal/kanban -run 'TestWorkerRequest|TestRouterCreateApproval|TestRouterEvent|TestRouterTool' -v`
+  Run: `go test ./server/internal/mindfs -run 'TestWorkerRequest|TestRouterCreateApproval|TestRouterEvent|TestRouterTool' -v`
   Expected: PASS.
   Commit: `git commit -m "feat(router): 新增 worker_request 持久事件、fire-and-yield 升级与 router_create_approval 工具\n\nScope: <G-XX>"`
 
@@ -647,7 +647,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
     3. Daily agent publishes unpublished project draft → succeeds at L2; second publish of same workflow → intercepted at L3 (`pending_approval`).
 
 - [ ] **Step 2: Run full kanban + api + agentgw + cli tests and fix any edge issues**
-  Run: `go test ./server/internal/agentgw/... ./server/internal/kanban/... ./server/internal/api/... ./cli/cmd/...`
+  Run: `go test ./server/internal/agentgw/... ./server/internal/mindfs/... ./server/internal/api/... ./cli/cmd/...`
   Expected: PASS.
   Commit: `git commit -m "test(agentgw): 补齐 M3 Worker 三层治理与工作流发布端到端集成测试\n\nScope: <G-XX>"`
 

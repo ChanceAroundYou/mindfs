@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -44,12 +44,12 @@ func TestSendWorkflowCommentDeliveryReplayAndUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	node := kanban.WorkflowNode{ID: "slow", Name: "长任务", Kind: kanban.NodeKindAgent, Params: map[string]any{
+	node := mindfs.WorkflowNode{ID: "slow", Name: "长任务", Kind: mindfs.NodeKindAgent, Params: map[string]any{
 		"agent": "claude",
 		"model": "sonnet",
 	}}
-	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-comment-delivery", TaskNumber: 21, Name: "留言投递"}, node,
-		kanban.RunflowNode{ID: "nr-delivery", RunID: "run-delivery", NodeID: "slow", SessionKey: created.Key})
+	exec := workflowAdapterExec(rootID, mindfs.Task{ID: "task-comment-delivery", TaskNumber: 21, Name: "留言投递"}, node,
+		mindfs.RunflowNode{ID: "nr-delivery", RunID: "run-delivery", NodeID: "slow", SessionKey: created.Key})
 	exec.DeliveryID = "delivery-comment-1"
 
 	if err := app.SendWorkflowComment(ctx, exec, "第一条留言"); err != nil {
@@ -125,7 +125,7 @@ func TestSharedWorkflowSessionWaitIsCancellable(t *testing.T) {
 // 模拟接收已持久化、发送端尚未确认时进程退出。
 type lostCommentAck struct{ app *AppContext }
 
-func (s lostCommentAck) SendWorkflowComment(ctx context.Context, exec kanban.WorkflowNodeExecution, body string) error {
+func (s lostCommentAck) SendWorkflowComment(ctx context.Context, exec mindfs.WorkflowNodeExecution, body string) error {
 	if err := s.app.SendWorkflowComment(ctx, exec, body); err != nil {
 		return err
 	}
@@ -155,9 +155,9 @@ func TestNodeDeliveryReopenAfterLostAck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := kanban.WorkflowNode{ID: "worker", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "delivery-test"}}
-	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-replay", TaskNumber: 22, Name: "重放"}, node, kanban.RunflowNode{ID: "nr", RunID: "run", NodeID: node.ID, SessionKey: created.Key, BindingVersion: 3})
-	store, err := kanban.NewTaskStore(root)
+	node := mindfs.WorkflowNode{ID: "worker", Kind: mindfs.NodeKindAgent, Params: map[string]any{"agent": "delivery-test"}}
+	exec := workflowAdapterExec(rootID, mindfs.Task{ID: "task-replay", TaskNumber: 22, Name: "重放"}, node, mindfs.RunflowNode{ID: "nr", RunID: "run", NodeID: node.ID, SessionKey: created.Key, BindingVersion: 3})
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestNodeDeliveryReopenAfterLostAck(t *testing.T) {
 			store.Close()
 		}
 	})
-	msg, inserted, err := store.MessageQueue().Enqueue(ctx, kanban.QueuedMessage{RootID: rootID, TaskID: exec.Task.ID, RunflowID: "run", TargetKind: kanban.MessageTargetNode, NodeID: node.ID, TargetSessionKey: created.Key, BindingVersion: 3, Body: "仅一次", IdempotencyKey: "replay"})
+	msg, inserted, err := store.MessageQueue().Enqueue(ctx, mindfs.QueuedMessage{RootID: rootID, TaskID: exec.Task.ID, RunflowID: "run", TargetKind: mindfs.MessageTargetNode, NodeID: node.ID, TargetSessionKey: created.Key, BindingVersion: 3, Body: "仅一次", IdempotencyKey: "replay"})
 	if err != nil || !inserted {
 		t.Fatalf("enqueue %v %v", inserted, err)
 	}
@@ -180,7 +180,7 @@ func TestNodeDeliveryReopenAfterLostAck(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	store, err = kanban.NewTaskStore(root)
+	store, err = mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}

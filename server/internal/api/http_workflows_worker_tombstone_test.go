@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
-func tombstoneRemoteCatalog(id string) kanban.WorkflowRemoteCatalog {
-	return kanban.WorkflowRemoteCatalog{
-		Deleted: []kanban.WorkflowTombstone{{ID: id, LatestVersion: id + ":v1"}},
+func tombstoneRemoteCatalog(id string) mindfs.WorkflowRemoteCatalog {
+	return mindfs.WorkflowRemoteCatalog{
+		Deleted: []mindfs.WorkflowTombstone{{ID: id, LatestVersion: id + ":v1"}},
 	}
 }
 
@@ -21,7 +21,7 @@ func tombstoneRemoteCatalog(id string) kanban.WorkflowRemoteCatalog {
 func TestWorkerPullAppliesTombstones(t *testing.T) {
 	h, svc, _ := workflowStoresHandler(t, nodeinfo.RoleWorker)
 	src := &fakeRemoteCatalog{catalog: remoteWorkflowCatalog()}
-	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
+	svc.WorkflowRemote = mindfs.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
 
 	rec := doReq(t, h, http.MethodGet, "/api/workflows/available", "")
 	if rec.Code != http.StatusOK || !containsWorkflowID(rec.Body.String(), "wf-pulled") {

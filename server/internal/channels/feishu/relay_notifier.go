@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 const (
@@ -25,7 +25,7 @@ var relayBackoffs = [...]time.Duration{10 * time.Second, 30 * time.Second, 2 * t
 
 // RelayNotifier sends a worker's card to the control node, which owns the
 // lark-cli connection. The destination is configuration, never card content:
-// a task cannot redirect its own notification. It satisfies kanban.CardNotifier.
+// a task cannot redirect its own notification. It satisfies mindfs.CardNotifier.
 type RelayNotifier struct {
 	URL    string
 	Token  string
@@ -34,12 +34,12 @@ type RelayNotifier struct {
 	Sleep  func(time.Duration)
 }
 
-var _ kanban.CardNotifier = (*RelayNotifier)(nil)
+var _ mindfs.CardNotifier = (*RelayNotifier)(nil)
 
 // NotifyCard posts exactly one configured envelope to the control node. Only
 // network failures and 5xx are retried (four attempts, 10s/30s/2m backoff); a
 // 4xx means the request itself was rejected and must not be repeated.
-func (r *RelayNotifier) NotifyCard(ctx context.Context, notice kanban.CardNotice) error {
+func (r *RelayNotifier) NotifyCard(ctx context.Context, notice mindfs.CardNotice) error {
 	url := strings.TrimSpace(r.URL)
 	if url == "" {
 		return errors.New("feishu relay: empty relay URL")
@@ -102,7 +102,7 @@ func (r *RelayNotifier) NotifyCard(ctx context.Context, notice kanban.CardNotice
 // noticeFromCard maps the neutral task card onto the wire type. NodeID is
 // always the local configured node so the control node can check the envelope
 // against its node table; the card itself never chooses the sender.
-func noticeFromCard(nodeID string, card kanban.CardNotice) Notice {
+func noticeFromCard(nodeID string, card mindfs.CardNotice) Notice {
 	return Notice{
 		CardID:         card.ID,
 		Kind:           Kind(card.Kind),

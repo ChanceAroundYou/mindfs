@@ -8,18 +8,18 @@ import (
 	"testing"
 
 	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // repairExec builds the execution a repair-round test needs: an agent node whose
 // params decide whether a "done" claim has to be backed by observed writes.
-func repairExec(writes bool) kanban.WorkflowNodeExecution {
-	node := kanban.WorkflowNode{
-		ID: "build", Name: "实现", Kind: kanban.NodeKindAgent,
+func repairExec(writes bool) mindfs.WorkflowNodeExecution {
+	node := mindfs.WorkflowNode{
+		ID: "build", Name: "实现", Kind: mindfs.NodeKindAgent,
 		Params: map[string]any{"writes_workspace": writes, "prompt": "把登录页实现出来"},
 	}
-	return workflowAdapterExec("root-repair", kanban.Task{ID: "task-repair"}, node,
-		kanban.RunflowNode{ID: "nr-repair", RunID: "run-repair", NodeID: "build", SessionKey: "sess-repair"})
+	return workflowAdapterExec("root-repair", mindfs.Task{ID: "task-repair"}, node,
+		mindfs.RunflowNode{ID: "nr-repair", RunID: "run-repair", NodeID: "build", SessionKey: "sess-repair"})
 }
 
 // 转换器偶尔不按约定回 JSON（回一段自然语言）。这时应先要一次格式修复，
@@ -34,7 +34,7 @@ func TestRepairEnvelopeRecoversMalformedReply(t *testing.T) {
 
 	result := app.normalizeWorkflowNodeOutput(context.Background(), repairExec(true), "三个文件都改完了，测试通过", 3)
 
-	if result.Outcome != kanban.WorkflowNodeDone {
+	if result.Outcome != mindfs.WorkflowNodeDone {
 		t.Fatalf("outcome = %q, want done", result.Outcome)
 	}
 	if got, _ := result.Output["summary"].(string); got != "改了 a.go、b.go、c.go，go test 通过" {
@@ -66,7 +66,7 @@ func TestRepairEnvelopeGivesUpAfterTwo(t *testing.T) {
 	if len(llm.prompts) != 3 {
 		t.Fatalf("normalizer calls = %d, want 1 normalize + 2 repairs", len(llm.prompts))
 	}
-	if result.Outcome != kanban.WorkflowNodeDone {
+	if result.Outcome != mindfs.WorkflowNodeDone {
 		t.Fatalf("outcome = %q, want fallback done", result.Outcome)
 	}
 	if got, _ := result.Output["summary"].(string); got != raw {
@@ -88,7 +88,7 @@ func TestRepairEnvelopeRejectsDoneWithoutWrites(t *testing.T) {
 	}})
 
 	result := app.normalizeWorkflowNodeOutput(context.Background(), repairExec(true), "改完了。", 0)
-	if result.Outcome != kanban.WorkflowNodeBlocked {
+	if result.Outcome != mindfs.WorkflowNodeBlocked {
 		t.Fatalf("outcome = %q, want blocked for a done claim without writes", result.Outcome)
 	}
 	if !strings.Contains(result.Reason, "没有观察到写操作") {
@@ -102,33 +102,33 @@ func TestRepairEnvelopeRejectsDoneWithoutWrites(t *testing.T) {
 		`{"outcome":"done","output":{"summary":"全部改完"}}`,
 	}})
 	accepted := app2.normalizeWorkflowNodeOutput(context.Background(), repairExec(true), "改完了。", 1)
-	if accepted.Outcome != kanban.WorkflowNodeDone {
+	if accepted.Outcome != mindfs.WorkflowNodeDone {
 		t.Fatalf("outcome = %q, want done when writes were observed", accepted.Outcome)
 	}
 }
 
 func TestEnvelopeConsistentWithFacts(t *testing.T) {
-	writable := kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent, Params: map[string]any{"writes_workspace": true}}
-	readOnly := kanban.WorkflowNode{ID: "verify", Kind: kanban.NodeKindAgent, Params: map[string]any{"writes_workspace": false}}
+	writable := mindfs.WorkflowNode{ID: "build", Kind: mindfs.NodeKindAgent, Params: map[string]any{"writes_workspace": true}}
+	readOnly := mindfs.WorkflowNode{ID: "verify", Kind: mindfs.NodeKindAgent, Params: map[string]any{"writes_workspace": false}}
 	// 缺省 true 只让节点占 writer gate，不是「本轮必须写文件」的承诺。
-	undeclared := kanban.WorkflowNode{ID: "review", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "看一下"}}
+	undeclared := mindfs.WorkflowNode{ID: "review", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "看一下"}}
 	cases := []struct {
 		name       string
-		outcome    kanban.WorkflowNodeOutcome
-		node       kanban.WorkflowNode
+		outcome    mindfs.WorkflowNodeOutcome
+		node       mindfs.WorkflowNode
 		toolWrites int
 		want       bool
 	}{
-		{"done without writes on a writable node", kanban.WorkflowNodeDone, writable, 0, false},
-		{"done with writes on a writable node", kanban.WorkflowNodeDone, writable, 1, true},
-		{"done without writes on a read-only node", kanban.WorkflowNodeDone, readOnly, 0, true},
-		{"done without writes on a defaulted node", kanban.WorkflowNodeDone, undeclared, 0, true},
-		{"done with writes on a defaulted node", kanban.WorkflowNodeDone, undeclared, 1, true},
-		{"blocked without writes on a writable node", kanban.WorkflowNodeBlocked, writable, 0, true},
-		{"silent without writes on a writable node", kanban.WorkflowNodeSilent, writable, 0, true},
+		{"done without writes on a writable node", mindfs.WorkflowNodeDone, writable, 0, false},
+		{"done with writes on a writable node", mindfs.WorkflowNodeDone, writable, 1, true},
+		{"done without writes on a read-only node", mindfs.WorkflowNodeDone, readOnly, 0, true},
+		{"done without writes on a defaulted node", mindfs.WorkflowNodeDone, undeclared, 0, true},
+		{"done with writes on a defaulted node", mindfs.WorkflowNodeDone, undeclared, 1, true},
+		{"blocked without writes on a writable node", mindfs.WorkflowNodeBlocked, writable, 0, true},
+		{"silent without writes on a writable node", mindfs.WorkflowNodeSilent, writable, 0, true},
 	}
 	for _, tc := range cases {
-		res := kanban.WorkflowNodeResult{Outcome: tc.outcome, Output: map[string]any{"summary": "x"}}
+		res := mindfs.WorkflowNodeResult{Outcome: tc.outcome, Output: map[string]any{"summary": "x"}}
 		if got := envelopeConsistentWithFacts(res, tc.node, tc.toolWrites); got != tc.want {
 			t.Fatalf("%s: consistent = %v, want %v", tc.name, got, tc.want)
 		}
@@ -138,12 +138,12 @@ func TestEnvelopeConsistentWithFacts(t *testing.T) {
 // 未显式声明写意图的节点零写也保留 done，但日志要说明它按只读完成处理、
 // 需要写就显式声明。
 func TestRepairKeepsDoneForUndeclaredNodeAndHints(t *testing.T) {
-	node := kanban.WorkflowNode{
-		ID: "review", Name: "复核", Kind: kanban.NodeKindAgent,
+	node := mindfs.WorkflowNode{
+		ID: "review", Name: "复核", Kind: mindfs.NodeKindAgent,
 		Params: map[string]any{"prompt": "看一下实现"},
 	}
-	exec := workflowAdapterExec("root-undeclared", kanban.Task{ID: "task-undeclared"}, node,
-		kanban.RunflowNode{ID: "nr-undeclared", RunID: "run-undeclared", NodeID: "review", SessionKey: "sess-undeclared"})
+	exec := workflowAdapterExec("root-undeclared", mindfs.Task{ID: "task-undeclared"}, node,
+		mindfs.RunflowNode{ID: "nr-undeclared", RunID: "run-undeclared", NodeID: "review", SessionKey: "sess-undeclared"})
 	app, _ := newWorkflowAdapterTestApp(t)
 	app.SetWorkflowOutputLLM(&fakeWorkflowOutputLLM{responses: []string{
 		"看过了，没问题。",
@@ -156,7 +156,7 @@ func TestRepairKeepsDoneForUndeclaredNodeAndHints(t *testing.T) {
 	defer log.SetOutput(prev)
 
 	result := app.normalizeWorkflowNodeOutput(context.Background(), exec, "看过了，没问题。", 0)
-	if result.Outcome != kanban.WorkflowNodeDone {
+	if result.Outcome != mindfs.WorkflowNodeDone {
 		t.Fatalf("outcome = %q, want done for a defaulted node", result.Outcome)
 	}
 	if !strings.Contains(buf.String(), "writes_workspace") {

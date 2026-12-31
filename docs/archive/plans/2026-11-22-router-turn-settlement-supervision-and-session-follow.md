@@ -189,7 +189,7 @@ Plan 2026-11-22。用户要求「审阅任务运行和 Router，至少找出三�
 - 验证：`router_turn_settled_test.go` 9 条 + `appcontext_task_turn_settled_test.go` 2 条；
   8 处变异各自打红后还原（预算排除 / 预算闸门 / 空 Run 放行 / 触发映射 / brief 分支 /
   notify_user 放行 / 实例键幂等 / api 钩子摘除）。干净 worktree 上
-  `go test ./server/internal/kanban/ ./server/internal/api/ -count=1`：定向 3 条 Router 用例
+  `go test ./server/internal/mindfs/ ./server/internal/api/ -count=1`：定向 3 条 Router 用例
   单跑通过；整包仅有既有 flake（sqlite `readonly database` 与 `database is closed`，
   见 memory `kanban-gate-flaky-sqlite-io`）与 `TestOverviewProjectionCoversEveryFieldTheSharedCardReads`
   （`archived_at` 投影多带，删掉本组文件后同样红，属 HEAD 既有）。
@@ -228,7 +228,7 @@ Plan 2026-11-22。用户要求「审阅任务运行和 Router，至少找出三�
   `appcontext_task_watermark_test.go` 1 条、`web/tests/task-router-alert.test.mjs` 4 条。
   变异各自打红后还原：水位不推进 / 重启后未知当停滞 / 去 5 分钟桶去重 / 中断重试不限次 /
   角标常显 / 卡片不画角标（最后两条在前端用例上打红）。
-- **门禁**：干净验证 worktree 上 `go build ./...` 成功、`go test ./server/internal/kanban/` 绿
+- **门禁**：干净验证 worktree 上 `go build ./...` 成功、`go test ./server/internal/mindfs/` 绿
   （332.5 s；中途一次 FAIL 是既有 flake，见 memory `kanban-gate-flaky-sqlite-io`，复跑全绿）；
   `go test ./server/internal/api/` 仅既有红项 `TestOverviewProjectionCoversEveryFieldTheSharedCardReads`
   （`archived_at` 投影多带，在未含本组改动的干净 HEAD worktree 上同样红，属 HEAD 既有）；web
@@ -267,7 +267,7 @@ Plan 2026-11-22。用户要求「审阅任务运行和 Router，至少找出三�
   红（`node-session turn was not recognized as out-of-band`）；回退到只看 main →
   `TestTaskCurrentSessionFallsBackToLatestRelatedSession` 红（`current session = "", want sess-new`）；
   结算不取标记 → 作答与 out-of-band 两条用例同时红（`answered_question = false` / `out_of_band = false`）。
-- **门禁**：`go test -overlay ... ./server/internal/kanban/ ./server/internal/api/` 全绿
+- **门禁**：`go test -overlay ... ./server/internal/mindfs/ ./server/internal/api/` 全绿
   （294 s / 55 s；overlay 用来排除并发会话未跟踪的 `router_event_turn.go`）、
   `go build` 全仓绿；web `tsc -b --noEmit` clean、`npx vitest run` 265 文件 / 888 通过 / 6 跳过
   （`user_answer` 是未知活动类型，会话渲染按用户气泡处理，没有类型穷举需要跟改）。

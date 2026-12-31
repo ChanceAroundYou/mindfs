@@ -4,23 +4,23 @@ import (
 	"context"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // KanbanHandoffWaitSource 把 4a 的持久等待按逻辑责任 OwnerRef 暴露给交接包。
 // 查询不带 SessionKey：换绑后旧线程不可达时，等待仍归属原责任，不随线程丢失。
 type KanbanHandoffWaitSource struct {
-	Store *kanban.TaskStore
+	Store *mindfs.TaskStore
 }
 
 func (k KanbanHandoffWaitSource) ListActiveWaits(ctx context.Context, rootID, ownerRef string) (HandoffWaitResult, error) {
 	if k.Store == nil {
-		return HandoffWaitResult{Available: false, Detail: "kanban wait store not configured"}, nil
+		return HandoffWaitResult{Available: false, Detail: "mindfs wait store not configured"}, nil
 	}
-	waits, err := k.Store.ProjectWait().ListWaits(ctx, kanban.ProjectWaitListFilter{
+	waits, err := k.Store.ProjectWait().ListWaits(ctx, mindfs.ProjectWaitListFilter{
 		RootID:   strings.TrimSpace(rootID),
 		OwnerRef: strings.TrimSpace(ownerRef),
-		Status:   kanban.ProjectWaitStatusWaiting,
+		Status:   mindfs.ProjectWaitStatusWaiting,
 	})
 	if err != nil {
 		return HandoffWaitResult{}, err

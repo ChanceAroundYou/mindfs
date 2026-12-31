@@ -36,8 +36,8 @@
 ### Task 1: Resolve bare workflow IDs server-side
 
 **Files:**
-- Modify: `server/internal/kanban/activity_service_workflow.go:40-100`
-- Test: `server/internal/kanban/workflow_selection_ref_test.go` (create; keep below the 500-line Go file limit)
+- Modify: `server/internal/mindfs/activity_service_workflow.go:40-100`
+- Test: `server/internal/mindfs/workflow_selection_ref_test.go` (create; keep below the 500-line Go file limit)
 
 **Interfaces:**
 - Consumes: `ActivityService.resolveWorkflowVersion`, `WorkflowStore.GetDraft`, `publishedStores`.
@@ -49,7 +49,7 @@ Add `TestResolveWorkflowVersionBareIDUsesLatestDraft`, `TestResolveWorkflowVersi
 
 - [ ] **Step 2: Run the focused tests and confirm RED**
 
-Run: `go test ./server/internal/kanban -run 'TestResolveWorkflowVersion' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestResolveWorkflowVersion' -count=1`
 
 Expected: the draft-only bare-ID case fails with `ErrVersionNotFound`.
 
@@ -59,7 +59,7 @@ In `resolveWorkflowVersion`, after explicit draft-reference handling and before 
 
 - [ ] **Step 4: Run focused tests and confirm GREEN**
 
-Run: `go test ./server/internal/kanban -run 'TestResolveWorkflowVersion' -count=1`
+Run: `go test ./server/internal/mindfs -run 'TestResolveWorkflowVersion' -count=1`
 
 Expected: all three tests pass.
 
@@ -210,7 +210,7 @@ Use the claimed Scope ID. Register the resolver, available-catalog response, web
 Run:
 
 ```bash
-go test ./server/internal/kanban ./server/internal/api ./cli/cmd -run 'TestResolveWorkflowVersion|TestWorkflowsAvailableReturnsLatestRunnableReference|TestNormalizeWorkflowSelection|TestCLITaskCreateWorkflow' -count=1
+go test ./server/internal/mindfs ./server/internal/api ./cli/cmd -run 'TestResolveWorkflowVersion|TestWorkflowsAvailableReturnsLatestRunnableReference|TestNormalizeWorkflowSelection|TestCLITaskCreateWorkflow' -count=1
 node --test web/tests/workflow-selector.test.mjs web/tests/task-create-panel.test.mjs
 ```
 
@@ -221,7 +221,7 @@ Expected: all focused tests pass.
 Run:
 
 ```bash
-go test ./server/internal/kanban ./server/internal/api ./cli/cmd -count=1
+go test ./server/internal/mindfs ./server/internal/api ./cli/cmd -count=1
 node --test web/tests/workflow-selector.test.mjs web/tests/task-create-panel.test.mjs
 ```
 

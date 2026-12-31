@@ -2,8 +2,8 @@
 //
 // 用法：
 //
-//	go run ./server/scripts/router_shadow_report --db /path/to/task-kanban.db
-//	go run ./server/scripts/router_shadow_report --db /path/to/task-kanban.db --json
+//	go run ./server/scripts/router_shadow_report --db /path/to/task-mindfs.db
+//	go run ./server/scripts/router_shadow_report --db /path/to/task-mindfs.db --json
 //
 // 只读：以 mode=ro 打开 SQLite，绝不写库。P0 的验收方式是先在隔离实例上把
 // Router 设为 shadow 跑一批任务，再用这个脚本核对「有没有用户可见变化之外
@@ -58,7 +58,7 @@ type problem struct {
 }
 
 func main() {
-	dbPath := flag.String("db", "", "task-kanban.db 路径（必填）")
+	dbPath := flag.String("db", "", "task-mindfs.db 路径（必填）")
 	rootID := flag.String("root", "", "只统计某个 root（可选）")
 	jsonOut := flag.Bool("json", false, "输出 JSON")
 	problemLimit := flag.Int("problems", 20, "最多列出多少条异常决策")

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	projectref "mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -51,7 +51,7 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 		Timeline          string                           `json:"timeline"`
 		ReplyID           string                           `json:"reply_id"`
 		ReplyToID         string                           `json:"reply_to_id"`
-		Attachments       []kanban.ProjectDialogAttachment `json:"attachments"`
+		Attachments       []mindfs.ProjectDialogAttachment `json:"attachments"`
 		Scope             string                           `json:"scope"`
 		ProjectID         string                           `json:"project_id"`
 		ContextKey        string                           `json:"context_key"`
@@ -96,7 +96,7 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 		}
 		revision := req.Revision
 		if contextKey == "" {
-			contextKey = kanban.ProjectMainContextKey
+			contextKey = mindfs.ProjectMainContextKey
 		}
 		// 仅补全客户端省略的字段，显式给出的目标由收件事务核对。
 		if nodeID == "" || rootInstance == "" || revision == 0 {
@@ -118,7 +118,7 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 				revision = binding.Revision
 			}
 		}
-		msg, queued, err := svc.PostProjectDialogMessage(r.Context(), kanban.ProjectDialogMessageInput{
+		msg, queued, err := svc.PostProjectDialogMessage(r.Context(), mindfs.ProjectDialogMessageInput{
 			RootID:          rootID,
 			Ref:             projectref.ProjectRef{ProjectID: projectID, NodeID: nodeID, RootID: rootID, RootInstance: rootInstance, Revision: revision},
 			ContextKey:      contextKey,
@@ -143,7 +143,7 @@ func (h *HTTPHandler) handleTaskMessageCreate(w http.ResponseWriter, r *http.Req
 		respondTaskMessageError(w, err)
 		return
 	}
-	msg, queued, err := activityService.PostTaskMessage(r.Context(), kanban.TaskMessageInput{
+	msg, queued, err := activityService.PostTaskMessage(r.Context(), mindfs.TaskMessageInput{
 		RootID:            rootID,
 		TaskID:            taskID,
 		Body:              req.Body,
@@ -220,7 +220,7 @@ func (h *HTTPHandler) handleTaskMessagesList(w http.ResponseWriter, r *http.Requ
 	if len(messages) > 0 {
 		routing := taskMessageProjectRouting(r, svc, rootID, taskID)
 		for i := range messages {
-			if messages[i].TargetKind == kanban.MessageTargetRouter && messages[i].Origin != "worker" {
+			if messages[i].TargetKind == mindfs.MessageTargetRouter && messages[i].Origin != "worker" {
 				messages[i].ProjectRouting = routing
 			}
 		}
@@ -230,7 +230,7 @@ func (h *HTTPHandler) handleTaskMessagesList(w http.ResponseWriter, r *http.Requ
 
 // This is a snapshot of the task's routing prerequisites, never a receipt.
 // Recheck the binding on reads without rewriting queued input.
-func taskMessageProjectRouting(r *http.Request, svc *kanban.Service, rootID, taskID string) string {
+func taskMessageProjectRouting(r *http.Request, svc *mindfs.Service, rootID, taskID string) string {
 	p, err := svc.ProjectTaskRoute(r.Context(), rootID, taskID)
 	if err != nil || !p.Eligible {
 		return "unconfirmed"
@@ -271,7 +271,7 @@ func (h *HTTPHandler) handleTaskMessageCancel(w http.ResponseWriter, r *http.Req
 
 // projectDialogRequestScope 判断请求是否指向项目主对话。路径 id 为
 // project:<project_id>，或显式 scope=project / 非空 project_id 时走项目对话，
-// 不经过 Task 存储。context_key 为空时默认 project-main（由 kanban 归一）。
+// 不经过 Task 存储。context_key 为空时默认 project-main（由 mindfs 归一）。
 func projectDialogRequestScope(taskID, scope, projectID, contextKey string) (string, string, bool) {
 	scope = strings.ToLower(strings.TrimSpace(scope))
 	projectID = strings.TrimSpace(projectID)
@@ -293,14 +293,14 @@ func projectDialogRequestScope(taskID, scope, projectID, contextKey string) (str
 // 与服务端权威 ProjectContext 构造：调用方给的 owner / session / version / node
 // 一律不采信，也不能把读取拉回旧绑定。received / consumed 只回阶段不回正文；
 // 撤权、坏证据、缺失与跨目标一律报错且不泄漏正文。本入口只读，不改收据与投影。
-func respondProjectDialogMessageResult(w http.ResponseWriter, r *http.Request, svc *kanban.Service,
+func respondProjectDialogMessageResult(w http.ResponseWriter, r *http.Request, svc *mindfs.Service,
 	rootID, projectID, contextKey, messageID string) {
 	if projectID == "" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("project_id required"))
 		return
 	}
 	if strings.TrimSpace(contextKey) == "" {
-		contextKey = kanban.ProjectMainContextKey
+		contextKey = mindfs.ProjectMainContextKey
 	}
 	binding, found, err := svc.ResolveProjectContext(r.Context(), rootID, projectID, contextKey)
 	if err != nil {
@@ -324,21 +324,21 @@ func respondProjectDialogMessageResult(w http.ResponseWriter, r *http.Request, s
 // 失败是 400。
 func respondTaskMessageError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, kanban.ErrEmptyActivityBody):
+	case errors.Is(err, mindfs.ErrEmptyActivityBody):
 		respondError(w, http.StatusBadRequest, err)
-	case errors.Is(err, kanban.ErrProjectInvalidRef),
-		errors.Is(err, kanban.ErrProjectContextInvalidKey),
-		errors.Is(err, kanban.ErrProjectDialogResultInvalid):
+	case errors.Is(err, mindfs.ErrProjectInvalidRef),
+		errors.Is(err, mindfs.ErrProjectContextInvalidKey),
+		errors.Is(err, mindfs.ErrProjectDialogResultInvalid):
 		respondError(w, http.StatusBadRequest, err)
-	case errors.Is(err, kanban.ErrTaskClosed), errors.Is(err, kanban.ErrProjectInboxTargetMismatch),
-		errors.Is(err, kanban.ErrProjectDialogResultTargetMismatch),
-		errors.Is(err, kanban.ErrProjectDialogResultEvidenceMissing),
-		errors.Is(err, kanban.ErrProjectInboxRevoked):
+	case errors.Is(err, mindfs.ErrTaskClosed), errors.Is(err, mindfs.ErrProjectInboxTargetMismatch),
+		errors.Is(err, mindfs.ErrProjectDialogResultTargetMismatch),
+		errors.Is(err, mindfs.ErrProjectDialogResultEvidenceMissing),
+		errors.Is(err, mindfs.ErrProjectInboxRevoked):
 		respondError(w, http.StatusConflict, err)
-	case errors.Is(err, kanban.ErrCommentConflict), errors.Is(err, kanban.ErrQueuedMessageConflict):
+	case errors.Is(err, mindfs.ErrCommentConflict), errors.Is(err, mindfs.ErrQueuedMessageConflict):
 		respondError(w, http.StatusConflict, err)
-	case errors.Is(err, kanban.ErrMessageNotFound), errors.Is(err, kanban.ErrActivityNotFound),
-		errors.Is(err, kanban.ErrProjectDialogResultNotFound), errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, mindfs.ErrMessageNotFound), errors.Is(err, mindfs.ErrActivityNotFound),
+		errors.Is(err, mindfs.ErrProjectDialogResultNotFound), errors.Is(err, sql.ErrNoRows):
 		respondError(w, http.StatusNotFound, err)
 	case strings.Contains(err.Error(), "belongs to task"),
 		strings.Contains(err.Error(), "belongs to root"):

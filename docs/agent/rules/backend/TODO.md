@@ -24,53 +24,53 @@
 | `server/internal/gitview/worktree_finish_test.go` | 779 | 50 | B10 |
 | `server/internal/gitview/gitview_test.go` | 517 | — | B10 已并入其它测试文件（该文件现已不存在） |
 | `server/internal/agent/codex/importer_tool_calls.go` | 850 | 442 | 硬线清零轮拆成 `importer_tool_call_javascript.go` / `importer_tool_call_output.go` |
-| `server/internal/kanban/worktree_finish_stage.go` | 689 | 299 | 随 kanban 包拆分（B6）落地；文件后来已整体删除 |
+| `server/internal/mindfs/worktree_finish_stage.go` | 689 | 299 | 随 MindFS 包拆分（B6）落地；文件后来已整体删除 |
 
 维护方式：新超线文件直接进本表并当批清掉，不要重建「批次」列 —— 批次是那轮改造的临时刻度。
 
 ### 2026-11-22 复核：硬线再次被突破
 
-`kanban` 与 `/api` 在 11-14 之后的扩张重新越过了 500 行（这几轮都没登记进本表）。复核时全仓
+`MindFS` 与 `/api` 在 11-14 之后的扩张重新越过了 500 行（这几轮都没登记进本表）。复核时全仓
 有 21 个手写 Go 文件（含测试）超线；本轮维护拆掉 4 个最大的：
 
 | 文件 | 拆前 | 现在 | 去向 |
 |---|---|---|---|
-| `server/internal/kanban/activity_service_test.go` | 998 | 493 | `activity_service_summary_test.go`（177）/ `activity_service_direct_test.go`（180）/ `activity_service_status_test.go`（181） |
-| `server/internal/kanban/task_store_convert_stages.go` | 888 | 454 | `task_store_convert_legacy_graph.go`（448） |
-| `server/internal/kanban/activity_route_apply.go` | 672 | 444 | `activity_route_reply.go`（228）+ `activity_route_deliver.go`（92，2026-11-23 第二轮） |
-| `server/internal/kanban/router_brief.go` | 643 | 292 | `router_brief_views.go`（361） |
+| `server/internal/mindfs/activity_service_test.go` | 998 | 493 | `activity_service_summary_test.go`（177）/ `activity_service_direct_test.go`（180）/ `activity_service_status_test.go`（181） |
+| `server/internal/mindfs/task_store_convert_stages.go` | 888 | 454 | `task_store_convert_legacy_graph.go`（448） |
+| `server/internal/mindfs/activity_route_apply.go` | 672 | 444 | `activity_route_reply.go`（228）+ `activity_route_deliver.go`（92，2026-11-23 第二轮） |
+| `server/internal/mindfs/router_brief.go` | 643 | 292 | `router_brief_views.go`（361） |
 
-拆法全部是纯移动（无行为改动），`go build ./...` 通过，`go test ./server/internal/kanban/`
+拆法全部是纯移动（无行为改动），`go build ./...` 通过，`go test ./server/internal/mindfs/`
 全包绿。
 
 **以下 16 项是 2026-11-22 的历史快照，已被 2026-12-03 基线取代，不要按它排期：**
 
-- [ ] `server/internal/kanban/activity_store.go`（640）
-- [ ] `server/internal/kanban/router_tools.go`（627）
+- [ ] `server/internal/mindfs/activity_store.go`（640）
+- [ ] `server/internal/mindfs/router_tools.go`（627）
 - [ ] `server/internal/api/usecase/session_prompt_test.go`（589）
-- [x] `server/internal/kanban/task_store_workflow_runs.go`（573→439，2026-11-23 把建表/补列/历史重建拆到 `task_store_workflow_run_schema.go`）
-- [ ] `server/internal/kanban/activity_service.go`（563）
-- [ ] `server/internal/kanban/router_coordinate_turn.go`（572）
+- [x] `server/internal/mindfs/task_store_workflow_runs.go`（573→439，2026-11-23 把建表/补列/历史重建拆到 `task_store_workflow_run_schema.go`）
+- [ ] `server/internal/mindfs/activity_service.go`（563）
+- [ ] `server/internal/mindfs/router_coordinate_turn.go`（572）
 - [ ] `cli/cmd/startup.go`（560）
-- [ ] `server/internal/kanban/router_route_test.go`（559）
-- [ ] `server/internal/kanban/activity_store_test.go`（551）
-- [ ] `server/internal/kanban/router_event_sources_test.go`（544）
-- [ ] `server/internal/kanban/service_completion_verifier.go`（541）
+- [ ] `server/internal/mindfs/router_route_test.go`（559）
+- [ ] `server/internal/mindfs/activity_store_test.go`（551）
+- [ ] `server/internal/mindfs/router_event_sources_test.go`（544）
+- [ ] `server/internal/mindfs/service_completion_verifier.go`（541）
 - [ ] `server/cmd/mindfs-server/main.go`（538）
-- [ ] `server/internal/kanban/router_event_store.go`（533）
-- [ ] `server/internal/kanban/workflow_node_executor.go`（525）
+- [ ] `server/internal/mindfs/router_event_store.go`（533）
+- [ ] `server/internal/mindfs/workflow_node_executor.go`（525）
 - [ ] `server/internal/update/service_test.go`（502）
 
 ### 2026-12-03 复核：改为棘轮基线（当前口径）
 
 2026-11-22 之后没有继续执行硬线，实际超线文件增至 **51 个**（32 个生产、19 个测试）。
-2026-12-03 把 kanban 的建表语句抽到 `schema.go` 后，`router_store.go`（556 → 488）
+2026-12-03 把 MindFS 的建表语句抽到 `schema.go` 后，`router_store.go`（556 → 488）
 降到线下并从基线删除；同轮按职责拆出 `workflow_meta_store.go` / `service_ports.go` /
 `activity_prompt_store.go` / `router_event_lifecycle.go`，四个原文件全部降到线下；
 同一轮又把 8 个超线测试文件按场景拆成兄弟测试文件（activity_store / router_event_store /
 router_turn_settled / router_workflow_publish / service_completion_verifier /
 router_event_sources / router_route / workflow_parameters），原文件全部降到线下。
-随后 8 个 kanban 生产文件按职责拆出匹配/校验/回合/端口/规格/步骤/证据/启动/信封兄弟文件。
+随后 8 个 MindFS 生产文件按职责拆出匹配/校验/回合/端口/规格/步骤/证据/启动/信封兄弟文件。
 api / api/usecase 批次（传输守卫、节点接管、会话开关提示、SendMessage 收尾、worktree 状态与
 生命周期测试）之后，controlsync 的 9 个超线文件也按职责拆开；app / cli / server cmd 的 8 个文件随后拆分；
 最后 5 个（agent pool、proxy provider-switch、nodes store、update service test）也按职责拆开。
@@ -141,7 +141,7 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [ ] `server/internal/api/usecase/session_identity_dedup_test.go` — 按身份判重的各分支拆。
 - [ ] `server/internal/auth/auth_test.go` — 按 store 的三个职责文件对齐拆（B2 已拆源码）。
 - [ ] `server/internal/commandexec/runner_test.go` — 按平台 / 超时 / 取消拆。
-- [ ] `server/internal/kanban/worktree_finish_dispatch_test.go` — 按派发路径拆。
+- [ ] `server/internal/mindfs/worktree_finish_dispatch_test.go` — 按派发路径拆。
 - [ ] `server/internal/pins/store_test.go` — 按账户分区 / 回填拆。
 - [ ] `server/internal/update/service_test.go` — 按拉取 / 校验 / 安装三段对齐 B2 拆出的源码文件拆。
 
@@ -154,111 +154,111 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [ ] `server/internal/api/http_workflows_test.go`（499）
 - [ ] `server/internal/channels/feishu/intake_store.go`（341）— 去重账本与活跃目标共用一个 JSON 文件与同一把锁；下次动它时按「去重」（Seen/Claim/Record/SetStatus）与「活跃目标」（Set/Active/Clear ActiveTarget）两组拆，`saveLocked`/`pruneLocked` 留其中一处由另一文件调用。
 - [ ] `server/internal/agent/fold/engine.go`（473）— 已拆出折叠结果结构。下次修改时将候选提交与归档校验拆分。
-- [ ] `server/internal/kanban/service.go`（496）
-- [ ] `server/internal/kanban/router_coordinate_recovery_test.go`（491）
-- [ ] `server/internal/kanban/workflow_recovery.go`（485）
-- [ ] `server/internal/kanban/router_coordinate_test.go`（481）
-- [ ] `server/internal/kanban/router_event_brief_test.go`（478）
-- [ ] `server/internal/kanban/workflow_review_fixes_test.go`（474）
-- [ ] `server/internal/kanban/workflow_store.go`（474）
+- [ ] `server/internal/mindfs/service.go`（496）
+- [ ] `server/internal/mindfs/router_coordinate_recovery_test.go`（491）
+- [ ] `server/internal/mindfs/workflow_recovery.go`（485）
+- [ ] `server/internal/mindfs/router_coordinate_test.go`（481）
+- [ ] `server/internal/mindfs/router_event_brief_test.go`（478）
+- [ ] `server/internal/mindfs/workflow_review_fixes_test.go`（474）
+- [ ] `server/internal/mindfs/workflow_store.go`（474）
 - [ ] `server/internal/api/http_workflows.go`（473）
-- [ ] `server/internal/kanban/workflow_runtime.go`（473）
+- [ ] `server/internal/mindfs/workflow_runtime.go`（473）
 - [ ] `server/internal/api/usecase/session.go`（470）
-- [ ] `server/internal/kanban/workflow_runtime_test.go`（468）
-- [ ] `server/internal/kanban/router_event_sources.go`（464）
-- [ ] `server/internal/kanban/router_shadow_test.go`（463）
-- [ ] `server/internal/kanban/router_event_store_test.go`（461）
-- [ ] `server/internal/kanban/router_service.go`（457）
+- [ ] `server/internal/mindfs/workflow_runtime_test.go`（468）
+- [ ] `server/internal/mindfs/router_event_sources.go`（464）
+- [ ] `server/internal/mindfs/router_shadow_test.go`（463）
+- [ ] `server/internal/mindfs/router_event_store_test.go`（461）
+- [ ] `server/internal/mindfs/router_service.go`（457）
 - [ ] `server/internal/agent/proxy/proxy_test.go`（456）
 - [ ] `server/internal/api/appcontext_workflow_test.go`（455）
-- [ ] `server/internal/kanban/workflow_worktree_lifecycle_test.go`（455）
-- [ ] `server/internal/kanban/router_workflow_publish_test.go`（450）
-- [ ] `server/internal/kanban/workflow_executor.go`（449）
-- [ ] `server/internal/kanban/task_store_convert_legacy_graph.go`（448）
-- [ ] `server/internal/kanban/task_store_workflow_comments.go`（448）
-- [ ] `server/internal/kanban/router_event_brief.go`（443）
-- [ ] `server/internal/kanban/service_activities.go`（443）
-- [ ] `server/internal/kanban/router_coordinate.go`（440）
+- [ ] `server/internal/mindfs/workflow_worktree_lifecycle_test.go`（455）
+- [ ] `server/internal/mindfs/router_workflow_publish_test.go`（450）
+- [ ] `server/internal/mindfs/workflow_executor.go`（449）
+- [ ] `server/internal/mindfs/task_store_convert_legacy_graph.go`（448）
+- [ ] `server/internal/mindfs/task_store_workflow_comments.go`（448）
+- [ ] `server/internal/mindfs/router_event_brief.go`（443）
+- [ ] `server/internal/mindfs/service_activities.go`（443）
+- [ ] `server/internal/mindfs/router_coordinate.go`（440）
 - [ ] `server/internal/api/stream_hub.go`（437）
-- [ ] `server/internal/kanban/service_activities_summary.go`（437）
-- [ ] `server/internal/kanban/service_archive_test.go`（434）
-- [ ] `server/internal/kanban/workflow_worktree_merge_test.go`（430）
+- [ ] `server/internal/mindfs/service_activities_summary.go`（437）
+- [ ] `server/internal/mindfs/service_archive_test.go`（434）
+- [ ] `server/internal/mindfs/workflow_worktree_merge_test.go`（430）
 - [ ] `server/internal/api/http_workflow_agent.go`（429）
-- [ ] `server/internal/kanban/router_types.go`（429）
-- [ ] `server/internal/kanban/worktree_finish_test.go`（425）
+- [ ] `server/internal/mindfs/router_types.go`（429）
+- [ ] `server/internal/mindfs/worktree_finish_test.go`（425）
 - [ ] `server/internal/api/usecase/external_sessions_test.go`（420）
 - [ ] `server/internal/api/usecase/fs_git_test.go`（417）
-- [ ] `server/internal/kanban/task_store_workflow_node_runs.go`（414）
+- [ ] `server/internal/mindfs/task_store_workflow_node_runs.go`（414）
 - [ ] `server/internal/api/agent_api_provider_sync_ops.go`（409）
-- [ ] `server/internal/kanban/router_store.go`（405）
+- [ ] `server/internal/mindfs/router_store.go`（405）
 - [ ] `server/internal/agent/acp/process_lifecycle.go`（405）
-- [ ] `server/internal/kanban/router_r0_audit_test.go`（402）
-- [ ] `server/internal/kanban/task_store.go`（402）
+- [ ] `server/internal/mindfs/router_r0_audit_test.go`（402）
+- [ ] `server/internal/mindfs/task_store.go`（402）
 - [ ] `server/internal/api/usecase/session_list.go`（401）
 - [ ] `server/internal/gitview/worktree_merge.go`（400）
-- [ ] `server/internal/kanban/workflow_engine.go`（398）
+- [ ] `server/internal/mindfs/workflow_engine.go`（398）
 - [ ] `server/internal/api/appcontext_task_prompt_test.go`（396）
-- [ ] `server/internal/kanban/service_outbox.go`（395）
-- [ ] `server/internal/kanban/workflow_loop_test.go`（392）
+- [ ] `server/internal/mindfs/service_outbox.go`（395）
+- [ ] `server/internal/mindfs/workflow_loop_test.go`（392）
 - [ ] `server/internal/agent/acp/session_event_test.go`（390）
 - [ ] `server/internal/api/ws_session_message.go`（390）
-- [ ] `server/internal/kanban/router_supervision.go`（388）
+- [ ] `server/internal/mindfs/router_supervision.go`（388）
 - [ ] `server/internal/agent/conformance/probe.go`（387）
 - [ ] `server/internal/agent/acp/elicitation_test.go`（385）
 - [ ] `server/internal/api/appcontext_workflow.go`（385）
 - [ ] `server/internal/api/http_sessions_list.go`（385）
-- [ ] `server/internal/kanban/worktree_finish.go`（384）
+- [ ] `server/internal/mindfs/worktree_finish.go`（384）
 - [ ] `server/internal/api/usecase/session_hygiene.go`（382）
 - [ ] `server/internal/api/usecase/session_command_shell.go`（381）
-- [ ] `server/internal/kanban/workflow_agent_ops.go`（381）
+- [ ] `server/internal/mindfs/workflow_agent_ops.go`（381）
 - [ ] `server/internal/api/router_runtime.go`（378）
 - [ ] `server/internal/api/ws.go`（376）
-- [ ] `server/internal/kanban/workflow_completion_test.go`（373）
-- [ ] `server/internal/kanban/workflow_driver_loop.go`（373）
+- [ ] `server/internal/mindfs/workflow_completion_test.go`（373）
+- [ ] `server/internal/mindfs/workflow_driver_loop.go`（373）
 - [ ] `server/internal/api/usecase/session_subagent_stream_test.go`（371）
-- [ ] `server/internal/kanban/router_supervision_direct_test.go`（370）
-- [ ] `server/internal/kanban/router_node_admin_test.go`（369）
-- [ ] `server/internal/kanban/workflow_agent_ops_test.go`（368）
+- [ ] `server/internal/mindfs/router_supervision_direct_test.go`（370）
+- [ ] `server/internal/mindfs/router_node_admin_test.go`（369）
+- [ ] `server/internal/mindfs/workflow_agent_ops_test.go`（368）
 - [ ] `server/internal/api/http_tasks.go`（362）
 - [ ] `server/internal/agent/claude/session_models_helpers.go`（361）
 - [ ] `server/internal/channels/feishu/service.go`（361）
-- [ ] `server/internal/kanban/router_brief_views.go`（361）
+- [ ] `server/internal/mindfs/router_brief_views.go`（361）
 - [ ] `server/internal/api/appcontext_activity_test.go`（360）
-- [ ] `server/internal/kanban/workflow_lifecycle_guards_test.go`（357）
+- [ ] `server/internal/mindfs/workflow_lifecycle_guards_test.go`（357）
 - [ ] `cli/cmd/startup_config_test.go`（356）
 - [ ] `server/internal/api/http_router.go`（354）
 - [ ] `server/internal/api/http_workflow_authoring.go`（354）
 - [ ] `server/internal/agent/claude/session_task_test.go`（353）
-- [ ] `server/internal/kanban/workflow_task_worktree_test.go`（351）
+- [ ] `server/internal/mindfs/workflow_task_worktree_test.go`（351）
 - [ ] `server/internal/agent/fold/anthropic/equivalence_test.go`（350）
 - [ ] `server/internal/agent/claude/session_messages_tasks.go`（345）
-- [ ] `server/internal/kanban/types.go`（343）
+- [ ] `server/internal/mindfs/types.go`（343）
 - [ ] `server/internal/api/ws_test.go`（341）
 - [ ] `server/internal/agent/claude/importer_transcript_test.go`（339）
-- [ ] `server/internal/kanban/workflow_validate.go`（337）
+- [ ] `server/internal/mindfs/workflow_validate.go`（337）
 - [ ] `server/internal/agent/proxy/live_compact_fold_request.go`（317）— 已拆出会话快照与估算校准。下次修改时将归档引用收集独立。
 - [ ] `server/internal/api/usecase/candidates_file_skill.go`（334）
 - [ ] `server/internal/api/usecase/session_lifecycle_test.go`（334）
 - [ ] `server/internal/scheduled/tasks_runner.go`（333）
 - [ ] `server/internal/api/agent_api_provider_codex.go`（332）
-- [ ] `server/internal/kanban/service_activity_summary_test.go`（332）
-- [ ] `server/internal/kanban/task_store_migrate.go`（332）
+- [ ] `server/internal/mindfs/service_activity_summary_test.go`（332）
+- [ ] `server/internal/mindfs/task_store_migrate.go`（332）
 - [ ] `server/internal/agent/fold/ledger_test.go`（331）
 - [ ] `server/internal/agent/fold/ledger.go`（330）
 - [ ] `server/internal/api/usecase/fs_git.go`（330）
 - [ ] `server/internal/api/usecase/session_hygiene_wire_test.go`（330）
-- [ ] `server/internal/kanban/activity_service_turns.go`（330）
+- [ ] `server/internal/mindfs/activity_service_turns.go`（330）
 - [ ] `server/internal/agent/fold/engine_test.go`（329）
 - [ ] `server/internal/api/usecase/session_worktree_ownership_test.go`（328）
-- [ ] `server/internal/kanban/router_supervision_tools.go`（327）
-- [ ] `server/internal/kanban/service_completion.go`（325）
+- [ ] `server/internal/mindfs/router_supervision_tools.go`（327）
+- [ ] `server/internal/mindfs/service_completion.go`（325）
 - [ ] `server/internal/agent/conformance/conformance.go`（323）
 - [ ] `server/internal/api/usecase/session_hygiene_test.go`（323）
 - [ ] `server/internal/api/agent_config_shared_test.go`（319）
 - [ ] `server/internal/session/manager_meta.go`（318）
-- [ ] `server/internal/kanban/workflow_comments_test.go`（317）
+- [ ] `server/internal/mindfs/workflow_comments_test.go`（317）
 - [ ] `server/internal/agent/fold/config.go`（312）
-- [ ] `server/internal/kanban/workflow_recovery_test.go`（309）
+- [ ] `server/internal/mindfs/workflow_recovery_test.go`（309）
 - [ ] `server/internal/api/http_workflow_agent_test.go`（308）
 - [ ] `server/internal/api/usecase/external_sessions_live_tail_test.go`（308）
 - [ ] `server/internal/api/usecase/fs_managed_dirs_helpers.go`（308）
@@ -266,10 +266,10 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [ ] `server/internal/gitview/worktree_merge_test.go`（307）
 - [ ] `server/internal/session/manager_pending_test.go`（307）
 - [ ] `server/internal/agent/claude/importer_transcript.go`（304）
-- [ ] `server/internal/kanban/workflow_test.go`（304）
-- [ ] `server/internal/kanban/acceptance_items_test.go`（302）
+- [ ] `server/internal/mindfs/workflow_test.go`（304）
+- [ ] `server/internal/mindfs/acceptance_items_test.go`（302）
 - [ ] `server/internal/session/manager_session_list.go`（302）
-- [ ] `server/internal/kanban/task_store_comments.go`（301）
+- [ ] `server/internal/mindfs/task_store_comments.go`（301）
 
 ## 论证过边界、本轮及以后都不再拆
 
@@ -278,7 +278,7 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - `server/internal/agent/codex/importer_tool_calls.go` 850 → 442（后续又拆到 194）。当年的结论是「按**工具类型**
   拆会把同一个 switch 切成三份」，这条仍然成立，所以那个 switch 原样留着；拆的是**按工具**
   切出的三块互不调用的代码（JS 字面量解析 / patch 文本与输出解析），见 G-GK。
-- `server/internal/kanban/worktree_finish_stage.go` 689 → 299，随 kanban 包拆分（B6）落地；该文件后来已整体删除。
+- `server/internal/mindfs/worktree_finish_stage.go` 689 → 299，随 MindFS 包拆分（B6）落地；该文件后来已整体删除。
 
 要再拆 `importer_tool_calls.go` 的前置仍是把 `normalizeXxx` 抽成表驱动，那是独立一轮；
 现在它已在硬线内，不再有必须拆的压力。）

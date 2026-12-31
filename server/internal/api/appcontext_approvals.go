@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"log"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"strings"
 
 	"mindfs/server/internal/channels/feishu"
@@ -11,7 +11,7 @@ import (
 	"mindfs/server/internal/session"
 )
 
-func (s *AppContext) NotifyPendingApprovalCreated(ctx context.Context, ask kanban.PendingAsk) error {
+func (s *AppContext) NotifyPendingApprovalCreated(ctx context.Context, ask mindfs.PendingAsk) error {
 	s.PendingApprovalChanged(ctx, ask)
 	a := localApprovalView(ask)
 	payload := notify.Payload{
@@ -42,7 +42,7 @@ func (s *AppContext) NotifyPendingApprovalCreated(ctx context.Context, ask kanba
 	return nil
 }
 
-func (s *AppContext) PendingApprovalChanged(ctx context.Context, ask kanban.PendingAsk) {
+func (s *AppContext) PendingApprovalChanged(ctx context.Context, ask mindfs.PendingAsk) {
 	if s == nil || s.Kanban == nil {
 		return
 	}
@@ -50,7 +50,7 @@ func (s *AppContext) PendingApprovalChanged(ctx context.Context, ask kanban.Pend
 	if ask.SessionKey == "" {
 		return
 	}
-	l := kanban.NewPendingAskApprovalLifecycle(s.Kanban, s.RuntimeUserID)
+	l := mindfs.NewPendingAskApprovalLifecycle(s.Kanban, s.RuntimeUserID)
 	rows, err := l.UserActionApprovals(ctx, ask.UserID)
 	if err != nil {
 		log.Printf("[approvals] waiting.error err=%v", err)

@@ -16,11 +16,11 @@
 3. **500 行文件硬线（`TestAllGoFilesStayBelowTheHardLine`）**：
    - 所有新增与修改的 `.go` 文件（含测试）**必须 ≤ 500 行**。
    - M3 涉及的存量逼近硬线文件与强制拆分策略：
-     - `server/internal/kanban/router_service.go`（493 行）→ **禁止加长**；新增 `ApprovalCreator` 读取/设置放 `router_service_accessors.go`（21 行）。
-     - `server/internal/kanban/router_coordinate_turn.go`（490 行）→ **禁止加长**；辅助函数放新兄弟文件 `router_event_worker_request.go`。
-     - `server/internal/kanban/router_coordinate.go`（489 行）→ 仅在 `routerTriggerForEvent` 加 3 行分支，保持 ≤ 495 行。
-     - `server/internal/kanban/router_event_brief.go`（484 行）→ 仅在 `routerEventBriefPayloadKeys` 增白名单键与 `routerEventRunStatus` 增 2 行分支，保持 ≤ 495 行。
-     - `server/internal/kanban/router_types.go`（465 行）→ 仅增 `RouterTriggerWorkerRequest`、`RouterActionCreateApproval` 与 `RouterAction` 的 3 个审批字段（保持 ≤ 485 行）。
+     - `server/internal/mindfs/router_service.go`（493 行）→ **禁止加长**；新增 `ApprovalCreator` 读取/设置放 `router_service_accessors.go`（21 行）。
+     - `server/internal/mindfs/router_coordinate_turn.go`（490 行）→ **禁止加长**；辅助函数放新兄弟文件 `router_event_worker_request.go`。
+     - `server/internal/mindfs/router_coordinate.go`（489 行）→ 仅在 `routerTriggerForEvent` 加 3 行分支，保持 ≤ 495 行。
+     - `server/internal/mindfs/router_event_brief.go`（484 行）→ 仅在 `routerEventBriefPayloadKeys` 增白名单键与 `routerEventRunStatus` 增 2 行分支，保持 ≤ 495 行。
+     - `server/internal/mindfs/router_types.go`（465 行）→ 仅增 `RouterTriggerWorkerRequest`、`RouterActionCreateApproval` 与 `RouterAction` 的 3 个审批字段（保持 ≤ 485 行）。
      - `server/internal/api/http_local.go`（402 行）→ 在 `/local/api/agent` 路由组仅增 `tasks` / `workflows` / `schedules` 注册（≤ 12 行）。
      - `server/internal/api/http_local_agent.go`（214 行）→ 治理拦截与三域网关 handler 按域落独立兄弟文件：`http_local_agent_policy.go`、`http_local_agent_tasks.go`、`http_local_agent_workflows.go`、`http_local_agent_schedules.go`。
      - `cli/cmd/agent_cli.go`（422 行）与 `cli/cmd/agent_cli_core.go`（439 行）→ `agent_cli.go` 仅增 `confirm`/`reason` 全局字段与请求头/查询透传；`agent_cli_core.go` 仅注册 `"task"` / `"workflow"` / `"schedule"` 路由与 3 行 usage；各域子命令全部落新文件 `agent_cli_task.go` / `agent_cli_workflow.go` / `agent_cli_schedule.go`。
@@ -45,26 +45,26 @@
 |---|---|---|---|
 | `server/internal/agentgw/policy.go` | Create | Task 9 | `DecisionKind`、`ActionKind`、`PolicyInput`、`PolicyDecision`、`EvaluatePolicy`（逐项实现 §5.6 治理矩阵） |
 | `server/internal/agentgw/policy_test.go` | Create | Task 9 | `TestPolicyMatrixDailyAgent`、`TestPolicyMatrixWorker3Tier`、`TestPolicyHeadlessAndScheduleFailClosedOnL3` |
-| `server/internal/kanban/workflow_publish.go` | Modify | Task 9 | 新增 `(*WorkflowStore).HasPublishedVersions(ctx, workflowID)`；更新 `workflowPublishNeedsApproval` 改用 `HasPublishedVersions`（保留 `WorkflowExists` 向后兼容） |
-| `server/internal/kanban/workflow_publish_test.go` | Create | Task 9 | `TestWorkflowPublishNeedsApprovalAllowsFirstPublishOfProjectDraft`（未发布项目草稿免批、已发 v1 再发需批、global 恒需批） |
-| `server/internal/kanban/router_tools_approval.go` | Create | Task 10 | `ErrApprovalStoreNotReady`、`TaskApprovalRequest`、`ApprovalCreator` 端口、`router_create_approval` 工具定义与 `validateCreateApprovalAction` |
-| `server/internal/kanban/router_event_worker_request.go` | Create | Task 10 | `WorkerRequestPayload`、`RouterEventWorkerRequestInstanceKey`、`AppendWorkerRequestEvent`、`AppendWorkerAuditActivity`、`BuildEventSituationBrief` 辅助与 `applyRouteCreateApproval` |
-| `server/internal/kanban/router_event_types.go` | Modify | Task 10 | 新增 `RouterEventWorkerRequest = "worker_request"`；注册至 `knownRouterEventKind` 与 `RouterEventInstanceKey` |
-| `server/internal/kanban/router_types.go` | Modify | Task 10 | 新增 `RouterTriggerWorkerRequest`、`RouterActionCreateApproval`；`RouterAction` 增 `ApprovalAction` / `ApprovalTarget` / `ApprovalPayload` |
-| `server/internal/kanban/service_turn_settled.go` | Modify | Task 10 | `routerEventAllowsEmptyRun`、`routerTurnAllowsNoUserActivity`、`routeActionAllowedWithoutUserActivity`、`eventTurnBudgetSkip` 支持 `RouterEventWorkerRequest` 与 `RouterActionCreateApproval` |
-| `server/internal/kanban/router_coordinate.go` | Modify | Task 10 | `routerTriggerForEvent` 映射 `RouterEventWorkerRequest` → `RouterTriggerWorkerRequest` |
-| `server/internal/kanban/router_coordinate_evidence.go` | Modify | Task 10 | `validateRuntimeEventActions` 放行 `RouterActionCreateApproval`，并对 `RouterTriggerWorkerRequest` 放行既有可控动作（`deliver_to_active_run`、`save_workflow`、`skip_node`、`set_node_model`） |
-| `server/internal/kanban/router_event_brief.go` | Modify | Task 10 | `routerEventBriefPayloadKeys` 增 `worker_session_key`、`requested_action`、`target`、`params`；`routerEventRunStatus` 增 `worker_request` |
-| `server/internal/kanban/router_event_turn_evidence.go` | Modify | Task 10 | `attachRouterEventEvidence` 处理 `RouterEventWorkerRequest`（`RunID == ""` 不写 `run missing`；有 `RunID` 附节点证据） |
-| `server/internal/kanban/router_tools.go` | Modify | Task 10 | `validateRouterActions` 增加 `case RouterActionCreateApproval` 校验 |
-| `server/internal/kanban/router_tools_specs.go` | Modify | Task 10 | `e.tools()` 注册 `e.createApprovalTool()` |
-| `server/internal/kanban/team_role.go` | Modify | Task 10 | `TeamCapabilityForRouterAction` 将 `RouterActionCreateApproval` 归入 Leader 权限（`TeamCapRunAdvancement`） |
-| `server/internal/kanban/service.go` | Modify | Task 10 | `Service` 增 `approvalCreator ApprovalCreator` 字段并透传至 `ActivityServiceForRoot` |
-| `server/internal/kanban/router_service_accessors.go` | Modify | Task 10 | `(*Service).SetApprovalCreator` / `(*Service).ApprovalCreator()` |
-| `server/internal/kanban/activity_service_ports.go` | Modify | Task 10 | `ActivityService` 增 `approvalCreator ApprovalCreator` 字段 |
-| `server/internal/kanban/activity_route_apply.go` | Modify | Task 10 | `applyRouteAction` 增加 `case RouterActionCreateApproval` 分发 |
-| `server/internal/kanban/router_prompt.md` | Modify | Task 10 | 增 `router_create_approval` 工具说明与 `worker_request` 处理规则（≤ 8 行） |
-| `server/internal/kanban/router_worker_request_test.go` | Create | Task 10 | `TestWorkerRequestEventSupportsDirectTaskWithoutRunID`、`TestRouterCreateApprovalToolAppliesAndCallsPort` 等单测 |
+| `server/internal/mindfs/workflow_publish.go` | Modify | Task 9 | 新增 `(*WorkflowStore).HasPublishedVersions(ctx, workflowID)`；更新 `workflowPublishNeedsApproval` 改用 `HasPublishedVersions`（保留 `WorkflowExists` 向后兼容） |
+| `server/internal/mindfs/workflow_publish_test.go` | Create | Task 9 | `TestWorkflowPublishNeedsApprovalAllowsFirstPublishOfProjectDraft`（未发布项目草稿免批、已发 v1 再发需批、global 恒需批） |
+| `server/internal/mindfs/router_tools_approval.go` | Create | Task 10 | `ErrApprovalStoreNotReady`、`TaskApprovalRequest`、`ApprovalCreator` 端口、`router_create_approval` 工具定义与 `validateCreateApprovalAction` |
+| `server/internal/mindfs/router_event_worker_request.go` | Create | Task 10 | `WorkerRequestPayload`、`RouterEventWorkerRequestInstanceKey`、`AppendWorkerRequestEvent`、`AppendWorkerAuditActivity`、`BuildEventSituationBrief` 辅助与 `applyRouteCreateApproval` |
+| `server/internal/mindfs/router_event_types.go` | Modify | Task 10 | 新增 `RouterEventWorkerRequest = "worker_request"`；注册至 `knownRouterEventKind` 与 `RouterEventInstanceKey` |
+| `server/internal/mindfs/router_types.go` | Modify | Task 10 | 新增 `RouterTriggerWorkerRequest`、`RouterActionCreateApproval`；`RouterAction` 增 `ApprovalAction` / `ApprovalTarget` / `ApprovalPayload` |
+| `server/internal/mindfs/service_turn_settled.go` | Modify | Task 10 | `routerEventAllowsEmptyRun`、`routerTurnAllowsNoUserActivity`、`routeActionAllowedWithoutUserActivity`、`eventTurnBudgetSkip` 支持 `RouterEventWorkerRequest` 与 `RouterActionCreateApproval` |
+| `server/internal/mindfs/router_coordinate.go` | Modify | Task 10 | `routerTriggerForEvent` 映射 `RouterEventWorkerRequest` → `RouterTriggerWorkerRequest` |
+| `server/internal/mindfs/router_coordinate_evidence.go` | Modify | Task 10 | `validateRuntimeEventActions` 放行 `RouterActionCreateApproval`，并对 `RouterTriggerWorkerRequest` 放行既有可控动作（`deliver_to_active_run`、`save_workflow`、`skip_node`、`set_node_model`） |
+| `server/internal/mindfs/router_event_brief.go` | Modify | Task 10 | `routerEventBriefPayloadKeys` 增 `worker_session_key`、`requested_action`、`target`、`params`；`routerEventRunStatus` 增 `worker_request` |
+| `server/internal/mindfs/router_event_turn_evidence.go` | Modify | Task 10 | `attachRouterEventEvidence` 处理 `RouterEventWorkerRequest`（`RunID == ""` 不写 `run missing`；有 `RunID` 附节点证据） |
+| `server/internal/mindfs/router_tools.go` | Modify | Task 10 | `validateRouterActions` 增加 `case RouterActionCreateApproval` 校验 |
+| `server/internal/mindfs/router_tools_specs.go` | Modify | Task 10 | `e.tools()` 注册 `e.createApprovalTool()` |
+| `server/internal/mindfs/team_role.go` | Modify | Task 10 | `TeamCapabilityForRouterAction` 将 `RouterActionCreateApproval` 归入 Leader 权限（`TeamCapRunAdvancement`） |
+| `server/internal/mindfs/service.go` | Modify | Task 10 | `Service` 增 `approvalCreator ApprovalCreator` 字段并透传至 `ActivityServiceForRoot` |
+| `server/internal/mindfs/router_service_accessors.go` | Modify | Task 10 | `(*Service).SetApprovalCreator` / `(*Service).ApprovalCreator()` |
+| `server/internal/mindfs/activity_service_ports.go` | Modify | Task 10 | `ActivityService` 增 `approvalCreator ApprovalCreator` 字段 |
+| `server/internal/mindfs/activity_route_apply.go` | Modify | Task 10 | `applyRouteAction` 增加 `case RouterActionCreateApproval` 分发 |
+| `server/internal/mindfs/router_prompt.md` | Modify | Task 10 | 增 `router_create_approval` 工具说明与 `worker_request` 处理规则（≤ 8 行） |
+| `server/internal/mindfs/router_worker_request_test.go` | Create | Task 10 | `TestWorkerRequestEventSupportsDirectTaskWithoutRunID`、`TestRouterCreateApprovalToolAppliesAndCallsPort` 等单测 |
 | `server/internal/api/http.go` | Modify | Task 9/10 | `HTTPHandler` 增 `ApprovalCreator kanban.ApprovalCreator`（M3 测试注 fake；M4 Task 13 接 SQLite `ApprovalStore`） |
 | `server/internal/api/http_local.go` | Modify | Task 9/10 | `/local/api/agent` 下注册 `/tasks`、`/tasks/*`、`/workflows`、`/workflows/*`、`/schedules`、`/schedules/*` |
 | `server/internal/api/http_local_agent_policy.go` | Create | Task 9/10 | 网关统一治理入口 `enforceLocalAgentPolicy`、提取 `confirm`/`reason`、L3 落卡或 `501 approval_store_not_ready`、Worker L2 活动流留痕写入 |
@@ -200,10 +200,10 @@ func EvaluatePolicy(in PolicyInput) PolicyDecision
 
 ---
 
-### 2.2 `server/internal/kanban`（Task 9 & Task 10）
+### 2.2 `server/internal/mindfs`（Task 9 & Task 10）
 
 ```go
-// server/internal/kanban/workflow_publish.go
+// server/internal/mindfs/workflow_publish.go
 // HasPublishedVersions 仅在存在至少一条不可变已发布 WorkflowVersion 时返回 true（忽略草稿）。
 func (s *WorkflowStore) HasPublishedVersions(ctx context.Context, workflowID string) (bool, error)
 
@@ -214,12 +214,12 @@ func (s *WorkflowStore) HasPublishedVersions(ctx context.Context, workflowID str
 ```
 
 ```go
-// server/internal/kanban/router_event_types.go
+// server/internal/mindfs/router_event_types.go
 const (
 	RouterEventWorkerRequest RouterEventKind = "worker_request"
 )
 
-// server/internal/kanban/router_event_worker_request.go
+// server/internal/mindfs/router_event_worker_request.go
 type WorkerRequestPayload struct {
 	WorkerSessionKey string         `json:"worker_session_key"`
 	NodeRunID        string         `json:"node_run_id,omitempty"`
@@ -252,7 +252,7 @@ func BuildEventSituationBrief(ctx context.Context, store *TaskStore, event Route
 ```
 
 ```go
-// server/internal/kanban/router_types.go
+// server/internal/mindfs/router_types.go
 const (
 	RouterTriggerWorkerRequest RouterTriggerKind = "worker_request"
 	RouterActionCreateApproval RouterActionKind  = "create_approval"
@@ -265,7 +265,7 @@ const (
 ```
 
 ```go
-// server/internal/kanban/router_tools_approval.go
+// server/internal/mindfs/router_tools_approval.go
 var ErrApprovalStoreNotReady = errors.New("approval_store_not_ready")
 
 // TaskApprovalRequest 是 Router（router_create_approval）与网关 L3 拦截共用的审批创建入参。
@@ -510,8 +510,8 @@ func agentCLISchedule(args []string, client *agentCLIClient, stdout, stderr io.W
 #### Task 9：治理策略引擎、Worker 留痕审计、未发布工作流规则与三域网关接线
 - **输入**：本接口文档 §2.1、§2.2（`workflow_publish.go`）、§2.3、§3、§4；Spec §5.6；Plan Task 9。
 - **涉及文件**：
-  - Create: `server/internal/agentgw/policy.go`, `server/internal/agentgw/policy_test.go`, `server/internal/kanban/workflow_publish_test.go`, `server/internal/api/http_local_agent_policy.go`, `server/internal/api/http_local_agent_tasks.go`, `server/internal/api/http_local_agent_workflows.go`, `server/internal/api/http_local_agent_schedules.go`, `server/internal/api/http_local_agent_governance_test.go`
-  - Modify: `server/internal/kanban/workflow_publish.go`, `server/internal/api/http.go`, `server/internal/api/http_local.go`, `server/internal/api/http_local_agent_sessions.go`
+  - Create: `server/internal/agentgw/policy.go`, `server/internal/agentgw/policy_test.go`, `server/internal/mindfs/workflow_publish_test.go`, `server/internal/api/http_local_agent_policy.go`, `server/internal/api/http_local_agent_tasks.go`, `server/internal/api/http_local_agent_workflows.go`, `server/internal/api/http_local_agent_schedules.go`, `server/internal/api/http_local_agent_governance_test.go`
+  - Modify: `server/internal/mindfs/workflow_publish.go`, `server/internal/api/http.go`, `server/internal/api/http_local.go`, `server/internal/api/http_local_agent_sessions.go`
 - **必测项（先 RED 后 GREEN）**：
   1. `TestPolicyMatrixDailyAgent`（含 `workflow.patch_apply` 与未发布项目 `workflow.publish` 放行；L3 全部 `DecisionRequireApproval`）
   2. `TestPolicyMatrixWorker3Tier`（本任务 L2 无确认 `DecisionWarnConfirm`、带确认+理由 `DecisionAllow` + `AuditRequired: true`；L2-W `DecisionEscalateRouter`；L3 / 跨任务 `DecisionRequireApproval`）
@@ -521,7 +521,7 @@ func agentCLISchedule(args []string, client *agentCLIClient, stdout, stderr io.W
 - **验收命令**：
   ```bash
   go test -v ./server/internal/agentgw -run 'TestPolicy'
-  go test -v ./server/internal/kanban -run 'TestWorkflowPublishNeedsApprovalAllowsFirstPublish|TestApplySaveWorkflow|TestCommitWorkflowPublish'
+  go test -v ./server/internal/mindfs -run 'TestWorkflowPublishNeedsApprovalAllowsFirstPublish|TestApplySaveWorkflow|TestCommitWorkflowPublish'
   go test -v ./server/internal/api -run 'TestLocalAgent(Gateway|Session|Governance|Workflow|Task|Schedule)'
   ```
 - **提交**：`feat(governance): 实现两层/三层策略引擎、Worker 留痕审计与未发布项目工作流判据` + `Scope: G-WQ`。
@@ -529,15 +529,15 @@ func agentCLISchedule(args []string, client *agentCLIClient, stdout, stderr io.W
 #### Task 10：`RouterEventWorkerRequest`、Fire-and-Yield `escalate`、非 `coordinate` 回退与 `router_create_approval` 工具
 - **输入**：本接口文档 §2.2（`router_*`）、§3.1（`escalate`）、§4；Spec §5.6；Plan Task 10。
 - **涉及文件**：
-  - Create: `server/internal/kanban/router_tools_approval.go`, `server/internal/kanban/router_event_worker_request.go`, `server/internal/kanban/router_worker_request_test.go`
-  - Modify: `server/internal/kanban/router_event_types.go`, `server/internal/kanban/router_types.go`, `server/internal/kanban/service_turn_settled.go`, `server/internal/kanban/router_coordinate.go`, `server/internal/kanban/router_coordinate_evidence.go`, `server/internal/kanban/router_event_brief.go`, `server/internal/kanban/router_event_turn_evidence.go`, `server/internal/kanban/router_tools.go`, `server/internal/kanban/router_tools_specs.go`, `server/internal/kanban/team_role.go`, `server/internal/kanban/service.go`, `server/internal/kanban/router_service_accessors.go`, `server/internal/kanban/activity_service_ports.go`, `server/internal/kanban/activity_route_apply.go`, `server/internal/kanban/router_prompt.md`, `server/internal/api/http_local_agent_tasks.go`, `server/internal/api/http_local_agent_governance_test.go`
+  - Create: `server/internal/mindfs/router_tools_approval.go`, `server/internal/mindfs/router_event_worker_request.go`, `server/internal/mindfs/router_worker_request_test.go`
+  - Modify: `server/internal/mindfs/router_event_types.go`, `server/internal/mindfs/router_types.go`, `server/internal/mindfs/service_turn_settled.go`, `server/internal/mindfs/router_coordinate.go`, `server/internal/mindfs/router_coordinate_evidence.go`, `server/internal/mindfs/router_event_brief.go`, `server/internal/mindfs/router_event_turn_evidence.go`, `server/internal/mindfs/router_tools.go`, `server/internal/mindfs/router_tools_specs.go`, `server/internal/mindfs/team_role.go`, `server/internal/mindfs/service.go`, `server/internal/mindfs/router_service_accessors.go`, `server/internal/mindfs/activity_service_ports.go`, `server/internal/mindfs/activity_route_apply.go`, `server/internal/mindfs/router_prompt.md`, `server/internal/api/http_local_agent_tasks.go`, `server/internal/api/http_local_agent_governance_test.go`
 - **必测项（先 RED 后 GREEN）**：
   1. `TestWorkerRequestEventSupportsDirectTaskWithoutRunID`（`RunID == ""` 入账成功、>8192B 拒绝、`BuildEventSituationBrief` 完整渲染且非 `truncated`）
   2. `TestRouterCreateApprovalToolAppliesAndCallsPort`（Router 消费 `worker_request` 调 `router_create_approval` + 可选 `router_say` 写入 `ApprovalCreator`；跨任务 `target.task_id` 被拒绝；`ApprovalCreator == nil` 显式返回 `ErrApprovalStoreNotReady`）
   3. `TestEscalateFallsBackToL3WhenRouterNotCoordinate`（`router.mode == "off"` 不写孤儿 `RouterEvent`，返回 `action_status: "pending_approval"` + `fallback_reason: "router_not_coordinate"`；以及 `router.mode == "coordinate"` 但 `supervision == "off"` 时监管动作同样回退）
 - **验收命令**：
   ```bash
-  go test -v ./server/internal/kanban -run 'TestWorkerRequest|TestRouterCreateApproval|TestRouterEvent|TestRouterTool|TestTeamAuthorizeRouterAction'
+  go test -v ./server/internal/mindfs -run 'TestWorkerRequest|TestRouterCreateApproval|TestRouterEvent|TestRouterTool|TestTeamAuthorizeRouterAction'
   go test -v ./server/internal/api -run 'TestEscalate'
   ```
 - **提交**：`feat(router): 新增 worker_request 持久事件、fire-and-yield 升级与 router_create_approval 工具` + `Scope: G-WQ`。
@@ -578,7 +578,7 @@ func agentCLISchedule(args []string, client *agentCLIClient, stdout, stderr io.W
 - **核心覆盖**：`TestM3WorkerGovernanceEndToEnd`（Worker 3 层全链路 + 日常 Agent 工作流首次/二次发布 + Headless/Schedule L3 fail-closed + 全部修改文件 ≤ 500 行核查）。
 - **验收命令**：
   ```bash
-  go test ./server/internal/agentgw/... ./server/internal/kanban/... ./server/internal/api/... ./cli/cmd/... ./internal/agentskills/...
+  go test ./server/internal/agentgw/... ./server/internal/mindfs/... ./server/internal/api/... ./cli/cmd/... ./internal/agentskills/...
   ```
 
 ---
@@ -587,14 +587,14 @@ func agentCLISchedule(args []string, client *agentCLIClient, stdout, stderr io.W
 
 执行命令：
 ```bash
-go test ./server/internal/agentgw/... ./server/internal/kanban/... ./server/internal/api ./cli/cmd/... ./internal/agentskills/...
+go test ./server/internal/agentgw/... ./server/internal/mindfs/... ./server/internal/api ./cli/cmd/... ./internal/agentskills/...
 go test -count=1 ./internal/agentskills/...
 go test -v ./server/internal/api -run 'TestSessionMessageRejectsTaskSessionFromAgent|TestAllGoFilesStayBelowTheHardLine'
 ```
 
 真实结果：
 - `mindfs/server/internal/agentgw`：**PASS**（`0.020s`）
-- `mindfs/server/internal/kanban`：**PASS**（`364.925s`）
+- `mindfs/server/internal/mindfs`：**PASS**（`364.925s`）
 - `mindfs/cli/cmd`：**PASS**（`1.686s`）
 - `mindfs/internal/agentskills`：**PASS**（`0.008s`，`-count=1`）
 - `mindfs/server/internal/api`（`61.194s`）：除以下两项基线问题外全过：

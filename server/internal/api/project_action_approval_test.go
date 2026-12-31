@@ -13,72 +13,72 @@ import (
 	"time"
 
 	"mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func lcApprovalRequest(t *testing.T, f *pendingAskAnswerFixture) kanban.TaskApprovalRequest {
+func lcApprovalRequest(t *testing.T, f *pendingAskAnswerFixture) mindfs.TaskApprovalRequest {
 	t.Helper()
 	return lcApprovalRequestForScope(t, f, "start_workflow")
 }
 
-func lcApprovalRequestForScope(t *testing.T, f *pendingAskAnswerFixture, scope string) kanban.TaskApprovalRequest {
+func lcApprovalRequestForScope(t *testing.T, f *pendingAskAnswerFixture, scope string) mindfs.TaskApprovalRequest {
 	t.Helper()
 	store, err := f.svc.TaskStoreForRoot(f.root.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	seq := 0
-	req := kanban.ProjectActionRequest{ActionID: "pact-1", RequestID: kanban.ProjectActionIntentRequestID("pact-1"), Scope: scope, ActorID: "acct-1", TaskID: f.taskID, ActionSeq: &seq, GraphDigest: "graph-1", CutoverGeneration: 2}
+	req := mindfs.ProjectActionRequest{ActionID: "pact-1", RequestID: mindfs.ProjectActionIntentRequestID("pact-1"), Scope: scope, ActorID: "acct-1", TaskID: f.taskID, ActionSeq: &seq, GraphDigest: "graph-1", CutoverGeneration: 2}
 	ref := projectref.ProjectRef{ProjectID: "project", NodeID: "home", RootID: f.root.ID, RootInstance: "instance", Revision: 1}
-	saved, err := kanban.NewProjectOwnership(store, "home", nil).RequestProjectActionAuthorization(context.Background(), ref, req)
-	if !errors.Is(err, kanban.ErrProjectPrimaryUnavailable) {
+	saved, err := mindfs.NewProjectOwnership(store, "home", nil).RequestProjectActionAuthorization(context.Background(), ref, req)
+	if !errors.Is(err, mindfs.ErrProjectPrimaryUnavailable) {
 		t.Fatalf("offline intent: %v", err)
 	}
-	return kanban.TaskApprovalRequest{UserID: req.ActorID, OriginNode: ref.NodeID, OriginRootID: ref.RootID, OriginTaskID: req.TaskID, TargetNode: ref.NodeID, TargetRootID: ref.RootID, ActionKind: "project." + scope, Summary: "启动工作流", DecisionID: req.RequestID,
+	return mindfs.TaskApprovalRequest{UserID: req.ActorID, OriginNode: ref.NodeID, OriginRootID: ref.RootID, OriginTaskID: req.TaskID, TargetNode: ref.NodeID, TargetRootID: ref.RootID, ActionKind: "project." + scope, Summary: "启动工作流", DecisionID: req.RequestID,
 		Payload:      map[string]any{"request_id": req.RequestID, "action_id": req.ActionID},
 		Precondition: map[string]any{"intent_hash": saved.PayloadHash, "graph_digest": req.GraphDigest, "cutover_generation": "2", "snapshot_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(`{"version":1}`)))}}
 }
 
 type lcApprovalCounter struct {
 	calls   int
-	claimed kanban.PendingAsk
+	claimed mindfs.PendingAsk
 	err     error
-	result  *kanban.ProjectActionSubmitResult
+	result  *mindfs.ProjectActionSubmitResult
 }
 
-func (c *lcApprovalCounter) ResumeApprovedProjectAction(_ context.Context, a kanban.PendingAsk) (kanban.ProjectActionSubmitResult, error) {
+func (c *lcApprovalCounter) ResumeApprovedProjectAction(_ context.Context, a mindfs.PendingAsk) (mindfs.ProjectActionSubmitResult, error) {
 	c.calls++
 	c.claimed = a
 	if c.result != nil {
 		return *c.result, c.err
 	}
-	return kanban.ProjectActionSubmitResult{ActionID: "pact-1", State: kanban.ProjectActionSubmitStarted, Recorded: true, Started: true, RunID: "run-1"}, c.err
+	return mindfs.ProjectActionSubmitResult{ActionID: "pact-1", State: mindfs.ProjectActionSubmitStarted, Recorded: true, Started: true, RunID: "run-1"}, c.err
 }
 
 func TestLCProjectActionApproval(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		code   int
-		status kanban.PendingAskStatus
+		status mindfs.PendingAskStatus
 		calls  int
 	}{
-		{"approve", 200, kanban.PendingAskStatusExecuted, 1},
-		{"reject", 200, kanban.PendingAskStatusRejected, 0},
-		{"expired", 410, kanban.PendingAskStatusExpired, 0},
-		{"wrong user", 404, kanban.PendingAskStatusPending, 0},
-		{"unknown", 200, kanban.PendingAskStatusExecutionUnknown, 1},
-		{"unwired", 503, kanban.PendingAskStatusFailed, 0},
-		{"ordinary", 200, kanban.PendingAskStatusExecuted, 0},
-		{"wrong node ID", 409, kanban.PendingAskStatusFailed, 0},
-		{"target", 409, kanban.PendingAskStatusFailed, 0},
-		{"task", 409, kanban.PendingAskStatusFailed, 0},
-		{"request", 409, kanban.PendingAskStatusFailed, 0},
-		{"action", 409, kanban.PendingAskStatusFailed, 0},
-		{"self certification", 409, kanban.PendingAskStatusFailed, 0},
-		{"intent_hash", 409, kanban.PendingAskStatusFailed, 0},
-		{"graph_digest", 409, kanban.PendingAskStatusFailed, 0},
-		{"snapshot_hash", 409, kanban.PendingAskStatusFailed, 0},
-		{"cutover_generation", 409, kanban.PendingAskStatusFailed, 0},
+		{"approve", 200, mindfs.PendingAskStatusExecuted, 1},
+		{"reject", 200, mindfs.PendingAskStatusRejected, 0},
+		{"expired", 410, mindfs.PendingAskStatusExpired, 0},
+		{"wrong user", 404, mindfs.PendingAskStatusPending, 0},
+		{"unknown", 200, mindfs.PendingAskStatusExecutionUnknown, 1},
+		{"unwired", 503, mindfs.PendingAskStatusFailed, 0},
+		{"ordinary", 200, mindfs.PendingAskStatusExecuted, 0},
+		{"wrong node ID", 409, mindfs.PendingAskStatusFailed, 0},
+		{"target", 409, mindfs.PendingAskStatusFailed, 0},
+		{"task", 409, mindfs.PendingAskStatusFailed, 0},
+		{"request", 409, mindfs.PendingAskStatusFailed, 0},
+		{"action", 409, mindfs.PendingAskStatusFailed, 0},
+		{"self certification", 409, mindfs.PendingAskStatusFailed, 0},
+		{"intent_hash", 409, mindfs.PendingAskStatusFailed, 0},
+		{"graph_digest", 409, mindfs.PendingAskStatusFailed, 0},
+		{"snapshot_hash", 409, mindfs.PendingAskStatusFailed, 0},
+		{"cutover_generation", 409, mindfs.PendingAskStatusFailed, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
@@ -108,7 +108,7 @@ func TestLCProjectActionApproval(t *testing.T) {
 			}
 			if tc.calls > 0 {
 				a := counter.claimed
-				if a.ID != ask.ID || a.Status != kanban.PendingAskStatusExecuting || a.ExecutionClaimToken == "" || a.DecidedUserID != "acct-1" || a.DecidedBy != kanban.PendingAskActorUser || a.ActionPrecondition["snapshot_hash"] != ask.ActionPrecondition["snapshot_hash"] {
+				if a.ID != ask.ID || a.Status != mindfs.PendingAskStatusExecuting || a.ExecutionClaimToken == "" || a.DecidedUserID != "acct-1" || a.DecidedBy != mindfs.PendingAskActorUser || a.ActionPrecondition["snapshot_hash"] != ask.ActionPrecondition["snapshot_hash"] {
 					t.Fatal("resume did not receive the claimed user decision")
 				}
 			}
@@ -116,7 +116,7 @@ func TestLCProjectActionApproval(t *testing.T) {
 	}
 }
 
-func lcCreateApproval(t *testing.T, f *pendingAskAnswerFixture, c *lcApprovalCounter, name string) kanban.PendingAsk {
+func lcCreateApproval(t *testing.T, f *pendingAskAnswerFixture, c *lcApprovalCounter, name string) mindfs.PendingAsk {
 	t.Helper()
 	ctx := context.Background()
 	in := lcApprovalRequest(t, f)
@@ -131,11 +131,11 @@ func lcCreateApproval(t *testing.T, f *pendingAskAnswerFixture, c *lcApprovalCou
 		past := time.Now().Add(-time.Hour)
 		expiry = &past
 	case "unknown":
-		c.err = fmt.Errorf("receipt: %w", kanban.ErrProjectActionSubmitUnknown)
+		c.err = fmt.Errorf("receipt: %w", mindfs.ErrProjectActionSubmitUnknown)
 	case "target":
 		in.TargetNode = "remote"
 	case "task":
-		other, err := f.svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: f.root.ID})
+		other, err := f.svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: f.root.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +159,7 @@ func lcCreateApproval(t *testing.T, f *pendingAskAnswerFixture, c *lcApprovalCou
 	return ask
 }
 
-func lcCheckApproval(t *testing.T, f *pendingAskAnswerFixture, ask kanban.PendingAsk, name string, want int, status kanban.PendingAskStatus) {
+func lcCheckApproval(t *testing.T, f *pendingAskAnswerFixture, ask mindfs.PendingAsk, name string, want int, status mindfs.PendingAskStatus) {
 	t.Helper()
 	action := "approve"
 	if name == "reject" {
@@ -196,7 +196,7 @@ func lcSetApprovalPort(t *testing.T, f *pendingAskAnswerFixture, counter *lcAppr
 	t.Helper()
 	old := projectApprovalPort
 	t.Cleanup(func() { projectApprovalPort = old })
-	projectApprovalPort = func(svc *kanban.Service) projectApprovalResumer {
+	projectApprovalPort = func(svc *mindfs.Service) projectApprovalResumer {
 		if svc != f.svc || name == "ordinary" {
 			t.Fatal("unexpected service lookup")
 		}
@@ -211,7 +211,7 @@ func TestProjectCloseoutApprovalHTTP(t *testing.T) {
 	for _, scope := range []string{"manage", "record_acceptance", "complete_task", "archive_task", "request_repair"} {
 		t.Run(scope, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
-			result := kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}
+			result := mindfs.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: mindfs.ProjectActionSubmitProcessed, Processed: true}
 			counter := &lcApprovalCounter{result: &result}
 			lcSetApprovalPort(t, f, counter, scope)
 			in := lcApprovalRequestForScope(t, f, scope)
@@ -234,7 +234,7 @@ func TestProjectCloseoutApprovalHTTP(t *testing.T) {
 				t.Fatalf("HTTP %d body=%v calls=%d", code, body, counter.calls)
 			}
 			final, err := f.store.GetPendingAsk(context.Background(), ask.ID)
-			if err != nil || final.Status != kanban.PendingAskStatusExecuted {
+			if err != nil || final.Status != mindfs.PendingAskStatusExecuted {
 				t.Fatalf("final=%+v err=%v", final, err)
 			}
 			receipt := final.ExecutionResult
@@ -258,7 +258,7 @@ func TestProjectApprovalScopeAndResultIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			intent, found, err := kanban.NewProjectOwnership(store, "home", nil).ProjectActionIntent(context.Background(), in.DecisionID)
+			intent, found, err := mindfs.NewProjectOwnership(store, "home", nil).ProjectActionIntent(context.Background(), in.DecisionID)
 			if err != nil || !found {
 				t.Fatalf("intent found=%v err=%v", found, err)
 			}
@@ -285,13 +285,13 @@ func TestProjectApprovalScopeAndResultIsolation(t *testing.T) {
 func TestProjectCloseoutApprovalRejectsWrongResult(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		result kanban.ProjectActionSubmitResult
+		result mindfs.ProjectActionSubmitResult
 	}{
-		{"started", kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed, Processed: true, Started: true}},
-		{"not processed", kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed}},
-		{"wrong state", kanban.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: kanban.ProjectActionSubmitStarted, Processed: true}},
-		{"wrong action", kanban.ProjectActionSubmitResult{ActionID: "other", RunID: "run-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}},
-		{"wrong action without run", kanban.ProjectActionSubmitResult{ActionID: "other", State: kanban.ProjectActionSubmitProcessed, Processed: true}},
+		{"started", mindfs.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: mindfs.ProjectActionSubmitProcessed, Processed: true, Started: true}},
+		{"not processed", mindfs.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: mindfs.ProjectActionSubmitProcessed}},
+		{"wrong state", mindfs.ProjectActionSubmitResult{ActionID: "pact-1", RunID: "run-1", State: mindfs.ProjectActionSubmitStarted, Processed: true}},
+		{"wrong action", mindfs.ProjectActionSubmitResult{ActionID: "other", RunID: "run-1", State: mindfs.ProjectActionSubmitProcessed, Processed: true}},
+		{"wrong action without run", mindfs.ProjectActionSubmitResult{ActionID: "other", State: mindfs.ProjectActionSubmitProcessed, Processed: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
@@ -307,7 +307,7 @@ func TestProjectCloseoutApprovalRejectsWrongResult(t *testing.T) {
 				t.Fatalf("HTTP %d body=%v calls=%d", code, body, counter.calls)
 			}
 			final, err := f.store.GetPendingAsk(context.Background(), ask.ID)
-			if err != nil || final.Status != kanban.PendingAskStatusExecutionUnknown {
+			if err != nil || final.Status != mindfs.PendingAskStatusExecutionUnknown {
 				t.Fatalf("final=%+v err=%v", final, err)
 			}
 		})
@@ -317,22 +317,22 @@ func TestProjectCloseoutApprovalRejectsWrongResult(t *testing.T) {
 func TestProjectApprovalWithoutRunIsLimitedToCloseout(t *testing.T) {
 	for _, tc := range []struct {
 		scope string
-		want  kanban.PendingAskStatus
+		want  mindfs.PendingAskStatus
 	}{
-		{"manage", kanban.PendingAskStatusExecuted},
-		{"review", kanban.PendingAskStatusExecuted},
-		{"record_acceptance", kanban.PendingAskStatusExecuted},
-		{"complete_task", kanban.PendingAskStatusExecuted},
-		{"archive_task", kanban.PendingAskStatusExecuted},
-		{"request_repair", kanban.PendingAskStatusExecutionUnknown},
-		{"control_node", kanban.PendingAskStatusExecutionUnknown},
-		{"schedule_check", kanban.PendingAskStatusExecutionUnknown},
-		{"control_run", kanban.PendingAskStatusExecutionUnknown},
-		{"start_workflow", kanban.PendingAskStatusExecutionUnknown},
+		{"manage", mindfs.PendingAskStatusExecuted},
+		{"review", mindfs.PendingAskStatusExecuted},
+		{"record_acceptance", mindfs.PendingAskStatusExecuted},
+		{"complete_task", mindfs.PendingAskStatusExecuted},
+		{"archive_task", mindfs.PendingAskStatusExecuted},
+		{"request_repair", mindfs.PendingAskStatusExecutionUnknown},
+		{"control_node", mindfs.PendingAskStatusExecutionUnknown},
+		{"schedule_check", mindfs.PendingAskStatusExecutionUnknown},
+		{"control_run", mindfs.PendingAskStatusExecutionUnknown},
+		{"start_workflow", mindfs.PendingAskStatusExecutionUnknown},
 	} {
 		t.Run(tc.scope, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
-			result := kanban.ProjectActionSubmitResult{ActionID: "pact-1", State: kanban.ProjectActionSubmitProcessed, Processed: true}
+			result := mindfs.ProjectActionSubmitResult{ActionID: "pact-1", State: mindfs.ProjectActionSubmitProcessed, Processed: true}
 			counter := &lcApprovalCounter{result: &result}
 			lcSetApprovalPort(t, f, counter, tc.scope)
 			in := lcApprovalRequestForScope(t, f, tc.scope)

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Workflow 契约的保存端点：原地保存走 CAS（陈旧 base_revision 显式冲突并回报
@@ -14,8 +14,8 @@ import (
 func TestWorkflowSaveEndpointInPlaceAndSaveAs(t *testing.T) {
 	h, svc, _ := workflowsHandler(t)
 	ctx := context.Background()
-	wf, err := svc.Workflows.SaveWorkflow(ctx, "", "", "edit target", "tester", kanban.WorkflowDefinition{
-		Nodes: []kanban.WorkflowNode{{ID: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "do"}}},
+	wf, err := svc.Workflows.SaveWorkflow(ctx, "", "", "edit target", "tester", mindfs.WorkflowDefinition{
+		Nodes: []mindfs.WorkflowNode{{ID: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "do"}}},
 	})
 	if err != nil {
 		t.Fatalf("save seed workflow: %v", err)
@@ -74,7 +74,7 @@ func TestWorkflowSaveEndpointInPlaceAndSaveAs(t *testing.T) {
 func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	ctx := context.Background()
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootID})
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{RootID: rootID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,33 +82,33 @@ func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wf, err := svc.Workflows.SaveWorkflow(ctx, "", "", "run source", "tester", kanban.WorkflowDefinition{
-		Nodes: []kanban.WorkflowNode{
-			{ID: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "do"}},
-			{ID: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "next"}},
+	wf, err := svc.Workflows.SaveWorkflow(ctx, "", "", "run source", "tester", mindfs.WorkflowDefinition{
+		Nodes: []mindfs.WorkflowNode{
+			{ID: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "do"}},
+			{ID: "b", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "next"}},
 		},
-		Edges: []kanban.WorkflowEdge{{From: "a", To: "b"}},
+		Edges: []mindfs.WorkflowEdge{{From: "a", To: "b"}},
 	})
 	if err != nil {
 		t.Fatalf("save source workflow: %v", err)
 	}
-	run := &kanban.Runflow{
+	run := &mindfs.Runflow{
 		ID: "run-edit", TaskID: detail.Task.ID, Revision: 1, WorkflowID: wf.ID,
-		Graph: kanban.WorkflowDefinition{
-			Nodes: []kanban.WorkflowNode{
-				{ID: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "do"}},
-				{ID: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "next"}},
+		Graph: mindfs.WorkflowDefinition{
+			Nodes: []mindfs.WorkflowNode{
+				{ID: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "do"}},
+				{ID: "b", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "next"}},
 			},
-			Edges: []kanban.WorkflowEdge{{From: "a", To: "b"}},
+			Edges: []mindfs.WorkflowEdge{{From: "a", To: "b"}},
 		},
-		NodeStates:     map[string]string{"a": kanban.RunflowNodeSuccess},
+		NodeStates:     map[string]string{"a": mindfs.RunflowNodeSuccess},
 		NodeOutputs:    map[string]map[string]any{"a": {"done": true}},
-		SelectedRoutes: map[string]string{}, LoopState: map[string]*kanban.LoopState{}, LoopExitExpr: map[string]string{},
+		SelectedRoutes: map[string]string{}, LoopState: map[string]*mindfs.LoopState{}, LoopExitExpr: map[string]string{},
 	}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, kanban.StatusPending, false); err != nil {
+	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, mindfs.StatusPending, false); err != nil {
 		t.Fatal(err)
 	}
 	base := "/api/tasks/" + detail.Task.ID + "/runflow?root_id=" + rootID

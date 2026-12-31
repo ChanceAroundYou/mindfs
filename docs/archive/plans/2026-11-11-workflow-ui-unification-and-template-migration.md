@@ -26,7 +26,7 @@
 2. **Phase 2 is a read-only projection**: historical tasks are terminal and `MigrateTaskToWorkflowRun` rejects them by design; Phase 2 must render `task_stages_json` + `stage_runs` in workflow style without writing any engine binding, run, or schema. A test asserts the projection is pure (no fetch, no persistence) and that opening a historical task creates no `task_execution_engines` row.
 3. **Workflow UI uses panelButtonStyle consistently**: After Phase 1, every button in WorkflowDraftEditor/WorkflowCanvas/WorkflowProposalReview must use `panelButtonStyle("primary"|"secondary"|"danger")`, not inline `style={{…}}` — scan with `grep -rn 'WorkflowDraftEditor\|WorkflowCanvas\|WorkflowProposalReview' web/src | grep 'style={{' | grep button`.
 4. **Template UI absent without breaking creation**: After Phase 1 the toolbar/board/create dialog/workspace launcher render no template controls, and creating a task from any of those entry points still produces a user→agent flow — pinned by `web/tests/template-ui-hidden.test.mjs` (source contract; this repo has no DOM renderer).
-5. **Phase 3 leaves no template traces**: After Phase 3, `git grep -i template` in `web/src/components/task` and `server/internal/kanban` (excluding comments/test names) returns zero Go/TS code references — only i18n keys for historical display may remain.
+5. **Phase 3 leaves no template traces**: After Phase 3, `git grep -i template` in `web/src/components/task` and `server/internal/mindfs` (excluding comments/test names) returns zero Go/TS code references — only i18n keys for historical display may remain.
 
 ---
 
@@ -171,7 +171,7 @@ Phase 1 代码到此为止；部署（`ship`）与 Phase 2 都需要用户显式
 
 **Goal:** 模板时代创建的任务，其流水在任务详情里按工作流的视觉语法呈现；不改执行引擎、不写库、不迁移终态任务。
 
-**核心裁定（2026-11-11）:** 现有 `MigrateTaskToWorkflowRun`（`server/internal/kanban/service_engine.go`）是**执行级**迁移，且明确拒绝终态任务（`task is terminal`）；历史任务绝大多数是终态。用它做 Phase 2 既跑不动，也会给已结束任务造出无人认领的 Run。所以 Phase 2 是**前端只读投影**：把 `task_stages_json` + `stage_runs` 映射成工作流形状的节点视图，用与 `RunTimeline` 相同的视觉令牌渲染。
+**核心裁定（2026-11-11）:** 现有 `MigrateTaskToWorkflowRun`（`server/internal/mindfs/service_engine.go`）是**执行级**迁移，且明确拒绝终态任务（`task is terminal`）；历史任务绝大多数是终态。用它做 Phase 2 既跑不动，也会给已结束任务造出无人认领的 Run。所以 Phase 2 是**前端只读投影**：把 `task_stages_json` + `stage_runs` 映射成工作流形状的节点视图，用与 `RunTimeline` 相同的视觉令牌渲染。
 
 ### Task 5: 纯投影模块 `web/src/shared/legacyTaskFlow.ts`（已实现）
 
@@ -243,8 +243,8 @@ Phase 1 代码到此为止；部署（`ship`）与 Phase 2 都需要用户显式
 ### Task 10: 删除后端模板库与 API
 
 **Files:**
-- Delete: `server/internal/kanban/template_store.go`、`server/internal/api/http_task_templates.go`
-- Modify: `server/internal/kanban/service.go`（`Service.Templates`）、`service_tasks.go`（List/Save/Delete + `CreateTask` 的模板回填分支 + `templateNameForTask`）、`service_state_moves.go`（无 Stages 时回查模板）
+- Delete: `server/internal/mindfs/template_store.go`、`server/internal/api/http_task_templates.go`
+- Modify: `server/internal/mindfs/service.go`（`Service.Templates`）、`service_tasks.go`（List/Save/Delete + `CreateTask` 的模板回填分支 + `templateNameForTask`）、`service_state_moves.go`（无 Stages 时回查模板）
 - Modify: `server/internal/api/http_routes.go`（4 条 `/api/task-templates` 路由）
 
 - [x] **Step 1: 先写测试** — `TestCreateTaskRequiresInlineStages`（`stages` 为空必须报错，即便本地还留着一份老模板库）；`TestTaskTemplateRoutesAreGone`（7 条模板路由 GET/POST/PUT/DELETE 全部 404）。

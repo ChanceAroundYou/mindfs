@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestRouterInvalidToolDiagnosis(t *testing.T) {
 	bindings := newRouterToolBindings()
 	called := 0
-	bindings.Set([]kanban.RouterToolSpec{{Name: "router_message_user", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"message": map[string]any{"type": "string"}}}, Handler: func(context.Context, json.RawMessage) (string, error) { called++; return "", nil }}})
+	bindings.Set([]mindfs.RouterToolSpec{{Name: "router_message_user", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"message": map[string]any{"type": "string"}}}, Handler: func(context.Context, json.RawMessage) (string, error) { called++; return "", nil }}})
 	for _, tc := range []struct{ name, args string }{
 		{"DeferredToolPlaceholder", `{}`}, {"router_say", `{}`}, {"router_approve_workflow_save", `{}`}, {"router_reject_workflow_save", `{}`}, {"router_message_user", `{`}, {"router_message_user", `{"approved":true}`},
 	} {
@@ -28,7 +28,7 @@ func TestRouterInvalidToolDiagnosis(t *testing.T) {
 	}
 }
 
-// canonicalRouterToolNames 是与 kanban canonical surface 测试同源的名字。
+// canonicalRouterToolNames 是与 mindfs canonical surface 测试同源的名字。
 // SDK 绑定（api 注册给模型的工具句柄）必须与 registry 一一对应：名字、schema、
 // handler 三者齐备，旧名一律不在其中。2026-12-21 工具面收敛（计划 24 章）后
 // 为 29 个目标工具。
@@ -46,7 +46,7 @@ var canonicalRouterToolNames = []string{
 }
 
 func TestRouterSDKBindingsMatchRegistry(t *testing.T) {
-	specs := kanban.RouterToolSurface()
+	specs := mindfs.RouterToolSurface()
 	seen := map[string]bool{}
 	for _, spec := range specs {
 		if seen[spec.Name] {
@@ -93,7 +93,7 @@ func TestRouterSDKBindingsMatchRegistry(t *testing.T) {
 // 审批边界：Runflow→Workflow 另存的 approve/reject 只在 CLI/UI，Router 的
 // registry 里不存在审批工具；臆造的名字与伪造的字段都到不了任何 handler。
 func TestRouterApprovalToolsAbsentFromRouterSurface(t *testing.T) {
-	specs := kanban.RouterToolSurface()
+	specs := mindfs.RouterToolSurface()
 	for _, spec := range specs {
 		lower := strings.ToLower(spec.Name)
 		if strings.Contains(lower, "approve") || strings.Contains(lower, "reject") {

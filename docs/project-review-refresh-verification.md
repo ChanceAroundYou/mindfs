@@ -15,7 +15,7 @@ error: actionclass: effective mandate missing; action_status=fail_closed; code=m
 
 旧回执将 findings 和 missing 合并，部分只另存 verdict，无法还原缺陷或纯缺证。查询在校验失败时省略来源，负责人看不到原因。相同快照的通过结论会被直接复用，即使负责人已要求返修。失败结论则可反复新建复核。原启动写入只按 action ID 去重，不同请求能同时通过。首次无来源返修还有单独的兼容路径。
 
-以下命令均在 `server/internal/kanban` 执行。首轮只加入复现用例，后续扩充断言，日志行号对应当时的测试文件。摘录保留命令和输出原行。
+以下命令均在 `server/internal/mindfs` 执行。首轮只加入复现用例，后续扩充断言，日志行号对应当时的测试文件。摘录保留命令和输出原行。
 
 ```console
 $ go test . -run '^TestProjectReviewRefresh' -count=1
@@ -29,7 +29,7 @@ $ go test . -run '^TestProjectReviewRefresh' -count=1
     project_review_refresh_test.go:117: same version can loop: ""
     project_review_refresh_test.go:120: late duplicate: <nil>
 FAIL
-FAIL	mindfs/server/internal/kanban	0.949s
+FAIL	mindfs/server/internal/mindfs	0.949s
 FAIL
 ```
 
@@ -40,13 +40,13 @@ $ go test . -run '^TestProjectReviewRefresh' -count=1
 --- FAIL: TestProjectReviewRefreshOnce (0.37s)
     project_review_refresh_test.go:184: mixed findings authorized a source-free repair
 FAIL
-FAIL	mindfs/server/internal/kanban	1.475s
+FAIL	mindfs/server/internal/mindfs	1.475s
 FAIL
 $ go test . -run '^TestProjectReviewRefreshOwner$' -count=1
 --- FAIL: TestProjectReviewRefreshOwner (0.85s)
     project_review_refresh_test.go:105: want consumed and next step, got reason=stale_version next=核对当前 Run、要求和交付版本，按当前范围提交 project_review。 source=<nil>
 FAIL
-FAIL	mindfs/server/internal/kanban	1.054s
+FAIL	mindfs/server/internal/mindfs	1.054s
 FAIL
 ```
 
@@ -93,7 +93,7 @@ $ go test . -run '^Test(LCProjectCloseout|Project(Closeout|Routine|Owner|Accepta
 --- PASS: TestProjectReviewReceiptStopsRepeatedWork (0.10s)
 --- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
 PASS
-ok  	mindfs/server/internal/kanban	87.468s
+ok  	mindfs/server/internal/mindfs	87.468s
 ```
 
 竞态检测重复三轮。每轮并发断言要求四个不同 action 只能调用一次独审，迟到请求不能启动第二次。负责人用例覆盖同一审批重放和一次原节点重排。
@@ -110,7 +110,7 @@ $ go test -race . -run '^TestProjectReviewRefresh' -count=3 -v
 --- PASS: TestProjectReviewRefreshOnce (2.29s)
 --- PASS: TestProjectReviewRefreshNoDefect (4.20s)
 PASS
-ok  	mindfs/server/internal/kanban	45.262s
+ok  	mindfs/server/internal/mindfs	45.262s
 ```
 
 ## #319 首次返修 · 本卡拆分目标
@@ -134,7 +134,7 @@ ok  	mindfs/server/internal/kanban	45.262s
 
 ### 命令与结果原行节选
 
-在 `server/internal/kanban` 执行。首版加入复现用例后，以下三项失败。行号对应复现时的测试文件。
+在 `server/internal/mindfs` 执行。首版加入复现用例后，以下三项失败。行号对应复现时的测试文件。
 
 ```console
 $ go test . -run '^TestProjectReviewSplitDefect$' -count=1 -v
@@ -148,7 +148,7 @@ $ go test . -run '^TestProjectReviewSplitDefect$' -count=1 -v
     --- FAIL: TestProjectReviewSplitDefect/input_latest (0.40s)
     --- FAIL: TestProjectReviewSplitDefect/missing_on_input (0.38s)
 FAIL
-FAIL	mindfs/server/internal/kanban	3.808s
+FAIL	mindfs/server/internal/mindfs	3.808s
 FAIL
 ```
 
@@ -180,7 +180,7 @@ $ go test . -run '^Test(LCProjectCloseout|Project(Closeout|Routine|Owner|Accepta
     --- PASS: TestProjectReviewSplitDefect/evidence_missing (0.39s)
     --- PASS: TestProjectReviewSplitDefect/missing_on_input (0.39s)
 PASS
-ok  	mindfs/server/internal/kanban	90.780s
+ok  	mindfs/server/internal/mindfs	90.780s
 $ go test -race . -run '^TestProjectReview(Refresh|SplitDefect)' -count=3 -v
 --- PASS: TestProjectReviewRefreshOwner (7.98s)
 --- PASS: TestProjectReviewRefreshOnce (2.17s)
@@ -195,7 +195,7 @@ $ go test -race . -run '^TestProjectReview(Refresh|SplitDefect)' -count=3 -v
 --- PASS: TestProjectReviewRefreshNoDefect (3.66s)
 --- PASS: TestProjectReviewSplitDefect (22.95s)
 PASS
-ok  	mindfs/server/internal/kanban	113.978s
+ok  	mindfs/server/internal/mindfs	113.978s
 ```
 
 ### #319 累计交付清单
@@ -206,19 +206,19 @@ ok  	mindfs/server/internal/kanban	113.978s
 $ git diff --name-only c77d79899d615c93992b714c579c8af1f9fce027 510ccd1378dd02e91e35729870e43ecb619a3f0c
 docs/project-review-refresh-verification.md
 docs/upstream-customizations.yaml
-server/internal/kanban/project_delivery_review.go
-server/internal/kanban/project_extra.go
-server/internal/kanban/project_repair_fact.go
-server/internal/kanban/project_repair_inputs.go
-server/internal/kanban/project_repair_source.go
-server/internal/kanban/project_review_defect.go
-server/internal/kanban/project_review_defect_test.go
-server/internal/kanban/project_review_interruption_test.go
-server/internal/kanban/project_review_refresh.go
-server/internal/kanban/project_review_refresh_test.go
-server/internal/kanban/project_review_scope.go
-server/internal/kanban/project_review_split_defect_test.go
-server/internal/kanban/project_usage.go
+server/internal/mindfs/project_delivery_review.go
+server/internal/mindfs/project_extra.go
+server/internal/mindfs/project_repair_fact.go
+server/internal/mindfs/project_repair_inputs.go
+server/internal/mindfs/project_repair_source.go
+server/internal/mindfs/project_review_defect.go
+server/internal/mindfs/project_review_defect_test.go
+server/internal/mindfs/project_review_interruption_test.go
+server/internal/mindfs/project_review_refresh.go
+server/internal/mindfs/project_review_refresh_test.go
+server/internal/mindfs/project_review_scope.go
+server/internal/mindfs/project_review_split_defect_test.go
+server/internal/mindfs/project_usage.go
 ```
 
 ## #319 补证 · 负责人只读核对与隔离用例对照
@@ -254,24 +254,24 @@ $ git show --format= --numstat HEAD
 $ git diff --name-only c77d79899d615c93992b714c579c8af1f9fce027 HEAD
 docs/project-review-refresh-verification.md
 docs/upstream-customizations.yaml
-server/internal/kanban/project_delivery_review.go
-server/internal/kanban/project_extra.go
-server/internal/kanban/project_repair_fact.go
-server/internal/kanban/project_repair_inputs.go
-server/internal/kanban/project_repair_source.go
-server/internal/kanban/project_review_defect.go
-server/internal/kanban/project_review_defect_test.go
-server/internal/kanban/project_review_interruption_test.go
-server/internal/kanban/project_review_refresh.go
-server/internal/kanban/project_review_refresh_test.go
-server/internal/kanban/project_review_scope.go
-server/internal/kanban/project_review_split_defect_test.go
-server/internal/kanban/project_usage.go
+server/internal/mindfs/project_delivery_review.go
+server/internal/mindfs/project_extra.go
+server/internal/mindfs/project_repair_fact.go
+server/internal/mindfs/project_repair_inputs.go
+server/internal/mindfs/project_repair_source.go
+server/internal/mindfs/project_review_defect.go
+server/internal/mindfs/project_review_defect_test.go
+server/internal/mindfs/project_review_interruption_test.go
+server/internal/mindfs/project_review_refresh.go
+server/internal/mindfs/project_review_refresh_test.go
+server/internal/mindfs/project_review_scope.go
+server/internal/mindfs/project_review_split_defect_test.go
+server/internal/mindfs/project_usage.go
 ```
 
 ### 本次正反向复跑
 
-在上述干净版本的 `server/internal/kanban` 执行，以下摘录结果原行。四个顶层用例均通过。
+在上述干净版本的 `server/internal/mindfs` 执行，以下摘录结果原行。四个顶层用例均通过。
 
 ```console
 $ go test . -run '^TestProjectReview(RefreshOwner|RefreshOnce|RefreshNoDefect|SplitDefect)$' -count=1 -v
@@ -295,7 +295,7 @@ $ go test . -run '^TestProjectReview(RefreshOwner|RefreshOnce|RefreshNoDefect|Sp
     --- PASS: TestProjectReviewSplitDefect/evidence_missing (0.35s)
     --- PASS: TestProjectReviewSplitDefect/missing_on_input (0.42s)
 PASS
-ok  	mindfs/server/internal/kanban	5.714s
+ok  	mindfs/server/internal/mindfs	5.714s
 ```
 
 已有的 118 个顶层测试回归和三轮竞态检测见「#319 首次返修 · 本卡拆分目标」下的「命令与结果原行节选」，对应代码版本 `510ccd1378dd02e91e35729870e43ecb619a3f0c`。本次仅复跑上列隔离用例。

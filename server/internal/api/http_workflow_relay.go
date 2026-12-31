@@ -11,14 +11,14 @@ import (
 	"strings"
 
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
 // WorkflowRelayClient 是 worker 侧调用主控发布/删除的端口。
 // 生产实现是 controlsync.WorkflowRelayClient；测试注入假实现。
 type WorkflowRelayClient interface {
-	Publish(ctx context.Context, req controlsync.WorkflowPublishRequest) (kanban.WorkflowVersion, error)
+	Publish(ctx context.Context, req controlsync.WorkflowPublishRequest) (mindfs.WorkflowVersion, error)
 	Delete(ctx context.Context, req controlsync.WorkflowDeleteRequest) error
 }
 
@@ -121,7 +121,7 @@ func (h *HTTPHandler) handleControlSyncWorkflowPublish(w http.ResponseWriter, r 
 	if !ok {
 		return
 	}
-	v, err := store.AppendPublishedVersion(r.Context(), kanban.WorkflowVersionAppend{
+	v, err := store.AppendPublishedVersion(r.Context(), mindfs.WorkflowVersionAppend{
 		WorkflowID:  req.WorkflowID,
 		Name:        req.Name,
 		Description: req.Description,
@@ -163,11 +163,11 @@ func (h *HTTPHandler) handleControlSyncWorkflowDelete(w http.ResponseWriter, r *
 	switch {
 	case err == nil:
 		respondJSON(w, http.StatusOK, map[string]any{"deleted": strings.TrimSpace(req.WorkflowID)})
-	case errors.Is(err, kanban.ErrDeleteConfirmMismatch):
+	case errors.Is(err, mindfs.ErrDeleteConfirmMismatch):
 		respondError(w, http.StatusBadRequest, err)
-	case errors.Is(err, kanban.ErrDeleteForbidden):
+	case errors.Is(err, mindfs.ErrDeleteForbidden):
 		respondError(w, http.StatusForbidden, err)
-	case errors.Is(err, kanban.ErrVersionNotFound), errors.Is(err, kanban.ErrDraftNotFound):
+	case errors.Is(err, mindfs.ErrVersionNotFound), errors.Is(err, mindfs.ErrDraftNotFound):
 		respondError(w, http.StatusNotFound, err)
 	default:
 		respondError(w, http.StatusInternalServerError, err)

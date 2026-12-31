@@ -171,7 +171,7 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - UI、Router brief、task list 和 completion gate 对同一 NodeRun 事实给出一致结论，并保留各自不同的状态维度。
 - retry/session/model/worktree/approval 实际执行结果与 Router 用户回执一致。
 - 旧任务、legacy engine、历史 workflow schema 和已删除会话均有明确兼容行为。
-- 门禁至少覆盖 `go test ./server/internal/kanban -count=1`、`go test ./server/internal/api ./internal/dispatch`、`make check-upstream`。若改前端状态投影，再增加 `npx tsc --noEmit` 与相关 vitest。
+- 门禁至少覆盖 `go test ./server/internal/mindfs -count=1`、`go test ./server/internal/api ./internal/dispatch`、`make check-upstream`。若改前端状态投影，再增加 `npx tsc --noEmit` 与相关 vitest。
 - 验收报告注明实际分支基点、路径、测试命令和结果、未验证的现场、迁移状态。仅本地提交，不在本计划授权 push、deploy、数据库迁移或服务重启。
 
 ## 本轮验收记录
@@ -179,10 +179,10 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - **工作树与分支**：`/home/xiaokubao/projects/worktrees/mindfs/router-session-authority`，分支 `fix/router-session-authority`，沿用既有 worktree；本轮基线 HEAD 为 `74340f17`，代码收口提交包括 `e003d3c8`、`358fe229`、`5e5348ae`、`1b5e2751`、`fcd2b8a8`、`36fe5814`。
 - **本轮覆盖的消费者与数据**：pc-wsl 任务库和审批库均只读回放，未打开写模式、未重启服务、未迁移真实数据库；覆盖任务状态/Run/NodeRun/Router event/session/completion/finish 的写入与恢复边界。
 - **单元与入口验证**：
-  - `go test ./server/internal/kanban -count=1` — PASS，覆盖完成跨决策不重结算、证据门、completion/finish 恢复、NodeRun claim/recovery 与权限动作。
-  - `go test ./server/internal/kanban -run 'TestRouterAnswerWaitingNode' -count=1` — PASS，覆盖事件回合显式 `node_id` 的目标消歧。
-  - `go test ./server/internal/kanban -run 'TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun|TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession' -count=1` — PASS，覆盖能力失败无 session、无 `node_started`、重启不重派。
-  - `go test ./server/internal/kanban -run 'TestWorkflowCommentDeliversToTheSessionTheReceiptReports|TestTaskIDForSession|TestClearSessionRefs' -count=1` — PASS，覆盖留言回执 session 与实际投递一致、Router 会话反查和删除清理（`1b5e2751`、`fcd2b8a8`）。
+  - `go test ./server/internal/mindfs -count=1` — PASS，覆盖完成跨决策不重结算、证据门、completion/finish 恢复、NodeRun claim/recovery 与权限动作。
+  - `go test ./server/internal/mindfs -run 'TestRouterAnswerWaitingNode' -count=1` — PASS，覆盖事件回合显式 `node_id` 的目标消歧。
+  - `go test ./server/internal/mindfs -run 'TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun|TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession' -count=1` — PASS，覆盖能力失败无 session、无 `node_started`、重启不重派。
+  - `go test ./server/internal/mindfs -run 'TestWorkflowCommentDeliversToTheSessionTheReceiptReports|TestTaskIDForSession|TestClearSessionRefs' -count=1` — PASS，覆盖留言回执 session 与实际投递一致、Router 会话反查和删除清理（`1b5e2751`、`fcd2b8a8`）。
   - `go test ./server/internal/agentgw -count=1 -race` — PASS，覆盖审批 CAS、领取执行中、启动恢复、并发执行不重放与目标调用。
   - `go test ./server/internal/api ./server/internal/dispatch -count=1` — PASS，覆盖审批 HTTP 入口、`approval_execution_unknown` 409 与会话/模型校验。
   - `go test ./server/app -count=1` — PASS，覆盖审批账本装配、恢复调用与 Router wiring。
@@ -205,7 +205,7 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 
 前两条来自最终评审（新上下文，全分支），后两条来自本轮自查。定向测试每条先红后绿：`TestRouterAnswerWaitingNodeNamesTargetEvenWhileAGateWaits`、`TestTaskIDForSessionDoesNotCountRouterSessions`、`TestTaskIDForSessionOrRouterPrefersExecutionBindingOverRouter`、`TestCompletionGuardOnlyBlocksTheSameRound`、`TestDetachFromSessionClearsTheRouterBindingWhenNoExecutionSideRefers`。
 
-- **修复轮门禁（本人实跑）**：`go test ./server/internal/kanban -count=1` PASS；`make test`（全仓 52 个包）PASS —— 首跑红 1 例 `TestCoordinatorCrashReplayCompletesWithoutModelCall`（`sql: database is closed`，既有 TempDir 清理竞态），单跑 ×3 与整仓重跑均绿；`go test ./server/internal/api ./internal/dispatch -count=1` PASS；`make check-upstream` PASS（3853 delta / 640 组）；`go run ./scripts/scope-id check` PASS。
+- **修复轮门禁（本人实跑）**：`go test ./server/internal/mindfs -count=1` PASS；`make test`（全仓 52 个包）PASS —— 首跑红 1 例 `TestCoordinatorCrashReplayCompletesWithoutModelCall`（`sql: database is closed`，既有 TempDir 清理竞态），单跑 ×3 与整仓重跑均绿；`go test ./server/internal/api ./internal/dispatch -count=1` PASS；`make check-upstream` PASS（3853 delta / 640 组）；`go run ./scripts/scope-id check` PASS。
 - **订正**：上方「验证」里写的 `./server/internal/dispatch` 不存在，实际是仓库根的 `./internal/dispatch`（按原写法跑会报目录不存在）。
 - **未修（裁决）**：并发重复结算的 CAS（实证的重复是顺序重放，已修）；收尾/finish-run 不查引擎绑定、`taskRunsOnWorkflow` 零调用方、哨兵文案逐字进用户可见位置（需产品决策）；`SetNodeModel` 现按图上 agent 的白名单校验，存量节点改模型可能被拒。
 - **现场环境**：`server/internal/testutil/kanbantemplate.go:21` 的 `os.MkdirTemp` 不清理，每次 `go test` 泄漏约 500MB（本轮曾把根分区撑满到 100%）。已按授权清理缓存与两小时前的夹具目录，泄漏本身未修。

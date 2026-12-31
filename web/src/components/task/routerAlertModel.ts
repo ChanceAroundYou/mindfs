@@ -4,7 +4,7 @@ import type { KanbanTask } from "../../shared/taskTypes";
  * 任务卡上的 Router 角标（W3-4）。
  *
  * 「什么算未处理」由服务端决定（`task.RouterAlert` 只在事件账本里那条健康事件
- * 还没被 Router 消费时下发，见 server/internal/kanban/task_router_alert.go）。
+ * 还没被 Router 消费时下发，见 server/internal/mindfs/task_router_alert.go）。
  * 这里只做展示映射：档位 → 文案键、条数下限、是否脉冲。浏览器不重算语义，
  * 所以「处理完就消失」是服务端事实，不是前端计时器。
  */

@@ -40,7 +40,7 @@
 
 ## Phase 1：Workflow 元数据（交付）
 
-- 迁移 `server/internal/kanban/migrations/005_workflow_metadata.sql`：给 `workflows` 加 `description`、`use_cases`(JSON)、`tags`(JSON)、`auto_select_enabled`。
+- 迁移 `server/internal/mindfs/migrations/005_workflow_metadata.sql`：给 `workflows` 加 `description`、`use_cases`(JSON)、`tags`(JSON)、`auto_select_enabled`。
 - `WorkflowStore` 增加 `GetMeta` / `ListAvailable` / `UpdateMeta`，产出 `WorkflowMeta{Description, UseCases, Tags, AutoSelectEnabled}`。
 - 新增 `workflow_recommender.go`，产出 `RecommendWorkflow(ctx, userInput) (*WorkflowRecommendation, error)`；HTTP 侧新增 `GET /api/workflows/available`（支持 `user_input`）与 `POST /api/workflows/recommend`。
 - 前端 `WorkflowSelector` 组件消费上述两个端点。
@@ -67,7 +67,7 @@
 
 2026-11-12 用户明确要求「完整替换，不做兼容层」，原设计的 `LegacyTaskView` / `Collapsible` / `legacySummary` 方案作废（`LegacyTaskView` 曾短暂落地于 `35dd8269`，随后删除）。实际做法：
 
-- 新增 `server/internal/kanban/task_store_convert_stages.go`：`stage_runs[0]` 转成 `user_message`，其余阶段转成内联 `WorkflowRun` 的节点。
+- 新增 `server/internal/mindfs/task_store_convert_stages.go`：`stage_runs[0]` 转成 `user_message`，其余阶段转成内联 `WorkflowRun` 的节点。
 - 整行备份到 `tasks_backup_legacy_stages` / `stage_runs_backup_legacy`，原 `stage_runs` 保留；接线在 `TaskStore.migrate()`。
 - `legacy_import` Run 跳过启动对账，可被用户的新 Run 替换。
 - 手动脚本 `server/scripts/convert_stages_to_conversation.go` 支持 `--dry-run`（`VACUUM INTO` 快照）与显式 `--db`。
@@ -115,7 +115,7 @@
 
 ## 重要文件路径
 
-- 后端：`server/internal/kanban/migrations/005_workflow_metadata.sql`、`006_task_activities.sql`、`007_workflow_runs_activity.sql`；`workflow_store.go`、`workflow_recommender.go`、`activity_service.go`、`task_store_convert_stages.go`、`server/scripts/convert_stages_to_conversation.go`；`server/internal/api/http_activities.go`、`http_routes.go`、`ws.go`。
+- 后端：`server/internal/mindfs/migrations/005_workflow_metadata.sql`、`006_task_activities.sql`、`007_workflow_runs_activity.sql`；`workflow_store.go`、`workflow_recommender.go`、`activity_service.go`、`task_store_convert_stages.go`、`server/scripts/convert_stages_to_conversation.go`；`server/internal/api/http_activities.go`、`http_routes.go`、`ws.go`。
 - 前端：`web/src/services/activities.ts`、`web/src/hooks/useTaskActivities.ts`、`web/src/hooks/useWorkflowRun.ts`、`web/src/components/task/{ActivityStream,UserMessageCard,AgentReplyCard,ProgressView,ActivityInput,TaskDetailPanel}.tsx`、`useAppKanbanColumns.ts`。
 - 测试：`e2e/test_conversation_task.py`、`web/tests/{activities-service,activity-stream,activity-input}.test.mjs`。
 - 文档：`docs/features/conversation-driven-tasks.md`、`docs/migration/stages-to-conversation.md`、[设计文档](../specs/2026-11-12-conversation-driven-task-design.md)。

@@ -11,7 +11,7 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -43,7 +43,7 @@ type workflowTurnRequest struct {
 	// 置位）。它作为回合 owner 登记进会话层：共享会话上取消按 owner 钉住，
 	// 兄弟节点的取消打不到这一轮（I-1）。
 	RunflowNodeID   string
-	SettlementOwner *kanban.RunflowNode
+	SettlementOwner *mindfs.RunflowNode
 	// OnToolCall 让调用方观察本轮流式上报的工具调用（含状态变化）。结果转换
 	// 用它数写操作，核对「声称完成」是否有事实支撑；可为 nil。
 	OnToolCall func(agenttypes.ToolCall)
@@ -54,16 +54,16 @@ type workflowTurnRequest struct {
 // harness default) and stored the result on exec.Profile; callers that build a
 // WorkflowNodeExecution by hand never ran prepare, so fall back to the node
 // params alone rather than silently dropping the node's own model.
-func workflowNodeProfile(exec kanban.WorkflowNodeExecution) kanban.WorkflowNodeAgentProfile {
-	if exec.Profile != (kanban.WorkflowNodeAgentProfile{}) {
+func workflowNodeProfile(exec mindfs.WorkflowNodeExecution) mindfs.WorkflowNodeAgentProfile {
+	if exec.Profile != (mindfs.WorkflowNodeAgentProfile{}) {
 		return exec.Profile
 	}
-	return kanban.WorkflowNodeAgentProfileOf(exec.Node)
+	return mindfs.WorkflowNodeAgentProfileOf(exec.Node)
 }
 
 // EnsureWorkflowNodeSession resolves D2 session reuse for one workflow node.
 // It never synthesizes a StageRun; the session is the execution medium only.
-func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.WorkflowNodeExecution) (string, error) {
+func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec mindfs.WorkflowNodeExecution) (string, error) {
 	if strings.TrimSpace(exec.RootID) == "" {
 		return "", errors.New("root_id required")
 	}
@@ -93,7 +93,7 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 		return strings.TrimSpace(exec.RunflowNode.SessionKey), nil
 	}
 	switch exec.SessionStrategy {
-	case kanban.SessionStrategySpecified:
+	case mindfs.SessionStrategySpecified:
 		// 指名一条会话就必须是那条：不存在显式失败，绝不静默另起一条。
 		key := strings.TrimSpace(exec.SpecifiedSessionKey)
 		if reusable(key) {
@@ -109,7 +109,7 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 		// new_session（未配置时的默认）：没有已绑定的会话，就新建一条。
 	}
 	profile := workflowNodeProfile(exec)
-	base := kanban.TaskSessionName(strings.TrimSpace(exec.Task.Name), exec.Task.TaskNumber)
+	base := mindfs.TaskSessionName(strings.TrimSpace(exec.Task.Name), exec.Task.TaskNumber)
 	if base == "" {
 		base = strings.TrimSpace(exec.Task.TaskTemplateName)
 	}
@@ -125,7 +125,7 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 	// 同一条任务每轮都会新建 worker 会话，名字只取任务名+编号会让它们在会话列表
 	// 里完全一样。把节点名、重试/循环标记与触发这轮的用户留言拼进后缀，轮次之间
 	// 才分得开。
-	name := kanban.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.RunflowNode)
+	name := mindfs.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.RunflowNode)
 	created, err := uc.CreateSession(ctx, usecase.CreateSessionInput{
 		RootID: exec.RootID,
 		Input: session.CreateInput{
@@ -152,15 +152,15 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 // error (send failed) is returned as error. A completed turn is normalized to
 // outcome/summary by the Router layer; an empty reply becomes silent so the
 // driver parks as waiting_user instead of guessing success.
-func (s *AppContext) RunWorkflowNode(ctx context.Context, exec kanban.WorkflowNodeExecution) (kanban.WorkflowNodeResult, error) {
+func (s *AppContext) RunWorkflowNode(ctx context.Context, exec mindfs.WorkflowNodeExecution) (mindfs.WorkflowNodeResult, error) {
 	if strings.TrimSpace(exec.RootID) == "" {
-		return kanban.WorkflowNodeResult{}, errors.New("root_id required")
+		return mindfs.WorkflowNodeResult{}, errors.New("root_id required")
 	}
 	if strings.TrimSpace(exec.RunflowNode.SessionKey) == "" {
-		return kanban.WorkflowNodeResult{}, errors.New("session_key required")
+		return mindfs.WorkflowNodeResult{}, errors.New("session_key required")
 	}
 	if strings.TrimSpace(exec.Prompt) == "" {
-		return kanban.WorkflowNodeResult{}, errors.New("agent prompt required")
+		return mindfs.WorkflowNodeResult{}, errors.New("agent prompt required")
 	}
 	profile := workflowNodeProfile(exec)
 	started := time.Now().UTC()
@@ -187,8 +187,8 @@ func (s *AppContext) RunWorkflowNode(ctx context.Context, exec kanban.WorkflowNo
 	text, err := s.runWorkflowTurn(ctx, req)
 	finished := time.Now().UTC()
 	if err != nil {
-		return kanban.WorkflowNodeResult{
-			Outcome:    kanban.WorkflowNodeUnknown,
+		return mindfs.WorkflowNodeResult{
+			Outcome:    mindfs.WorkflowNodeUnknown,
 			SessionKey: req.SessionKey,
 			Reason:     err.Error(),
 			StartedAt:  started,
@@ -206,7 +206,7 @@ func (s *AppContext) RunWorkflowNode(ctx context.Context, exec kanban.WorkflowNo
 // turn. Unlike RunWorkflowNode it does not normalize the assistant text into a
 // workflow result: the user is talking to the session, not asking the node for
 // a work outcome.
-func (s *AppContext) SendWorkflowComment(ctx context.Context, exec kanban.WorkflowNodeExecution, message string) error {
+func (s *AppContext) SendWorkflowComment(ctx context.Context, exec mindfs.WorkflowNodeExecution, message string) error {
 	if strings.TrimSpace(exec.RootID) == "" {
 		return errors.New("root_id required")
 	}
@@ -246,7 +246,7 @@ func (s *AppContext) SendWorkflowComment(ctx context.Context, exec kanban.Workfl
 // RunflowNode that never bound a session has not sent anything, so there is no turn
 // to cancel; every other case asks the session layer to cancel the active turn.
 // The workflow driver owns the timeout; this adapter must not block forever.
-func (s *AppContext) CancelWorkflowNode(ctx context.Context, rootID string, runflowNode kanban.RunflowNode) error {
+func (s *AppContext) CancelWorkflowNode(ctx context.Context, rootID string, runflowNode mindfs.RunflowNode) error {
 	key := strings.TrimSpace(runflowNode.SessionKey)
 	if key == "" {
 		return nil
@@ -258,7 +258,7 @@ func (s *AppContext) CancelWorkflowNode(ctx context.Context, rootID string, runf
 // workflowNodeCancelInput 把节点取消钉到它自己的回合上：共享会话上「此刻活跃的
 // 那一轮」可能属于兄弟 RunflowNode，按会话取消会误伤它（I-1）。TargetOwner 与
 // 回合登记时的 owner 对不上会被会话层按 stale 丢弃。
-func workflowNodeCancelInput(rootID string, runflowNode kanban.RunflowNode) usecase.CancelSessionTurnInput {
+func workflowNodeCancelInput(rootID string, runflowNode mindfs.RunflowNode) usecase.CancelSessionTurnInput {
 	return usecase.CancelSessionTurnInput{
 		RootID:      strings.TrimSpace(rootID),
 		Key:         strings.TrimSpace(runflowNode.SessionKey),

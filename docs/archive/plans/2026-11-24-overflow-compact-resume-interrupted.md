@@ -50,6 +50,6 @@ G-QT 已经排上自动重发，但界面文案「完成后请重新发送」诱
 
 三条 RED 先红：旧文案仍写「请重新发送」；pinned cancel 返回 `<nil>`；`MarkCompacted` 后 `compact_error` 仍在。实现后三条全绿。三处变异各自因断言失败打红后还原：M1 恢复旧文案 → 文案用例红；M2 取消闸门恒 false → pinned cancel 用例红；M3 删 `rec.compactError = ""` → 清理用例红。
 
-门禁（本轮实跑）：`go test -count=1 ./server/internal/api/usecase/ ./server/internal/api/` 两包 ok；`go test -count=1 ./...` 全量 ok（`server/internal/kanban` 315.645 s）；`go build ./...` exit 0；`npx tsc -b --noEmit` 无输出；`npx vitest run` 274 文件通过 / 5 跳过、968 通过 / 6 跳过。`make check-upstream` 在提交后单独复核。
+门禁（本轮实跑）：`go test -count=1 ./server/internal/api/usecase/ ./server/internal/api/` 两包 ok；`go test -count=1 ./...` 全量 ok（`server/internal/mindfs` 315.645 s）；`go build ./...` exit 0；`npx tsc -b --noEmit` 无输出；`npx vitest run` 274 文件通过 / 5 跳过、968 通过 / 6 跳过。`make check-upstream` 在提交后单独复核。
 
 边界与未验证：本机运行进程已由用户重启到 `v0.5.5-1400-25-g74ceff29`（PID 2656365，exe 与安装文件同 inode，health 200），但本次修复尚未提交、未 push、未部署、未重启任何节点，所以线上真实长会话里的自动重发闭环仍需部署后重新取真实窗口；未做真机点验「压缩中按停止」的提示呈现。内部无 pinned 目标的取消仍照常生效；压缩真的失败仍按既有语义丢弃待办。

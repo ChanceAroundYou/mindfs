@@ -12,7 +12,7 @@ import (
 	"time"
 
 	rootfs "mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -46,7 +46,7 @@ type lcHandoffFixture struct {
 	manager      *session.Manager
 	session      *session.Session
 	service      *Service
-	store        *kanban.TaskStore
+	store        *mindfs.TaskStore
 	env          *lcHandoffEnv
 	runtime      *lcHandoffRuntime
 	messages     *lcHandoffMessages
@@ -153,8 +153,8 @@ func lcNewHandoffFixture(t *testing.T, role lcHandoffRoleCase) *lcHandoffFixture
 	}
 
 	// 真实等待存储（4a）：等待必须跟着逻辑责任 owner_ref，而不是旧线程。
-	t.Setenv(kanban.TestTaskDBDirEnv, filepath.Join(rootDir, "task-db"))
-	store, err := kanban.NewTaskStore(root)
+	t.Setenv(mindfs.TestTaskDBDirEnv, filepath.Join(rootDir, "task-db"))
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
@@ -200,13 +200,13 @@ func lcNewHandoffFixture(t *testing.T, role lcHandoffRoleCase) *lcHandoffFixture
 func (fx *lcHandoffFixture) registerWait(t *testing.T, waitID, ownerRef, sessionKey string) {
 	t.Helper()
 	ws := fx.store.WaitSet()
-	_, _, err := ws.RegisterWait(context.Background(), kanban.ProjectWaitRegistration{
+	_, _, err := ws.RegisterWait(context.Background(), mindfs.ProjectWaitRegistration{
 		WaitID: waitID, RootID: fx.rootID, ProjectID: "proj-" + fx.role.name,
 		SessionKey: sessionKey, TaskID: fx.role.taskID, OwnerRef: ownerRef, RunID: "run-1",
-		Mode:   kanban.ProjectWaitModeAny,
+		Mode:   mindfs.ProjectWaitModeAny,
 		Target: json.RawMessage(`{"next":"continue-after-verified-result"}`),
-		Conditions: []kanban.ProjectWaitConditionSpec{{
-			ConditionID: "cond-job", SourceKind: kanban.ProjectWaitSourceExternal,
+		Conditions: []mindfs.ProjectWaitConditionSpec{{
+			ConditionID: "cond-job", SourceKind: mindfs.ProjectWaitSourceExternal,
 			SourceID: "job-1", RunID: "run-1", Expect: "done",
 		}},
 	})
@@ -263,7 +263,7 @@ func mapRole(role lcHandoffRoleCase) HandoffRole {
 	}
 }
 
-func (fx *lcHandoffFixture) waitStatus(waitID string) kanban.ProjectWait {
+func (fx *lcHandoffFixture) waitStatus(waitID string) mindfs.ProjectWait {
 	fx.t.Helper()
 	wait, err := fx.store.ProjectWait().GetWait(context.Background(), waitID)
 	if err != nil {

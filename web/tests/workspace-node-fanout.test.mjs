@@ -9,7 +9,7 @@ const board = readFileSync(new URL("../src/app/useWorkspaceBoard.ts", import.met
 const tasks = readFileSync(new URL("../src/services/tasks.ts", import.meta.url), "utf8");
 const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
 const goService = ["service.go", "service_tasks.go"]
-  .map((file) => readFileSync(new URL(`../../server/internal/kanban/${file}`, import.meta.url), "utf8"))
+  .map((file) => readFileSync(new URL(`../../server/internal/mindfs/${file}`, import.meta.url), "utf8"))
   .join("\n");
 
 // 1) 扇出走 Promise.all，一个节点失败不阻塞其余（与 loadMultiProjectSessionGroups 同一形状）

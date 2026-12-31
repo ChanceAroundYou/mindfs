@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func escalatePath(f *governanceFixture) string {
@@ -14,7 +14,7 @@ func escalatePath(f *governanceFixture) string {
 
 func TestEscalateCoordinateAppendsWorkerRequestAndYields(t *testing.T) {
 	f := newGovernanceFixture(t)
-	f.svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeCoordinate})
+	f.svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeCoordinate})
 
 	rec := f.do(t, http.MethodPost, escalatePath(f), f.workerTok,
 		`{"action":"skip_node","target":{"node_id":"verify"},"reason":"fixture unavailable"}`)
@@ -62,9 +62,9 @@ func TestEscalateNonCoordinateFallsBackToApproval(t *testing.T) {
 
 func TestEscalateSupervisionOffStillRoutesToRouter(t *testing.T) {
 	f := newGovernanceFixture(t)
-	f.svc.SetRouterConfig(kanban.RouterConfig{
-		Mode:        kanban.RouterModeCoordinate,
-		Supervision: kanban.RouterSupervisionConfig{Mode: kanban.RouterSupervisionOff},
+	f.svc.SetRouterConfig(mindfs.RouterConfig{
+		Mode:        mindfs.RouterModeCoordinate,
+		Supervision: mindfs.RouterSupervisionConfig{Mode: mindfs.RouterSupervisionOff},
 	})
 
 	// 控制权不再要求 supervision 开：off 也把写动作交给 Router，而不是落审批卡。

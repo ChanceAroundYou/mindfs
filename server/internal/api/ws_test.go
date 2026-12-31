@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/gorilla/websocket"
 )
@@ -19,7 +19,7 @@ import (
 //
 // The plan's sketch attaches a StreamHub straight onto ActivityService; in this
 // repository the hub lives in the per-account api.AppContext and ActivityService
-// only knows the kanban.ActivityBroadcaster port (Task 5). These tests wire the
+// only knows the mindfs.ActivityBroadcaster port (Task 5). These tests wire the
 // real adapter and read the events over a real WebSocket so that
 // adapt → BroadcastAll → SendToClient → WriteJSON is all covered.
 
@@ -27,7 +27,7 @@ import (
 // running until the runtime settles it (see Service.settleWorkflowReply).
 type fakeActivityWorkflowExecutor struct{}
 
-func (fakeActivityWorkflowExecutor) ExecuteActivityWorkflow(context.Context, kanban.Task, *kanban.Runflow) error {
+func (fakeActivityWorkflowExecutor) ExecuteActivityWorkflow(context.Context, mindfs.Task, *mindfs.Runflow) error {
 	return nil
 }
 
@@ -40,29 +40,29 @@ func (f fakeWorkflowRecommenderLLM) Call(ctx context.Context, prompt string) (st
 	return `{"workflow_id":"` + f.workflowID + `","reason":"test"}`, nil
 }
 
-// newActivityWSFixture builds the real per-root kanban wiring (same shape as
+// newActivityWSFixture builds the real per-root mindfs wiring (same shape as
 // activitiesHandler) plus an AppContext whose hub is the broadcast target.
-func newActivityWSFixture(t *testing.T, hold ...bool) (*AppContext, *kanban.Service, string, string) {
+func newActivityWSFixture(t *testing.T, hold ...bool) (*AppContext, *mindfs.Service, string, string) {
 	t.Helper()
 	ctx := context.Background()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeRoute})
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeRoute})
 	svc.SetRouterAgent(wsWorkflowRouter{})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStoreAt(t.TempDir())
 
-	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{
-		{ID: "step-1", Name: "分析", Kind: kanban.NodeKindNotify},
-		{ID: "step-2", Name: "收尾", Kind: kanban.NodeKindNotify},
+	graph := mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{
+		{ID: "step-1", Name: "分析", Kind: mindfs.NodeKindNotify},
+		{ID: "step-2", Name: "收尾", Kind: mindfs.NodeKindNotify},
 	}}
 	if len(hold) > 0 && hold[0] {
-		graph.Edges = []kanban.WorkflowEdge{{From: "step-1", To: "step-2"}}
+		graph.Edges = []mindfs.WorkflowEdge{{From: "step-1", To: "step-2"}}
 		release := make(chan struct{})
 		svc.SetWorkflowNodeRunner(wsHeldRunner{release})
 		t.Cleanup(func() { close(release) })
-		graph.Nodes[0].Kind = kanban.NodeKindAgent
+		graph.Nodes[0].Kind = mindfs.NodeKindAgent
 		graph.Nodes[0].Params = map[string]any{"prompt": "等待运行结束", "agent": "claude"}
 	}
 	if _, err := svc.Workflows.CreateDraft(ctx, "workflow-1", "", "tester", graph); err != nil {
@@ -72,7 +72,7 @@ func newActivityWSFixture(t *testing.T, hold ...bool) (*AppContext, *kanban.Serv
 		t.Fatalf("PublishDraft: %v", err)
 	}
 	// Add metadata so the recommender considers workflow-1 as a candidate.
-	if err := svc.Workflows.UpdateMeta(ctx, "workflow-1", &kanban.WorkflowMeta{
+	if err := svc.Workflows.UpdateMeta(ctx, "workflow-1", &mindfs.WorkflowMeta{
 		Name:              "Test workflow",
 		Description:       "Simple two-step test workflow",
 		AutoSelectEnabled: true,
@@ -84,7 +84,7 @@ func newActivityWSFixture(t *testing.T, hold ...bool) (*AppContext, *kanban.Serv
 	// returns it instead of ErrNoRecommendation.
 	svc.SetWorkflowLLM(fakeWorkflowRecommenderLLM{workflowID: "workflow-1"})
 
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{
+	detail, err := svc.CreateTask(ctx, mindfs.CreateTaskInput{
 		RootID: root.ID, Input: "", // empty to avoid triggering background activity goroutine
 	})
 	if err != nil {
@@ -158,7 +158,7 @@ func TestWebSocket_TaskMessageEvents(t *testing.T) {
 // 取消广播：Router 关闭时留言留在队列不消费，取消时序才确定。
 func TestWebSocket_TaskMessageCancelledEvent(t *testing.T) {
 	app, svc, rootID, taskID := newActivityWSFixture(t)
-	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeOff})
+	svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeOff})
 	conn := dialHub(t, app.GetSessionStreamHub())
 	h := (&HTTPHandler{AppContext: app}).Routes()
 
@@ -185,7 +185,7 @@ func TestWebSocket_TaskMessageCancelledEvent(t *testing.T) {
 	}
 }
 
-// Run 结算把占位回复写成终态的广播仍由 kanban 侧遗留路径产生；HTTP 活动
+// Run 结算把占位回复写成终态的广播仍由 mindfs 侧遗留路径产生；HTTP 活动
 // 入口已退役，前置状态改经服务直接驱动。
 func TestWebSocket_ActivityUpdatedEvent(t *testing.T) {
 	app, svc, rootID, taskID := newActivityWSFixture(t)
@@ -195,7 +195,7 @@ func TestWebSocket_ActivityUpdatedEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
-	_, agentAct, err := activitySvc.CreateUserActivity(context.Background(), taskID, "test", kanban.CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := activitySvc.CreateUserActivity(context.Background(), taskID, "test", mindfs.CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestWebSocket_ActivityUpdatedEvent(t *testing.T) {
 
 	payload := readActivityBroadcast(t, conn, "task.activity.updated", func(p map[string]any) bool {
 		changes, _ := p["changes"].(map[string]any)
-		return p["activity_id"] == activityID && changes["status"] == kanban.ActivityStatusCompleted
+		return p["activity_id"] == activityID && changes["status"] == mindfs.ActivityStatusCompleted
 	})
 	if payload["task_id"] != taskID {
 		t.Fatalf("payload task_id = %v, want %q", payload["task_id"], taskID)
@@ -233,7 +233,7 @@ func TestWebSocket_ActivityStaysRunningAfterWake(t *testing.T) {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
 	activitySvc.SetWorkflowExecutor(fakeActivityWorkflowExecutor{})
-	_, agentAct, err := activitySvc.CreateUserActivity(context.Background(), taskID, "跑一下", kanban.CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := activitySvc.CreateUserActivity(context.Background(), taskID, "跑一下", mindfs.CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestWebSocket_ActivityStaysRunningAfterWake(t *testing.T) {
 
 	readActivityBroadcast(t, conn, "task.activity.updated", func(p map[string]any) bool {
 		changes, _ := p["changes"].(map[string]any)
-		return p["activity_id"] == agentAct.ID && changes["status"] == kanban.ActivityStatusRunning
+		return p["activity_id"] == agentAct.ID && changes["status"] == mindfs.ActivityStatusRunning
 	})
 	time.Sleep(50 * time.Millisecond)
 	stored, err := svc.ListTaskActivities(context.Background(), rootID, taskID)
@@ -251,7 +251,7 @@ func TestWebSocket_ActivityStaysRunningAfterWake(t *testing.T) {
 		t.Fatalf("ListTaskActivities: %v", err)
 	}
 	for _, act := range stored {
-		if act.ID == agentAct.ID && act.Status != kanban.ActivityStatusRunning {
+		if act.ID == agentAct.ID && act.Status != mindfs.ActivityStatusRunning {
 			t.Fatalf("agent reply status = %q, want running until the run settles", act.Status)
 		}
 	}
@@ -264,7 +264,7 @@ func TestWebSocket_ActivityStaysRunningAfterWake(t *testing.T) {
 func TestWebSocket_ReconnectReceivesMissedUpdates(t *testing.T) {
 	app, svc, rootID, taskID := newActivityWSFixture(t)
 	// Router 关：留言留在队列不被消费，断线/取消/重拉的时序才确定。
-	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeOff})
+	svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeOff})
 	conn := dialHub(t, app.GetSessionStreamHub())
 	h := (&HTTPHandler{AppContext: app}).Routes()
 
@@ -404,16 +404,16 @@ func TestStreamHubSetPendingUserAtUsesProvidedTimestamp(t *testing.T) {
 
 type wsWorkflowRouter struct{ staticRouterAgent }
 
-func (wsWorkflowRouter) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+func (wsWorkflowRouter) RunRouterTurn(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
 	for _, tool := range req.Tools {
 		if tool.Name == "router_start_runflow" {
 			_, err := tool.Handler(ctx, json.RawMessage(`{"workflow_id":"workflow-1"}`))
-			return kanban.RouterAgentResult{SessionKey: "ws-router"}, err
+			return mindfs.RouterAgentResult{SessionKey: "ws-router"}, err
 		}
 	}
-	return kanban.RouterAgentResult{}, fmt.Errorf("missing start tool")
+	return mindfs.RouterAgentResult{}, fmt.Errorf("missing start tool")
 }
-func awaitRouterRun(t *testing.T, svc *kanban.Service, rootID, taskID, id string) string {
+func awaitRouterRun(t *testing.T, svc *mindfs.Service, rootID, taskID, id string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -421,7 +421,7 @@ func awaitRouterRun(t *testing.T, svc *kanban.Service, rootID, taskID, id string
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision := &kanban.RouterDecision{ID: "history-" + id, TaskID: taskID, RootID: rootID, TurnID: "turn-" + id, UserActivityID: id, PlaceholderActivityID: id, TriggerKind: kanban.RouterTriggerUserMessage, UserMessage: &kanban.RouterUserMessage{ID: id, Body: "start"}, Status: kanban.RouterDecisionApplying, Actions: []kanban.RouterAction{{Kind: kanban.RouterActionRunWorkflow, WorkflowID: "workflow-1", SessionMode: kanban.RouterSessionModeNew}}}
+	decision := &mindfs.RouterDecision{ID: "history-" + id, TaskID: taskID, RootID: rootID, TurnID: "turn-" + id, UserActivityID: id, PlaceholderActivityID: id, TriggerKind: mindfs.RouterTriggerUserMessage, UserMessage: &mindfs.RouterUserMessage{ID: id, Body: "start"}, Status: mindfs.RouterDecisionApplying, Actions: []mindfs.RouterAction{{Kind: mindfs.RouterActionRunWorkflow, WorkflowID: "workflow-1", SessionMode: mindfs.RouterSessionModeNew}}}
 	if err := archivedRouterStore(t).InsertDecision(ctx, decision); err != nil {
 		t.Fatal(err)
 	}
@@ -446,13 +446,13 @@ func awaitRouterRun(t *testing.T, svc *kanban.Service, rootID, taskID, id string
 
 type wsHeldRunner struct{ release chan struct{} }
 
-func (wsHeldRunner) EnsureWorkflowNodeSession(context.Context, kanban.WorkflowNodeExecution) (string, error) {
+func (wsHeldRunner) EnsureWorkflowNodeSession(context.Context, mindfs.WorkflowNodeExecution) (string, error) {
 	return "ws-test", nil
 }
-func (r wsHeldRunner) RunWorkflowNode(ctx context.Context, _ kanban.WorkflowNodeExecution) (kanban.WorkflowNodeResult, error) {
+func (r wsHeldRunner) RunWorkflowNode(ctx context.Context, _ mindfs.WorkflowNodeExecution) (mindfs.WorkflowNodeResult, error) {
 	select {
 	case <-r.release:
 	case <-ctx.Done():
 	}
-	return kanban.WorkflowNodeResult{}, ctx.Err()
+	return mindfs.WorkflowNodeResult{}, ctx.Err()
 }

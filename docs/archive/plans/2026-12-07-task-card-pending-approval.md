@@ -31,5 +31,5 @@
 - `task-card-pending-approval.test.mjs` 通过：纯函数映射、卡片 gate 文案、无审批无角标、
   `task.updated` 从无到有响 `intervene`、同 `activity_id` 重复不重响、换新审批再响、审批
   消失不响。
-- `go test ./server/internal/kanban/ -count=1` 全绿；`cd web && npx tsc --noEmit` 干净；
+- `go test ./server/internal/mindfs/ -count=1` 全绿；`cd web && npx tsc --noEmit` 干净；
   `cd web && npx vitest run --config ./vitest.config.ts` 全绿。

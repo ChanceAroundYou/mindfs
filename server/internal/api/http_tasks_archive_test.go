@@ -11,7 +11,7 @@ import (
 	"time"
 
 	rootfs "mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -184,15 +184,15 @@ func TestArchiveSessionsBroadcastsArchivedMeta(t *testing.T) {
 func TestTaskListArchivedAndTaskIDFilters(t *testing.T) {
 	ctx := context.Background()
 	root := rootfs.NewRootInfo("root", "root", t.TempDir())
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	seeded := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	for _, id := range []string{"task-live", "task-archived"} {
 		if _, err := store.CreateTask(ctx,
-			kanban.Task{ID: id, RootID: root.ID, Status: kanban.StatusSuccess, CreatedAt: seeded, UpdatedAt: seeded, CompletedAt: seeded.Format(time.RFC3339Nano)},
-			kanban.TaskEvent{ID: "event-" + id, TaskID: id, Type: "created", CreatedAt: seeded}); err != nil {
+			mindfs.Task{ID: id, RootID: root.ID, Status: mindfs.StatusSuccess, CreatedAt: seeded, UpdatedAt: seeded, CompletedAt: seeded.Format(time.RFC3339Nano)},
+			mindfs.TaskEvent{ID: "event-" + id, TaskID: id, Type: "created", CreatedAt: seeded}); err != nil {
 			t.Fatalf("CreateTask(%s): %v", id, err)
 		}
 	}
@@ -202,9 +202,9 @@ func TestTaskListArchivedAndTaskIDFilters(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
 	}
-	svc := kanban.NewService(strictRootProviderT{root: root})
+	svc := mindfs.NewService(strictRootProviderT{root: root})
 	handler := (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes()
-	fetch := func(query string) (int, []kanban.Task, string) {
+	fetch := func(query string) (int, []mindfs.Task, string) {
 		req := httptest.NewRequest(http.MethodGet, "/api/tasks?"+query, nil)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
@@ -212,19 +212,19 @@ func TestTaskListArchivedAndTaskIDFilters(t *testing.T) {
 			return rec.Code, nil, rec.Body.String()
 		}
 		var payload struct {
-			Items []kanban.TaskDetail `json:"items"`
+			Items []mindfs.TaskDetail `json:"items"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 			t.Fatalf("decode %s: %v", rec.Body.String(), err)
 		}
-		var tasks []kanban.Task
+		var tasks []mindfs.Task
 		for _, item := range payload.Items {
 			tasks = append(tasks, item.Task)
 		}
 		sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })
 		return rec.Code, tasks, rec.Body.String()
 	}
-	ids := func(tasks []kanban.Task) string {
+	ids := func(tasks []mindfs.Task) string {
 		out := make([]string, 0, len(tasks))
 		for _, task := range tasks {
 			out = append(out, task.ID)

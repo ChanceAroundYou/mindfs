@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	rootfs "mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // G-ZI：任务详情列表对「root not found」与建任务路径同款诊断。
@@ -16,7 +16,7 @@ import (
 // 时不能再回裸 400——读路径按既有约定回 404，文案带上账户与节点线索。
 func TestTaskListRootNotFoundIs404WithAccountHints(t *testing.T) {
 	root := rootfs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(strictRootProviderT{root: root})
+	svc := mindfs.NewService(strictRootProviderT{root: root})
 	h := (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes()
 
 	rec := httptest.NewRecorder()
@@ -42,7 +42,7 @@ func TestTaskListRootNotFoundIs404WithAccountHints(t *testing.T) {
 // 非 root 错误（参数校验）仍回 400，不能借诊断增强把别的错误也染成 404。
 func TestTaskListInvalidLimitStays400(t *testing.T) {
 	root := rootfs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(strictRootProviderT{root: root})
+	svc := mindfs.NewService(strictRootProviderT{root: root})
 	h := (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes()
 
 	rec := httptest.NewRecorder()

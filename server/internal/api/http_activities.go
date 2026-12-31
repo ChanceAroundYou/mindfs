@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 任务活动运行时的遗留共享件。/api/tasks/{id}/activities 的运行时路由
@@ -18,9 +18,9 @@ import (
 const maxActivityRequestBytes = 1 << 20
 
 var activityWorkflowChoices = []string{
-	kanban.CommentWorkflowChoiceEmpty,
-	kanban.CommentWorkflowChoiceSpecified,
-	kanban.CommentWorkflowChoiceDisabled,
+	mindfs.CommentWorkflowChoiceEmpty,
+	mindfs.CommentWorkflowChoiceSpecified,
+	mindfs.CommentWorkflowChoiceDisabled,
 }
 
 func taskActivityRootID(r *http.Request) string {
@@ -35,9 +35,9 @@ func taskActivityRootID(r *http.Request) string {
 // activity lookup surface sql.ErrNoRows or ErrActivityNotFound.
 func respondActivityError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, kanban.ErrEmptyActivityBody):
+	case errors.Is(err, mindfs.ErrEmptyActivityBody):
 		respondError(w, http.StatusBadRequest, err)
-	case errors.Is(err, kanban.ErrActivityNotFound), errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, mindfs.ErrActivityNotFound), errors.Is(err, sql.ErrNoRows):
 		respondError(w, http.StatusNotFound, err)
 	case strings.Contains(err.Error(), "invalid workflow_choice"),
 		strings.Contains(err.Error(), "workflow_version_id required"):

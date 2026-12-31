@@ -11,18 +11,18 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/session"
 )
 
 func TestSessionLinkAfterProjectRegistration(t *testing.T) {
 	ctx := t.Context()
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	parent := t.TempDir()
 	dirs := fs.NewRegistry(filepath.Join(parent, "roots.json"))
 	ws := &api.AppContext{Dirs: dirs}
-	ws.Kanban = kanban.NewService(ws)
+	ws.Kanban = mindfs.NewService(ws)
 	ws.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "主控"}, "acct")
 	dir := filepath.Join(parent, "mindfs")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -98,8 +98,8 @@ func TestSessionLinkAfterProjectRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	own := kanban.NewProjectOwnership(store, "home", nil)
-	_, err = own.RequestProjectStop(ctx, ref, kanban.ProjectStopRequest{RequestID: "stop", ActionID: "send", TargetNodeID: "home", TargetRootID: root.ID, Reachable: true})
+	own := mindfs.NewProjectOwnership(store, "home", nil)
+	_, err = own.RequestProjectStop(ctx, ref, mindfs.ProjectStopRequest{RequestID: "stop", ActionID: "send", TargetNodeID: "home", TargetRootID: root.ID, Reachable: true})
 	if err != nil {
 		t.Fatal(err)
 	}

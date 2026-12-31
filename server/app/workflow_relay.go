@@ -6,14 +6,14 @@ import (
 
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // workflowRelayClients 是同一份 relay 客户端的两个视图：发布/删除端口与
 // 目录拉取端口。两者共用连接参数，避免在一个进程里构造两份客户端。
 type workflowRelayClients struct {
 	relay  api.WorkflowRelayClient
-	remote kanban.WorkflowRemoteSource
+	remote mindfs.WorkflowRemoteSource
 }
 
 // workflowRelayClientsFor 只在 role=worker 且 relay 拨出配置完整时构造。

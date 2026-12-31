@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -15,29 +15,29 @@ import (
 // 统一机制影响。这两条钉在 AppContext 的统一回答入口（WS/HTTP 共用的
 // PendingAskQuestionCoordinator 实现）上。
 
-func s12SessionAskQuestions() []kanban.PendingAskQuestion {
-	return []kanban.PendingAskQuestion{{
+func s12SessionAskQuestions() []mindfs.PendingAskQuestion {
+	return []mindfs.PendingAskQuestion{{
 		ID:       "q_0",
 		Question: "选哪个？",
-		Options: []kanban.PendingAskOption{
+		Options: []mindfs.PendingAskOption{
 			{ID: "o_0", Label: "A"},
 			{ID: "o_1", Label: "B"},
 		},
 	}}
 }
 
-func s12NewAskStore(t *testing.T, app *AppContext, rootID string) (*kanban.TaskStore, *kanban.PendingAskStore) {
+func s12NewAskStore(t *testing.T, app *AppContext, rootID string) (*mindfs.TaskStore, *mindfs.PendingAskStore) {
 	t.Helper()
 	root, err := app.GetRoot(rootID)
 	if err != nil {
 		t.Fatalf("get root: %v", err)
 	}
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatalf("task store: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	app.Kanban = kanban.NewService(app)
+	app.Kanban = mindfs.NewService(app)
 	asks, err := app.Kanban.PendingAskStoreForRoot(rootID)
 	if err != nil {
 		t.Fatalf("pending ask store: %v", err)
@@ -52,15 +52,15 @@ func TestSessionBoundAnswerIsHandledThroughSessionPath(t *testing.T) {
 	app, rootID := newWorkflowAdapterTestApp(t)
 	store, asks := s12NewAskStore(t, app, rootID)
 	if _, err := store.CreateTask(ctx,
-		kanban.Task{ID: "task-c06", RootID: rootID, TaskNumber: 1, Name: "会话回答", Status: kanban.StatusPending},
-		kanban.TaskEvent{ID: "ev-c06", TaskID: "task-c06", Type: "created"},
+		mindfs.Task{ID: "task-c06", RootID: rootID, TaskNumber: 1, Name: "会话回答", Status: mindfs.StatusPending},
+		mindfs.TaskEvent{ID: "ev-c06", TaskID: "task-c06", Type: "created"},
 	); err != nil {
 		t.Fatalf("create task: %v", err)
 	}
 
-	ask, err := asks.CreatePendingAsk(ctx, kanban.PendingAskCreate{
+	ask, err := asks.CreatePendingAsk(ctx, mindfs.PendingAskCreate{
 		ID: "ask-c06", TaskID: "task-c06",
-		Source: kanban.PendingAskSourceSession, Kind: kanban.PendingAskKindQuestion,
+		Source: mindfs.PendingAskSourceSession, Kind: mindfs.PendingAskKindQuestion,
 		SessionKey: "sess-c06", ToolCallID: "call-c06", RootID: rootID,
 		Questions: s12SessionAskQuestions(),
 	})
@@ -80,12 +80,12 @@ func TestSessionBoundAnswerIsHandledThroughSessionPath(t *testing.T) {
 
 	// 同一题不能被第二个回答者抢走。
 	if _, err := app.ClaimSessionQuestionAnswer(ctx, rootID, "sess-c06", "call-c06",
-		map[string]string{"q_0": "A"}, "user"); !errors.Is(err, kanban.ErrPendingAskAlreadyClaimed) {
+		map[string]string{"q_0": "A"}, "user"); !errors.Is(err, mindfs.ErrPendingAskAlreadyClaimed) {
 		t.Fatalf("second claim err = %v, want ErrPendingAskAlreadyClaimed", err)
 	}
 
 	// 投递确认只认 ask 绑定的会话与工具调用：换会话确认必须被拒。
-	if err := app.AcknowledgeSessionQuestionAnswer(ctx, rootID, claim, "sess-other", "call-c06"); !errors.Is(err, kanban.ErrPendingAskTargetMismatch) {
+	if err := app.AcknowledgeSessionQuestionAnswer(ctx, rootID, claim, "sess-other", "call-c06"); !errors.Is(err, mindfs.ErrPendingAskTargetMismatch) {
 		t.Fatalf("cross-session ack err = %v, want ErrPendingAskTargetMismatch", err)
 	}
 
@@ -95,7 +95,7 @@ func TestSessionBoundAnswerIsHandledThroughSessionPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get ask: %v", err)
 	}
-	if released.Status != kanban.PendingAskStatusPending || released.AnswerClaimToken != "" {
+	if released.Status != mindfs.PendingAskStatusPending || released.AnswerClaimToken != "" {
 		t.Fatalf("released ask = %#v, want pending with no claim", released)
 	}
 
@@ -115,7 +115,7 @@ func TestSessionBoundAnswerIsHandledThroughSessionPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get ask: %v", err)
 	}
-	if delivered.Status != kanban.PendingAskStatusDelivered {
+	if delivered.Status != mindfs.PendingAskStatusDelivered {
 		t.Fatalf("status = %s, want delivered", delivered.Status)
 	}
 }
@@ -155,11 +155,11 @@ func TestPlainChatSessionAskAnswerRoundTripUnaffected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pending ask store: %v", err)
 	}
-	plainAsk, err := asks.CreatePendingAsk(ctx, kanban.PendingAskCreate{
+	plainAsk, err := asks.CreatePendingAsk(ctx, mindfs.PendingAskCreate{
 		ID:     "ask-c15-plain",
-		Source: kanban.PendingAskSourceSession, Kind: kanban.PendingAskKindQuestion,
+		Source: mindfs.PendingAskSourceSession, Kind: mindfs.PendingAskKindQuestion,
 		SessionKey: created.Key, ToolCallID: "call-plain-2", RootID: rootID,
-		Questions: []kanban.PendingAskQuestion{{ID: "q_0", Question: "确认？", AllowFreeText: true}},
+		Questions: []mindfs.PendingAskQuestion{{ID: "q_0", Question: "确认？", AllowFreeText: true}},
 	})
 	if err != nil {
 		t.Fatalf("create plain ask: %v", err)
@@ -179,7 +179,7 @@ func TestPlainChatSessionAskAnswerRoundTripUnaffected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get plain ask: %v", err)
 	}
-	if delivered.Status != kanban.PendingAskStatusDelivered {
+	if delivered.Status != mindfs.PendingAskStatusDelivered {
 		t.Fatalf("status = %s, want delivered", delivered.Status)
 	}
 }

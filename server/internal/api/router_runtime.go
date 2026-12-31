@@ -13,13 +13,13 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
 // Router 隐藏在侧栏之外（session.TypeRouter），仍保留独立的 MindFS
 // 会话：每任务一个，绑定固定 key "router-<taskID>"，可查转录。
-// 这里只负责「跑一轮」和「关 runtime」，决策记账在 kanban.RouterService。
+// 这里只负责「跑一轮」和「关 runtime」，决策记账在 mindfs.RouterService。
 
 const routerSessionKeyPrefix = "router-"
 
@@ -40,7 +40,7 @@ func routerSessionKey(taskID string) string {
 type routerToolBindings struct {
 	mu       sync.RWMutex
 	handlers map[string]func(ctx context.Context, args json.RawMessage) (string, error)
-	specs    []kanban.RouterToolSpec
+	specs    []mindfs.RouterToolSpec
 	// 项目上下文 turn 绑定（G-WTQ 2a）：旧 turn/版本回调在调用前校验拒绝。
 	activeTurn *projectToolTurn
 }
@@ -50,12 +50,12 @@ func newRouterToolBindings() *routerToolBindings {
 }
 
 // Set 用本轮的工具集替换绑定。只换实现，不换注册给 CLI 的句柄。
-func (b *routerToolBindings) Set(specs []kanban.RouterToolSpec) {
+func (b *routerToolBindings) Set(specs []mindfs.RouterToolSpec) {
 	if b == nil {
 		return
 	}
 	handlers := make(map[string]func(ctx context.Context, args json.RawMessage) (string, error), len(specs))
-	current := make([]kanban.RouterToolSpec, 0, len(specs))
+	current := make([]mindfs.RouterToolSpec, 0, len(specs))
 	for _, spec := range specs {
 		if spec.Handler == nil {
 			continue
@@ -72,14 +72,14 @@ func (b *routerToolBindings) Set(specs []kanban.RouterToolSpec) {
 
 // Specs 返回本轮的元数据加上按名字解析的句柄。第一次 Set 之后交给
 // OpenSession 的句柄可以一直复用：名称相同时它自动落到当前轮。
-func (b *routerToolBindings) Specs() []kanban.RouterToolSpec {
+func (b *routerToolBindings) Specs() []mindfs.RouterToolSpec {
 	if b == nil {
 		return nil
 	}
 	b.mu.RLock()
 	current := b.specs
 	b.mu.RUnlock()
-	out := make([]kanban.RouterToolSpec, 0, len(current))
+	out := make([]mindfs.RouterToolSpec, 0, len(current))
 	for _, spec := range current {
 		name := spec.Name
 		spec.Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
@@ -101,7 +101,7 @@ func (b *routerToolBindings) call(name string, ctx context.Context, args json.Ra
 	if handler == nil {
 		return "", routerInvalidCallError(name, specs, "unknown tool name (placeholder, legacy alias, or never registered)")
 	}
-	var spec kanban.RouterToolSpec
+	var spec mindfs.RouterToolSpec
 	for _, candidate := range specs {
 		if candidate.Name == name {
 			spec = candidate
@@ -118,7 +118,7 @@ func (b *routerToolBindings) call(name string, ctx context.Context, args json.Ra
 // 合法的 canonical 工具名，并把模型引回工具 schema 让它自我纠正。这个错误会
 // 作为工具结果回给模型 —— 沉默或笼统报错会让它原样重试同一个名字
 // （DeferredToolPlaceholder 占位名、旧别名、臆造的审批工具名都在线上出现过）。
-func routerInvalidCallError(name string, specs []kanban.RouterToolSpec, problem string) error {
+func routerInvalidCallError(name string, specs []mindfs.RouterToolSpec, problem string) error {
 	valid := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		valid = append(valid, spec.Name)
@@ -134,7 +134,7 @@ func routerInvalidCallError(name string, specs []kanban.RouterToolSpec, problem 
 
 // routerToolArgsProblem 在调用 handler 之前校验参数形状：非法 JSON、非对象、
 // 或带 schema 之外的伪造字段。返回 "" 表示形状没问题（字段值校验归 handler）。
-func routerToolArgsProblem(args json.RawMessage, spec kanban.RouterToolSpec) string {
+func routerToolArgsProblem(args json.RawMessage, spec mindfs.RouterToolSpec) string {
 	trimmed := strings.TrimSpace(string(args))
 	if trimmed == "" {
 		return ""
@@ -195,9 +195,9 @@ func (s *AppContext) routerToolBindings(rootID, taskID string) *routerToolBindin
 // 实际仍存活，但已注册的句柄闭包着被删掉的旧表；后续轮次给新表 Set 多少次都
 // 到不了它们，写入一直落进旧表的 collector（#152：提问轮之后所有派发被组合
 // 约束拒绝）。按 key 解析后，同一个句柄跨表删除/重建仍落到当前轮。
-func (s *AppContext) routerToolHandles(rootID, taskID string) []kanban.RouterToolSpec {
+func (s *AppContext) routerToolHandles(rootID, taskID string) []mindfs.RouterToolSpec {
 	specs := s.routerToolBindings(rootID, taskID).Specs()
-	out := make([]kanban.RouterToolSpec, 0, len(specs))
+	out := make([]mindfs.RouterToolSpec, 0, len(specs))
 	for _, spec := range specs {
 		name := spec.Name
 		spec.Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
@@ -226,18 +226,18 @@ func (s *AppContext) dropRouterToolBindings(rootID, sessionKey string) {
 
 // RunRouterTurn 在一个隔离的 Router 会话里跑一轮。Prompt 是 Situation Brief
 // 的 JSON；工具是进程内 MCP，权限由 deny-by-default policy 兜底。
-func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
-	if turn, ok := kanban.ProjectContextTurnFromContext(ctx); ok {
+func (s *AppContext) RunRouterTurn(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
+	if turn, ok := mindfs.ProjectContextTurnFromContext(ctx); ok {
 		return s.runProjectContextRouterTurn(ctx, req, turn)
 	}
 	rootID := strings.TrimSpace(req.RootID)
 	taskID := strings.TrimSpace(req.TaskID)
 	if rootID == "" || taskID == "" {
-		return kanban.RouterAgentResult{}, errors.New("router turn requires root id and task id")
+		return mindfs.RouterAgentResult{}, errors.New("router turn requires root id and task id")
 	}
-	content, developerInstructions, _, splitErr := kanban.SplitRouterPromptForRuntime(req.Prompt, req.DeveloperInstructions)
+	content, developerInstructions, _, splitErr := mindfs.SplitRouterPromptForRuntime(req.Prompt, req.DeveloperInstructions)
 	if splitErr != nil {
-		return kanban.RouterAgentResult{}, splitErr
+		return mindfs.RouterAgentResult{}, splitErr
 	}
 	agentName := strings.TrimSpace(req.Agent)
 	if agentName == "" {
@@ -247,7 +247,7 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 	codexTurn := agentName == "codex"
 	if codexTurn {
 		if err := s.checkCodexTaskRouter(req); err != nil {
-			return kanban.RouterAgentResult{}, err
+			return mindfs.RouterAgentResult{}, err
 		}
 	}
 	var (
@@ -263,16 +263,16 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 		key, err = s.ensureRouterSession(ctx, rootID, taskID, agentName, req.Model)
 	}
 	if err != nil {
-		return kanban.RouterAgentResult{}, err
+		return mindfs.RouterAgentResult{}, err
 	}
 	configDir, workDir, err := s.routerDirs(taskID)
 	if err != nil {
-		return kanban.RouterAgentResult{}, err
+		return mindfs.RouterAgentResult{}, err
 	}
 	if readOnly {
 		if cwd := strings.TrimSpace(req.Cwd); cwd != "" {
 			if err := os.MkdirAll(cwd, 0o700); err != nil {
-				return kanban.RouterAgentResult{}, err
+				return mindfs.RouterAgentResult{}, err
 			}
 			workDir = cwd
 		}
@@ -340,14 +340,14 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 		},
 	})
 	if err != nil {
-		return kanban.RouterAgentResult{}, idleTurnError(watchdog, req.Timeout, err)
+		return mindfs.RouterAgentResult{}, idleTurnError(watchdog, req.Timeout, err)
 	}
-	result := kanban.RouterAgentResult{
+	result := mindfs.RouterAgentResult{
 		SessionKey: key,
 		FinalText:  text.String(),
 		ConfigDir:  configDir,
 		Cwd:        workDir,
-		Meta: kanban.RouterTurnMeta{
+		Meta: mindfs.RouterTurnMeta{
 			Model:      req.Model,
 			PromptHash: req.PromptHash,
 			FinalText:  text.String(),
@@ -405,7 +405,7 @@ func (s *AppContext) ensureRouterSession(ctx context.Context, rootID, taskID, ag
 	return key, nil
 }
 
-// ensureVerifierSession 建（或复用）只读复核会话。key 由 kanban 层给：它同时是
+// ensureVerifierSession 建（或复用）只读复核会话。key 由 mindfs 层给：它同时是
 // 结论复用的身份（同 Run、同缺口只复核一次），换 key 就等于换一件事。
 func (s *AppContext) ensureVerifierSession(ctx context.Context, rootID, taskID, sessionKey, agentName, model string) (string, error) {
 	key := strings.TrimSpace(sessionKey)
@@ -470,7 +470,7 @@ func (s *AppContext) routerDirs(taskID string) (configDir, workDir string, err e
 	return configDir, workDir, nil
 }
 
-func routerAgentToolSpecs(specs []kanban.RouterToolSpec) []agenttypes.ToolSpec {
+func routerAgentToolSpecs(specs []mindfs.RouterToolSpec) []agenttypes.ToolSpec {
 	out := make([]agenttypes.ToolSpec, 0, len(specs))
 	for _, spec := range specs {
 		if spec.Handler == nil {
@@ -486,7 +486,7 @@ func routerAgentToolSpecs(specs []kanban.RouterToolSpec) []agenttypes.ToolSpec {
 	return out
 }
 
-func routerAgentToolPolicy(policy kanban.RouterToolPolicy) *agenttypes.ToolPolicy {
+func routerAgentToolPolicy(policy mindfs.RouterToolPolicy) *agenttypes.ToolPolicy {
 	// Router 只用进程内 MCP 工具，内置工具一个都不需要：整组关掉，省下约
 	// 190 KB 的工具定义（~49k tokens/请求）。
 	noBuiltins := ""

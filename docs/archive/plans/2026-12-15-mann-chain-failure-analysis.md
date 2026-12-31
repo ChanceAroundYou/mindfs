@@ -69,9 +69,9 @@
 **目标**：当 `node_id` 非空时，`completionResolvePath` 接受绝对路径，用 `node_id` 解析工作树根，再校验未越界。
 
 **实现点**：
-- `server/internal/kanban/workflow_completion_rules.go:completionResolvePath`
-- `server/internal/kanban/workflow_completion_rules.go:completionWorkspaceRoots`（第四来源）
-- `server/internal/kanban/workflow_acceptance.go:evaluateAcceptanceArtifact`
+- `server/internal/mindfs/workflow_completion_rules.go:completionResolvePath`
+- `server/internal/mindfs/workflow_completion_rules.go:completionWorkspaceRoots`（第四来源）
+- `server/internal/mindfs/workflow_acceptance.go:evaluateAcceptanceArtifact`
 
 **绝对路径允许根（2026-12-15 用户拍板方案 A）**：节点工作树 → 任务工作树 → 项目根 → 项目根 `git worktree list` 列出的真实工作树。第四来源是为 #79 补的：该 run 节点/任务都没有记录工作树，证据只写在项目兄弟工作树（`/home/nnb/projects/worktrees/wind-diff-world-model/s2-14-mann-generator-eval`）里，仅靠三级根必然判越界。相对路径仍只以解析根为基准；符号链接守卫对每个允许根都解析真实路径，链接逃逸照旧拦截；项目根不是 git 仓库时静默跳过（不产生 git 错误日志）。
 
@@ -88,8 +88,8 @@
 **目标**：Router 决定 `silent`（不重试直连）时，自动标 `run_id=""` 的 pending 行为失败/取消。
 
 **实现点**：
-- `server/internal/kanban/router_service_recovery.go:failRoutePlaceholder`
-- `server/internal/kanban/router_supervision.go:finishPendingForDirectTurn`
+- `server/internal/mindfs/router_service_recovery.go:failRoutePlaceholder`
+- `server/internal/mindfs/router_supervision.go:finishPendingForDirectTurn`
 
 **测试**：
 - `TestPendingPlaceholderSettledOnDirectTurnAbandon`
@@ -99,9 +99,9 @@
 **目标**：新增 `RouterActionSetNodeSession`，支持"把活会话绑定到节点"。
 
 **实现点**：
-- `server/internal/kanban/router_types.go:RouterAction`
-- `server/internal/kanban/router_tools_specs.go:router_set_node_session`
-- `server/internal/kanban/activity_route_apply.go:applyRouteSetNodeSession`
+- `server/internal/mindfs/router_types.go:RouterAction`
+- `server/internal/mindfs/router_tools_specs.go:router_set_node_session`
+- `server/internal/mindfs/activity_route_apply.go:applyRouteSetNodeSession`
 
 **测试**：
 - `TestSetNodeSessionBindsExistingSessionToNode`
@@ -117,7 +117,7 @@
 
 | 测试 | 验证点 | 资源 |
 |---|---|---|
-| `go test ./server/internal/kanban/ -count=1` | 钉子测试 + 全量 | 本地 |
+| `go test ./server/internal/mindfs/ -count=1` | 钉子测试 + 全量 | 本地 |
 | `make check-upstream` | G-ZK/G-ZM 覆盖 | 本地 |
 | 隔离重算 #79 | 证据门通过（生产库在线副本 + 演练二进制） | pc-wsl |
 | 隔离演练 #78 | 会话绑定可用（副本库） | pc-wsl |

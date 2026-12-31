@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type singleRootProviderT struct{ root fs.RootInfo }
@@ -16,12 +16,12 @@ type singleRootProviderT struct{ root fs.RootInfo }
 func (p singleRootProviderT) GetRoot(id string) (fs.RootInfo, error) { return p.root, nil }
 func (p singleRootProviderT) ListRoots() []fs.RootInfo               { return []fs.RootInfo{p.root} }
 
-func kanbanHTTPFixture(t *testing.T) (http.Handler, *kanban.Service, fs.RootInfo, string) {
+func kanbanHTTPFixture(t *testing.T) (http.Handler, *mindfs.Service, fs.RootInfo, string) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{
 		RootID: root.ID, Input: "", // empty to avoid triggering background activity goroutine
 	})
 	if err != nil {

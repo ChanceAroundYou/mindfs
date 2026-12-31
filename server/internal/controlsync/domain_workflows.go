@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 工作流域的记录划分（与设计 §5 一致）：
@@ -33,11 +33,11 @@ var errWorkflowKeyMismatch = errors.New("controlsync: workflow record key does n
 
 // workflowStore 是工作流库需要的能力面。
 type workflowStore interface {
-	ExportForSync() (kanban.WorkflowSyncState, error)
-	ApplyMetaForSync(meta kanban.WorkflowMeta) error
-	ApplyDraftForSync(d kanban.WorkflowDraft) error
-	ApplyVersionForSync(v kanban.WorkflowVersion) error
-	ApplyCanonicalForSync(w kanban.Workflow) error
+	ExportForSync() (mindfs.WorkflowSyncState, error)
+	ApplyMetaForSync(meta mindfs.WorkflowMeta) error
+	ApplyDraftForSync(d mindfs.WorkflowDraft) error
+	ApplyVersionForSync(v mindfs.WorkflowVersion) error
+	ApplyCanonicalForSync(w mindfs.Workflow) error
 	RemoveForSync(id string) error
 }
 
@@ -46,7 +46,7 @@ type WorkflowsDomain struct {
 	store workflowStore
 }
 
-func NewWorkflowsDomain(store *kanban.WorkflowStore) *WorkflowsDomain {
+func NewWorkflowsDomain(store *mindfs.WorkflowStore) *WorkflowsDomain {
 	if store == nil {
 		return &WorkflowsDomain{}
 	}
@@ -88,7 +88,7 @@ func (d *WorkflowsDomain) Snapshot(ctx context.Context) ([]Record, error) {
 		out = append(out, rec)
 	}
 	for _, version := range state.Versions {
-		seq, err := kanban.WorkflowVersionSeq(version.WorkflowID, version.Version)
+		seq, err := mindfs.WorkflowVersionSeq(version.WorkflowID, version.Version)
 		if err != nil {
 			return nil, fmt.Errorf("controlsync: %w", err)
 		}
@@ -161,7 +161,7 @@ func (d *WorkflowsDomain) Apply(ctx context.Context, rec Record) error {
 	}
 	switch {
 	case kind == "meta":
-		meta, err := decodePayload[kanban.WorkflowMeta](rec)
+		meta, err := decodePayload[mindfs.WorkflowMeta](rec)
 		if err != nil {
 			return err
 		}
@@ -170,7 +170,7 @@ func (d *WorkflowsDomain) Apply(ctx context.Context, rec Record) error {
 		}
 		return d.store.ApplyMetaForSync(meta)
 	case kind == "canonical":
-		workflow, err := decodePayload[kanban.Workflow](rec)
+		workflow, err := decodePayload[mindfs.Workflow](rec)
 		if err != nil {
 			return err
 		}
@@ -179,7 +179,7 @@ func (d *WorkflowsDomain) Apply(ctx context.Context, rec Record) error {
 		}
 		return d.store.ApplyCanonicalForSync(workflow)
 	case kind == "draft":
-		draft, err := decodePayload[kanban.WorkflowDraft](rec)
+		draft, err := decodePayload[mindfs.WorkflowDraft](rec)
 		if err != nil {
 			return err
 		}
@@ -192,14 +192,14 @@ func (d *WorkflowsDomain) Apply(ctx context.Context, rec Record) error {
 		if err != nil || seq <= 0 {
 			return fmt.Errorf("controlsync: bad workflow version key %q", rec.Key)
 		}
-		version, err := decodePayload[kanban.WorkflowVersion](rec)
+		version, err := decodePayload[mindfs.WorkflowVersion](rec)
 		if err != nil {
 			return err
 		}
 		if version.WorkflowID != id {
 			return fmt.Errorf("%w: key %q, payload %q", errWorkflowKeyMismatch, id, version.WorkflowID)
 		}
-		if got, err := kanban.WorkflowVersionSeq(id, version.Version); err != nil || got != seq {
+		if got, err := mindfs.WorkflowVersionSeq(id, version.Version); err != nil || got != seq {
 			return fmt.Errorf("%w: key %q, payload version %q", errWorkflowKeyMismatch, rec.Key, version.Version)
 		}
 		return d.store.ApplyVersionForSync(version)

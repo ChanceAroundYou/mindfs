@@ -8,7 +8,7 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -176,5 +176,5 @@ func TestLCTaskWakeProbe(t *testing.T) {
 	if _, _, found := probe(at); found {
 		t.Fatal("old execution survived resume")
 	}
-	var _ kanban.TaskWakeLiveToolReader = routerTranscriptReader{}
+	var _ mindfs.TaskWakeLiveToolReader = routerTranscriptReader{}
 }

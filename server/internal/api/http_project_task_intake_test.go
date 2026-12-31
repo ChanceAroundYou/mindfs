@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,10 +31,10 @@ func TestDeferredExplicitSelectionChecksProjectWorkspace(t *testing.T) {
 	calls := 0
 	f.handler.AppContext.ProjectPilotControl = &PilotControl{Workspace: func(context.Context, string) (ProjectWorkspace, error) { calls++; return ProjectWorkspace{}, nil }}
 	start := false
-	for _, in := range []kanban.CreateTaskInput{
+	for _, in := range []mindfs.CreateTaskInput{
 		{RootID: f.root.ID, Input: "work", StartImmediately: &start, Agent: "codex"},
 		{RootID: f.root.ID, Input: "work", StartImmediately: &start, Model: "model"},
-		{RootID: f.root.ID, Input: "work", StartImmediately: &start, WorkflowChoice: kanban.CommentWorkflowChoiceDisabled},
+		{RootID: f.root.ID, Input: "work", StartImmediately: &start, WorkflowChoice: mindfs.CommentWorkflowChoiceDisabled},
 	} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/api/tasks", nil)
@@ -49,12 +49,12 @@ func TestDeferredExplicitSelectionChecksProjectWorkspace(t *testing.T) {
 
 func TestProjectCreateSpecifiedWorkflowPinsVersionAtRealHTTPEntry(t *testing.T) {
 	f := newGovernanceFixture(t)
-	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "n", Name: "n", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "do work"}}}}
+	graph := mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "n", Name: "n", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "do work"}}}}
 	if _, err := f.svc.Workflows.CreateDraft(context.Background(), "chosen", "", "tester", graph); err != nil {
 		t.Fatal(err)
 	}
 	ref := projectref.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "fixture-instance", ProjectID: "fixture-project", Revision: 1}
-	main, err := f.svc.EnsureProjectContext(context.Background(), kanban.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey})
+	main, err := f.svc.EnsureProjectContext(context.Background(), mindfs.EnsureProjectContextInput{RootID: f.root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestProjectCreateSpecifiedWorkflowPinsVersionAtRealHTTPEntry(t *testing.T) 
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 	var result struct {
-		kanban.TaskDetail
+		mindfs.TaskDetail
 		Pending bool `json:"project_handoff_pending"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
@@ -88,7 +88,7 @@ func TestProjectCreateSpecifiedWorkflowPinsVersionAtRealHTTPEntry(t *testing.T) 
 		Intent  struct {
 			Choice   string                  `json:"workflow_choice"`
 			Version  string                  `json:"workflow_version_id"`
-			Snapshot *kanban.WorkflowVersion `json:"workflow_snapshot"`
+			Snapshot *mindfs.WorkflowVersion `json:"workflow_snapshot"`
 			Agent    string                  `json:"agent"`
 		} `json:"dispatch_intent"`
 	}
@@ -99,7 +99,7 @@ func TestProjectCreateSpecifiedWorkflowPinsVersionAtRealHTTPEntry(t *testing.T) 
 			}
 		}
 	}
-	if !creation.Project || creation.Input != "  original  " || creation.Intent.Choice != kanban.CommentWorkflowChoiceSpecified || creation.Intent.Version != "chosen:draft-r1" || creation.Intent.Snapshot == nil || creation.Intent.Agent != "" {
+	if !creation.Project || creation.Input != "  original  " || creation.Intent.Choice != mindfs.CommentWorkflowChoiceSpecified || creation.Intent.Version != "chosen:draft-r1" || creation.Intent.Snapshot == nil || creation.Intent.Agent != "" {
 		t.Fatalf("creation=%+v", creation)
 	}
 }

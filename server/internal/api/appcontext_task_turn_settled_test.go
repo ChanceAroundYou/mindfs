@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // W2：会话回合结算事件的生产端必须挂在 EndSessionTurn 上。
@@ -34,9 +34,9 @@ func TestEndSessionTurnEmitsTurnSettledEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRouterEventsForTask: %v", err)
 	}
-	var settled []kanban.RouterEvent
+	var settled []mindfs.RouterEvent
 	for _, ev := range events {
-		if ev.Kind == kanban.RouterEventTurnSettled {
+		if ev.Kind == mindfs.RouterEventTurnSettled {
 			settled = append(settled, ev)
 		}
 	}
@@ -64,7 +64,7 @@ func TestEndSessionTurnIgnoresNonTaskSession(t *testing.T) {
 		t.Fatalf("ListRouterEventsForTask: %v", err)
 	}
 	for _, ev := range events {
-		if ev.Kind == kanban.RouterEventTurnSettled {
+		if ev.Kind == mindfs.RouterEventTurnSettled {
 			t.Fatalf("non-task session produced %s", ev.PayloadJSON)
 		}
 	}
@@ -78,12 +78,12 @@ func TestEndSessionTurnReopenedWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	run := &kanban.Runflow{ID: "run-reopen", TaskID: taskID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "fix", Kind: kanban.NodeKindAgent}, {ID: "verify", Kind: kanban.NodeKindAgent}}}}
+	run := &mindfs.Runflow{ID: "run-reopen", TaskID: taskID, Revision: 1, Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{ID: "fix", Kind: mindfs.NodeKindAgent}, {ID: "verify", Kind: mindfs.NodeKindAgent}}}}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestEndSessionTurnReopenedWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-fix", NodeID: "fix", RunID: run.ID, Status: kanban.RunflowNodePending, SessionKey: key})
+	node, ok, err := store.ClaimRunflowNode(ctx, mindfs.RunflowNode{ID: "nr-fix", NodeID: "fix", RunID: run.ID, Status: mindfs.RunflowNodePending, SessionKey: key})
 	if err != nil || !ok {
 		t.Fatalf("claim: %v %v", ok, err)
 	}
@@ -100,7 +100,7 @@ func TestEndSessionTurnReopenedWorker(t *testing.T) {
 	}
 	first := app.SetSessionPendingReply(rootID, key, "fix", "first")
 	app.endSessionTurn(rootID, key, "", first, &node)
-	if err := store.FinishRunflowNode(ctx, node, kanban.RunflowNodeSuccess, nil, time.Now(), kanban.WorkflowEventNodeSucceeded, nil); err != nil {
+	if err := store.FinishRunflowNode(ctx, node, mindfs.RunflowNodeSuccess, nil, time.Now(), mindfs.WorkflowEventNodeSucceeded, nil); err != nil {
 		t.Fatal(err)
 	}
 	done, err := store.RunflowNodeByID(ctx, node.ID)
@@ -114,7 +114,7 @@ func TestEndSessionTurnReopenedWorker(t *testing.T) {
 	if err := store.BeginRunflowNode(ctx, next, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-verify", NodeID: "verify", RunID: run.ID, Status: kanban.RunflowNodePending, SessionKey: key}); err != nil || !ok {
+	if _, ok, err := store.ClaimRunflowNode(ctx, mindfs.RunflowNode{ID: "nr-verify", NodeID: "verify", RunID: run.ID, Status: mindfs.RunflowNodePending, SessionKey: key}); err != nil || !ok {
 		t.Fatalf("sibling: %v %v", ok, err)
 	}
 	second := app.SetSessionPendingReply(rootID, key, "fix", "second")
@@ -132,7 +132,7 @@ func TestEndSessionTurnReopenedWorker(t *testing.T) {
 	}
 	seen := map[string]string{}
 	for _, ev := range events {
-		if ev.Kind != kanban.RouterEventTurnSettled {
+		if ev.Kind != mindfs.RouterEventTurnSettled {
 			continue
 		}
 		if ev.RunID != run.ID || ev.TaskID != taskID || ev.NodeID != node.NodeID || seen[ev.StepID] != "" {

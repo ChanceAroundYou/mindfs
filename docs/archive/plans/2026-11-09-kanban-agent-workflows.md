@@ -6,7 +6,7 @@
 
 **Architecture:** Kanban Task 为真相源；`TaskActivity`（留言板时间线）+ `ContinueRequest`（幂等执行请求）+ Agent Session 为执行介质；`WorkflowVersion`（不可变，控制面）/ `Draft`（CAS）/ `WorkflowRun`（任务快照，可编辑未触发部分）/ `NodeRun`（session 绑定）四层分离；Agent 段与运行视图从属于留言板下钻；`Session` 接口新增 `SteerCapability`（默认 FIFO），worktree 以 `(task_id, worktree_id)` 为 writer gate 粒度。
 
-**Tech Stack:** Go 1.26.5 (server/internal/kanban, server/internal/agent), React 19 + TS 5.5 + Vite 5 (web/src), React Flow/xyflow (画布，阶段 5), SQLite（Task DB 每账户/节点）
+**Tech Stack:** Go 1.26.5 (server/internal/mindfs, server/internal/agent), React 19 + TS 5.5 + Vite 5 (web/src), React Flow/xyflow (画布，阶段 5), SQLite（Task DB 每账户/节点）
 
 **Spec:** docs/superpowers/specs/2026-11-09-kanban-first-agent-workflows-design.md
 
@@ -37,11 +37,11 @@
 
 | Agent | Worktree | 分支 | 拥有文件（独占写入） |
 |---|---|---|---|
-| A1 后端留言与执行请求 | `.worktree/agent-wp01-backend-comments` | `agent/wp01-backend-comments` | server/internal/kanban/{types.go（增补别名，只追加字段）,service_comments.go*,service_comment_store_test.go,task_store.go（新表 migrate），task_store_comments.go} + server/internal/api/http_task_comments.go |
+| A1 后端留言与执行请求 | `.worktree/agent-wp01-backend-comments` | `agent/wp01-backend-comments` | server/internal/mindfs/{types.go（增补别名，只追加字段）,service_comments.go*,service_comment_store_test.go,task_store.go（新表 migrate），task_store_comments.go} + server/internal/api/http_task_comments.go |
 | A2 前端留言板与执行段 | `.worktree/agent-wp02-frontend-board` | `agent/wp02-frontend-board` | web/src/components/task/CommentThread.tsx*,AgentRunSection.tsx*,useTaskComments.ts*,TaskDetailPanel.tsx（仅接线段）,useTaskDetailPanel.ts（仅接线段）,taskDetailUtils.ts（仅新增函数）+ web/tests/task-comments.test.mjs |
-| A3 Steer/Outbox/恢复 | `.worktree/agent-wp03-steer-recovery` | `agent/wp03-steer-recovery` | server/internal/agent/types/session_type.go（SteerCapability）,server/internal/agent/pool.go（能力声明）,server/internal/kanban/service_outbox.go*,service_recover.go*,service_outbox_test.go |
-| A4 多 Worktree/Writer Gate/自动合并 | `.worktree/agent-wp04-multi-worktree` | `agent/wp04-multi-worktree` | server/internal/kanban/service_worktree.go（改）,writer_gate.go*,service_worktree_merge.go*,worktree_registry.go*,对应 *_test.go |
-| A5 Workflow 领域模型与管理后台 | `.worktree/agent-wp05-workflow-core` | `agent/wp05-workflow-core` | server/internal/kanban/workflow_types.go*,workflow_store.go*,workflow_engine.go*,workflow_validate.go*,template_store.go（改）,server/internal/api/http_workflows.go*,web 管理后台 workflow 页（新建 WorkflowAdmin*.tsx 用 A2 不占） |
+| A3 Steer/Outbox/恢复 | `.worktree/agent-wp03-steer-recovery` | `agent/wp03-steer-recovery` | server/internal/agent/types/session_type.go（SteerCapability）,server/internal/agent/pool.go（能力声明）,server/internal/mindfs/service_outbox.go*,service_recover.go*,service_outbox_test.go |
+| A4 多 Worktree/Writer Gate/自动合并 | `.worktree/agent-wp04-multi-worktree` | `agent/wp04-multi-worktree` | server/internal/mindfs/service_worktree.go（改）,writer_gate.go*,service_worktree_merge.go*,worktree_registry.go*,对应 *_test.go |
+| A5 Workflow 领域模型与管理后台 | `.worktree/agent-wp05-workflow-core` | `agent/wp05-workflow-core` | server/internal/mindfs/workflow_types.go*,workflow_store.go*,workflow_engine.go*,workflow_validate.go*,template_store.go（改）,server/internal/api/http_workflows.go*,web 管理后台 workflow 页（新建 WorkflowAdmin*.tsx 用 A2 不占） |
 | R1 评审/对账 | 主 checkout（只读+门禁） | `agent/r1-review`（若需补丁才建） | 只改 CHANGELOG、upstream-customizations.yaml、计划状态；不改业务代码 |
 
 `*` = 新建文件。A1/A4 共享 `types.go`/`task_store.go`：A1 只追加新类型与表 migrate；A4 只在 `service_worktree.go` 同文件内函数级 append，不重叠行区间。A2 与 A5 前端文件不重叠。

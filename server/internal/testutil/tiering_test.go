@@ -39,10 +39,10 @@ func TestTestTieringWiring(t *testing.T) {
 	sh := string(script)
 	for _, want := range []string{
 		"MINDFS_TEST_SLOW_PKGS",
-		"internal/kanban",
+		"internal/mindfs",
 		"fast)",
-		"mindfs|kanban)",
-		"mindfs-sharded|kanban-sharded)",
+		"mindfs)",
+		"mindfs-sharded)",
 		"changed)",
 		"full)",
 		// test-changed 要含反向依赖，影响面过大时退回全量。
@@ -93,17 +93,17 @@ fake_go() {
   fi
   echo "$@" >&3
   if [[ "$1" == list ]]; then
-    printf '%s\n' mindfs/cli mindfs/server/internal/kanban mindfs/server/internal/api
+    printf '%s\n' mindfs/cli mindfs/server/internal/mindfs mindfs/server/internal/api
     return "${LIST_STATUS:-0}"
   fi
 }
 export -f fake_go git
-MINDFS_ROOT="$PWD" EXTRA_GO="$2" GO=fake_go MINDFS_TEST_SLOW_PKGS=internal/kanban bash scripts/test.sh "$1" HEAD 3>&1
+MINDFS_ROOT="$PWD" EXTRA_GO="$2" GO=fake_go MINDFS_TEST_SLOW_PKGS=internal/mindfs bash scripts/test.sh "$1" HEAD 3>&1
 `
 	for _, tc := range []struct{ tier, extra, want string }{
 		{"fast", "", "list ./...\ntest mindfs/cli mindfs/server/internal/api"},
-		{"mindfs", "", "test ./server/internal/kanban/"},
-		{"kanban", "", "test ./server/internal/kanban/"},
+		{"mindfs", "", "test ./server/internal/mindfs/"},
+		{"kanban", "", "test ./server/internal/mindfs/"},
 		{"full", "", "test ./..."},
 		{"changed", "", "test mindfs/server/example"},
 		{"changed", "server/example/logic.go", "test mindfs/app mindfs/server/example"},

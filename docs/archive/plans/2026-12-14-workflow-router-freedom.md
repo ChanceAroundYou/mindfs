@@ -48,7 +48,7 @@
 ## 验收门
 
 1. 两个工作包的定向测试全部通过。
-2. `go test ./server/internal/kanban/...` 通过；再跑受影响 API/CLI 包测试。
+2. `go test ./server/internal/mindfs/...` 通过；再跑受影响 API/CLI 包测试。
 3. 检查 diff：无 debug 日志、无未授权删除、无审批/proposal 新增。
 4. 用真实测试路径验证：自动事件能 patch 当前 Run；上下文缺失不会重跑；相同 workspace 不并发，不同 workspace 可并行；旧监管测试全部按新决策更新。
 5. 记录未完成项，不以“代理报告完成”代替命令证据。

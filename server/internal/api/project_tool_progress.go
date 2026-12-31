@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Keep a bounded activity feed for this account. Only registered tool names
@@ -28,14 +28,14 @@ type projectToolCall struct {
 	Status string `json:"status"`
 }
 
-func (p *projectToolProgress) instrument(turn *kanban.ProjectContextTurn, specs []kanban.RouterToolSpec, svc *kanban.Service) []kanban.RouterToolSpec {
+func (p *projectToolProgress) instrument(turn *mindfs.ProjectContextTurn, specs []mindfs.RouterToolSpec, svc *mindfs.Service) []mindfs.RouterToolSpec {
 	message, ok := strings.CutPrefix(turn.TurnID, "dialog:")
-	if svc == nil || !ok || message == "" || turn.ContextKey != kanban.ProjectMainContextKey || turn.TaskID != "" {
+	if svc == nil || !ok || message == "" || turn.ContextKey != mindfs.ProjectMainContextKey || turn.TaskID != "" {
 		return specs
 	}
-	binding := kanban.ProjectContext{Ref: turn.Ref, RootID: turn.RootID, ProjectID: turn.ProjectID, OwnerID: turn.OwnerID, SessionKey: turn.SessionKey, ContextKey: turn.ContextKey}
+	binding := mindfs.ProjectContext{Ref: turn.Ref, RootID: turn.RootID, ProjectID: turn.ProjectID, OwnerID: turn.OwnerID, SessionKey: turn.SessionKey, ContextKey: turn.ContextKey}
 	account := svc.ApprovalUser()
-	out := append([]kanban.RouterToolSpec(nil), specs...)
+	out := append([]mindfs.RouterToolSpec(nil), specs...)
 	for i, spec := range specs {
 		if spec.Handler == nil {
 			continue
@@ -69,8 +69,8 @@ func (p *projectToolProgress) instrument(turn *kanban.ProjectContextTurn, specs 
 	return out
 }
 
-func (p *projectToolProgress) snapshot(c kanban.ProjectContext, messages []kanban.WorkspaceExchange, svc *kanban.Service) map[string][]projectToolCall {
-	if c.ContextKey != kanban.ProjectMainContextKey {
+func (p *projectToolProgress) snapshot(c mindfs.ProjectContext, messages []mindfs.WorkspaceExchange, svc *mindfs.Service) map[string][]projectToolCall {
+	if c.ContextKey != mindfs.ProjectMainContextKey {
 		return nil
 	}
 	ids := make(map[string]bool, len(messages))

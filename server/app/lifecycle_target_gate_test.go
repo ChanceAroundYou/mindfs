@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/actionclass"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 type lifecycleGateLauncher struct {
@@ -87,7 +87,7 @@ func (f *lifecycleGateFixture) request(actionID string) actionclass.GrantRequest
 
 func (f *lifecycleGateFixture) recordAction(actionID string) {
 	f.t.Helper()
-	if err := f.ownB.RecordAuthorizedAction(f.ctx, f.refB, kanban.ProjectAuthorizedAction{
+	if err := f.ownB.RecordAuthorizedAction(f.ctx, f.refB, mindfs.ProjectAuthorizedAction{
 		ActionID: actionID, Scope: "manage",
 	}); err != nil {
 		f.t.Fatalf("record authorized action %s: %v", actionID, err)
@@ -187,7 +187,7 @@ func TestLCTargetGateRequiresRecordedScope(t *testing.T) {
 			f := newLifecycleGateFixture(t)
 			req := f.request("act-scope")
 			req.Scopes = tc.scopes
-			if err := f.ownB.RecordAuthorizedAction(f.ctx, f.refB, kanban.ProjectAuthorizedAction{
+			if err := f.ownB.RecordAuthorizedAction(f.ctx, f.refB, mindfs.ProjectAuthorizedAction{
 				ActionID: req.ActionID, Scope: tc.recorded,
 			}); err != nil {
 				t.Fatal(err)
@@ -224,7 +224,7 @@ func TestLCTargetGateRecheckRefusesInvalidState(t *testing.T) {
 		f.recordAction("act-main")
 		req := f.request("act-main")
 		permit := f.grant(req)
-		if _, err := f.ownB.WriteProjectDecision(f.ctx, f.refB, kanban.ProjectDecisionWrite{
+		if _, err := f.ownB.WriteProjectDecision(f.ctx, f.refB, mindfs.ProjectDecisionWrite{
 			RequestID: "dec-req-2", DecisionID: "dec-2", ExpectedVersion: 1,
 			Kind: "project_policy", PayloadJSON: `{"version":2}`,
 		}); err != nil {
@@ -282,7 +282,7 @@ func TestLCTargetGateRecheckRefusesInvalidState(t *testing.T) {
 		f.recordAction("act-main")
 		req := f.request("act-main")
 		permit := f.grant(req)
-		if _, err := f.ownB.RequestProjectStop(f.ctx, f.refB, kanban.ProjectStopRequest{
+		if _, err := f.ownB.RequestProjectStop(f.ctx, f.refB, mindfs.ProjectStopRequest{
 			RequestID: "stop-req-1", ActionID: "act-main", TargetNodeID: "home", TargetRootID: f.rootB.ID, Reachable: true,
 		}); err != nil {
 			t.Fatalf("request stop: %v", err)
@@ -340,7 +340,7 @@ func TestLifecycleGrantRetiredRouterRejectedBeforePermitConsumed(t *testing.T) {
 	permit := f.grant(req)
 	for i := 0; i < 2; i++ {
 		result, err := f.gate.Start(f.ctx, f.conn, permit)
-		if !errors.Is(err, kanban.ErrProjectGrantUnsupported) || result.Started {
+		if !errors.Is(err, mindfs.ErrProjectGrantUnsupported) || result.Started {
 			t.Fatalf("start result=%+v err=%v", result, err)
 		}
 		rec, ok := f.engine.Record(req.ActionID)
@@ -369,7 +369,7 @@ func TestRetiredGrantRechecksExpiredMandateFirst(t *testing.T) {
 	permit := f.grant(req)
 	f.grantMandate(2, 2, []string{"manage"}, time.Now().UTC().Add(-time.Minute))
 	_, err := f.gate.Start(f.ctx, f.conn, permit)
-	if err == nil || errors.Is(err, kanban.ErrProjectGrantUnsupported) || f.launcher.LaunchCount() != 0 {
+	if err == nil || errors.Is(err, mindfs.ErrProjectGrantUnsupported) || f.launcher.LaunchCount() != 0 {
 		t.Fatalf("expired grant err=%v", err)
 	}
 	rec, ok := f.engine.Record(req.ActionID)

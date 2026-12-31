@@ -50,7 +50,7 @@ CREATE INDEX idx_workers_session ON workflow_workers(session_key);
 - 节点状态推导从 Worker 读取（Phase 2 做）
 
 **改动点**：
-- `server/internal/kanban/task_store_workflow_runtime.go` 新增 Worker CRUD
+- `server/internal/mindfs/task_store_workflow_runtime.go` 新增 Worker CRUD
 - 创建 attempt 时同步创建 Worker（generation=1）
 - 替换 Worker 时 generation+1，旧 Worker 标 terminated
 - 节点状态查询改为读 Worker 绑定（过渡期双读，Phase 2 收口）
@@ -71,7 +71,7 @@ CREATE INDEX idx_workers_session ON workflow_workers(session_key);
 **事务边界**：步骤 1-6 在单事务内完成；失败回滚，旧 Worker 保持原状。
 
 **改动点**：
-- `server/internal/kanban/workflow_worker_lifecycle.go` 新增 `ReplaceWorker`
+- `server/internal/mindfs/workflow_worker_lifecycle.go` 新增 `ReplaceWorker`
 - 调用点：`AnswerWaitingWorkflowNode`（改为复用而非新建）、retry 逻辑
 - `retry_node` / `skip_node` / `restore_node` 改为走替换流程
 
@@ -86,7 +86,7 @@ CREATE INDEX idx_workers_session ON workflow_workers(session_key);
 
 **改动点**：
 - `server/internal/agent/pool_open.go` 新增 `KillAgentProcessGroup`
-- `server/internal/kanban/workflow_worker_lifecycle.go` 调用
+- `server/internal/mindfs/workflow_worker_lifecycle.go` 调用
 - 记录 pgid 到 Worker 表（`process_pgid` 字段）
 
 **限制**：
@@ -117,9 +117,9 @@ CREATE TABLE workflow_worker_queue (
 - `steer` 消息绑定旧回合，不迁移；`queue`/`interrupt` 消息迁移并标来源
 
 **改动点**：
-- `server/internal/kanban/workflow_worker_queue.go` 新增队列 CRUD
+- `server/internal/mindfs/workflow_worker_queue.go` 新增队列 CRUD
 - `server/internal/api/stream_hub_queue.go` 改为双写（库 + 内存）
-- `server/internal/kanban/workflow_worker_lifecycle.go` 替换时迁移队列
+- `server/internal/mindfs/workflow_worker_lifecycle.go` 替换时迁移队列
 
 ### Phase 1.5: Router 工具面改造
 
@@ -132,7 +132,7 @@ CREATE TABLE workflow_worker_queue (
 - `replace_worker(node_id, reason)`：替换绑定 Worker（内部事务）
 
 **改动点**：
-- `server/internal/kanban/router_tools_worker.go` 新增工具
+- `server/internal/mindfs/router_tools_worker.go` 新增工具
 - 移除 `deliver_to_active_run`、`answer_waiting_node` 的人工阻断（改为路由到 Worker 工具）
 - 运行期事件回合允许 Worker 控制工具（去掉白名单限制）
 
@@ -151,7 +151,7 @@ CREATE TABLE workflow_worker_queue (
 - Router 决策改为读 Worker 状态
 
 **改动点**：
-- `server/internal/kanban/task_store_workflow_runtime.go` 查询接口改为双读
+- `server/internal/mindfs/task_store_workflow_runtime.go` 查询接口改为双读
 - Router brief 生成改为从 Worker 读取状态
 
 ## 测试策略

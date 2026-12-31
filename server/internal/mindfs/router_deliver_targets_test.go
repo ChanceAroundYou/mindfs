@@ -1,0 +1,240 @@
+package mindfs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// S10：统一的 send_to_node 记录显式 node_id，queue 默认模式，旧的 deliver 工具不再暴露。
+func TestSendToNodeToolRecordsExplicitTargetNode(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-send-target", "run-send-target", workflowCommentTestGraph)
+	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	collector, err := callSendToNodeToolE(t, store, briefFor(t, store, run.TaskID), map[string]any{
+		"body": "只给 review 看", "reason": "分支留言", "node_id": "review", "mode": "queue",
+	})
+	if err != nil {
+		t.Fatalf("send_to_node: %v", err)
+	}
+	actions := collector.snapshot()
+	if len(actions) != 1 || actions[0].Kind != RouterActionSendToNode || actions[0].NodeID != "review" || actions[0].Mode != "queue" {
+		t.Fatalf("actions = %#v, want one queued send_to_node to review", actions)
+	}
+}
+
+func TestSendToNodeToolRejectsUnknownTargetNode(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-send-unknown", "run-send-unknown", workflowCommentTestGraph)
+	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	_, err := callSendToNodeToolE(t, store, briefFor(t, store, run.TaskID), map[string]any{
+		"body": "给不存在节点", "node_id": "ghost",
+	})
+	if err == nil || !strings.Contains(err.Error(), "not in this run") {
+		t.Fatalf("err = %v, want unknown node rejection", err)
+	}
+}
+
+func TestSendToNodeToolRejectsRemovedBroadcastArgument(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-send-broadcast", "run-send-broadcast", workflowCommentTestGraph)
+	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	_, err := callSendToNodeToolE(t, store, briefFor(t, store, run.TaskID), map[string]any{
+		"body": "两边都要知道", "broadcast": true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "node_id required") {
+		t.Fatalf("err = %v, want broadcast no longer accepted without node_id", err)
+	}
+}
+
+// send_to_node 必须显式带目标节点：deliver_to_active_run 与其广播形态已随计划
+// 24 章退役，校验层不再有「多活动节点时可省目标」的旁路。
+func TestValidateRouterActionsRequiresTargetNodeForSend(t *testing.T) {
+	brief := &SituationBrief{ActiveExecution: &RouterBriefExecution{CurrentNodes: []RouterBriefNode{
+		{NodeID: "build", Kind: NodeKindAgent, SessionPresent: true},
+		{NodeID: "review", Kind: NodeKindAgent, SessionPresent: true},
+	}}}
+	err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionSendToNode, Body: "x"}}, RouterConfig{}.Normalized())
+	if err == nil || !strings.Contains(err.Error(), "node_id") {
+		t.Fatalf("err = %v, want target node guidance", err)
+	}
+	if err := validateRouterActions(brief, []RouterAction{
+		{Seq: 0, Kind: RouterActionSendToNode, Body: "x", NodeID: "review"},
+	}, RouterConfig{}.Normalized()); err != nil {
+		t.Fatalf("targeted send_to_node must pass: %v", err)
+	}
+}
+
+// 下面这组钉住 DeliverActivityToActiveNodes 的扇出语义。deliver 动作入口已退役，
+// 这组 store 设施暂时保留给后续批次；测试跟着设施走，设施删时一并处理。
+
+// 广播把同一留言落到每个活动节点：源留言标记 consumed，每个目标各有一条隐藏
+// 副本（continue_requests 的主键不允许一行绑两次）。
+func TestDeliverActivityToActiveNodesBroadcastFansOutToEverySession(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "wf-fanout-task", "wf-fanout-run", workflowCommentTestGraph)
+	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	review := startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
+	postTestComment(t, store, run.TaskID, "c-fanout", "请各自继续", "")
+
+	reqs, err := store.DeliverActivityToActiveNodes(ctx, run.TaskID, "c-fanout", nil, true)
+	if err != nil {
+		t.Fatalf("DeliverActivityToActiveNodes: %v", err)
+	}
+	got := map[string]ContinueRequest{}
+	for _, req := range reqs {
+		got[req.RunflowNodeID] = req
+	}
+	if len(reqs) != 2 || got[build.ID].SessionKey != "sess-build" || got[review.ID].SessionKey != "sess-review" {
+		t.Fatalf("deliveries = %#v, want one per active node", reqs)
+	}
+	for _, req := range reqs {
+		if req.Status != ContinueRequestQueued || req.RequestID == "c-fanout" || req.CommentID == "c-fanout" {
+			t.Fatalf("fan-out request = %#v, want its own queued copy", req)
+		}
+	}
+
+	all, err := store.ListContinueRequests(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("ListContinueRequests: %v", err)
+	}
+	// 源留言已经通过副本送达，队列里只留两份副本；consumed 行按新语义直接删掉。
+	if len(all) != 2 {
+		t.Fatalf("continue_requests = %#v, want two copies only", all)
+	}
+	if hidden := countHiddenActivities(t, store, run.TaskID); hidden != 2 {
+		t.Fatalf("hidden activities = %d, want the two copies only", hidden)
+	}
+}
+
+// 广播的校验与写入在同一事务里：目标集合不合法时不留任何半截副本。
+func TestDeliverActivityToActiveNodesBroadcastWritesNothingWhenTargetInvalid(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "wf-fanout-bad-task", "wf-fanout-bad-run", workflowCommentTestGraph)
+	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	startWorkflowNodeWithoutSession(t, store, run.ID, "review")
+	postTestComment(t, store, run.TaskID, "c-fanout-bad", "请各自继续", "")
+
+	if _, err := store.DeliverActivityToActiveNodes(ctx, run.TaskID, "c-fanout-bad", nil, true); !errors.Is(err, ErrCommentTargetNotActive) {
+		t.Fatalf("err = %v, want ErrCommentTargetNotActive", err)
+	}
+	all, err := store.ListContinueRequests(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("ListContinueRequests: %v", err)
+	}
+	if len(all) != 1 || all[0].Status != ContinueRequestQueued {
+		t.Fatalf("continue_requests = %#v, want the source untouched", all)
+	}
+	if hidden := countHiddenActivities(t, store, run.TaskID); hidden != 0 {
+		t.Fatalf("hidden activities = %d, want none", hidden)
+	}
+}
+
+func TestDeliverActivityToActiveNodesTargetsOneNode(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "wf-target-task", "wf-target-run", workflowCommentTestGraph)
+	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	review := startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
+	postTestComment(t, store, run.TaskID, "c-target", "只给 review", "")
+
+	reqs, err := store.DeliverActivityToActiveNodes(ctx, run.TaskID, "c-target", []string{"review"}, false)
+	if err != nil {
+		t.Fatalf("DeliverActivityToActiveNodes: %v", err)
+	}
+	if len(reqs) != 1 || reqs[0].RunflowNodeID != review.ID || reqs[0].SessionKey != "sess-review" {
+		t.Fatalf("deliveries = %#v, want only review", reqs)
+	}
+	if reqs[0].CommentID != "c-target" {
+		t.Fatalf("targeted delivery = %#v, want the source comment bound (no copy)", reqs[0])
+	}
+	if hidden := countHiddenActivities(t, store, run.TaskID); hidden != 0 {
+		t.Fatalf("hidden activities = %d, want none for a targeted delivery", hidden)
+	}
+}
+
+// 重放收敛：同一广播执行两次不会产生第三、第四条副本。
+func TestDeliverActivityToActiveNodesBroadcastIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "wf-fanout-once-task", "wf-fanout-once-run", workflowCommentTestGraph)
+	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
+	postTestComment(t, store, run.TaskID, "c-fanout-once", "请各自继续", "")
+
+	first, err := store.DeliverActivityToActiveNodes(ctx, run.TaskID, "c-fanout-once", nil, true)
+	if err != nil {
+		t.Fatalf("first delivery: %v", err)
+	}
+	second, err := store.DeliverActivityToActiveNodes(ctx, run.TaskID, "c-fanout-once", nil, true)
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if len(first) != len(second) {
+		t.Fatalf("replay deliveries = %#v, want the same %d targets", second, len(first))
+	}
+	all, err := store.ListContinueRequests(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("ListContinueRequests: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("continue_requests = %#v, want no extra copies after replay", all)
+	}
+}
+
+func callSendToNodeToolE(t *testing.T, store *TaskStore, brief *SituationBrief, args map[string]any) (*routerTurnCollector, error) {
+	t.Helper()
+	collector := newRouterTurnCollector(RouterConfig{})
+	var spec *RouterToolSpec
+	env := &routerToolEnv{store: store, brief: brief, collector: collector}
+	for _, candidate := range env.tools() {
+		if candidate.Name == "router_send_to_node" {
+			spec = &candidate
+		}
+	}
+	if spec == nil {
+		t.Fatal("router_send_to_node is not exposed")
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatalf("marshal args: %v", err)
+	}
+	_, err = spec.Handler(context.Background(), raw)
+	return collector, err
+}
+
+// startWorkflowNodeWithoutSession 复刻「已 claim、已 begin、会话还没绑定」的窗口。
+func startWorkflowNodeWithoutSession(t *testing.T, store *TaskStore, runID, nodeID string) RunflowNode {
+	t.Helper()
+	ctx := context.Background()
+	nr := RunflowNode{ID: runflowNodeID(runID, nodeID, "", 0), RunID: runID, NodeID: nodeID, Status: RunflowNodePending}
+	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
+	if err != nil || !won {
+		t.Fatalf("ClaimRunflowNode(%s) won=%v err=%v", nodeID, won, err)
+	}
+	if err := store.BeginRunflowNode(ctx, claimed, store.now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode(%s): %v", nodeID, err)
+	}
+	return claimed
+}
+
+func countHiddenActivities(t *testing.T, store *TaskStore, taskID string) int {
+	t.Helper()
+	var n int
+	if err := store.db.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM task_activities WHERE task_id=? AND hidden=1`, taskID).Scan(&n); err != nil {
+		t.Fatalf("count hidden activities: %v", err)
+	}
+	return n
+}

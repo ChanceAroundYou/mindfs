@@ -13,7 +13,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/preferences"
@@ -65,7 +65,7 @@ type controlSyncStores struct {
 	auth      *auth.Store
 	prefs     *preferences.Store
 	nodes     *nodes.Store
-	workflows *kanban.WorkflowStore
+	workflows *mindfs.WorkflowStore
 }
 
 // controlSyncWiring 是接线产物：运行期与 HTTP 端点必须共用这一份，

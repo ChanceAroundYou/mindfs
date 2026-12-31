@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
@@ -38,16 +38,16 @@ func decodeAvailableRefs(t *testing.T, rec *httptest.ResponseRecorder) map[strin
 	return out
 }
 
-func availableGraph(t *testing.T) kanban.WorkflowDefinition {
+func availableGraph(t *testing.T) mindfs.WorkflowDefinition {
 	t.Helper()
-	var graph kanban.WorkflowDefinition
+	var graph mindfs.WorkflowDefinition
 	if err := json.Unmarshal([]byte(wfGraphJSON), &graph); err != nil {
 		t.Fatalf("decode wfGraphJSON: %v", err)
 	}
 	return graph
 }
 
-func seedAvailableGraphDraft(t *testing.T, store *kanban.WorkflowStore, id string) kanban.WorkflowDraft {
+func seedAvailableGraphDraft(t *testing.T, store *mindfs.WorkflowStore, id string) mindfs.WorkflowDraft {
 	t.Helper()
 	draft, err := store.CreateDraft(context.Background(), id, "", "tester", availableGraph(t))
 	if err != nil {
@@ -56,10 +56,10 @@ func seedAvailableGraphDraft(t *testing.T, store *kanban.WorkflowStore, id strin
 	return draft
 }
 
-func seedAvailableVersions(t *testing.T, store *kanban.WorkflowStore, workflowID, revision string, graph kanban.WorkflowDefinition, versions ...string) {
+func seedAvailableVersions(t *testing.T, store *mindfs.WorkflowStore, workflowID, revision string, graph mindfs.WorkflowDefinition, versions ...string) {
 	t.Helper()
 	for _, version := range versions {
-		if err := store.ApplyVersionForSync(kanban.WorkflowVersion{
+		if err := store.ApplyVersionForSync(mindfs.WorkflowVersion{
 			Version:     version,
 			WorkflowID:  workflowID,
 			Revision:    revision,

@@ -22,7 +22,7 @@ Raven 的主要参考点是 DAG 编排、轨迹观测、长期记忆、技能检
 | Agent 接入 | Claude、Codex、Gemini、ACP 及其他 CLI；支持探测、配置和切换 | `server/internal/agent`、`server/internal/api/agent_*` |
 | 会话 | 底层 Agent 会话绑定、导入、恢复、双向同步、fork | `server/internal/session` |
 | 子 Agent | 自动发现并展示 Codex / Claude Code subagent | `server/internal/agent`、前端会话树 |
-| 任务 | 对话模型、Router、并发任务、worktree、工作流 | `server/internal/kanban`、`server/internal/api/appcontext_workflow.go` |
+| 任务 | 对话模型、Router、并发任务、worktree、工作流 | `server/internal/mindfs`、`server/internal/api/appcontext_workflow.go` |
 | 定时 | cron、会话复用、运行状态和结果通知 | `server/internal/scheduled`、`web/src/components/task` |
 | 远程 | Web/PWA、Web Push、通知脚本、飞书中继 | `server/internal/notify`、`server/internal/channels` |
 | 文件 | 文件、会话、任务、worktree 深链接 | `server/internal/fs`、前端文件与会话组件 |

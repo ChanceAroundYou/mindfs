@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // TestLCContextIsolation 钉住 API 侧 2a：长期存活的 Router 工具句柄按上下文
@@ -19,8 +19,8 @@ func TestLCContextIsolation(t *testing.T) {
 		ctx := context.Background()
 		b := newRouterToolBindings()
 		calls := 0
-		specs := []kanban.RouterToolSpec{{
-			Name: "router_lc_probe", Class: kanban.RouterToolWrite,
+		specs := []mindfs.RouterToolSpec{{
+			Name: "router_lc_probe", Class: mindfs.RouterToolWrite,
 			Handler: func(context.Context, json.RawMessage) (string, error) {
 				calls++
 				return "ok", nil
@@ -57,8 +57,8 @@ func TestLCContextIsolation(t *testing.T) {
 		}
 		bindings := newRouterToolBindings()
 		var calls1, calls2, calls3 int
-		specs1 := []kanban.RouterToolSpec{{
-			Name: "router_lc_probe", Class: kanban.RouterToolWrite,
+		specs1 := []mindfs.RouterToolSpec{{
+			Name: "router_lc_probe", Class: mindfs.RouterToolWrite,
 			Handler: func(context.Context, json.RawMessage) (string, error) {
 				calls1++
 				return "turn-1", nil
@@ -91,8 +91,8 @@ func TestLCContextIsolation(t *testing.T) {
 		stateMu.Lock()
 		currentTurn = "turn-2"
 		stateMu.Unlock()
-		specs2 := []kanban.RouterToolSpec{{
-			Name: "router_lc_probe", Class: kanban.RouterToolWrite,
+		specs2 := []mindfs.RouterToolSpec{{
+			Name: "router_lc_probe", Class: mindfs.RouterToolWrite,
 			Handler: func(context.Context, json.RawMessage) (string, error) {
 				calls2++
 				return "turn-2", nil
@@ -118,8 +118,8 @@ func TestLCContextIsolation(t *testing.T) {
 		stateMu.Lock()
 		currentTurn = "turn-3"
 		stateMu.Unlock()
-		specs3 := []kanban.RouterToolSpec{{
-			Name: "router_lc_probe", Class: kanban.RouterToolWrite,
+		specs3 := []mindfs.RouterToolSpec{{
+			Name: "router_lc_probe", Class: mindfs.RouterToolWrite,
 			Handler: func(context.Context, json.RawMessage) (string, error) {
 				calls3++
 				return "turn-3", nil
@@ -140,8 +140,8 @@ func TestLCContextIsolation(t *testing.T) {
 		ctx := context.Background()
 		s := &AppContext{AccountDir: t.TempDir()}
 		rootID := "root"
-		keyA := kanban.RouterSessionKeyForProjectContext("proj_lc_a", kanban.ProjectMainContextKey)
-		keyB := kanban.RouterSessionKeyForProjectContext("proj_lc_b", kanban.ProjectMainContextKey)
+		keyA := mindfs.RouterSessionKeyForProjectContext("proj_lc_a", mindfs.ProjectMainContextKey)
+		keyB := mindfs.RouterSessionKeyForProjectContext("proj_lc_b", mindfs.ProjectMainContextKey)
 		if keyA == keyB || keyA == routerSessionKey("task-1") {
 			t.Fatalf("session keys collide: A=%q B=%q task=%q", keyA, keyB, routerSessionKey("task-1"))
 		}
@@ -150,13 +150,13 @@ func TestLCContextIsolation(t *testing.T) {
 		if bindA == bindB {
 			t.Fatal("different project contexts share tool bindings")
 		}
-		bindA.Set([]kanban.RouterToolSpec{{
+		bindA.Set([]mindfs.RouterToolSpec{{
 			Name: "router_lc_probe",
 			Handler: func(context.Context, json.RawMessage) (string, error) {
 				return "ctx-a", nil
 			},
 		}})
-		bindB.Set([]kanban.RouterToolSpec{{
+		bindB.Set([]mindfs.RouterToolSpec{{
 			Name: "router_lc_probe",
 			Handler: func(context.Context, json.RawMessage) (string, error) {
 				return "ctx-b", nil
@@ -178,11 +178,11 @@ func TestLCContextIsolation(t *testing.T) {
 			t.Fatalf("dropping A affected B: %q err=%v", got, err)
 		}
 
-		dirA, workA, err := s.projectContextDirs("proj_lc_a", kanban.ProjectMainContextKey)
+		dirA, workA, err := s.projectContextDirs("proj_lc_a", mindfs.ProjectMainContextKey)
 		if err != nil {
 			t.Fatalf("projectContextDirs A: %v", err)
 		}
-		dirB, workB, err := s.projectContextDirs("proj_lc_b", kanban.ProjectMainContextKey)
+		dirB, workB, err := s.projectContextDirs("proj_lc_b", mindfs.ProjectMainContextKey)
 		if err != nil {
 			t.Fatalf("projectContextDirs B: %v", err)
 		}
@@ -211,23 +211,23 @@ func TestLCContextIsolation(t *testing.T) {
 			t.Fatalf("NewProjectOwnerIndexAt: %v", err)
 		}
 		adapter := &ProjectOwnerIndexAdapter{Map: m, Index: idx}
-		if err := adapter.AssignProjectOwner(ref, kanban.ProjectMainContextKey); err != nil {
+		if err := adapter.AssignProjectOwner(ref, mindfs.ProjectMainContextKey); err != nil {
 			t.Fatalf("AssignProjectOwner: %v", err)
 		}
-		if err := adapter.BindProjectContext(ref, kanban.ProjectMainContextKey); err != nil {
+		if err := adapter.BindProjectContext(ref, mindfs.ProjectMainContextKey); err != nil {
 			t.Fatalf("BindProjectContext: %v", err)
 		}
 		owner, ok, err := idx.Owner(ref.ProjectID)
-		if err != nil || !ok || owner.OwnerID != kanban.ProjectMainContextKey {
+		if err != nil || !ok || owner.OwnerID != mindfs.ProjectMainContextKey {
 			t.Fatalf("Owner = %+v ok=%v err=%v", owner, ok, err)
 		}
 		contexts, err := idx.Contexts(ref.ProjectID)
-		if err != nil || len(contexts) != 1 || contexts[0].ContextKey != kanban.ProjectMainContextKey {
+		if err != nil || len(contexts) != 1 || contexts[0].ContextKey != mindfs.ProjectMainContextKey {
 			t.Fatalf("Contexts = %+v err=%v", contexts, err)
 		}
 		stale := ref
 		stale.Revision++
-		if err := adapter.BindProjectContext(stale, kanban.ProjectTaskContextKey("task-1")); !errors.Is(err, controlsync.ErrProjectRefStale) {
+		if err := adapter.BindProjectContext(stale, mindfs.ProjectTaskContextKey("task-1")); !errors.Is(err, controlsync.ErrProjectRefStale) {
 			t.Fatalf("stale BindProjectContext error = %v, want ErrProjectRefStale", err)
 		}
 	})

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 节点结论的格式修复轮（Plan 2026-11-20 Task 2，吸收 autoloop 的 repairPrompt）。
@@ -28,11 +28,11 @@ const (
 
 // repairWorkflowNodeOutput 在转换器第一次没给出可用的信封后再要两次。返回
 // (result, true) 表示修好了；false 表示预算用完仍读不懂，调用方按原文兜底。
-func (s *AppContext) repairWorkflowNodeOutput(ctx context.Context, exec kanban.WorkflowNodeExecution, raw, bad string, priorErr error, toolWrites int) (kanban.WorkflowNodeResult, bool) {
+func (s *AppContext) repairWorkflowNodeOutput(ctx context.Context, exec mindfs.WorkflowNodeExecution, raw, bad string, priorErr error, toolWrites int) (mindfs.WorkflowNodeResult, bool) {
 	deadline := time.Now().Add(workflowOutputRepairBudget)
 	for attempt := 0; attempt < workflowOutputRepairAttempts; attempt++ {
 		if ctx.Err() != nil || time.Now().After(deadline) {
-			return kanban.WorkflowNodeResult{}, false
+			return mindfs.WorkflowNodeResult{}, false
 		}
 		response, err := s.callWorkflowOutputNormalizer(ctx, buildWorkflowOutputRepairPrompt(exec, raw, bad, priorErr))
 		if err != nil {
@@ -46,31 +46,31 @@ func (s *AppContext) repairWorkflowNodeOutput(ctx context.Context, exec kanban.W
 		}
 		return reconcileWorkflowNodeEnvelope(parsed, exec.Node, toolWrites), true
 	}
-	return kanban.WorkflowNodeResult{}, false
+	return mindfs.WorkflowNodeResult{}, false
 }
 
 // usableWorkflowNodeEnvelope 只接受转换器完整给出的结论：JSON 读不懂、或者
 // done 却没有给用户看的 summary，都算「这一次没整理好」，留给修复轮再要一遍。
-func usableWorkflowNodeEnvelope(response string, err error) (kanban.WorkflowNodeResult, bool) {
+func usableWorkflowNodeEnvelope(response string, err error) (mindfs.WorkflowNodeResult, bool) {
 	if err != nil {
-		return kanban.WorkflowNodeResult{}, false
+		return mindfs.WorkflowNodeResult{}, false
 	}
-	parsed, err := kanban.ParseWorkflowNodeEnvelope(response)
+	parsed, err := mindfs.ParseWorkflowNodeEnvelope(response)
 	if err != nil {
-		return kanban.WorkflowNodeResult{}, false
+		return mindfs.WorkflowNodeResult{}, false
 	}
 	if parsed.Output == nil {
 		parsed.Output = map[string]any{}
 	}
-	if parsed.Outcome == kanban.WorkflowNodeDone {
+	if parsed.Outcome == mindfs.WorkflowNodeDone {
 		if summary, _ := parsed.Output["summary"].(string); strings.TrimSpace(summary) == "" {
-			return kanban.WorkflowNodeResult{}, false
+			return mindfs.WorkflowNodeResult{}, false
 		}
 	}
 	return parsed, true
 }
 
-func buildWorkflowOutputRepairPrompt(exec kanban.WorkflowNodeExecution, raw, bad string, priorErr error) string {
+func buildWorkflowOutputRepairPrompt(exec mindfs.WorkflowNodeExecution, raw, bad string, priorErr error) string {
 	var b strings.Builder
 	b.WriteString("你是工作流节点的结果整理器。你上一次的输出不是约定的格式：\n")
 	if priorErr != nil {
@@ -95,16 +95,16 @@ func buildWorkflowOutputRepairPrompt(exec kanban.WorkflowNodeExecution, raw, bad
 }
 
 // reconcileWorkflowNodeEnvelope 把修复轮的结果与事实对齐。
-func reconcileWorkflowNodeEnvelope(res kanban.WorkflowNodeResult, node kanban.WorkflowNode, toolWrites int) kanban.WorkflowNodeResult {
+func reconcileWorkflowNodeEnvelope(res mindfs.WorkflowNodeResult, node mindfs.WorkflowNode, toolWrites int) mindfs.WorkflowNodeResult {
 	if envelopeConsistentWithFacts(res, node, toolWrites) {
-		ws := kanban.WorkflowNodeWorkspaceOf(node)
-		if res.Outcome == kanban.WorkflowNodeDone && ws.WritesWorkspace && !ws.Declared && toolWrites == 0 {
+		ws := mindfs.WorkflowNodeWorkspaceOf(node)
+		if res.Outcome == mindfs.WorkflowNodeDone && ws.WritesWorkspace && !ws.Declared && toolWrites == 0 {
 			log.Printf("[workflow] node=%s done，但未显式声明 writes_workspace 且本轮没有写操作；按只读完成处理。若它本应写文件，请显式设置 writes_workspace=true 或检查执行者是否真的改了文件。", node.ID)
 		}
 		return res
 	}
-	return kanban.WorkflowNodeResult{
-		Outcome: kanban.WorkflowNodeBlocked,
+	return mindfs.WorkflowNodeResult{
+		Outcome: mindfs.WorkflowNodeBlocked,
 		Output:  res.Output,
 		Reason:  "修复轮声称完成，但本轮没有观察到写操作",
 	}
@@ -114,11 +114,11 @@ func reconcileWorkflowNodeEnvelope(res kanban.WorkflowNodeResult, node kanban.Wo
 // 相容吗？节点**显式**允许写工作区、而本轮一次写操作都没观察到时，done 只是把
 // 话说得更漂亮，不是把活干了。显式 writes_workspace=false、缺省值（只占 gate
 // 互斥，不承诺写）与 blocked/silent 都不受这条约束。
-func envelopeConsistentWithFacts(res kanban.WorkflowNodeResult, node kanban.WorkflowNode, toolWrites int) bool {
-	if res.Outcome != kanban.WorkflowNodeDone {
+func envelopeConsistentWithFacts(res mindfs.WorkflowNodeResult, node mindfs.WorkflowNode, toolWrites int) bool {
+	if res.Outcome != mindfs.WorkflowNodeDone {
 		return true
 	}
-	ws := kanban.WorkflowNodeWorkspaceOf(node)
+	ws := mindfs.WorkflowNodeWorkspaceOf(node)
 	if !ws.WritesWorkspace || !ws.Declared {
 		return true
 	}

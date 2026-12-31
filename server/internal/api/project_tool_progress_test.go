@@ -8,7 +8,7 @@ import (
 
 	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestProjectToolProgress(t *testing.T) {
@@ -17,12 +17,12 @@ func TestProjectToolProgress(t *testing.T) {
 	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"} {
 		t.Setenv(k, dir)
 	}
-	svc := kanban.NewService(singleRootProviderT{root: fs.NewRootInfo("r", "r", dir)})
+	svc := mindfs.NewService(singleRootProviderT{root: fs.NewRootInfo("r", "r", dir)})
 	svc.SetApprovalUserProvider(func() string { return "user" })
-	turn := &kanban.ProjectContextTurn{RootID: "r", ProjectID: "p", ContextKey: kanban.ProjectMainContextKey, SessionKey: "s", TurnID: "dialog:m"}
-	binding := kanban.ProjectContext{RootID: "r", ProjectID: "p", ContextKey: turn.ContextKey, SessionKey: "s"}
-	messages := []kanban.WorkspaceExchange{{ID: "m", State: "consumed"}, {ID: "other", State: "received"}}
-	calls := []kanban.RouterToolSpec{{Name: "inspect_task", Handler: func(ctx context.Context, _ json.RawMessage) (string, error) {
+	turn := &mindfs.ProjectContextTurn{RootID: "r", ProjectID: "p", ContextKey: mindfs.ProjectMainContextKey, SessionKey: "s", TurnID: "dialog:m"}
+	binding := mindfs.ProjectContext{RootID: "r", ProjectID: "p", ContextKey: turn.ContextKey, SessionKey: "s"}
+	messages := []mindfs.WorkspaceExchange{{ID: "m", State: "consumed"}, {ID: "other", State: "received"}}
+	calls := []mindfs.RouterToolSpec{{Name: "inspect_task", Handler: func(ctx context.Context, _ json.RawMessage) (string, error) {
 		got := progress.snapshot(binding, messages, svc)
 		if len(got["m"]) != 1 || got["m"][0].Status != "running" {
 			t.Fatalf("missing live action: %v", got)
@@ -56,25 +56,25 @@ func TestProjectToolProgress(t *testing.T) {
 type chatProgressAgent struct {
 	lcDialogAgent
 	progress *projectToolProgress
-	svc      *kanban.Service
+	svc      *mindfs.Service
 	live     func()
 	name     string
 }
 
-func (a *chatProgressAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
-	turn, _ := kanban.ProjectContextTurnFromContext(ctx)
+func (a *chatProgressAgent) RunRouterTurn(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
+	turn, _ := mindfs.ProjectContextTurnFromContext(ctx)
 	n := 0
-	spec := kanban.RouterToolSpec{Name: a.name, Handler: func(context.Context, json.RawMessage) (string, error) {
+	spec := mindfs.RouterToolSpec{Name: a.name, Handler: func(context.Context, json.RawMessage) (string, error) {
 		n++
 		if n == 10 {
 			a.live()
 		}
 		return "private output", nil
 	}}
-	tool := a.progress.instrument(turn, []kanban.RouterToolSpec{spec}, a.svc)[0]
+	tool := a.progress.instrument(turn, []mindfs.RouterToolSpec{spec}, a.svc)[0]
 	for range 10 {
 		if _, err := tool.Handler(ctx, nil); err != nil {
-			return kanban.RouterAgentResult{}, err
+			return mindfs.RouterAgentResult{}, err
 		}
 	}
 	result, err := a.lcDialogAgent.RunRouterTurn(ctx, req)
@@ -89,18 +89,18 @@ func TestProjectWorkspaceToolVisibility(t *testing.T) {
 		t.Setenv(key, dir)
 	}
 	root := fs.NewRootInfo("demo", "demo", dir)
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
 	app := &AppContext{Kanban: svc}
 	agent := &chatProgressAgent{progress: &app.projectTools, svc: svc}
-	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeShadow, Agent: "claude-test"}.Normalized())
+	svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeShadow, Agent: "claude-test"}.Normalized())
 	svc.SetRouterAgent(agent)
 	t.Cleanup(svc.RouterServiceForRoot(root.ID).Close)
 	ref := projectref.ProjectRef{ProjectID: "proj_chat", RootID: root.ID, NodeID: "local", RootInstance: root.ID, Revision: 1}
 	const body = "请为当前任务 task_id=task_demo 提出工作流。\n#297 核对手机端项目对话，验证历史与实时记录，保留用户直接答复。\n\n执行配置（空值沿用默认）\n{\n  \"agent\": \"codex\",\n  \"model\": \"demo-model\",\n  \"effort\": \"high\",\n  \"mode\": \"workflow\"\n}"
-	pilotInput := func(timeline string) kanban.ProjectDialogMessage {
+	pilotInput := func(timeline string) mindfs.ProjectDialogMessage {
 		t.Helper()
-		msg, _, err := svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Origin: kanban.ProjectDialogOriginUser,
+		msg, _, err := svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: root.ID, Ref: ref, Origin: mindfs.ProjectDialogOriginUser,
 			Source: "pilot", Timeline: timeline, Body: body,
 		})
 		if err != nil {
@@ -109,7 +109,7 @@ func TestProjectWorkspaceToolVisibility(t *testing.T) {
 		return msg
 	}
 	pilot := pilotInput("task-task_demo")
-	main, ok, err := svc.ResolveProjectContext(ctx, root.ID, ref.ProjectID, kanban.ProjectMainContextKey)
+	main, ok, err := svc.ResolveProjectContext(ctx, root.ID, ref.ProjectID, mindfs.ProjectMainContextKey)
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestProjectWorkspaceToolVisibility(t *testing.T) {
 		t.Logf("TURN_%s=%s", label, strings.TrimSpace(rec.Body.String()))
 		return v
 	}
-	run := func(msg kanban.ProjectDialogMessage, name, label string) ProjectWorkspace {
+	run := func(msg mindfs.ProjectDialogMessage, name, label string) ProjectWorkspace {
 		t.Helper()
 		var current ProjectWorkspace
 		agent.name = name

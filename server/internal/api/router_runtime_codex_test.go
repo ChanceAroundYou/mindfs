@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/agent"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 func TestTaskCodexRouterAcrossTurns(t *testing.T) {
@@ -38,7 +38,7 @@ func TestTaskCodexRouterAcrossTurns(t *testing.T) {
 			Model string
 		}
 		i := count.Add(1)
-		if json.Unmarshal(b, &req) != nil || req.Model != "gpt-6.3-astra" || len(req.Tools) != len(kanban.RouterToolSurface()) || !strings.Contains(string(b), "router_start_runflow") || strings.Contains(string(b), "session was migrated") {
+		if json.Unmarshal(b, &req) != nil || req.Model != "gpt-6.3-astra" || len(req.Tools) != len(mindfs.RouterToolSurface()) || !strings.Contains(string(b), "router_start_runflow") || strings.Contains(string(b), "session was migrated") {
 			t.Error("router brief, model or registry mismatch")
 			w.WriteHeader(400)
 			return
@@ -62,7 +62,7 @@ func TestTaskCodexRouterAcrossTurns(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	for turn := 1; turn <= 2; turn++ {
-		req := kanban.RouterAgentRequest{RootID: root, TaskID: "one", Agent: "codex", Model: "gpt-6.3-astra", Effort: "low", Prompt: "brief", DeveloperInstructions: kanban.RouterDeveloperInstructions(), Tools: kanban.RouterToolSurface(), ToolPolicy: kanban.DefaultRouterToolPolicy()}
+		req := mindfs.RouterAgentRequest{RootID: root, TaskID: "one", Agent: "codex", Model: "gpt-6.3-astra", Effort: "low", Prompt: "brief", DeveloperInstructions: mindfs.RouterDeveloperInstructions(), Tools: mindfs.RouterToolSurface(), ToolPolicy: mindfs.DefaultRouterToolPolicy()}
 		for k := range req.Tools {
 			if req.Tools[k].Name == "router_message_user" {
 				req.Tools[k].Handler = func(context.Context, json.RawMessage) (string, error) { return fmt.Sprintf("recorded-%d", turn), nil }
@@ -86,7 +86,7 @@ func TestCodexTaskRouterTurnInvalidatesHandles(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	calls := 0
-	specs := []kanban.RouterToolSpec{{Name: "router_test", Handler: func(context.Context, json.RawMessage) (string, error) { calls++; return "done", nil }}}
+	specs := []mindfs.RouterToolSpec{{Name: "router_test", Handler: func(context.Context, json.RawMessage) (string, error) { calls++; return "done", nil }}}
 	app.routerToolBindings("root", "task").Set(specs)
 	legacy := app.routerToolHandles("root", "task")
 	app.dropRouterToolBindings("root", "router-task")
@@ -130,11 +130,11 @@ func TestTaskCodexRouterProviderSmoke(t *testing.T) {
 		{"router_read_file", `{"path":"fixture.txt"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := kanban.RouterAgentRequest{
+			req := mindfs.RouterAgentRequest{
 				RootID: root, TaskID: "synthetic", Agent: "codex", Model: "gpt-6.3-astra", Effort: "low",
 				Prompt:                fmt.Sprintf("Call %s exactly once with arguments %s. Reply with the exact value of fixture_result only.", tc.name, tc.args),
 				DeveloperInstructions: "This is an isolated tool round trip. All tools are simulated. No active execution exists. Use only the requested tool and return its fixture_result in your final text.",
-				Tools:                 kanban.RouterToolSurface(), ToolPolicy: kanban.DefaultRouterToolPolicy(),
+				Tools:                 mindfs.RouterToolSurface(), ToolPolicy: mindfs.DefaultRouterToolPolicy(),
 			}
 			calls := 0
 			receipt := "mindfs-" + rand.Text()
@@ -200,13 +200,13 @@ func TestRouterFixtureReadArguments(t *testing.T) {
 func TestCodexTaskRouterVerifierScope(t *testing.T) {
 	app := &AppContext{Agents: agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "codex", Protocol: agent.ProtocolCodexSDK}}})}
 	defer app.Agents.CloseAll()
-	var read kanban.RouterToolSpec
-	for _, tool := range kanban.RouterToolSurface() {
+	var read mindfs.RouterToolSpec
+	for _, tool := range mindfs.RouterToolSurface() {
 		if tool.Name == "router_read_file" {
 			read = tool
 		}
 	}
-	req := kanban.RouterAgentRequest{ReadOnly: true, Tools: []kanban.RouterToolSpec{read}}
+	req := mindfs.RouterAgentRequest{ReadOnly: true, Tools: []mindfs.RouterToolSpec{read}}
 	if err := app.checkCodexTaskRouter(req); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestCodexTaskRouterVerifierScope(t *testing.T) {
 	delivery := read
 	delivery.Name = "router_read_nonfile_delivery"
 	delivery.Action = "read_nonfile_delivery"
-	req.Tools = []kanban.RouterToolSpec{read, delivery}
+	req.Tools = []mindfs.RouterToolSpec{read, delivery}
 	if err := app.checkCodexTaskRouter(req); err != nil {
 		t.Fatal(err)
 	}
@@ -230,22 +230,22 @@ func TestCodexTaskRouterVerifierScope(t *testing.T) {
 		case "handler":
 			other.Handler = nil
 		case "class":
-			other.Class = kanban.RouterToolWrite
+			other.Class = mindfs.RouterToolWrite
 		case "mutable":
-			other.Mutability = kanban.RouterToolMutable
+			other.Mutability = mindfs.RouterToolMutable
 		case "object":
-			other.Object = kanban.RouterToolNode
+			other.Object = mindfs.RouterToolNode
 		case "unknown":
 			other.Name = "router_read_unknown"
 		case "action":
 			other.Action = "write"
 		}
-		req.Tools = []kanban.RouterToolSpec{read, other}
+		req.Tools = []mindfs.RouterToolSpec{read, other}
 		if err := app.checkCodexTaskRouter(req); err == nil {
 			t.Errorf("allowed invalid reader: %s", bad)
 		}
 	}
-	req.Tools = kanban.RouterToolSurface()
+	req.Tools = mindfs.RouterToolSurface()
 	if err := app.checkCodexTaskRouter(req); err == nil {
 		t.Error("verifier given mutable registry")
 	}

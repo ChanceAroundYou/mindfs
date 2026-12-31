@@ -5,7 +5,7 @@ import (
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Only expose model and turn controls. Login and provider settings stay private.
@@ -92,7 +92,7 @@ func validProjectSelection(options []projectAgentOption, name, model string, eff
 	})
 }
 
-func (s *AppContext) ProjectReviewerAvailable(v kanban.RouterSelection) bool {
+func (s *AppContext) ProjectReviewerAvailable(v mindfs.RouterSelection) bool {
 	return v.Agent == "codex" && v.Model != "" && validProjectSelection(s.projectAgentOptions(), v.Agent, v.Model, &v.Effort)
 }
 

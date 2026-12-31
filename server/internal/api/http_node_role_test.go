@@ -100,7 +100,7 @@ func TestWorkerRejectsControlPlaneAndKeepsDataPlane(t *testing.T) {
 		{"/api/dirs", false, "project list"},
 		{"/api/tree", false, "file tree"},
 		{"/api/file", false, "file read"},
-		{"/api/tasks", false, "kanban tasks"},
+		{"/api/tasks", false, "mindfs tasks"},
 		{"/api/prompts-extra", false, "segment boundary"},
 		{"/api/agents", false, "agent runtime config stays on workers"},
 		{"/api/agent-config", false, "agent config is this machine's own runtime"},

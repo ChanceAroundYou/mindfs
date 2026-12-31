@@ -30,7 +30,7 @@
 
 | 当前入口/工具族 | 当前能证明的事 | 不能从名称推出的事 | 主要实现/注册 |
 |---|---|---|---|
-| Router canonical registry | 任务、Workflow、Runflow、Node、User 以及只读检查的工具 schema 和 handler 在一处注册；旧名不保证有 alias | 不是对象化项目全景 API，也不是所有项目工具都在此表 | `server/internal/kanban/router_tools_specs.go`、`router_tools.go` |
+| Router canonical registry | 任务、Workflow、Runflow、Node、User 以及只读检查的工具 schema 和 handler 在一处注册；旧名不保证有 alias | 不是对象化项目全景 API，也不是所有项目工具都在此表 | `server/internal/mindfs/router_tools_specs.go`、`router_tools.go` |
 | Task: inspect/rename/complete/archive | 当前任务可检查、改名、完成或归档等；操作要按当轮边界授权 | 完成和归档不是“验收成功”的同义词；归档不代表部署或合入 | router registry；普通 CLI 为 `task get`, `task complete`, `task archive` 等 |
 | Workflow / Runflow | 可列读/改 Workflow、检查/启动/暂停或编辑运行副本；复杂图的实际节点执行有持久记录 | 普通 Task 不应被迫先手工组织 Workflow/Runflow；工具存在不等于普通任务默认使用它 | registry、`workflow_builtin`、Runflow runtime |
 | Node / Session | 检查节点、读关联会话、发送指令、答复及选择配置等受限操作 | Worker 自报、消息排队或 Node 状态不能单独证明交付 | registry、`project_dialog_*`、执行回执 |
@@ -41,10 +41,10 @@
 
 当前项目回合还会动态绑定一组非 `router_tools_specs.go` 工具。源码可定位名包括只读 `project_tasks`、`project_inspect`、`project_find_files`、`router_capabilities` 和 `project_peer_status`，以及写入 `project_create_task`、`project_peer_select`、`project_peer_create_task`、`project_manage`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、`project_control_node`、`project_control_run` 与 `project_review`。可见集合按回合来源和能力动态缩小；此清单是源码名，不是任一部署或调用方的完整可用清单。
 
-三份 golden 分别钉住不同工具面，不能互相替代：`server/internal/kanban/testdata/router_surface.json` + `TestRouterToolSurfaceMatchesGolden` 是普通 Router registry；`server/internal/kanban/testdata/project_router_surface.json` 由 API `project_surface_test.go` 的 `checkOwnerSurface` 读取，`TestProjectDialogActualBindingsAdmission` 与 Codex `TestProjectRouterWireTools` 核对项目回合实际绑定；`cli/cmd/testdata/surface_inventory.json` + `TestSurfaceInventoryMatchesGolden` 是 CLI/MCP 动词。增加、删除或改名必须同步实际受影响的 golden 与使用文档。验证命令为：
+三份 golden 分别钉住不同工具面，不能互相替代：`server/internal/mindfs/testdata/router_surface.json` + `TestRouterToolSurfaceMatchesGolden` 是普通 Router registry；`server/internal/mindfs/testdata/project_router_surface.json` 由 API `project_surface_test.go` 的 `checkOwnerSurface` 读取，`TestProjectDialogActualBindingsAdmission` 与 Codex `TestProjectRouterWireTools` 核对项目回合实际绑定；`cli/cmd/testdata/surface_inventory.json` + `TestSurfaceInventoryMatchesGolden` 是 CLI/MCP 动词。增加、删除或改名必须同步实际受影响的 golden 与使用文档。验证命令为：
 
 ```sh
-go test ./server/internal/kanban -run '^TestRouterToolSurfaceMatchesGolden$' -count=1
+go test ./server/internal/mindfs -run '^TestRouterToolSurfaceMatchesGolden$' -count=1
 go test ./server/internal/api -run '^TestProjectDialogActualBindingsAdmission$' -count=1
 go test ./server/internal/agent/codex -run '^TestProjectRouterWireTools$' -count=1
 go test ./cli/cmd -run '^TestSurfaceInventoryMatchesGolden$' -count=1
@@ -56,7 +56,7 @@ mindfs project --help
 
 ### 按问题选择现有入口
 
-以下为派发基线的角色与工具。普通会话先查 `mindfs-controller`，执行者查 `mindfs-worker`，项目对话使用运行时注入的 `mindfs-project-router`。公共 MCP 的 `task_create` 和 CLI 的 `task create` 共享普通建卡请求。项目工具参数见 `server/internal/kanban/project_observation.go`。
+以下为派发基线的角色与工具。普通会话先查 `mindfs-controller`，执行者查 `mindfs-worker`，项目对话使用运行时注入的 `mindfs-project-router`。公共 MCP 的 `task_create` 和 CLI 的 `task create` 共享普通建卡请求。项目工具参数见 `server/internal/mindfs/project_observation.go`。
 
 | 问题 | 读取顺序 | 如何解释 |
 |---|---|---|
@@ -215,13 +215,13 @@ mindfs project --help
 
 ## 旧入口 35 项与缺口
 
-[工具清单](../../server/internal/kanban/testdata/router_surface.json) 覆盖旧入口 35 项工具及项目主对话专用的 `router_read_archive`。以下工具在旧 Task Router 已注册，在项目入口未直接绑定，两种适配器均不应当据此推断可调用。
+[工具清单](../../server/internal/mindfs/testdata/router_surface.json) 覆盖旧入口 35 项工具及项目主对话专用的 `router_read_archive`。以下工具在旧 Task Router 已注册，在项目入口未直接绑定，两种适配器均不应当据此推断可调用。
 
 `router_answer_ask`、`router_archive_task`、`router_ask_user`、`router_cancel_node`、`router_complete_task`、`router_edit_runflow`、`router_edit_workflow`、`router_finish_worktree`、`router_inspect_node`、`router_inspect_runflow`、`router_inspect_task`、`router_inspect_workflow`、`router_inspect_worktree`、`router_interrupt_node`、`router_list_workflows`、`router_manage_worktree`、`router_message_user`、`router_reconcile_node`、`router_request_approval`、`router_resume_node`、`router_save_as_workflow`、`router_schedule_check`、`router_send_to_node`、`router_set_node_session`、`router_stay_silent`、`router_stop_runflow`、`router_unarchive_task`、`router_update_node`、`router_update_task`。
 
 ## 验收证据与边界
 
-**本基线已执行的隔离用例**（本地 main `88de86ca`，`server/internal/kanban`，`-count=1 -p=1`，14 项顶层用例全部通过）：
+**本基线已执行的隔离用例**（本地 main `88de86ca`，`server/internal/mindfs`，`-count=1 -p=1`，14 项顶层用例全部通过）：
 
 | 用例 | 钉住的行为 |
 |---|---|

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -53,10 +53,10 @@ func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID
 	s.endSessionTurn(rootID, sessionKey, requestID, turnID, nil)
 }
 
-func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string, owner *kanban.RunflowNode) {
+func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string, owner *mindfs.RunflowNode) {
 	s.finishExecution(rootID, sessionKey, requestID, turnID, owner, "")
 }
-func (s *AppContext) finishExecution(rootID, sessionKey, requestID, turnID string, owner *kanban.RunflowNode, executionID string) {
+func (s *AppContext) finishExecution(rootID, sessionKey, requestID, turnID string, owner *mindfs.RunflowNode, executionID string) {
 	hub := s.GetSessionStreamHub()
 	pending, executionID, ok := hub.claimExecution(rootID, sessionKey, turnID, executionID)
 	if !ok {
@@ -104,7 +104,7 @@ func (s *AppContext) finishExecution(rootID, sessionKey, requestID, turnID strin
 // 都会经过它，所以「三种回合各产一条」是结构性保证，而不是靠调用方自觉。
 // 不是任务会话时 SettleSessionTurn 自己返回 false；本条链路只记日志，绝不因为
 // Router 账本写不进去而拖住回合收尾。
-func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID string, pending PendingSessionSnapshot, owner *kanban.RunflowNode) {
+func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID string, pending PendingSessionSnapshot, owner *mindfs.RunflowNode) {
 	if s == nil {
 		return
 	}
@@ -119,7 +119,7 @@ func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID strin
 	if strings.TrimSpace(excerpt) == "" {
 		excerpt = pending.Summary
 	}
-	inserted, err := svc.SettleSessionTurn(ctx, rootID, kanban.TurnSettledInput{
+	inserted, err := svc.SettleSessionTurn(ctx, rootID, mindfs.TurnSettledInput{
 		Owner:      owner,
 		SessionKey: sessionKey,
 		TurnID:     turnID,
@@ -129,11 +129,11 @@ func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID strin
 		Error:      turnErr,
 	})
 	if err != nil {
-		log.Printf("[kanban] router.turn_settled.error root=%s session=%s turn=%s err=%v", rootID, sessionKey, turnID, err)
+		log.Printf("[mindfs] router.turn_settled.error root=%s session=%s turn=%s err=%v", rootID, sessionKey, turnID, err)
 		return
 	}
 	if inserted {
-		log.Printf("[kanban] router.turn_settled root=%s session=%s turn=%s failed=%v", rootID, sessionKey, turnID, turnErr != "")
+		log.Printf("[mindfs] router.turn_settled root=%s session=%s turn=%s failed=%v", rootID, sessionKey, turnID, turnErr != "")
 	}
 }
 
@@ -156,7 +156,7 @@ func (s *AppContext) sessionTurnError(rootID, sessionKey string) string {
 }
 
 // noteSessionTurnOutput 记一帧输出到会话回合的输出水位（W3-1，见
-// kanban/turn_watermark.go）。水位只在内存里，写库是节流的诊断副本；这条链路
+// mindfs/turn_watermark.go）。水位只在内存里，写库是节流的诊断副本；这条链路
 // 任何失败都不能影响帧的广播。
 func (s *AppContext) noteSessionTurnOutput(rootID, sessionKey string) {
 	if s == nil {
@@ -239,7 +239,7 @@ func (s *AppContext) updateTaskAuxFlagsFromEvent(rootID, sessionKey string, even
 
 // updateTaskLastErrorForSession 写会话挂的任务的唯一错误字段（G-WTQ：原
 // updateTaskAuxFlagsForSession 的 SessionError 通道）。空串 = 清除。
-// 不经过 kanban.TaskStore：usecase 禁直调别域存储（layering.md）。
+// 不经过 mindfs.TaskStore：usecase 禁直调别域存储（layering.md）。
 func (s *AppContext) updateTaskLastErrorForSession(rootID, sessionKey, lastError string) {
 	if s == nil {
 		return
@@ -257,7 +257,7 @@ func (s *AppContext) updateTaskLastErrorForSession(rootID, sessionKey, lastError
 		return
 	}
 	if _, err := svc.UpdateTaskLastError(context.Background(), rootID, sess.TaskID, lastError); err != nil {
-		log.Printf("[kanban] task.last_error.update.error root=%s task=%s session=%s err=%v", rootID, sess.TaskID, sessionKey, err)
+		log.Printf("[mindfs] task.last_error.update.error root=%s task=%s session=%s err=%v", rootID, sess.TaskID, sessionKey, err)
 	}
 }
 

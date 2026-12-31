@@ -12,7 +12,7 @@ import (
 
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -26,7 +26,7 @@ const projectSessionReviewSenderRole = "project_review"
 // session ID and the request text. This round delivers to the local node only:
 // a peer that resolves to another node is rejected, and an unresolved or
 // ambiguous alias is rejected distinctly — never treated as "this node".
-func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, write kanban.ProjectSessionReviewWrite, messageID string, sourceReadCheck func(context.Context) error) ([]byte, error) {
+func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn *mindfs.ProjectContextTurn, write mindfs.ProjectSessionReviewWrite, messageID string, sourceReadCheck func(context.Context) error) ([]byte, error) {
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || sourceReadCheck == nil ||
 		h.ProjectRefs == nil || h.AgentRouter == nil || h.AppContext.Auth == nil ||
 		!h.NodeRole.IsController() {
@@ -52,7 +52,7 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	if from == "" || account == "" || turn.Ref.NodeID != from || turn.Ref.RootID != turn.RootID {
 		return nil, errors.New("project source mismatch")
 	}
-	if turn.ContextKey != kanban.ProjectMainContextKey || turn.TaskID != "" || strings.TrimSpace(turn.SessionKey) == "" {
+	if turn.ContextKey != mindfs.ProjectMainContextKey || turn.TaskID != "" || strings.TrimSpace(turn.SessionKey) == "" {
 		return nil, errors.New("project source mismatch")
 	}
 	user, err := h.AppContext.Auth.Get(account)
@@ -76,7 +76,7 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	if err != nil || ref.ProjectID == "" || ref.RootID != root || ref.RootInstance == "" || ref.Revision <= 0 {
 		return nil, errors.New("target project unavailable")
 	}
-	main, found, err := svc.ResolveProjectContext(ctx, ref.RootID, ref.ProjectID, kanban.ProjectMainContextKey)
+	main, found, err := svc.ResolveProjectContext(ctx, ref.RootID, ref.ProjectID, mindfs.ProjectMainContextKey)
 	if err != nil || !found || main.Ref != ref || main.OwnerID == "" || main.SessionKey == "" {
 		return nil, errors.New("target project main binding unavailable")
 	}
@@ -94,7 +94,7 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 		return nil, errors.New("project review target is not an open session with that exact ID")
 	}
 	taskID := strings.TrimSpace(target.TaskID)
-	var worker kanban.RunflowNode
+	var worker mindfs.RunflowNode
 	boundTask, boundNode, foundWorker, activeWorker, bindErr := svc.ProjectSessionReviewWorkerBinding(ctx, root, sessionKey)
 	if bindErr != nil {
 		return nil, bindErr
@@ -126,7 +126,7 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 			return nil, errors.New("worker has no managed reply channel")
 		}
 	}
-	if strings.TrimSpace(write.Input) == "" || len(write.Input) > kanban.ProjectSessionReviewMaxBody {
+	if strings.TrimSpace(write.Input) == "" || len(write.Input) > mindfs.ProjectSessionReviewMaxBody {
 		return nil, errors.New("project session review: review request text missing or too large")
 	}
 	requestID := projectSessionReviewRequestID(ref.NodeID, ref.ProjectID, messageID)
@@ -146,7 +146,7 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 		if err := sourceReadCheck(check); err != nil {
 			return err
 		}
-		currentMain, found, err := svc.ResolveProjectContext(check, ref.RootID, ref.ProjectID, kanban.ProjectMainContextKey)
+		currentMain, found, err := svc.ResolveProjectContext(check, ref.RootID, ref.ProjectID, mindfs.ProjectMainContextKey)
 		if err != nil || !found || currentMain != main {
 			return errors.New("target project main binding changed")
 		}
@@ -161,7 +161,7 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	if err := authorize(ctx); err != nil {
 		return nil, err
 	}
-	row, _, err := svc.RegisterProjectSessionReview(ctx, kanban.ProjectSessionReviewRequest{
+	row, _, err := svc.RegisterProjectSessionReview(ctx, mindfs.ProjectSessionReviewRequest{
 		RequestID: requestID, AccountID: account, NodeID: ref.NodeID, RootID: ref.RootID,
 		ProjectID: ref.ProjectID, SessionKey: sessionKey, ProjectRootInstance: ref.RootInstance,
 		ProjectRevision: ref.Revision, ProjectOwnerID: main.OwnerID, ProjectMainSessionKey: main.SessionKey,
@@ -274,7 +274,7 @@ func projectSessionReviewRequestID(nodeID, projectID, messageID string) string {
 	return "psr:" + fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
-func reviewStateLabel(row kanban.ProjectSessionReview) string {
+func reviewStateLabel(row mindfs.ProjectSessionReview) string {
 	switch {
 	case row.RepliedAt != "":
 		return "replied"
@@ -291,7 +291,7 @@ func reviewStateLabel(row kanban.ProjectSessionReview) string {
 	}
 }
 
-func reviewReplyLabel(row kanban.ProjectSessionReview) string {
+func reviewReplyLabel(row mindfs.ProjectSessionReview) string {
 	if row.RepliedAt != "" {
 		return "received"
 	}
@@ -302,7 +302,7 @@ func reviewReplyLabel(row kanban.ProjectSessionReview) string {
 // row, so the receipt's delivery field and the queryable state can never
 // disagree. busy/closed are transient attempt outcomes and keep their own
 // labels at the call site.
-func reviewDeliveryLabel(row kanban.ProjectSessionReview) string {
+func reviewDeliveryLabel(row mindfs.ProjectSessionReview) string {
 	switch row.DeliveryState {
 	case "delivered":
 		return "delivered"
@@ -373,11 +373,11 @@ func (h *HTTPHandler) handleProjectSessionReviewReply(w http.ResponseWriter, r *
 		respondError(w, http.StatusForbidden, errors.New("project session review: caller account is inactive"))
 		return
 	}
-	if r.ContentLength > int64(kanban.ProjectSessionReviewMaxBody+4096) {
+	if r.ContentLength > int64(mindfs.ProjectSessionReviewMaxBody+4096) {
 		respondError(w, http.StatusRequestEntityTooLarge, errors.New("project session review: reply too large"))
 		return
 	}
-	limited := http.MaxBytesReader(w, r.Body, kanban.ProjectSessionReviewMaxBody+4096)
+	limited := http.MaxBytesReader(w, r.Body, mindfs.ProjectSessionReviewMaxBody+4096)
 	defer limited.Close()
 	r.Body = limited
 	// Continue with the identity-bound project store only after authorization.
@@ -402,22 +402,22 @@ func (h *HTTPHandler) handleProjectSessionReviewReply(w http.ResponseWriter, r *
 	}
 	in.RequestID = strings.TrimSpace(in.RequestID)
 	if in.RequestID == "" || len(in.RequestID) > 128 || strings.TrimSpace(in.Reply) == "" ||
-		len(strings.TrimSpace(in.Reply)) > kanban.ProjectSessionReviewMaxBody {
+		len(strings.TrimSpace(in.Reply)) > mindfs.ProjectSessionReviewMaxBody {
 		respondError(w, http.StatusBadRequest, errors.New("project session review: request number and bounded reply required"))
 		return
 	}
-	row, created, err := svc.RecordProjectSessionReviewReply(r.Context(), identity.RootID, kanban.ProjectSessionReviewReply{
+	row, created, err := svc.RecordProjectSessionReviewReply(r.Context(), identity.RootID, mindfs.ProjectSessionReviewReply{
 		RequestID: in.RequestID, AccountID: identity.UserID, NodeID: h.sessionLinkNode(),
 		SessionKey: identity.SessionKey, TaskID: identity.TaskID, Body: strings.TrimSpace(in.Reply),
 	})
 	switch {
-	case errors.Is(err, kanban.ErrProjectSessionReviewNotFound):
+	case errors.Is(err, mindfs.ErrProjectSessionReviewNotFound):
 		respondError(w, http.StatusNotFound, err)
-	case errors.Is(err, kanban.ErrProjectSessionReviewOriginMismatch):
+	case errors.Is(err, mindfs.ErrProjectSessionReviewOriginMismatch):
 		respondError(w, http.StatusForbidden, err)
-	case errors.Is(err, kanban.ErrProjectSessionReviewConflict):
+	case errors.Is(err, mindfs.ErrProjectSessionReviewConflict):
 		respondError(w, http.StatusConflict, err)
-	case errors.Is(err, kanban.ErrProjectSessionReviewNotDispatched):
+	case errors.Is(err, mindfs.ErrProjectSessionReviewNotDispatched):
 		respondError(w, http.StatusConflict, err)
 	case err != nil:
 		respondError(w, http.StatusBadRequest, err)

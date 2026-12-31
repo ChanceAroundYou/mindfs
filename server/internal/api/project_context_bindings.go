@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 恢复时可复用业务 turn ID 和授权版本。每次绑定独享一个对象，
@@ -16,14 +16,14 @@ type projectToolTurn struct {
 	validate func(context.Context, string) error
 }
 
-func (b *routerToolBindings) BeginTurn(turnID string, specs []kanban.RouterToolSpec,
-	validate func(context.Context, string) error) ([]kanban.RouterToolSpec, func()) {
+func (b *routerToolBindings) BeginTurn(turnID string, specs []mindfs.RouterToolSpec,
+	validate func(context.Context, string) error) ([]mindfs.RouterToolSpec, func()) {
 	if b == nil {
 		return nil, func() {}
 	}
 	turn := &projectToolTurn{id: strings.TrimSpace(turnID), validate: validate}
 	handlers := make(map[string]func(ctx context.Context, args json.RawMessage) (string, error), len(specs))
-	wrapped := make([]kanban.RouterToolSpec, 0, len(specs))
+	wrapped := make([]mindfs.RouterToolSpec, 0, len(specs))
 	for _, spec := range specs {
 		if spec.Handler == nil {
 			continue
@@ -70,17 +70,17 @@ func (b *routerToolBindings) validateTurnCall(ctx context.Context, turn *project
 // SDK callbacks can start a fresh context, notably in the Claude MCP bridge.
 // The closure is private to one BeginTurn. Its guard runs before this wrapper,
 // so a late callback cannot pick up a replacement turn with the same ID.
-func projectTurnHandlers(turn *kanban.ProjectContextTurn, specs []kanban.RouterToolSpec) []kanban.RouterToolSpec {
-	out := append([]kanban.RouterToolSpec(nil), specs...)
+func projectTurnHandlers(turn *mindfs.ProjectContextTurn, specs []mindfs.RouterToolSpec) []mindfs.RouterToolSpec {
+	out := append([]mindfs.RouterToolSpec(nil), specs...)
 	for i, spec := range specs {
 		if spec.Handler == nil {
 			continue
 		}
 		out[i].Handler = func(ctx context.Context, raw json.RawMessage) (string, error) {
-			if current, ok := kanban.ProjectContextTurnFromContext(ctx); ok && current != turn {
-				return "", kanban.ErrProjectContextTurnInactive
+			if current, ok := mindfs.ProjectContextTurnFromContext(ctx); ok && current != turn {
+				return "", mindfs.ErrProjectContextTurnInactive
 			}
-			return spec.Handler(kanban.WithProjectContextTurn(ctx, turn), raw)
+			return spec.Handler(mindfs.WithProjectContextTurn(ctx, turn), raw)
 		}
 	}
 	return out

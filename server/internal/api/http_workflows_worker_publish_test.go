@@ -7,20 +7,20 @@ import (
 
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
 type fakeWorkflowRelay struct {
 	published controlsync.WorkflowPublishRequest
-	version   kanban.WorkflowVersion
+	version   mindfs.WorkflowVersion
 	err       error
 }
 
-func (f *fakeWorkflowRelay) Publish(_ context.Context, req controlsync.WorkflowPublishRequest) (kanban.WorkflowVersion, error) {
+func (f *fakeWorkflowRelay) Publish(_ context.Context, req controlsync.WorkflowPublishRequest) (mindfs.WorkflowVersion, error) {
 	f.published = req
 	if f.err != nil {
-		return kanban.WorkflowVersion{}, f.err
+		return mindfs.WorkflowVersion{}, f.err
 	}
 	return f.version, nil
 }
@@ -29,14 +29,14 @@ func (f *fakeWorkflowRelay) Delete(context.Context, controlsync.WorkflowDeleteRe
 	return nil
 }
 
-func workerPublishHandler(t *testing.T, relay WorkflowRelayClient) (*HTTPHandler, *kanban.Service) {
+func workerPublishHandler(t *testing.T, relay WorkflowRelayClient) (*HTTPHandler, *mindfs.Service) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
 	dir := t.TempDir()
-	svc.Workflows = kanban.NewWorkflowStoreFile(dir, "workflows.json")
-	svc.LocalWorkflows = kanban.NewWorkflowStoreFile(dir, "workflows.local.json")
-	svc.MirrorWorkflows = kanban.NewWorkflowStoreFile(dir, "workflows.mirror.json")
+	svc.Workflows = mindfs.NewWorkflowStoreFile(dir, "workflows.json")
+	svc.LocalWorkflows = mindfs.NewWorkflowStoreFile(dir, "workflows.local.json")
+	svc.MirrorWorkflows = mindfs.NewWorkflowStoreFile(dir, "workflows.mirror.json")
 	h := &HTTPHandler{
 		AppContext: &AppContext{Kanban: svc, WorkflowRelay: relay},
 		NodeRole:   nodeinfo.RoleWorker,
@@ -47,10 +47,10 @@ func workerPublishHandler(t *testing.T, relay WorkflowRelayClient) (*HTTPHandler
 
 func TestWorkerPublishCallsRelayInsteadOfControlStore(t *testing.T) {
 	ctx := context.Background()
-	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-		ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
+	graph := mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{
+		ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 	}}}
-	relay := &fakeWorkflowRelay{version: kanban.WorkflowVersion{
+	relay := &fakeWorkflowRelay{version: mindfs.WorkflowVersion{
 		Version: "worker-wf:v1", WorkflowID: "worker-wf", Revision: "r1",
 		Graph: graph, PublishedBy: "node:wsl-1",
 	}}

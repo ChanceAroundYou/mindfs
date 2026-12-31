@@ -8,9 +8,9 @@
 
 ```bash
 git diff fe08a6129a1c097bd47e8dd9ef566d9cd19d7cee..HEAD
-go test ./server/internal/kanban -run '^TestProject(CloseoutTiered|Routine)' -count=1 -v
-go test ./server/internal/kanban -run '^TestProjectOwnerDecision' -count=1 -v
-go test ./server/internal/kanban -run '^Test(LCProjectCloseout|Project(Closeout|Routine|Owner|Acceptance|Review|Approval|DeliveryReview|Capabilities|Check)|RouterToolSurfaceMatchesGolden)' -count=1
+go test ./server/internal/mindfs -run '^TestProject(CloseoutTiered|Routine)' -count=1 -v
+go test ./server/internal/mindfs -run '^TestProjectOwnerDecision' -count=1 -v
+go test ./server/internal/mindfs -run '^Test(LCProjectCloseout|Project(Closeout|Routine|Owner|Acceptance|Review|Approval|DeliveryReview|Capabilities|Check)|RouterToolSurfaceMatchesGolden)' -count=1
 go test ./server/internal/api -run '^TestProjectCloseoutToolWhitelist$' -count=1
 (cd web && npm test -- tests/project-acceptance-recovery.test.ts tests/project-workspace.test.ts tests/task-project-pilot.test.ts tests/project-workspace-layout.test.mjs && npm run typecheck)
 ```
@@ -50,9 +50,9 @@ go test ./server/internal/api -run '^TestProjectCloseoutToolWhitelist$' -count=1
 
 ```bash
 git diff c32a1d76206fea48eb1afadac64b556b9c45c2dd..HEAD
-go test ./server/internal/kanban -count=1 -v -run '^TestProjectOwnerDecisionMergedNode$'
-go test ./server/internal/kanban -count=1 -v -run '^TestProjectOwnerDecisionMergedNode'
-go test -race -p 2 ./server/internal/kanban -count=1 -run '^TestProjectOwnerDecision(ConcurrentLateReceipt|MergedNode)$' -v
+go test ./server/internal/mindfs -count=1 -v -run '^TestProjectOwnerDecisionMergedNode$'
+go test ./server/internal/mindfs -count=1 -v -run '^TestProjectOwnerDecisionMergedNode'
+go test -race -p 2 ./server/internal/mindfs -count=1 -run '^TestProjectOwnerDecision(ConcurrentLateReceipt|MergedNode)$' -v
 ```
 
 在隔离仓库中，`project_closeout_test.go` 的 `ownerMergedFixture` 生成真实的双亲合并提交、节点输出和已关闭的登记记录。补证后追加报告并通过 `project_review` 提交复核申请。审批后模拟复核器逐一调用读取工具，覆盖代码、报告和说明。两个样本使用相同的收尾工具和审批生命周期。

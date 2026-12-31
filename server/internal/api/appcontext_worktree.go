@@ -13,21 +13,21 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/gitview"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
-func (s *AppContext) CreateTaskWorktree(ctx context.Context, rootID, name, branchMode, branch string) (kanban.WorktreeInfo, error) {
+func (s *AppContext) CreateTaskWorktree(ctx context.Context, rootID, name, branchMode, branch string) (mindfs.WorktreeInfo, error) {
 	return s.CreateTaskWorktreeFrom(ctx, rootID, name, branchMode, branch, "")
 }
 
 // CreateTaskWorktreeFrom 与 CreateTaskWorktree 相同，但新分支从 baseBranch 的 tip
 // 切出来（空 = 主 checkout HEAD）。工作流节点独立树用它基于 Run 集成分支建树，
 // 保证「节点树 → 任务树 → 主分支」这条链上每一段都从上一段的 tip 长出来。
-func (s *AppContext) CreateTaskWorktreeFrom(ctx context.Context, rootID, name, branchMode, branch, baseBranch string) (kanban.WorktreeInfo, error) {
+func (s *AppContext) CreateTaskWorktreeFrom(ctx context.Context, rootID, name, branchMode, branch, baseBranch string) (mindfs.WorktreeInfo, error) {
 	root, err := s.GetRoot(rootID)
 	if err != nil {
-		return kanban.WorktreeInfo{}, err
+		return mindfs.WorktreeInfo{}, err
 	}
 	branchMode = strings.TrimSpace(branchMode)
 	if branchMode == "" {
@@ -35,10 +35,10 @@ func (s *AppContext) CreateTaskWorktreeFrom(ctx context.Context, rootID, name, b
 	}
 	parentPath := filepath.Join(root.RootPath, ".worktree")
 	if err := os.MkdirAll(parentPath, 0o755); err != nil {
-		return kanban.WorktreeInfo{}, err
+		return mindfs.WorktreeInfo{}, err
 	}
 	if err := ensureTaskWorktreeExcluded(root.RootPath); err != nil {
-		log.Printf("[kanban] worktree.exclude.error root=%s err=%v", root.RootPath, err)
+		log.Printf("[mindfs] worktree.exclude.error root=%s err=%v", root.RootPath, err)
 	}
 	uc := &usecase.Service{Registry: s}
 	out, err := uc.CreateGitWorktree(ctx, usecase.CreateGitWorktreeInput{
@@ -51,15 +51,15 @@ func (s *AppContext) CreateTaskWorktreeFrom(ctx context.Context, rootID, name, b
 		Register:   false,
 	})
 	if err != nil {
-		return kanban.WorktreeInfo{}, err
+		return mindfs.WorktreeInfo{}, err
 	}
-	return kanban.WorktreeInfo{RootID: rootID, Path: out.Dir.RootPath}, nil
+	return mindfs.WorktreeInfo{RootID: rootID, Path: out.Dir.RootPath}, nil
 }
 
-func (s *AppContext) CreateSessionWorktree(ctx context.Context, rootID, branchMode, branch string) (kanban.WorktreeInfo, error) {
+func (s *AppContext) CreateSessionWorktree(ctx context.Context, rootID, branchMode, branch string) (mindfs.WorktreeInfo, error) {
 	root, err := s.GetRoot(rootID)
 	if err != nil {
-		return kanban.WorktreeInfo{}, err
+		return mindfs.WorktreeInfo{}, err
 	}
 	s.sessionWorktreeMu.Lock()
 	defer s.sessionWorktreeMu.Unlock()
@@ -71,11 +71,11 @@ func (s *AppContext) CreateSessionWorktree(ctx context.Context, rootID, branchMo
 			names = append(names, entry.Name())
 		}
 	} else if !os.IsNotExist(readErr) {
-		return kanban.WorktreeInfo{}, readErr
+		return mindfs.WorktreeInfo{}, readErr
 	}
 	branches, err := gitview.ListBranches(ctx, root.RootPath)
 	if err != nil {
-		return kanban.WorktreeInfo{}, err
+		return mindfs.WorktreeInfo{}, err
 	}
 	for _, item := range branches.Branches {
 		names = append(names, item.Name)
@@ -87,7 +87,7 @@ func (s *AppContext) CreateSessionWorktree(ctx context.Context, rootID, branchMo
 // CreateSessionWorktreePath 是 CreateSessionWorktree 的轻量壳，只回路径。
 //
 // 供 usecase 通过可选接口调用（见 usecase.sessionWorktreeCreator）：usecase 不该 import
-// kanban，所以不能直接在接口里声明返回 kanban.WorktreeInfo。
+// mindfs，所以不能直接在接口里声明返回 mindfs.WorktreeInfo。
 func (s *AppContext) CreateSessionWorktreePath(ctx context.Context, rootID, branchMode, branch string) (string, error) {
 	info, err := s.CreateSessionWorktree(ctx, rootID, branchMode, branch)
 	if err != nil {

@@ -9,17 +9,17 @@ import (
 	"time"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
 // 来源只认同节点受管通道的普通对话，跨节点转发、操作员和 Worker 不继承。
-func taskWakeTarget(r *http.Request, root string) kanban.TaskWakeTarget {
+func taskWakeTarget(r *http.Request, root string) mindfs.TaskWakeTarget {
 	id, ok := sessionCaller(r)
 	if !ok || id.Role != agentgw.RoleChat || id.TaskID != "" || id.RunflowID != "" || id.RootID != root || root == "" {
-		return kanban.TaskWakeTarget{}
+		return mindfs.TaskWakeTarget{}
 	}
-	return kanban.TaskWakeTarget{UserID: id.UserID, SessionKey: id.SessionKey}
+	return mindfs.TaskWakeTarget{UserID: id.UserID, SessionKey: id.SessionKey}
 }
 
 func (s *AppContext) StartTaskWakes(ctx context.Context) {
@@ -55,7 +55,7 @@ func (h *StreamHub) reserveTaskWake(root, key, title string) bool {
 	return true
 }
 
-func taskWakeMessage(b kanban.TaskWakeBatch) string {
+func taskWakeMessage(b mindfs.TaskWakeBatch) string {
 	var body strings.Builder
 	body.WriteString("[MINDFS_TASK_EVENT] 平台通知。请按已有授权核对任务和当前 Run，处理需要验收或介入的事项。此通知不新增授权。若用户已暂停，请勿继续推进。疑似停滞须先核实，不自动取消或重派。\n")
 	for _, ev := range b.Events {
@@ -78,9 +78,9 @@ func taskWakeMessage(b kanban.TaskWakeBatch) string {
 	return body.String()
 }
 
-func (s *AppContext) deliverTaskWake(ctx context.Context, b kanban.TaskWakeBatch) (kanban.TaskWakeResult, error) {
+func (s *AppContext) deliverTaskWake(ctx context.Context, b mindfs.TaskWakeBatch) (mindfs.TaskWakeResult, error) {
 	if b.UserID == "" || b.UserID != s.RuntimeUserID() || b.RequestID == "" || len(b.Events) == 0 {
-		return kanban.TaskWakeClosed, nil
+		return mindfs.TaskWakeClosed, nil
 	}
 	m, err := s.GetSessionManager(b.RootID)
 	if err != nil {
@@ -94,17 +94,17 @@ func (s *AppContext) deliverTaskWake(ctx context.Context, b kanban.TaskWakeBatch
 	if found {
 		switch receipt.State {
 		case session.DeliveryStateCompleted:
-			return kanban.TaskWakeDelivered, nil
+			return mindfs.TaskWakeDelivered, nil
 		case session.DeliveryStateStarted:
 			if outcome, ok := hub.WaitTurn(ctx, b.RootID, b.SessionKey, b.RequestID, 0); ok && !terminalTurnStatus(outcome.Status) {
-				return kanban.TaskWakeSubmitted, nil
+				return mindfs.TaskWakeSubmitted, nil
 			}
 		}
 		// 已有副作用但结果不明。保留原号，不能生成新请求重放。
 		return 0, session.ErrDeliveryOutcomeUnknown
 	}
 	if outcome, ok := hub.WaitTurn(ctx, b.RootID, b.SessionKey, b.RequestID, 0); ok && !terminalTurnStatus(outcome.Status) {
-		return kanban.TaskWakeSubmitted, nil
+		return mindfs.TaskWakeSubmitted, nil
 	}
 	// 活跃会话的运行时可能正在改写缓存。只在空闲时读取最近的配置，
 	// 不为一次后台通知加载全部会话历史。占位时再次核对。
@@ -113,17 +113,17 @@ func (s *AppContext) deliverTaskWake(ctx context.Context, b kanban.TaskWakeBatch
 	busy := state != nil && (state.Active || state.AwaitingAnswer || state.QueueFrozen || len(state.Queue) > 0)
 	hub.mu.RUnlock()
 	if busy {
-		return kanban.TaskWakeBusy, nil
+		return mindfs.TaskWakeBusy, nil
 	}
 	cur, _, err := m.GetWindow(ctx, b.SessionKey, 0, 8, 8)
 	if err != nil {
 		return 0, err
 	}
 	if cur == nil || cur.Key != b.SessionKey || cur.Type != session.TypeChat || cur.TaskID != "" || cur.ParentSessionKey != "" || cur.ClosedAt != nil || cur.ArchivedAt != nil {
-		return kanban.TaskWakeClosed, nil
+		return mindfs.TaskWakeClosed, nil
 	}
 	if cur.Aux.AskUserWaiting || cur.Aux.ApprovalWaiting {
-		return kanban.TaskWakeBusy, nil
+		return mindfs.TaskWakeBusy, nil
 	}
 	name := session.InferAgentFromSession(cur)
 	if name == "" || s.Agents == nil {
@@ -133,7 +133,7 @@ func (s *AppContext) deliverTaskWake(ctx context.Context, b kanban.TaskWakeBatch
 		return 0, ctx.Err()
 	}
 	if !hub.reserveTaskWake(b.RootID, b.SessionKey, cur.Name) {
-		return kanban.TaskWakeBusy, nil
+		return mindfs.TaskWakeBusy, nil
 	}
 	sender := &session.ExchangeSender{FromRole: "task_event", FromNode: s.runtimeContext.NodeName, FromRootID: b.RootID, HopDepth: 1}
 	job := sessionMessageJob{
@@ -151,11 +151,11 @@ func (s *AppContext) deliverTaskWake(ctx context.Context, b kanban.TaskWakeBatch
 		defer s.signalTaskWake()
 		ws.runSessionMessage(job)
 	}()
-	return kanban.TaskWakeSubmitted, nil
+	return mindfs.TaskWakeSubmitted, nil
 }
 
 // 只在原受管会话的响应中附加回执，不写入广播和共享任务详情。
-func (h *HTTPHandler) withTaskWake(r *http.Request, detail kanban.TaskDetail) any {
+func (h *HTTPHandler) withTaskWake(r *http.Request, detail mindfs.TaskDetail) any {
 	target := taskWakeTarget(r, detail.Task.RootID)
 	if target.SessionKey == "" || h.AppContext == nil {
 		return detail
@@ -176,8 +176,8 @@ func (h *HTTPHandler) withTaskWake(r *http.Request, detail kanban.TaskDetail) an
 		return detail
 	}
 	return struct {
-		kanban.TaskDetail
+		mindfs.TaskDetail
 		WakeSubscription string                     `json:"wake_subscription,omitempty"`
-		WakeDiagnostic   *kanban.TaskWakeDiagnostic `json:"wake_diagnostic,omitempty"`
+		WakeDiagnostic   *mindfs.TaskWakeDiagnostic `json:"wake_diagnostic,omitempty"`
 	}{detail, state, diagnostic}
 }

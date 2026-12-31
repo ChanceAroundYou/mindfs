@@ -55,7 +55,7 @@ agent 的半成品中间态写进历史，走独立的 commit 接口」。
 
 ## 方案
 
-### 一、服务端：收尾阶段（新建 `server/internal/kanban/worktree_finish_stage.go`）
+### 一、服务端：收尾阶段（新建 `server/internal/mindfs/worktree_finish_stage.go`）
 
 **1. 阶段身份：给 `StageTemplate` 加一个 `Kind` 字段**
 
@@ -178,7 +178,7 @@ func (h *HTTPHandler) FinishWorktreeAndRepoint(rootID, taskID string) FinishWork
 - 收尾提示词常量里含「显式列出路径」「拒绝 node_modules/dist/.env」两条脚本同源约束；
 - hook 挂在 `run.Status == StageStatusSuccess` 分支之后，不是 `runAgentStage` 里。
 
-**新增 Go 测试** `server/internal/kanban/worktree_finish_stage_test.go`：
+**新增 Go 测试** `server/internal/mindfs/worktree_finish_stage_test.go`：
 - 真 store：`BeginFinishWorktree` 追加 `Kind=="worktree_finish"` 的段并置 running；
 - 已有收尾段时拒绝；
 - 终态 / 无 worktree / worktree_missing 时拒绝；

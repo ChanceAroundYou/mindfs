@@ -7,37 +7,37 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
 type fakeRemoteCatalog struct {
-	catalog kanban.WorkflowRemoteCatalog
+	catalog mindfs.WorkflowRemoteCatalog
 	err     error
 	calls   int
 }
 
-func (f *fakeRemoteCatalog) PullWorkflowCatalog(ctx context.Context) (kanban.WorkflowRemoteCatalog, error) {
+func (f *fakeRemoteCatalog) PullWorkflowCatalog(ctx context.Context) (mindfs.WorkflowRemoteCatalog, error) {
 	f.calls++
 	if f.err != nil {
-		return kanban.WorkflowRemoteCatalog{}, f.err
+		return mindfs.WorkflowRemoteCatalog{}, f.err
 	}
 	return f.catalog, nil
 }
 
-func remoteWorkflowCatalog() kanban.WorkflowRemoteCatalog {
-	return kanban.WorkflowRemoteCatalog{
-		Metas: []kanban.WorkflowMeta{{
+func remoteWorkflowCatalog() mindfs.WorkflowRemoteCatalog {
+	return mindfs.WorkflowRemoteCatalog{
+		Metas: []mindfs.WorkflowMeta{{
 			ID:                "wf-pulled",
 			Name:              "拉取流程",
 			AutoSelectEnabled: true,
 		}},
-		Versions: []kanban.WorkflowVersion{{
+		Versions: []mindfs.WorkflowVersion{{
 			Version:    "wf-pulled:v1",
 			WorkflowID: "wf-pulled",
 			Revision:   "r1",
-			Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-				ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
+			Graph: mindfs.WorkflowDefinition{Nodes: []mindfs.WorkflowNode{{
+				ID: "a", Name: "a", Kind: mindfs.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 			}}},
 			Author: "node:wsl-1",
 		}},
@@ -47,7 +47,7 @@ func remoteWorkflowCatalog() kanban.WorkflowRemoteCatalog {
 func TestWorkerAvailableAndPublishedRefreshFromRemote(t *testing.T) {
 	h, svc, _ := workflowStoresHandler(t, nodeinfo.RoleWorker)
 	src := &fakeRemoteCatalog{catalog: remoteWorkflowCatalog()}
-	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
+	svc.WorkflowRemote = mindfs.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
 
 	rec := doReq(t, h, http.MethodGet, "/api/workflows/available", "")
 	if rec.Code != http.StatusOK {
@@ -102,7 +102,7 @@ func TestWorkerAvailableAndPublishedRefreshFromRemote(t *testing.T) {
 func TestWorkerVersionDetailPullsOnMiss(t *testing.T) {
 	h, svc, _ := workflowStoresHandler(t, nodeinfo.RoleWorker)
 	src := &fakeRemoteCatalog{catalog: remoteWorkflowCatalog()}
-	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
+	svc.WorkflowRemote = mindfs.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
 
 	rec := doReq(t, h, http.MethodGet, "/api/workflows/versions/wf-pulled:v1", "")
 	if rec.Code != http.StatusOK {
@@ -117,7 +117,7 @@ func TestWorkerAvailableServesLocalWhenRemoteDown(t *testing.T) {
 	h, svc, _ := workflowStoresHandler(t, nodeinfo.RoleWorker)
 	seedWorkflowDraft(t, svc.LocalWorkflows, "local-only")
 	src := &fakeRemoteCatalog{err: context.DeadlineExceeded}
-	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
+	svc.WorkflowRemote = mindfs.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
 
 	rec := doReq(t, h, http.MethodGet, "/api/workflows/available", "")
 	if rec.Code != http.StatusOK {

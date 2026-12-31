@@ -8,13 +8,13 @@ import (
 	"fmt"
 
 	"mindfs/server/internal/api"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // The HTTP handler always rebuilds this snapshot before a mutation. Neither the
 // actor nor the project reference comes from the browser.
 func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogReadGrantSource) *api.PilotControl {
-	return &api.PilotControl{Workspace: m.projectWorkspace(ws, src, false), Observe: m.projectWorkspace(ws, src, true), Snapshot: func(ctx context.Context, p kanban.ProjectTaskRoute) (api.PilotSnapshot, error) {
+	return &api.PilotControl{Workspace: m.projectWorkspace(ws, src, false), Observe: m.projectWorkspace(ws, src, true), Snapshot: func(ctx context.Context, p mindfs.ProjectTaskRoute) (api.PilotSnapshot, error) {
 		var v api.PilotSnapshot
 		unavailable := errors.New("project task binding unavailable")
 		if !src.workspaceOwner(ws) {
@@ -48,23 +48,23 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 			return v, err
 		}
 		v.Token = fmt.Sprintf("%x", sha256.Sum256(encoded))
-		if p.Eligible && v.Active && v.AdapterReady && p.Owner == kanban.ProjectCutoverSideProject && ws.Kanban.ApprovalUser() == ws.RuntimeUserID() {
+		if p.Eligible && v.Active && v.AdapterReady && p.Owner == mindfs.ProjectCutoverSideProject && ws.Kanban.ApprovalUser() == ws.RuntimeUserID() {
 			task, err := store.GetTask(ctx, p.TaskID)
 			if err != nil {
 				return v, err
 			}
-			if task.Status == kanban.StatusPending && task.ArchivedAt == "" {
+			if task.Status == mindfs.StatusPending && task.ArchivedAt == "" {
 				v.Propose = func(ctx context.Context, instruction string) error {
 					task, err := store.GetTask(ctx, p.TaskID)
-					if err != nil || task.Status != kanban.StatusPending || task.ArchivedAt != "" {
+					if err != nil || task.Status != mindfs.StatusPending || task.ArchivedAt != "" {
 						return unavailable
 					}
 					// 同一任务内相同指令只投递一次，工作流仍须经原审批入口。
 					body := fmt.Sprintf("请为当前任务 task_id=%s 提出工作流。只向 router_start_runflow 提交该任务，根据实际回执继续。任务要求如下。\n%s", p.TaskID, instruction)
 					key := fmt.Sprintf("pilot-%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%s", p.TaskID, p.Revision, instruction))))
-					_, _, err = ws.Kanban.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{
+					_, _, err = ws.Kanban.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{
 						RootID: p.RootID, Ref: main.Ref, OwnerID: main.OwnerID, ContextKey: main.ContextKey, Body: body,
-						Origin: kanban.ProjectDialogOriginUser, Source: "pilot", Timeline: "task-" + p.TaskID, ClientMessageID: key,
+						Origin: mindfs.ProjectDialogOriginUser, Source: "pilot", Timeline: "task-" + p.TaskID, ClientMessageID: key,
 					})
 					return err
 				}
@@ -74,11 +74,11 @@ func (m *workspaceManager) pilotControl(ws *api.AppContext, src *projectDialogRe
 	}}
 }
 
-func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext, src *projectDialogReadGrantSource, store *kanban.TaskStore, main kanban.ProjectContext, path string) (api.PilotSnapshot, error) {
+func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext, src *projectDialogReadGrantSource, store *mindfs.TaskStore, main mindfs.ProjectContext, path string) (api.PilotSnapshot, error) {
 	var v api.PilotSnapshot
 	unavailable := errors.New("project binding unavailable")
 	cfg := ws.Kanban.ProjectRouterConfig(main.Ref)
-	req := kanban.ProjectDialogReadGrantRequest{RootID: main.RootID, RootPath: path, ProjectID: main.ProjectID, ContextKey: main.ContextKey, OwnerID: main.OwnerID, Ref: main.Ref, Adapter: cfg.Agent}
+	req := mindfs.ProjectDialogReadGrantRequest{RootID: main.RootID, RootPath: path, ProjectID: main.ProjectID, ContextKey: main.ContextKey, OwnerID: main.OwnerID, Ref: main.Ref, Adapter: cfg.Agent}
 	if err := src.checkTrustedFacts(ctx, req); err != nil {
 		return v, err
 	}
@@ -86,7 +86,7 @@ func (m *workspaceManager) projectAccess(ctx context.Context, ws *api.AppContext
 	if err != nil || !ok || owner.OwnerID != main.OwnerID || owner.RootInstance != main.Ref.RootInstance || owner.Revision != main.Ref.Revision || owner.NodeID != main.Ref.NodeID || owner.RootID != main.Ref.RootID {
 		return v, unavailable
 	}
-	version, err := kanban.NewProjectOwnership(store, main.Ref.NodeID, src.link).ProjectDecisionVersion(ctx, main.ProjectID)
+	version, err := mindfs.NewProjectOwnership(store, main.Ref.NodeID, src.link).ProjectDecisionVersion(ctx, main.ProjectID)
 	if err != nil {
 		return v, err
 	}

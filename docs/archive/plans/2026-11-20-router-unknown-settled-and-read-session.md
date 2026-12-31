@@ -135,7 +135,7 @@ Router 侧的「自己管理任务」现有能力：`inspect_run`（投影 + 节
   `TestStartupRecoveryBackfillKeepsExistingProjection`、`TestStartupRecoveryBackfillSkipsLiveRun`。
 - 五处变异各自打红：闸门不看 `worktree_error` / 回填不跳过 live Run / 回填覆盖已有投影 /
   关掉回填入口 / 最新 attempt 取成最早 attempt。
-- `go test ./server/internal/kanban/` 全绿；`go test ./...` 全绿（一次 `TestCoordinatorTickReclaimsStaleClaims`
+- `go test ./server/internal/mindfs/` 全绿；`go test ./...` 全绿（一次 `TestCoordinatorTickReclaimsStaleClaims`
   的 TempDir 清理偶发失败，属仓库既有 flake，复跑零失败）。
 - `go build ./server/...` 成功。
 
@@ -216,7 +216,7 @@ legacy pending 回复同样无人推进。
 任务保持 running）。变异验证 5 处各自打红：去掉活会话判据（打红「活会话不碰」）、
 去掉 `LiveReplyExists`（打红「另一条回复还活着」）、去掉 `run_id` 过滤（打红
 「Run 绑定的不碰」）、同时去掉两处 status 守卫（打红幂等用例的 `updated_at`）、
-去掉任务放回（打红 waiting_user 断言）。`go test ./server/internal/kanban/` 与
+去掉任务放回（打红 waiting_user 断言）。`go test ./server/internal/mindfs/` 与
 `go test ./...` 全绿。
 
 ## 残留与待裁定
@@ -247,7 +247,7 @@ legacy pending 回复同样无人推进。
 
 部署期间撞到两次门禁红，都不是本轮改动：
 
-1. 第一次 `go test ./...` 里 `server/internal/kanban` 的
+1. 第一次 `go test ./...` 里 `server/internal/mindfs` 的
    `TestRouterShadowDoesNotMutateAndSnapshotsBriefBeforeDispatch` 报
    `attempt to write a readonly database (1032)` —— 已知的负载相关 sqlite 偶发（见
    memory `kanban-gate-flaky-sqlite-io`），单跑通过。

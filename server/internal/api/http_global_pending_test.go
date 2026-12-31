@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -29,7 +29,7 @@ func TestGlobalPendingApproval(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
 	ctx := context.Background()
 	other := f.createApprovalAsk(t, "other")
-	ask, err := f.store.CreatePendingAsk(ctx, kanban.PendingAskCreate{RootID: f.root.ID, Source: kanban.PendingAskSourceActionGate, Kind: kanban.PendingAskKindApproval, UserID: "acct-1", ActionKind: "session.delete", ActionSummary: "删除会话", ActionPayload: map[string]any{"private": "hidden-data"}})
+	ask, err := f.store.CreatePendingAsk(ctx, mindfs.PendingAskCreate{RootID: f.root.ID, Source: mindfs.PendingAskSourceActionGate, Kind: mindfs.PendingAskKindApproval, UserID: "acct-1", ActionKind: "session.delete", ActionSummary: "删除会话", ActionPayload: map[string]any{"private": "hidden-data"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestGlobalPendingApproval(t *testing.T) {
 	rec = httptest.NewRecorder()
 	f.handler.ServeHTTP(rec, req)
 	got, err := f.store.GetPendingAsk(ctx, ask.ID)
-	if rec.Code != 200 || err != nil || got.Status != kanban.PendingAskStatusRejected {
+	if rec.Code != 200 || err != nil || got.Status != mindfs.PendingAskStatusRejected {
 		t.Fatalf("reject %d %s %v %s", rec.Code, rec.Body, err, got.Status)
 	}
 }
@@ -63,7 +63,7 @@ func TestRetiredApprovalRoutes(t *testing.T) {
 func TestTaskActionCannotDecideUnboundApproval(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
 	for _, binding := range []struct{ user, root string }{{"", f.root.ID}, {"acct-1", ""}} {
-		a, err := f.store.CreatePendingAsk(context.Background(), kanban.PendingAskCreate{TaskID: f.taskID, RootID: binding.root, UserID: binding.user, Kind: kanban.PendingAskKindApproval, Source: kanban.PendingAskSourceActionGate, ActionKind: "session.delete", ActionSummary: "unbound"})
+		a, err := f.store.CreatePendingAsk(context.Background(), mindfs.PendingAskCreate{TaskID: f.taskID, RootID: binding.root, UserID: binding.user, Kind: mindfs.PendingAskKindApproval, Source: mindfs.PendingAskSourceActionGate, ActionKind: "session.delete", ActionSummary: "unbound"})
 		if binding.user == "" {
 			if err == nil {
 				t.Fatal("accepted missing owner")
@@ -78,7 +78,7 @@ func TestTaskActionCannotDecideUnboundApproval(t *testing.T) {
 			t.Errorf("unbound action got %d", code)
 		}
 		after, err := f.store.GetPendingAsk(context.Background(), a.ID)
-		if err != nil || after.Status != kanban.PendingAskStatusPending {
+		if err != nil || after.Status != mindfs.PendingAskStatusPending {
 			t.Errorf("status=%s err=%v", after.Status, err)
 		}
 	}
@@ -86,7 +86,7 @@ func TestTaskActionCannotDecideUnboundApproval(t *testing.T) {
 
 func TestGlobalPendingTaskQuestion(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
-	q := f.createQuestionAsk(t, kanban.PendingAskSourceRouter, "", "")
+	q := f.createQuestionAsk(t, mindfs.PendingAskSourceRouter, "", "")
 	rec := httptest.NewRecorder()
 	f.handler.ServeHTTP(rec, httptest.NewRequest("GET", "/api/pending-asks", nil))
 	body := rec.Body.String()

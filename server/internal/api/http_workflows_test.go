@@ -9,18 +9,18 @@ import (
 	"testing"
 
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
-func workflowsHandler(t *testing.T) (http.Handler, *kanban.Service, string) {
+func workflowsHandler(t *testing.T) (http.Handler, *mindfs.Service, string) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
 	// 生产 app 层总会注入共享 gate；写节点缺 gate 时按设计 fail closed。
 	// 测试组合不注入就会把「没有 gate」当成被测执行行为。
-	svc.SetWriterGate(kanban.NewWriterGate())
-	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	svc.Workflows = mindfs.NewWorkflowStoreAt(t.TempDir())
 	return (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes(), svc, root.ID
 }
 
@@ -52,18 +52,18 @@ type fakeWorkflowRunner struct {
 	calls      int
 }
 
-func (f *fakeWorkflowRunner) EnsureWorkflowNodeSession(context.Context, kanban.WorkflowNodeExecution) (string, error) {
+func (f *fakeWorkflowRunner) EnsureWorkflowNodeSession(context.Context, mindfs.WorkflowNodeExecution) (string, error) {
 	return f.sessionKey, nil
 }
 
-func (f *fakeWorkflowRunner) RunWorkflowNode(context.Context, kanban.WorkflowNodeExecution) (kanban.WorkflowNodeResult, error) {
+func (f *fakeWorkflowRunner) RunWorkflowNode(context.Context, mindfs.WorkflowNodeExecution) (mindfs.WorkflowNodeResult, error) {
 	f.calls++
 	if len(f.errs) > 0 {
 		err := f.errs[0]
 		f.errs = f.errs[1:]
-		return kanban.WorkflowNodeResult{}, err
+		return mindfs.WorkflowNodeResult{}, err
 	}
-	return kanban.WorkflowNodeResult{Outcome: kanban.WorkflowNodeDone, SessionKey: f.sessionKey, Output: map[string]any{"summary": "ok"}}, nil
+	return mindfs.WorkflowNodeResult{Outcome: mindfs.WorkflowNodeDone, SessionKey: f.sessionKey, Output: map[string]any{"summary": "ok"}}, nil
 }
 
 func doReq(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -176,7 +176,7 @@ func TestWorkflowDraftLoopInnerGraphRoundTrip(t *testing.T) {
 
 func TestRunflowGetRejectsMismatchedRoot(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: ""})
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: rootID, Input: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestRunflowCreateAndEditCAS(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf2","author":"agent","graph":`+wfGraphJSON+`}`)
 	doReq(t, h, http.MethodPost, "/api/workflows/wf2/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: ""}) // empty to avoid triggering background activity goroutine
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: rootID, Input: ""}) // empty to avoid triggering background activity goroutine
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -228,7 +228,7 @@ func TestRunflowCreateAndEditCAS(t *testing.T) {
 		t.Fatalf("node runs status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var nodeOut struct {
-		RunflowNodes []kanban.RunflowNode `json:"runflow_nodes"`
+		RunflowNodes []mindfs.RunflowNode `json:"runflow_nodes"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &nodeOut); err != nil || len(nodeOut.RunflowNodes) != 1 || nodeOut.RunflowNodes[0].SessionKey != "session-a" {
 		t.Fatalf("bad node runs response %s err=%v", rec.Body.String(), err)
@@ -265,11 +265,11 @@ func TestWorkflowTaskCompleteAndFailFreezeRun(t *testing.T) {
 	for _, action := range []struct {
 		verb   string
 		status string
-	}{{"complete", kanban.StatusSuccess}, {"fail", kanban.StatusCancelled}} {
+	}{{"complete", mindfs.StatusSuccess}, {"fail", mindfs.StatusCancelled}} {
 		t.Run(action.verb, func(t *testing.T) {
 			h, svc, rootID := workflowsHandler(t)
 			version := publishGateWorkflow(t, h)
-			detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{
+			detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{
 				RootID: rootID, Input: "", // empty to avoid triggering background activity goroutine
 			})
 			if err != nil {
@@ -308,7 +308,7 @@ func TestWorkflowTaskCompleteAndFailFreezeRun(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("%s status=%d body=%s", action.verb, rec.Code, rec.Body.String())
 			}
-			var moved kanban.TaskDetail
+			var moved mindfs.TaskDetail
 			if err := json.Unmarshal(rec.Body.Bytes(), &moved); err != nil || moved.Task.Status != action.status {
 				t.Fatalf("%s detail=%s err=%v, want %s", action.verb, rec.Body.String(), err, action.status)
 			}
@@ -326,7 +326,7 @@ func TestWorkflowTaskCompleteAndFailFreezeRun(t *testing.T) {
 func TestWorkflowTaskCancelMapsToRunLifecycle(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	version := publishGateWorkflow(t, h)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{
 		RootID: rootID, Input: "", // empty to avoid triggering background activity goroutine
 	})
 	if err != nil {
@@ -340,30 +340,30 @@ func TestWorkflowTaskCancelMapsToRunLifecycle(t *testing.T) {
 		t.Fatalf("wait idle: %v", err)
 	}
 	before, err := svc.GetTask(context.Background(), rootID, detail.Task.ID)
-	if err != nil || before.Task.Status != kanban.StatusPending {
+	if err != nil || before.Task.Status != mindfs.StatusPending {
 		t.Fatalf("after migration status=%v err=%v, want pending", before.Task.Status, err)
 	}
 
-	move := func(action string) kanban.TaskDetail {
+	move := func(action string) mindfs.TaskDetail {
 		t.Helper()
 		rec := doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/"+action, `{"root_id":"`+rootID+`","reason":"test"}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s status=%d body=%s", action, rec.Code, rec.Body.String())
 		}
-		var out kanban.TaskDetail
+		var out mindfs.TaskDetail
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("decode %s: %v", action, err)
 		}
 		return out
 	}
-	if got := move("cancel"); got.Task.Status != kanban.StatusCancelled {
+	if got := move("cancel"); got.Task.Status != mindfs.StatusCancelled {
 		t.Fatalf("cancel status=%q", got.Task.Status)
 	}
 	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait cancel: %v", err)
 	}
 	final, err := svc.GetTask(context.Background(), rootID, detail.Task.ID)
-	if err != nil || final.Task.Status != kanban.StatusCancelled {
+	if err != nil || final.Task.Status != mindfs.StatusCancelled {
 		t.Fatalf("final status=%v err=%v", final.Task.Status, err)
 	}
 }

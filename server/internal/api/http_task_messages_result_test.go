@@ -13,7 +13,7 @@ import (
 
 	"mindfs/server/internal/controlsync/projectref"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 第九批 p2api（G-WTQ）：GET /api/tasks/{id}/messages?message_id= 只读回
@@ -27,19 +27,19 @@ type lcDialogAgent struct {
 	calls atomic.Int64
 }
 
-func (a *lcDialogAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+func (a *lcDialogAgent) RunRouterTurn(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
 	a.calls.Add(1)
 	if err := a.fail; err != nil {
-		return kanban.RouterAgentResult{}, err
+		return mindfs.RouterAgentResult{}, err
 	}
 	contextKey := req.SessionKey
-	if turn, ok := kanban.ProjectContextTurnFromContext(ctx); ok && turn != nil {
+	if turn, ok := mindfs.ProjectContextTurnFromContext(ctx); ok && turn != nil {
 		contextKey = turn.ContextKey
 	}
-	return kanban.RouterAgentResult{
+	return mindfs.RouterAgentResult{
 		SessionKey: req.SessionKey, FinalText: "reply:" + contextKey,
 		ConfigDir: "cfg:" + contextKey, Cwd: "cwd:" + contextKey,
-		Meta: kanban.RouterTurnMeta{PromptTokens: 5, CompletionTokens: 2},
+		Meta: mindfs.RouterTurnMeta{PromptTokens: 5, CompletionTokens: 2},
 	}, nil
 }
 
@@ -60,7 +60,7 @@ func (p lcTwoRootProviderT) GetRoot(id string) (fs.RootInfo, error) {
 func (p lcTwoRootProviderT) ListRoots() []fs.RootInfo { return p.roots }
 
 type lcDialogFixture struct {
-	svc     *kanban.Service
+	svc     *mindfs.Service
 	h       http.Handler
 	agent   *lcDialogAgent
 	rootID  string
@@ -89,19 +89,19 @@ func newLCCrossRootFixture(t *testing.T, projectID string) (*lcDialogFixture, st
 		fs.NewRootInfo("root-a", "root-a", t.TempDir()),
 		fs.NewRootInfo("root-b", "root-b", t.TempDir()),
 	}
-	svc := kanban.NewService(lcTwoRootProviderT{roots: roots})
-	svc.SetWriterGate(kanban.NewWriterGate())
+	svc := mindfs.NewService(lcTwoRootProviderT{roots: roots})
+	svc.SetWriterGate(mindfs.NewWriterGate())
 	h := (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes()
 	f := lcAttachRouter(t, svc, h, roots[0].ID, "", projectID)
 	lcAttachRouter(t, svc, h, roots[1].ID, "", projectID)
 	return f, roots[1].ID
 }
 
-func lcAttachRouter(t *testing.T, svc *kanban.Service, h http.Handler, rootID, taskID, projectID string) *lcDialogFixture {
+func lcAttachRouter(t *testing.T, svc *mindfs.Service, h http.Handler, rootID, taskID, projectID string) *lcDialogFixture {
 	t.Helper()
 	agent := &lcDialogAgent{}
-	svc.SetRouterConfig(kanban.RouterConfig{
-		Mode: kanban.RouterModeShadow, Agent: "claude-test", IdleClose: time.Hour,
+	svc.SetRouterConfig(mindfs.RouterConfig{
+		Mode: mindfs.RouterModeShadow, Agent: "claude-test", IdleClose: time.Hour,
 	}.Normalized())
 	svc.SetRouterAgent(agent)
 	rs := svc.RouterServiceForRoot(rootID)
@@ -113,12 +113,12 @@ func lcAttachRouter(t *testing.T, svc *kanban.Service, h http.Handler, rootID, t
 }
 
 // post 走真实 POST 入口存一条项目原文，返回落库消息。
-func (f *lcDialogFixture) post(t *testing.T, clientID, body, replyID, contextKey string) kanban.ProjectDialogMessage {
+func (f *lcDialogFixture) post(t *testing.T, clientID, body, replyID, contextKey string) mindfs.ProjectDialogMessage {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{
 		"root_id": f.rootID, "body": body, "scope": "project", "project_id": f.project,
 		"context_key": contextKey, "client_message_id": clientID, "reply_id": replyID,
-		"origin": kanban.ProjectDialogOriginUser, "source": "desktop",
+		"origin": mindfs.ProjectDialogOriginUser, "source": "desktop",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func (f *lcDialogFixture) post(t *testing.T, clientID, body, replyID, contextKey
 		t.Fatalf("project post status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		Message kanban.ProjectDialogMessage `json:"message"`
+		Message mindfs.ProjectDialogMessage `json:"message"`
 		Queued  bool                        `json:"queued"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -137,7 +137,7 @@ func (f *lcDialogFixture) post(t *testing.T, clientID, body, replyID, contextKey
 	return out.Message
 }
 
-func (f *lcDialogFixture) runTurn(t *testing.T, msg kanban.ProjectDialogMessage) error {
+func (f *lcDialogFixture) runTurn(t *testing.T, msg mindfs.ProjectDialogMessage) error {
 	t.Helper()
 	_, err := f.svc.RunProjectDialogTurn(context.Background(), msg, 0)
 	return err
@@ -183,8 +183,8 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		if err := json.Unmarshal([]byte(got.Body.String()), &payload); err != nil {
 			t.Fatalf("decode result: %v body=%s", err, got.Body.String())
 		}
-		want := f.answerText(kanban.ProjectMainContextKey)
-		if payload.Result.MessageID != msg.ID || payload.Result.State != string(kanban.ProjectInboxProcessed) ||
+		want := f.answerText(mindfs.ProjectMainContextKey)
+		if payload.Result.MessageID != msg.ID || payload.Result.State != string(mindfs.ProjectInboxProcessed) ||
 			payload.Result.ReplyID != "answer:"+msg.ID || payload.Result.Body != want {
 			t.Fatalf("result = %+v, want reply %s", payload.Result, want)
 		}
@@ -194,7 +194,7 @@ func lcRouter228MessageResultCases(t *testing.T) {
 			t.Fatalf("list status=%d body=%s", list.Code, list.Body.String())
 		}
 		var listed struct {
-			Messages []kanban.ProjectDialogMessage `json:"messages"`
+			Messages []mindfs.ProjectDialogMessage `json:"messages"`
 		}
 		if err := json.Unmarshal([]byte(list.Body.String()), &listed); err != nil || len(listed.Messages) != 1 ||
 			listed.Messages[0].ID != msg.ID || listed.Messages[0].Body != "核对一下部署日志" {
@@ -211,7 +211,7 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		f := newLCDialogFixture(t, "proj_api_phase")
 		msg := f.post(t, "cid-phase", "还没消费", "reply-phase", "")
 		received := f.get(t, msg.ID, "")
-		if received.Code != http.StatusOK || strings.Contains(received.Body.String(), f.answerText(kanban.ProjectMainContextKey)) {
+		if received.Code != http.StatusOK || strings.Contains(received.Body.String(), f.answerText(mindfs.ProjectMainContextKey)) {
 			t.Fatalf("received status=%d body=%s", received.Code, received.Body.String())
 		}
 		var payload struct {
@@ -220,7 +220,7 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		if err := json.Unmarshal([]byte(received.Body.String()), &payload); err != nil {
 			t.Fatalf("decode received: %v", err)
 		}
-		if payload.Result.MessageID != msg.ID || payload.Result.State != string(kanban.ProjectInboxReceived) ||
+		if payload.Result.MessageID != msg.ID || payload.Result.State != string(mindfs.ProjectInboxReceived) ||
 			payload.Result.ReplyID != "" || payload.Result.Body != "" {
 			t.Fatalf("received result = %+v", payload.Result)
 		}
@@ -230,7 +230,7 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		}
 		f.agent.fail = nil
 		consumed := f.get(t, msg.ID, "")
-		if consumed.Code != http.StatusOK || strings.Contains(consumed.Body.String(), f.answerText(kanban.ProjectMainContextKey)) {
+		if consumed.Code != http.StatusOK || strings.Contains(consumed.Body.String(), f.answerText(mindfs.ProjectMainContextKey)) {
 			t.Fatalf("consumed status=%d body=%s", consumed.Code, consumed.Body.String())
 		}
 		var after struct {
@@ -239,7 +239,7 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		if err := json.Unmarshal([]byte(consumed.Body.String()), &after); err != nil {
 			t.Fatalf("decode consumed: %v", err)
 		}
-		if after.Result.State != string(kanban.ProjectInboxConsumed) || after.Result.ReplyID != "" || after.Result.Body != "" {
+		if after.Result.State != string(mindfs.ProjectInboxConsumed) || after.Result.ReplyID != "" || after.Result.Body != "" {
 			t.Fatalf("consumed result = %+v", after.Result)
 		}
 	})
@@ -250,7 +250,7 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		if err := f.runTurn(t, msg); err != nil {
 			t.Fatalf("turn: %v", err)
 		}
-		secret := f.answerText(kanban.ProjectMainContextKey)
+		secret := f.answerText(mindfs.ProjectMainContextKey)
 		missing := f.get(t, "msg_does_not_exist", "")
 		if missing.Code != http.StatusNotFound || strings.Contains(missing.Body.String(), secret) {
 			t.Fatalf("missing status=%d body=%s", missing.Code, missing.Body.String())
@@ -260,7 +260,7 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		if err := f.runTurn(t, other); err != nil {
 			t.Fatalf("work turn: %v", err)
 		}
-		crossed := f.get(t, other.ID, "context_key="+kanban.ProjectMainContextKey)
+		crossed := f.get(t, other.ID, "context_key="+mindfs.ProjectMainContextKey)
 		if crossed.Code != http.StatusConflict || strings.Contains(crossed.Body.String(), f.answerText("work-scope")) {
 			t.Fatalf("cross context status=%d body=%s", crossed.Code, crossed.Body.String())
 		}
@@ -283,7 +283,7 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		if err := f.runTurn(t, msg); err != nil {
 			t.Fatalf("turn: %v", err)
 		}
-		secret := f.answerText(kanban.ProjectMainContextKey)
+		secret := f.answerText(mindfs.ProjectMainContextKey)
 		url := "/api/tasks/project:" + f.project + "/messages?message_id=" + msg.ID
 		// 另一个受管 root 上没有这条消息：404，不跨 root 读。
 		rec := doReq(t, f.h, http.MethodGet, url+"&root_id="+otherRoot, "")
@@ -312,8 +312,8 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		if first.Code != http.StatusOK || !strings.Contains(first.Body.String(), "answer:"+msg.ID) {
 			t.Fatalf("first read status=%d body=%s", first.Code, first.Body.String())
 		}
-		rebound, err := f.svc.EnsureProjectContext(context.Background(), kanban.EnsureProjectContextInput{
-			RootID: f.rootID, ContextKey: kanban.ProjectMainContextKey, OwnerID: kanban.ProjectMainContextKey,
+		rebound, err := f.svc.EnsureProjectContext(context.Background(), mindfs.EnsureProjectContextInput{
+			RootID: f.rootID, ContextKey: mindfs.ProjectMainContextKey, OwnerID: mindfs.ProjectMainContextKey,
 			Ref: projectref.ProjectRef{
 				ProjectID: f.project, NodeID: "node-rebound", RootID: f.rootID,
 				RootInstance: "ri-rebound", Revision: 2,
@@ -325,9 +325,9 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		if rebound.Revision != 2 {
 			t.Fatalf("rebound revision = %d, want 2", rebound.Revision)
 		}
-		secret := f.answerText(kanban.ProjectMainContextKey)
+		secret := f.answerText(mindfs.ProjectMainContextKey)
 		// 调用方带上旧代次与权威字段也不能把读取拉回旧绑定。
-		stale := f.get(t, msg.ID, "revision=1&owner_id="+kanban.ProjectMainContextKey+
+		stale := f.get(t, msg.ID, "revision=1&owner_id="+mindfs.ProjectMainContextKey+
 			"&session_key="+rebound.SessionKey+"&node_id=node-rebound&root_instance=ri-rebound")
 		if stale.Code != http.StatusConflict || strings.Contains(stale.Body.String(), secret) {
 			t.Fatalf("stale binding status=%d body=%s", stale.Code, stale.Body.String())
@@ -351,11 +351,11 @@ func lcRouter228MessageResultCases(t *testing.T) {
 			t.Fatalf("taskStore: %v", err)
 		}
 		receipt, changed, err := store.ProjectInbox().ConfirmProcessed(context.Background(),
-			kanban.ProjectInboxProcessRequest{RequestID: "dialog:" + msg.ID, Evidence: "answer:forged"})
+			mindfs.ProjectInboxProcessRequest{RequestID: "dialog:" + msg.ID, Evidence: "answer:forged"})
 		if err != nil || !changed {
 			t.Fatalf("forge evidence: changed=%v err=%v", changed, err)
 		}
-		if receipt.State != kanban.ProjectInboxProcessed {
+		if receipt.State != mindfs.ProjectInboxProcessed {
 			t.Fatalf("receipt = %+v", receipt)
 		}
 		forged := f.get(t, msg.ID, "")
@@ -364,15 +364,15 @@ func lcRouter228MessageResultCases(t *testing.T) {
 		}
 		// 撤权后的消息只报拒绝，不给正文。
 		revoked := f.post(t, "cid-revoked", "撤权前的消息", "reply-revoked", "")
-		n, err := store.ProjectInbox().RevokeScope(context.Background(), kanban.ProjectInboxScope{
+		n, err := store.ProjectInbox().RevokeScope(context.Background(), mindfs.ProjectInboxScope{
 			RootID: f.rootID, ProjectID: f.project,
-			SessionKey: kanban.RouterSessionKeyForProjectContext(f.project, kanban.ProjectMainContextKey),
+			SessionKey: mindfs.RouterSessionKeyForProjectContext(f.project, mindfs.ProjectMainContextKey),
 		}, "withdraw")
 		if err != nil || n == 0 {
 			t.Fatalf("revoke n=%d err=%v", n, err)
 		}
 		got := f.get(t, revoked.ID, "")
-		if got.Code != http.StatusConflict || strings.Contains(got.Body.String(), f.answerText(kanban.ProjectMainContextKey)) {
+		if got.Code != http.StatusConflict || strings.Contains(got.Body.String(), f.answerText(mindfs.ProjectMainContextKey)) {
 			t.Fatalf("revoked status=%d body=%s", got.Code, got.Body.String())
 		}
 	})

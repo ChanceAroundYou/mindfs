@@ -110,8 +110,8 @@ server/app/server.go
 server/internal/agent/pool.go
 server/internal/agent/proxy/proxy.go
 cli/cmd/mindfs.go
-server/internal/kanban/workflow_agent_ops.go
-server/internal/kanban/service_outbox.go`
+server/internal/mindfs/workflow_agent_ops.go
+server/internal/mindfs/service_outbox.go`
 	}
 
 	cmd := exec.Command("claude",

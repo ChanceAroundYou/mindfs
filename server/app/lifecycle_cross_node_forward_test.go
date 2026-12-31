@@ -15,7 +15,7 @@ import (
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -114,7 +114,7 @@ func TestLCCrossNodeForwardPreStartWithoutNewLaunch(t *testing.T) {
 		{
 			name: "stop", wantStatus: http.StatusForbidden,
 			prepare: func(f *lifecycleCrossNodeFixture, actionID string) error {
-				_, err := f.ownB.RequestProjectStop(f.ctx, f.refB, kanban.ProjectStopRequest{
+				_, err := f.ownB.RequestProjectStop(f.ctx, f.refB, mindfs.ProjectStopRequest{
 					RequestID: "stop-" + actionID, ActionID: actionID,
 					TargetNodeID: "worker1", TargetRootID: f.rootB.ID, Reachable: true,
 				})

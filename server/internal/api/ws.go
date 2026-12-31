@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/gorilla/websocket"
 )
@@ -15,8 +15,8 @@ import (
 // Task 7 (Phase 2): conversation activity stream over WebSocket.
 //
 // The plan attaches a StreamHub directly to ActivityService. Here the hub lives
-// in the per-account AppContext and kanban can only see the
-// kanban.ActivityBroadcaster port (Task 5), so this file provides the adapter
+// in the per-account AppContext and mindfs can only see the
+// mindfs.ActivityBroadcaster port (Task 5), so this file provides the adapter
 // and the wire contract. Frontend filters on task_id; root_id is additive and
 // mirrors the other task.* events.
 const (
@@ -33,7 +33,7 @@ const (
 type TaskActivityCreatedPayload struct {
 	RootID   string               `json:"root_id,omitempty"`
 	TaskID   string               `json:"task_id"`
-	Activity *kanban.TaskActivity `json:"activity"`
+	Activity *mindfs.TaskActivity `json:"activity"`
 }
 
 type TaskActivityUpdatedPayload struct {
@@ -60,7 +60,7 @@ func (p TaskActivityUpdatedPayload) asMap() map[string]any {
 	}
 }
 
-// taskActivityBroadcaster adapts kanban.ActivityBroadcaster onto the account's
+// taskActivityBroadcaster adapts mindfs.ActivityBroadcaster onto the account's
 // WebSocket hub. The hub is resolved lazily, so wiring at assembly time does
 // not force the hub (and its connections) to exist yet.
 type taskActivityBroadcaster struct {
@@ -69,11 +69,11 @@ type taskActivityBroadcaster struct {
 
 // NewTaskActivityBroadcaster returns the production broadcaster for one
 // account. It is stateless and safe to share.
-func NewTaskActivityBroadcaster(app *AppContext) kanban.ActivityBroadcaster {
+func NewTaskActivityBroadcaster(app *AppContext) mindfs.ActivityBroadcaster {
 	return taskActivityBroadcaster{app: app}
 }
 
-func (b taskActivityBroadcaster) ActivityCreated(activity *kanban.TaskActivity) {
+func (b taskActivityBroadcaster) ActivityCreated(activity *mindfs.TaskActivity) {
 	if b.app == nil || activity == nil {
 		return
 	}
@@ -87,7 +87,7 @@ func (b taskActivityBroadcaster) ActivityCreated(activity *kanban.TaskActivity) 
 	})
 }
 
-func (b taskActivityBroadcaster) ActivityUpdated(activity *kanban.TaskActivity, changes map[string]any) {
+func (b taskActivityBroadcaster) ActivityUpdated(activity *mindfs.TaskActivity, changes map[string]any) {
 	if b.app == nil || activity == nil {
 		return
 	}
@@ -414,7 +414,7 @@ func parseClientContext(payload map[string]any, rootID string) usecase.ClientCon
 	return ctx
 }
 
-// taskRouterDecisionBroadcaster adapts kanban.RouterDecisionBroadcaster onto the
+// taskRouterDecisionBroadcaster adapts mindfs.RouterDecisionBroadcaster onto the
 // account's WS hub. Payload is deliberately a summary: the full brief/actions
 // are fetched from the decision detail endpoint, not pushed to every client.
 type taskRouterDecisionBroadcaster struct {
@@ -422,11 +422,11 @@ type taskRouterDecisionBroadcaster struct {
 }
 
 // NewTaskRouterDecisionBroadcaster returns the per-account Router broadcaster.
-func NewTaskRouterDecisionBroadcaster(app *AppContext) kanban.RouterDecisionBroadcaster {
+func NewTaskRouterDecisionBroadcaster(app *AppContext) mindfs.RouterDecisionBroadcaster {
 	return taskRouterDecisionBroadcaster{app: app}
 }
 
-func (b taskRouterDecisionBroadcaster) RouterDecisionUpdated(rootID, taskID string, decision *kanban.RouterDecision) {
+func (b taskRouterDecisionBroadcaster) RouterDecisionUpdated(rootID, taskID string, decision *mindfs.RouterDecision) {
 	if b.app == nil || decision == nil {
 		return
 	}

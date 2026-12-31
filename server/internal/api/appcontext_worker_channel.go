@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/agentgw"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // WorkerChannel is resolved against the local execution store, including a
@@ -20,7 +20,7 @@ func (s *AppContext) WorkerChannel(ctx context.Context, id agentgw.CallerIdentit
 		return id, nil
 	}
 	node, err := store.RunflowNodeByID(ctx, owner)
-	if err != nil || node.SessionKey != id.SessionKey || (id.Agent != "" && node.Agent != "" && id.Agent != node.Agent) || node.Status != kanban.RunflowNodeRunning {
+	if err != nil || node.SessionKey != id.SessionKey || (id.Agent != "" && node.Agent != "" && id.Agent != node.Agent) || node.Status != mindfs.RunflowNodeRunning {
 		return id, nil
 	}
 	run, err := store.RunflowByID(ctx, node.RunID)
@@ -37,7 +37,7 @@ func (s *AppContext) WorkerChannel(ctx context.Context, id agentgw.CallerIdentit
 			return false
 		}
 		task, err := store.GetTask(check, id.TaskID)
-		if err != nil || task.Status != kanban.StatusRunning || task.ArchivedAt != "" {
+		if err != nil || task.Status != mindfs.StatusRunning || task.ArchivedAt != "" {
 			return false
 		}
 		bound, err := store.BoundRunflowID(check, id.TaskID)
@@ -46,6 +46,6 @@ func (s *AppContext) WorkerChannel(ctx context.Context, id agentgw.CallerIdentit
 	return id, active
 }
 
-func sameWorkerExecution(want, got kanban.RunflowNode) bool {
-	return got.ID == want.ID && got.RunID == want.RunID && got.Status == kanban.RunflowNodeRunning && got.SessionKey == want.SessionKey && got.Agent == want.Agent && got.ExecutionGen == want.ExecutionGen && got.BindingVersion == want.BindingVersion
+func sameWorkerExecution(want, got mindfs.RunflowNode) bool {
+	return got.ID == want.ID && got.RunID == want.RunID && got.Status == mindfs.RunflowNodeRunning && got.SessionKey == want.SessionKey && got.Agent == want.Agent && got.ExecutionGen == want.ExecutionGen && got.BindingVersion == want.BindingVersion
 }

@@ -1,27 +1,27 @@
 baseline: f6a0e2a990ef3e0b858cac6ff4e39d437fd0e20d
 start_utc: 2026-12-27T17:43:19.722104+00:00
 working_directory: server
-command: ["go", "test", "-json", "-count=1", "-v", "./internal/kanban", "-run", "^(TestProjectRouterSelection|TestProjectEffortNextTurn|TestProjectEffortUpgrade|TestProjectDefaultModelEffortEventContinuation)$"]
+command: ["go", "test", "-json", "-count=1", "-v", "./internal/mindfs", "-run", "^(TestProjectRouterSelection|TestProjectEffortNextTurn|TestProjectEffortUpgrade|TestProjectDefaultModelEffortEventContinuation)$"]
 exit_code: 0
 --- tool output ---
-{"Time":"2026-12-28T01:43:28.544670534+08:00","Action":"start","Package":"mindfs/server/internal/kanban"}
-{"Time":"2026-12-28T01:43:29.019679925+08:00","Action":"run","Package":"mindfs/server/internal/kanban","Test":"TestProjectRouterSelection"}
-{"Time":"2026-12-28T01:43:29.019738578+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Test":"TestProjectRouterSelection","Output":"=== RUN   TestProjectRouterSelection\n"}
-{"Time":"2026-12-28T01:43:29.236669492+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Test":"TestProjectRouterSelection","Output":"--- PASS: TestProjectRouterSelection (0.21s)\n"}
-{"Time":"2026-12-28T01:43:29.236716332+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Test":"TestProjectRouterSelection","Elapsed":0.21}
-{"Time":"2026-12-28T01:43:29.236727033+08:00","Action":"run","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortNextTurn"}
-{"Time":"2026-12-28T01:43:29.236733338+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortNextTurn","Output":"=== RUN   TestProjectEffortNextTurn\n"}
-{"Time":"2026-12-28T01:43:29.492197754+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortNextTurn","Output":"--- PASS: TestProjectEffortNextTurn (0.26s)\n"}
-{"Time":"2026-12-28T01:43:29.492231251+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortNextTurn","Elapsed":0.26}
-{"Time":"2026-12-28T01:43:29.492238767+08:00","Action":"run","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortUpgrade"}
-{"Time":"2026-12-28T01:43:29.492242935+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortUpgrade","Output":"=== RUN   TestProjectEffortUpgrade\n"}
-{"Time":"2026-12-28T01:43:29.680726213+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortUpgrade","Output":"--- PASS: TestProjectEffortUpgrade (0.19s)\n"}
-{"Time":"2026-12-28T01:43:29.680802886+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Test":"TestProjectEffortUpgrade","Elapsed":0.19}
-{"Time":"2026-12-28T01:43:29.680833573+08:00","Action":"run","Package":"mindfs/server/internal/kanban","Test":"TestProjectDefaultModelEffortEventContinuation"}
-{"Time":"2026-12-28T01:43:29.680860213+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Test":"TestProjectDefaultModelEffortEventContinuation","Output":"=== RUN   TestProjectDefaultModelEffortEventContinuation\n"}
-{"Time":"2026-12-28T01:43:29.990576055+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Test":"TestProjectDefaultModelEffortEventContinuation","Output":"    project_router_selection_test.go:186: simulated requests: first=claude/\"\"/low next=claude/\"\"/high same_session=true; event=task-a/run-a/success processed; calls=2\n"}
-{"Time":"2026-12-28T01:43:29.993662335+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Test":"TestProjectDefaultModelEffortEventContinuation","Output":"--- PASS: TestProjectDefaultModelEffortEventContinuation (0.31s)\n"}
-{"Time":"2026-12-28T01:43:29.993733075+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Test":"TestProjectDefaultModelEffortEventContinuation","Elapsed":0.31}
-{"Time":"2026-12-28T01:43:29.993747515+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Output":"PASS\n"}
-{"Time":"2026-12-28T01:43:30.017982836+08:00","Action":"output","Package":"mindfs/server/internal/kanban","Output":"ok  \tmindfs/server/internal/kanban\t1.466s\n"}
-{"Time":"2026-12-28T01:43:30.018081052+08:00","Action":"pass","Package":"mindfs/server/internal/kanban","Elapsed":1.4729999999999999}
+{"Time":"2026-12-28T01:43:28.544670534+08:00","Action":"start","Package":"mindfs/server/internal/mindfs"}
+{"Time":"2026-12-28T01:43:29.019679925+08:00","Action":"run","Package":"mindfs/server/internal/mindfs","Test":"TestProjectRouterSelection"}
+{"Time":"2026-12-28T01:43:29.019738578+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Test":"TestProjectRouterSelection","Output":"=== RUN   TestProjectRouterSelection\n"}
+{"Time":"2026-12-28T01:43:29.236669492+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Test":"TestProjectRouterSelection","Output":"--- PASS: TestProjectRouterSelection (0.21s)\n"}
+{"Time":"2026-12-28T01:43:29.236716332+08:00","Action":"pass","Package":"mindfs/server/internal/mindfs","Test":"TestProjectRouterSelection","Elapsed":0.21}
+{"Time":"2026-12-28T01:43:29.236727033+08:00","Action":"run","Package":"mindfs/server/internal/mindfs","Test":"TestProjectEffortNextTurn"}
+{"Time":"2026-12-28T01:43:29.236733338+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Test":"TestProjectEffortNextTurn","Output":"=== RUN   TestProjectEffortNextTurn\n"}
+{"Time":"2026-12-28T01:43:29.492197754+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Test":"TestProjectEffortNextTurn","Output":"--- PASS: TestProjectEffortNextTurn (0.26s)\n"}
+{"Time":"2026-12-28T01:43:29.492231251+08:00","Action":"pass","Package":"mindfs/server/internal/mindfs","Test":"TestProjectEffortNextTurn","Elapsed":0.26}
+{"Time":"2026-12-28T01:43:29.492238767+08:00","Action":"run","Package":"mindfs/server/internal/mindfs","Test":"TestProjectEffortUpgrade"}
+{"Time":"2026-12-28T01:43:29.492242935+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Test":"TestProjectEffortUpgrade","Output":"=== RUN   TestProjectEffortUpgrade\n"}
+{"Time":"2026-12-28T01:43:29.680726213+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Test":"TestProjectEffortUpgrade","Output":"--- PASS: TestProjectEffortUpgrade (0.19s)\n"}
+{"Time":"2026-12-28T01:43:29.680802886+08:00","Action":"pass","Package":"mindfs/server/internal/mindfs","Test":"TestProjectEffortUpgrade","Elapsed":0.19}
+{"Time":"2026-12-28T01:43:29.680833573+08:00","Action":"run","Package":"mindfs/server/internal/mindfs","Test":"TestProjectDefaultModelEffortEventContinuation"}
+{"Time":"2026-12-28T01:43:29.680860213+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Test":"TestProjectDefaultModelEffortEventContinuation","Output":"=== RUN   TestProjectDefaultModelEffortEventContinuation\n"}
+{"Time":"2026-12-28T01:43:29.990576055+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Test":"TestProjectDefaultModelEffortEventContinuation","Output":"    project_router_selection_test.go:186: simulated requests: first=claude/\"\"/low next=claude/\"\"/high same_session=true; event=task-a/run-a/success processed; calls=2\n"}
+{"Time":"2026-12-28T01:43:29.993662335+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Test":"TestProjectDefaultModelEffortEventContinuation","Output":"--- PASS: TestProjectDefaultModelEffortEventContinuation (0.31s)\n"}
+{"Time":"2026-12-28T01:43:29.993733075+08:00","Action":"pass","Package":"mindfs/server/internal/mindfs","Test":"TestProjectDefaultModelEffortEventContinuation","Elapsed":0.31}
+{"Time":"2026-12-28T01:43:29.993747515+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Output":"PASS\n"}
+{"Time":"2026-12-28T01:43:30.017982836+08:00","Action":"output","Package":"mindfs/server/internal/mindfs","Output":"ok  \tmindfs/server/internal/mindfs\t1.466s\n"}
+{"Time":"2026-12-28T01:43:30.018081052+08:00","Action":"pass","Package":"mindfs/server/internal/mindfs","Elapsed":1.4729999999999999}

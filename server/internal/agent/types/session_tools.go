@@ -10,7 +10,7 @@ import (
 )
 
 // Router MCP server 在 CLI 里的名字。暴露给模型的工具名是
-// mcp__<server>__<tool>；agent 层与 kanban 层必须一致。
+// mcp__<server>__<tool>；agent 层与 mindfs 层必须一致。
 const (
 	RouterMCPServerName = "mindfs_router"
 	RouterToolPrefix    = "mcp__mindfs_router__"
@@ -19,7 +19,7 @@ const (
 // ToolSpec 是一个进程内 MCP 工具。Handler 直接返回文本结果；错误通过
 // IsError 结果呈现给模型，而不是杀掉整个回合。
 //
-// 这个类型刻意不依赖 claude SDK：router 的领域层（kanban）定义工具，agent
+// 这个类型刻意不依赖 claude SDK：router 的领域层（mindfs）定义工具，agent
 // 适配层把它翻译成 SDK 的 ToolDef/AddToolUntyped。
 type ToolSpec struct {
 	Name        string

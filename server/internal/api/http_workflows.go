@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -17,7 +17,7 @@ import (
 // isWorkerNode reports whether this HTTP surface belongs to a data-plane worker.
 // Only workers get the local workflow workspace; controller and edge keep the
 // control-plane store (edge stays a mirror/proxy of it).
-func (h *HTTPHandler) workflowStore(w http.ResponseWriter) (*kanban.WorkflowStore, bool) {
+func (h *HTTPHandler) workflowStore(w http.ResponseWriter) (*mindfs.WorkflowStore, bool) {
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("app context unavailable"))
 		return nil, false
@@ -34,7 +34,7 @@ func (h *HTTPHandler) workflowStore(w http.ResponseWriter) (*kanban.WorkflowStor
 // 名称/描述住在 WorkflowMeta（与修订解耦），列表必须带上它们，否则界面只能
 // 显示去掉 workflow- 前缀的内部 id。
 type workflowDraftListItem struct {
-	kanban.WorkflowDraft
+	mindfs.WorkflowDraft
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	// Source marks where a merged worker listing came from: local, mirror or
@@ -77,7 +77,7 @@ func (h *HTTPHandler) handleWorkerWorkflowsList(w http.ResponseWriter, r *http.R
 	}
 	type source struct {
 		name  string
-		store *kanban.WorkflowStore
+		store *mindfs.WorkflowStore
 	}
 	sources := []source{
 		{"local", h.localWorkflowStore()},
@@ -130,7 +130,7 @@ func (h *HTTPHandler) handleWorkflowMetaUpdate(w http.ResponseWriter, r *http.Re
 	}
 	meta, err := s.GetMeta(r.Context(), id)
 	if err != nil {
-		if errors.Is(err, kanban.ErrWorkflowMetaNotFound) {
+		if errors.Is(err, mindfs.ErrWorkflowMetaNotFound) {
 			respondError(w, http.StatusNotFound, err)
 			return
 		}
@@ -168,9 +168,9 @@ func (h *HTTPHandler) handleWorkflowVersionsList(w http.ResponseWriter, r *http.
 		// the pre-P3 worker cache. Union keeps manually copied libraries visible.
 		// 先尽力刷新目录；主控不可达时继续服务本地数据。
 		_ = h.refreshWorkerWorkflowCatalog(r.Context(), false)
-		items := make([]kanban.WorkflowVersion, 0)
+		items := make([]mindfs.WorkflowVersion, 0)
 		seen := map[string]bool{}
-		for _, store := range []*kanban.WorkflowStore{h.mirrorWorkflowStore(), h.AppContext.Kanban.Workflows} {
+		for _, store := range []*mindfs.WorkflowStore{h.mirrorWorkflowStore(), h.AppContext.Kanban.Workflows} {
 			if store == nil {
 				continue
 			}
@@ -206,8 +206,8 @@ func (h *HTTPHandler) handleWorkflowVersionsList(w http.ResponseWriter, r *http.
 // workflowRecommender resolves the recommender for one request. A nil
 // h.WorkflowLLM makes the recommender fall back to the first available
 // workflow, which is today's production behavior.
-func (h *HTTPHandler) workflowRecommender(s *kanban.WorkflowStore) *kanban.WorkflowRecommender {
-	return kanban.NewWorkflowRecommender(s, h.WorkflowLLM)
+func (h *HTTPHandler) workflowRecommender(s *mindfs.WorkflowStore) *mindfs.WorkflowRecommender {
+	return mindfs.NewWorkflowRecommender(s, h.WorkflowLLM)
 }
 
 func (h *HTTPHandler) handleWorkflowRecommend(w http.ResponseWriter, r *http.Request) {
@@ -231,7 +231,7 @@ func (h *HTTPHandler) handleWorkflowRecommend(w http.ResponseWriter, r *http.Req
 	}
 	rec, err := h.workflowRecommender(s).RecommendWorkflow(r.Context(), req.UserInput)
 	if err != nil {
-		if errors.Is(err, kanban.ErrNoAvailableWorkflows) {
+		if errors.Is(err, mindfs.ErrNoAvailableWorkflows) {
 			respondError(w, http.StatusNotFound, err)
 			return
 		}
@@ -260,7 +260,7 @@ func (h *HTTPHandler) handleWorkflowDraftCreate(w http.ResponseWriter, r *http.R
 		WorkflowID  string                    `json:"workflow_id"`
 		RootID      string                    `json:"root_id"`
 		Author      string                    `json:"author"`
-		Graph       kanban.WorkflowDefinition `json:"graph"`
+		Graph       mindfs.WorkflowDefinition `json:"graph"`
 		FromVersion string                    `json:"from_version"`
 	}
 	if err := decodeStrictJSON(r, &req, 2<<20); err != nil {
@@ -273,7 +273,7 @@ func (h *HTTPHandler) handleWorkflowDraftCreate(w http.ResponseWriter, r *http.R
 	if h.isWorkerNode() && strings.TrimSpace(req.FromVersion) != "" {
 		version, found := h.lookupWorkflowVersion(r.Context(), strings.TrimSpace(req.FromVersion))
 		if !found {
-			respondError(w, http.StatusNotFound, kanban.ErrVersionNotFound)
+			respondError(w, http.StatusNotFound, mindfs.ErrVersionNotFound)
 			return
 		}
 		graph = version.Graph
@@ -288,18 +288,18 @@ func (h *HTTPHandler) handleWorkflowDraftCreate(w http.ResponseWriter, r *http.R
 
 // lookupWorkflowVersion resolves an immutable version from the control plane,
 // then the mirror, then the local draft store (draft refs included).
-func (h *HTTPHandler) lookupWorkflowVersion(ctx context.Context, version string) (kanban.WorkflowVersion, bool) {
+func (h *HTTPHandler) lookupWorkflowVersion(ctx context.Context, version string) (mindfs.WorkflowVersion, bool) {
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
-		return kanban.WorkflowVersion{}, false
+		return mindfs.WorkflowVersion{}, false
 	}
 	local := h.localWorkflowStore()
-	if v, ok, err := kanban.DraftWorkflowVersion(ctx, local, version); ok {
+	if v, ok, err := mindfs.DraftWorkflowVersion(ctx, local, version); ok {
 		if err != nil {
-			return kanban.WorkflowVersion{}, false
+			return mindfs.WorkflowVersion{}, false
 		}
 		return v, true
 	}
-	for _, store := range []*kanban.WorkflowStore{h.AppContext.Kanban.Workflows, h.mirrorWorkflowStore()} {
+	for _, store := range []*mindfs.WorkflowStore{h.AppContext.Kanban.Workflows, h.mirrorWorkflowStore()} {
 		if store == nil {
 			continue
 		}
@@ -307,7 +307,7 @@ func (h *HTTPHandler) lookupWorkflowVersion(ctx context.Context, version string)
 			return v, true
 		}
 	}
-	return kanban.WorkflowVersion{}, false
+	return mindfs.WorkflowVersion{}, false
 }
 
 func (h *HTTPHandler) handleWorkflowDraftUpdate(w http.ResponseWriter, r *http.Request) {
@@ -319,7 +319,7 @@ func (h *HTTPHandler) handleWorkflowDraftUpdate(w http.ResponseWriter, r *http.R
 	var req struct {
 		BaseRevision string                    `json:"base_revision"`
 		Author       string                    `json:"author"`
-		Graph        kanban.WorkflowDefinition `json:"graph"`
+		Graph        mindfs.WorkflowDefinition `json:"graph"`
 	}
 	if err := decodeStrictJSON(r, &req, 2<<20); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body: "+err.Error()))
@@ -327,7 +327,7 @@ func (h *HTTPHandler) handleWorkflowDraftUpdate(w http.ResponseWriter, r *http.R
 	}
 	d, err := s.UpdateDraft(r.Context(), id, req.BaseRevision, req.Author, req.Graph)
 	if err != nil {
-		if errors.Is(err, kanban.ErrDraftConflict) {
+		if errors.Is(err, mindfs.ErrDraftConflict) {
 			respondJSON(w, http.StatusConflict, map[string]any{"error": "draft conflict: base_revision stale", "current": d})
 			return
 		}
@@ -344,7 +344,7 @@ func (h *HTTPHandler) handleWorkflowDraftDelete(w http.ResponseWriter, r *http.R
 	}
 	id := chi.URLParam(r, "id")
 	if err := s.DeleteWorkflow(r.Context(), id); err != nil {
-		if errors.Is(err, kanban.ErrDraftNotFound) {
+		if errors.Is(err, mindfs.ErrDraftNotFound) {
 			respondError(w, http.StatusNotFound, err)
 			return
 		}
@@ -378,7 +378,7 @@ func (h *HTTPHandler) handleWorkflowDraftPublish(w http.ResponseWriter, r *http.
 	}
 	v, err := s.PublishDraft(r.Context(), id, req.ConfirmedRevision, req.PublishedBy)
 	if err != nil {
-		if errors.Is(err, kanban.ErrPublishStale) {
+		if errors.Is(err, mindfs.ErrPublishStale) {
 			respondJSON(w, http.StatusConflict, map[string]any{"error": "stale confirmation: draft changed since confirm"})
 			return
 		}
@@ -397,7 +397,7 @@ func (h *HTTPHandler) handleWorkflowVersionGet(w http.ResponseWriter, r *http.Re
 			v, found = h.lookupWorkflowVersion(r.Context(), version)
 		}
 		if !found {
-			respondError(w, http.StatusNotFound, kanban.ErrVersionNotFound)
+			respondError(w, http.StatusNotFound, mindfs.ErrVersionNotFound)
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"version": v})

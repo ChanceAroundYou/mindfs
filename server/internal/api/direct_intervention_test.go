@@ -8,14 +8,14 @@ import (
 	"testing"
 
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
 func TestLCDirectIntervention(t *testing.T) {
 	ctx := context.Background()
 	t.Run("http_instruction_records_once_and_stop_uses_control_path", func(t *testing.T) {
-		f := newLCDirectAPIFixture(t, kanban.StatusRunning, true)
+		f := newLCDirectAPIFixture(t, mindfs.StatusRunning, true)
 		const body = "优先只做登录页"
 		before, err := f.manager.Get(ctx, f.sess.Key, 0)
 		if err != nil {
@@ -23,7 +23,7 @@ func TestLCDirectIntervention(t *testing.T) {
 		}
 		beforeCount := userExchanges(before)
 		rec := f.postMessage(f.sess.Key, lcSessionMessageBody(f.root.ID, body, map[string]string{
-			"request_id": "req-http-1", "intervention_kind": kanban.DirectInterventionKindInstruction,
+			"request_id": "req-http-1", "intervention_kind": mindfs.DirectInterventionKindInstruction,
 		}))
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("instruction status=%d body=%s", rec.Code, rec.Body.String())
@@ -39,8 +39,8 @@ func TestLCDirectIntervention(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("decode response %s: %v", rec.Body.String(), err)
 		}
-		if resp.InterventionID == "" || resp.InterventionKind != kanban.DirectInterventionKindInstruction ||
-			resp.InterventionState != kanban.DirectInterventionStatePending || resp.InputVersion != 1 || resp.Stopped {
+		if resp.InterventionID == "" || resp.InterventionKind != mindfs.DirectInterventionKindInstruction ||
+			resp.InterventionState != mindfs.DirectInterventionStatePending || resp.InputVersion != 1 || resp.Stopped {
 			t.Fatalf("response = %+v (%s)", resp, rec.Body.String())
 		}
 		f.waitTurn(t, "req-http-1")
@@ -59,10 +59,10 @@ func TestLCDirectIntervention(t *testing.T) {
 		}
 		got := list[0]
 		if got.InterventionID != resp.InterventionID || got.UserID != "acct-1" ||
-			got.Source != kanban.DirectInterventionSourceHTTP || got.TaskID != f.taskID ||
+			got.Source != mindfs.DirectInterventionSourceHTTP || got.TaskID != f.taskID ||
 			got.SessionKey != f.sess.Key || got.RunflowNodeID != f.node.ID || got.NodeID != f.node.NodeID ||
 			got.BindingVersion != f.node.BindingVersion || got.ExecutionGen != f.node.ExecutionGen ||
-			got.Kind != kanban.DirectInterventionKindInstruction || got.BodyHash == "" {
+			got.Kind != mindfs.DirectInterventionKindInstruction || got.BodyHash == "" {
 			t.Fatalf("intervention = %+v, node = %+v", got, f.node)
 		}
 		refs, err := f.store.ProjectInterventions().ListRouterNotificationRefs(ctx, f.root.ID)
@@ -76,7 +76,7 @@ func TestLCDirectIntervention(t *testing.T) {
 		// 明确停止走现有控制入口（假 canceller 记数），不把停止文本送给 Worker。
 		stopBody := "立刻停止当前回合"
 		stopRec := f.postMessage(f.sess.Key, lcSessionMessageBody(f.root.ID, stopBody, map[string]string{
-			"request_id": "req-stop-1", "intervention_kind": kanban.DirectInterventionKindStop,
+			"request_id": "req-stop-1", "intervention_kind": mindfs.DirectInterventionKindStop,
 		}))
 		if stopRec.Code != http.StatusAccepted {
 			t.Fatalf("stop status=%d body=%s", stopRec.Code, stopRec.Body.String())
@@ -91,7 +91,7 @@ func TestLCDirectIntervention(t *testing.T) {
 			t.Fatalf("decode stop %s: %v", stopRec.Body.String(), err)
 		}
 		if !stopResp.Stopped || stopResp.Queued || stopResp.InterventionID == "" ||
-			stopResp.InterventionState != kanban.DirectInterventionStatePending {
+			stopResp.InterventionState != mindfs.DirectInterventionStatePending {
 			t.Fatalf("stop response = %+v (%s)", stopResp, stopRec.Body.String())
 		}
 		if f.canceller.count() != 1 {
@@ -99,7 +99,7 @@ func TestLCDirectIntervention(t *testing.T) {
 		}
 		// 相同停止重放不重复打断。
 		replay := f.postMessage(f.sess.Key, lcSessionMessageBody(f.root.ID, stopBody, map[string]string{
-			"request_id": "req-stop-1", "intervention_kind": kanban.DirectInterventionKindStop,
+			"request_id": "req-stop-1", "intervention_kind": mindfs.DirectInterventionKindStop,
 		}))
 		if replay.Code != http.StatusAccepted || f.canceller.count() != 1 {
 			t.Fatalf("stop replay status=%d calls=%d body=%s", replay.Code, f.canceller.count(), replay.Body.String())
@@ -109,7 +109,7 @@ func TestLCDirectIntervention(t *testing.T) {
 			t.Fatalf("interventions after stop = %+v", stopList)
 		}
 		stopped := stopList[1]
-		if stopped.Kind != kanban.DirectInterventionKindStop || stopped.ControlState != kanban.DirectInterventionControlApplied {
+		if stopped.Kind != mindfs.DirectInterventionKindStop || stopped.ControlState != mindfs.DirectInterventionControlApplied {
 			t.Fatalf("stop record = %+v", stopped)
 		}
 		final, _ := f.manager.Get(ctx, f.sess.Key, 0)
@@ -119,9 +119,9 @@ func TestLCDirectIntervention(t *testing.T) {
 	})
 
 	t.Run("http_consultation_keeps_delegation", func(t *testing.T) {
-		f := newLCDirectAPIFixture(t, kanban.StatusPending, false)
+		f := newLCDirectAPIFixture(t, mindfs.StatusPending, false)
 		rec := f.postMessage(f.sess.Key, lcSessionMessageBody(f.root.ID, "现在跑到哪一步了？", map[string]string{
-			"request_id": "req-consult-1", "intervention_kind": kanban.DirectInterventionKindConsultation,
+			"request_id": "req-consult-1", "intervention_kind": mindfs.DirectInterventionKindConsultation,
 		}))
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("consultation status=%d body=%s", rec.Code, rec.Body.String())
@@ -134,20 +134,20 @@ func TestLCDirectIntervention(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("decode %s: %v", rec.Body.String(), err)
 		}
-		if resp.InterventionKind != kanban.DirectInterventionKindConsultation ||
-			resp.InterventionState != kanban.DirectInterventionStateObserved || resp.InputVersion != 1 {
+		if resp.InterventionKind != mindfs.DirectInterventionKindConsultation ||
+			resp.InterventionState != mindfs.DirectInterventionStateObserved || resp.InputVersion != 1 {
 			t.Fatalf("consultation response = %+v", resp)
 		}
 		f.waitTurn(t, "req-consult-1")
 		list := f.interventions(t)
-		if len(list) != 1 || list[0].State != kanban.DirectInterventionStateObserved {
+		if len(list) != 1 || list[0].State != mindfs.DirectInterventionStateObserved {
 			t.Fatalf("consultation records = %+v", list)
 		}
 		task, err := f.store.GetTask(ctx, f.taskID)
-		if err != nil || task.Status != kanban.StatusPending || task.MainSessionKey != f.sess.Key {
+		if err != nil || task.Status != mindfs.StatusPending || task.MainSessionKey != f.sess.Key {
 			t.Fatalf("consultation changed task delegation: %+v err=%v", task, err)
 		}
-		decision, err := f.store.ProjectInterventions().CheckAction(ctx, kanban.DirectInterventionAction{
+		decision, err := f.store.ProjectInterventions().CheckAction(ctx, mindfs.DirectInterventionAction{
 			RootID: f.root.ID, TaskID: f.taskID, SessionKey: f.sess.Key,
 		})
 		if err != nil || !decision.Allowed {
@@ -156,10 +156,10 @@ func TestLCDirectIntervention(t *testing.T) {
 	})
 
 	t.Run("managed_session_requires_authorized_user", func(t *testing.T) {
-		f := newLCDirectAPIFixture(t, kanban.StatusRunning, true)
+		f := newLCDirectAPIFixture(t, mindfs.StatusRunning, true)
 		f.app.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "")
 		rec := f.postMessage(f.sess.Key, lcSessionMessageBody(f.root.ID, "匿名干预", map[string]string{
-			"request_id": "req-anon-1", "intervention_kind": kanban.DirectInterventionKindInstruction,
+			"request_id": "req-anon-1", "intervention_kind": mindfs.DirectInterventionKindInstruction,
 		}))
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("anonymous status=%d body=%s", rec.Code, rec.Body.String())
@@ -174,11 +174,11 @@ func TestLCDirectIntervention(t *testing.T) {
 	})
 
 	t.Run("websocket_shares_check_replay_and_stop", func(t *testing.T) {
-		f := newLCDirectAPIFixture(t, kanban.StatusRunning, true)
+		f := newLCDirectAPIFixture(t, mindfs.StatusRunning, true)
 		ws := &WSHandler{AppContext: f.app}
 		payload := map[string]any{
 			"root_id": f.root.ID, "session_key": f.sess.Key, "content": "WS 优先做登录页",
-			"type": "chat", "agent": "claude", "intervention_kind": kanban.DirectInterventionKindInstruction,
+			"type": "chat", "agent": "claude", "intervention_kind": mindfs.DirectInterventionKindInstruction,
 		}
 		ws.handleSessionMessage(ctx, nil, "", WSRequest{ID: "req-ws-1", Payload: payload})
 		f.waitTurn(t, "req-ws-1")
@@ -187,7 +187,7 @@ func TestLCDirectIntervention(t *testing.T) {
 			t.Fatalf("WS interventions = %+v", list)
 		}
 		got := list[0]
-		if got.Source != kanban.DirectInterventionSourceWebSocket || got.UserID != "acct-1" ||
+		if got.Source != mindfs.DirectInterventionSourceWebSocket || got.UserID != "acct-1" ||
 			got.TaskID != f.taskID || got.RunflowNodeID != f.node.ID || got.ExecutionGen != f.node.ExecutionGen {
 			t.Fatalf("WS intervention = %+v, node=%+v", got, f.node)
 		}
@@ -199,18 +199,18 @@ func TestLCDirectIntervention(t *testing.T) {
 		}
 
 		fresh := &WSHandler{AppContext: f.app}
-		_, halt := fresh.applyWSDirectIntervention(ctx, nil, "", WSRequest{ID: "req-ws-1"}, f.root.ID, f.sess.Key, "WS 优先做登录页", "req-ws-1", kanban.DirectInterventionKindInstruction, got.CreatedAt)
+		_, halt := fresh.applyWSDirectIntervention(ctx, nil, "", WSRequest{ID: "req-ws-1"}, f.root.ID, f.sess.Key, "WS 优先做登录页", "req-ws-1", mindfs.DirectInterventionKindInstruction, got.CreatedAt)
 		if !halt {
 			t.Error("replay after reconnect would resubmit the worker turn")
 		}
 
 		// 匿名 WS 同样被受管会话检查拒绝，不落账本。
-		anonFixture := newLCDirectAPIFixture(t, kanban.StatusRunning, true)
+		anonFixture := newLCDirectAPIFixture(t, mindfs.StatusRunning, true)
 		anonFixture.app.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "")
 		anonWS := &WSHandler{AppContext: anonFixture.app}
 		anonPayload := map[string]any{
 			"root_id": anonFixture.root.ID, "session_key": anonFixture.sess.Key, "content": "匿名",
-			"type": "chat", "agent": "claude", "intervention_kind": kanban.DirectInterventionKindInstruction,
+			"type": "chat", "agent": "claude", "intervention_kind": mindfs.DirectInterventionKindInstruction,
 		}
 		anonWS.handleSessionMessage(ctx, nil, "", WSRequest{ID: "req-ws-anon", Payload: anonPayload})
 		if len(anonFixture.interventions(t)) != 0 {
@@ -218,7 +218,7 @@ func TestLCDirectIntervention(t *testing.T) {
 		}
 
 		// WS 主会话明确停止走窄的会话回合取消端口，不投递 Worker。
-		mainFixture := newLCDirectAPIFixture(t, kanban.StatusRunning, false)
+		mainFixture := newLCDirectAPIFixture(t, mindfs.StatusRunning, false)
 		var turns int
 		mainFixture.svc.SetSessionTurnCanceller(func(context.Context, string, string) error {
 			turns++
@@ -229,7 +229,7 @@ func TestLCDirectIntervention(t *testing.T) {
 		mainWS := &WSHandler{AppContext: mainFixture.app}
 		stopPayload := map[string]any{
 			"root_id": mainFixture.root.ID, "session_key": mainFixture.sess.Key, "content": "停下来",
-			"type": "chat", "agent": "claude", "intervention_kind": kanban.DirectInterventionKindStop,
+			"type": "chat", "agent": "claude", "intervention_kind": mindfs.DirectInterventionKindStop,
 		}
 		mainWS.handleSessionMessage(ctx, nil, "", WSRequest{ID: "req-ws-stop", Payload: stopPayload})
 		if turns != 1 {
@@ -240,8 +240,8 @@ func TestLCDirectIntervention(t *testing.T) {
 			t.Fatalf("WS stop replay calls = %d, want 1", turns)
 		}
 		stopList := mainFixture.interventions(t)
-		if len(stopList) != 1 || stopList[0].Kind != kanban.DirectInterventionKindStop ||
-			stopList[0].ControlState != kanban.DirectInterventionControlApplied {
+		if len(stopList) != 1 || stopList[0].Kind != mindfs.DirectInterventionKindStop ||
+			stopList[0].ControlState != mindfs.DirectInterventionControlApplied {
 			t.Fatalf("WS stop records = %+v", stopList)
 		}
 		after, _ := mainFixture.manager.Get(ctx, mainFixture.sess.Key, 0)
@@ -264,7 +264,7 @@ func userExchanges(s *session.Session) int {
 	return count
 }
 
-func lcAPIAssertNoBody(t *testing.T, store *kanban.TaskStore, rootID, body string) {
+func lcAPIAssertNoBody(t *testing.T, store *mindfs.TaskStore, rootID, body string) {
 	t.Helper()
 	refs, err := store.ProjectInterventions().ListRouterNotificationRefs(context.Background(), rootID)
 	if err != nil {

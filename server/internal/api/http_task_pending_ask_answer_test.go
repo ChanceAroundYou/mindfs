@@ -12,7 +12,7 @@ import (
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // 统一回答端点 POST /api/tasks/{id}/pending-asks/{askId}/answer 的契约测试：
@@ -20,22 +20,22 @@ import (
 
 type pendingAskAnswerFixture struct {
 	handler     http.Handler
-	svc         *kanban.Service
+	svc         *mindfs.Service
 	root        fs.RootInfo
 	taskID      string
-	store       *kanban.PendingAskStore
-	activities  *kanban.ActivityService
+	store       *mindfs.PendingAskStore
+	activities  *mindfs.ActivityService
 	httpHandler *HTTPHandler
-	lifecycle   *kanban.PendingAskApprovalLifecycle
+	lifecycle   *mindfs.PendingAskApprovalLifecycle
 }
 
 func newPendingAskAnswerFixture(t *testing.T) *pendingAskAnswerFixture {
 	t.Helper()
-	t.Setenv(kanban.TestTaskDBDirEnv, t.TempDir())
+	t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 	root := fs.NewRootInfo("root-1", "root-1", t.TempDir())
-	svc := kanban.NewService(singleRootProviderT{root: root})
-	svc.SetWriterGate(kanban.NewWriterGate())
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: root.ID, Input: ""})
+	svc := mindfs.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(mindfs.NewWriterGate())
+	detail, err := svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: root.ID, Input: ""})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -47,7 +47,7 @@ func newPendingAskAnswerFixture(t *testing.T) *pendingAskAnswerFixture {
 	if err != nil {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
-	lifecycle := kanban.NewPendingAskApprovalLifecycle(svc, func() string { return "acct-1" })
+	lifecycle := mindfs.NewPendingAskApprovalLifecycle(svc, func() string { return "acct-1" })
 	appCtx := &AppContext{Kanban: svc}
 	appCtx.SetRuntimeContext(usecase.RuntimeContextConfig{NodeName: "home"}, "acct-1")
 	h := &HTTPHandler{AppContext: appCtx, NodeName: "home"}
@@ -77,12 +77,12 @@ func (d *recordingQuestionDeliverer) DeliverNodeQuestionAnswer(_ context.Context
 	return nil
 }
 
-func (f *pendingAskAnswerFixture) createQuestionAsk(t *testing.T, source kanban.PendingAskSource, sessionKey, toolCallID string) kanban.PendingAsk {
+func (f *pendingAskAnswerFixture) createQuestionAsk(t *testing.T, source mindfs.PendingAskSource, sessionKey, toolCallID string) mindfs.PendingAsk {
 	t.Helper()
-	ask, err := f.store.CreatePendingAsk(context.Background(), kanban.PendingAskCreate{
-		TaskID: f.taskID, RootID: f.root.ID, Source: source, Kind: kanban.PendingAskKindQuestion,
+	ask, err := f.store.CreatePendingAsk(context.Background(), mindfs.PendingAskCreate{
+		TaskID: f.taskID, RootID: f.root.ID, Source: source, Kind: mindfs.PendingAskKindQuestion,
 		SessionKey: sessionKey, ToolCallID: toolCallID,
-		Questions: []kanban.PendingAskQuestion{{ID: "q_0", Question: "是否继续？", AllowFreeText: true}},
+		Questions: []mindfs.PendingAskQuestion{{ID: "q_0", Question: "是否继续？", AllowFreeText: true}},
 	})
 	if err != nil {
 		t.Fatalf("CreatePendingAsk: %v", err)
@@ -90,11 +90,11 @@ func (f *pendingAskAnswerFixture) createQuestionAsk(t *testing.T, source kanban.
 	return ask
 }
 
-func (f *pendingAskAnswerFixture) createApprovalAsk(t *testing.T, userID string) kanban.PendingAsk {
+func (f *pendingAskAnswerFixture) createApprovalAsk(t *testing.T, userID string) mindfs.PendingAsk {
 	t.Helper()
-	ask, err := f.store.CreatePendingAsk(context.Background(), kanban.PendingAskCreate{
-		TaskID: f.taskID, RootID: f.root.ID, Source: kanban.PendingAskSourceActionGate,
-		Kind: kanban.PendingAskKindApproval, UserID: userID,
+	ask, err := f.store.CreatePendingAsk(context.Background(), mindfs.PendingAskCreate{
+		TaskID: f.taskID, RootID: f.root.ID, Source: mindfs.PendingAskSourceActionGate,
+		Kind: mindfs.PendingAskKindApproval, UserID: userID,
 		ActionKind: "session.delete", ActionSummary: "删除会话",
 	})
 	if err != nil {
@@ -134,8 +134,8 @@ func TestTaskPendingAskAnswerAcceptsCallerToken(t *testing.T) {
 
 func TestTaskPendingAskAnswerValidatesRequest(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
-	ask := f.createQuestionAsk(t, kanban.PendingAskSourceSession, "sess-1", "tool-1")
-	otherTask, err := f.svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: f.root.ID, Input: ""})
+	ask := f.createQuestionAsk(t, mindfs.PendingAskSourceSession, "sess-1", "tool-1")
+	otherTask, err := f.svc.CreateTask(context.Background(), mindfs.CreateTaskInput{RootID: f.root.ID, Input: ""})
 	if err != nil {
 		t.Fatalf("CreateTask other: %v", err)
 	}
@@ -177,12 +177,12 @@ func TestTaskPendingAskAnswerValidatesRequest(t *testing.T) {
 	}
 }
 
-func (f *pendingAskAnswerFixture) createQuestionAskForTask(t *testing.T, taskID, sessionKey, toolCallID string) kanban.PendingAsk {
+func (f *pendingAskAnswerFixture) createQuestionAskForTask(t *testing.T, taskID, sessionKey, toolCallID string) mindfs.PendingAsk {
 	t.Helper()
-	ask, err := f.store.CreatePendingAsk(context.Background(), kanban.PendingAskCreate{
-		TaskID: taskID, RootID: f.root.ID, Source: kanban.PendingAskSourceSession, Kind: kanban.PendingAskKindQuestion,
+	ask, err := f.store.CreatePendingAsk(context.Background(), mindfs.PendingAskCreate{
+		TaskID: taskID, RootID: f.root.ID, Source: mindfs.PendingAskSourceSession, Kind: mindfs.PendingAskKindQuestion,
 		SessionKey: sessionKey, ToolCallID: toolCallID,
-		Questions: []kanban.PendingAskQuestion{{ID: "q_0", Question: "继续？", AllowFreeText: true}},
+		Questions: []mindfs.PendingAskQuestion{{ID: "q_0", Question: "继续？", AllowFreeText: true}},
 	})
 	if err != nil {
 		t.Fatalf("CreatePendingAsk for task: %v", err)
@@ -190,12 +190,12 @@ func (f *pendingAskAnswerFixture) createQuestionAskForTask(t *testing.T, taskID,
 	return ask
 }
 
-func (f *pendingAskAnswerFixture) createQuestionAskOwnedBy(t *testing.T, userID string) kanban.PendingAsk {
+func (f *pendingAskAnswerFixture) createQuestionAskOwnedBy(t *testing.T, userID string) mindfs.PendingAsk {
 	t.Helper()
-	ask, err := f.store.CreatePendingAsk(context.Background(), kanban.PendingAskCreate{
-		TaskID: f.taskID, RootID: f.root.ID, Source: kanban.PendingAskSourceSession, Kind: kanban.PendingAskKindQuestion,
+	ask, err := f.store.CreatePendingAsk(context.Background(), mindfs.PendingAskCreate{
+		TaskID: f.taskID, RootID: f.root.ID, Source: mindfs.PendingAskSourceSession, Kind: mindfs.PendingAskKindQuestion,
 		SessionKey: "sess-owned", ToolCallID: "tool-owned", UserID: userID,
-		Questions: []kanban.PendingAskQuestion{{ID: "q_0", Question: "继续？", AllowFreeText: true}},
+		Questions: []mindfs.PendingAskQuestion{{ID: "q_0", Question: "继续？", AllowFreeText: true}},
 	})
 	if err != nil {
 		t.Fatalf("CreatePendingAsk owned: %v", err)
@@ -208,7 +208,7 @@ func TestTaskPendingAskAnswerQuestionSessionDelivers(t *testing.T) {
 	deliverer := &recordingQuestionDeliverer{}
 	f.svc.SetNodeQuestionDeliverer(deliverer)
 	payload := `{"questions":[{"question":"是否继续？","options":[{"label":"继续"},{"label":"取消"}]}]}`
-	act, created, err := f.activities.RecordTaskQuestion(context.Background(), kanban.TaskQuestionInput{
+	act, created, err := f.activities.RecordTaskQuestion(context.Background(), mindfs.TaskQuestionInput{
 		TaskID: f.taskID, SessionKey: "sess-1", ToolUseID: "tool-1", PayloadJSON: payload,
 	})
 	if err != nil || act == nil {
@@ -218,7 +218,7 @@ func TestTaskPendingAskAnswerQuestionSessionDelivers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetPendingAskByToolCall: %v", err)
 	}
-	if !created && ask.Status != kanban.PendingAskStatusPending {
+	if !created && ask.Status != mindfs.PendingAskStatusPending {
 		t.Fatalf("ask status = %q, want pending", ask.Status)
 	}
 
@@ -231,10 +231,10 @@ func TestTaskPendingAskAnswerQuestionSessionDelivers(t *testing.T) {
 	if !ok || askJSON["id"] != ask.ID {
 		t.Fatalf("response ask = %#v, want id %s", body["ask"], ask.ID)
 	}
-	if askJSON["status"] != string(kanban.PendingAskStatusDelivered) {
+	if askJSON["status"] != string(mindfs.PendingAskStatusDelivered) {
 		t.Fatalf("response ask status = %v, want delivered", askJSON["status"])
 	}
-	if askJSON["source"] != string(kanban.PendingAskSourceSession) || askJSON["kind"] != string(kanban.PendingAskKindQuestion) {
+	if askJSON["source"] != string(mindfs.PendingAskSourceSession) || askJSON["kind"] != string(mindfs.PendingAskKindQuestion) {
 		t.Fatalf("response ask shape = %#v", askJSON)
 	}
 	if len(deliverer.calls) != 1 || deliverer.calls[0].sessionKey != "sess-1" ||
@@ -242,7 +242,7 @@ func TestTaskPendingAskAnswerQuestionSessionDelivers(t *testing.T) {
 		t.Fatalf("deliverer calls = %#v", deliverer.calls)
 	}
 	current, err := f.store.GetPendingAsk(context.Background(), ask.ID)
-	if err != nil || current.Status != kanban.PendingAskStatusDelivered {
+	if err != nil || current.Status != mindfs.PendingAskStatusDelivered {
 		t.Fatalf("ask after answer: %+v err=%v", current, err)
 	}
 	// 第二次回答必须冲突，不得重复投递。
@@ -263,7 +263,7 @@ func TestTaskPendingAskAnswerQuestionRouterBypassesSessionDeliverer(t *testing.T
 	f := newPendingAskAnswerFixture(t)
 	deliverer := &recordingQuestionDeliverer{}
 	f.svc.SetNodeQuestionDeliverer(deliverer)
-	ask := f.createQuestionAsk(t, kanban.PendingAskSourceRouter, "router-question:"+f.taskID, "act-missing")
+	ask := f.createQuestionAsk(t, mindfs.PendingAskSourceRouter, "router-question:"+f.taskID, "act-missing")
 	code, body := postPendingAskAnswer(t, f.handler, f.taskID, ask.ID,
 		`{"root_id":"`+f.root.ID+`","action":"answer","answers":{"q_0":"继续"}}`, nil)
 	if code != http.StatusOK {
@@ -273,7 +273,7 @@ func TestTaskPendingAskAnswerQuestionRouterBypassesSessionDeliverer(t *testing.T
 		t.Fatalf("router ask must not go through the session deliverer: %#v", deliverer.calls)
 	}
 	current, err := f.store.GetPendingAsk(context.Background(), ask.ID)
-	if err != nil || current.Status != kanban.PendingAskStatusDelivered {
+	if err != nil || current.Status != mindfs.PendingAskStatusDelivered {
 		t.Fatalf("router ask after answer: %+v err=%v", current, err)
 	}
 	code, _ = postPendingAskAnswer(t, f.handler, f.taskID, ask.ID,
@@ -288,13 +288,13 @@ func TestTaskPendingAskAnswerQuestionRouterBypassesSessionDeliverer(t *testing.T
 
 func TestTaskPendingAskAnswerQuestionStaleClaimAndInvalidAnswers(t *testing.T) {
 	f := newPendingAskAnswerFixture(t)
-	ask := f.createQuestionAsk(t, kanban.PendingAskSourceSession, "sess-1", "tool-1")
-	live, err := kanban.PendingAskAnswerFromLiveAnswers(ask, map[string]string{"q_0": "别人先答了"})
+	ask := f.createQuestionAsk(t, mindfs.PendingAskSourceSession, "sess-1", "tool-1")
+	live, err := mindfs.PendingAskAnswerFromLiveAnswers(ask, map[string]string{"q_0": "别人先答了"})
 	if err != nil {
 		t.Fatalf("convert: %v", err)
 	}
-	if _, err := f.store.ClaimQuestionAnswer(context.Background(), ask.ID, kanban.PendingAskAnswerClaim{
-		Answers: live, AnsweredBy: kanban.PendingAskActorUser, ClaimToken: "other-claim",
+	if _, err := f.store.ClaimQuestionAnswer(context.Background(), ask.ID, mindfs.PendingAskAnswerClaim{
+		Answers: live, AnsweredBy: mindfs.PendingAskActorUser, ClaimToken: "other-claim",
 	}); err != nil {
 		t.Fatalf("ClaimQuestionAnswer: %v", err)
 	}
@@ -304,7 +304,7 @@ func TestTaskPendingAskAnswerQuestionStaleClaimAndInvalidAnswers(t *testing.T) {
 		t.Fatalf("stale claim status=%d want 409", code)
 	}
 	// 缺答案 → 400。
-	ask2 := f.createQuestionAsk(t, kanban.PendingAskSourceSession, "sess-2", "tool-2")
+	ask2 := f.createQuestionAsk(t, mindfs.PendingAskSourceSession, "sess-2", "tool-2")
 	code, _ = postPendingAskAnswer(t, f.handler, f.taskID, ask2.ID,
 		`{"root_id":"`+f.root.ID+`","action":"answer","answers":{}}`, nil)
 	if code != http.StatusBadRequest {
@@ -321,7 +321,7 @@ func TestTaskPendingAskAnswerApprovalDecides(t *testing.T) {
 		t.Fatalf("approve status=%d body=%v want 200", code, body)
 	}
 	askJSON, ok := body["ask"].(map[string]any)
-	if !ok || askJSON["status"] != string(kanban.PendingAskStatusFailed) {
+	if !ok || askJSON["status"] != string(mindfs.PendingAskStatusFailed) {
 		t.Fatalf("response ask = %#v, want failed", body["ask"])
 	}
 	// 已决的 ask 再答必须 409。
@@ -335,17 +335,17 @@ func TestTaskPendingAskAnswerApprovalDecides(t *testing.T) {
 func TestTaskPendingAskAnswerDoesNotReplayDifferentApprovalDecision(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		role kanban.PendingAskActorRole
+		role mindfs.PendingAskActorRole
 		note string
 	}{
-		{name: "different note", role: kanban.PendingAskActorUser, note: "original"},
-		{name: "different actor role", role: kanban.PendingAskActorController},
+		{name: "different note", role: mindfs.PendingAskActorUser, note: "original"},
+		{name: "different actor role", role: mindfs.PendingAskActorController},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
 			ctx := context.Background()
 			expires := time.Now().Add(time.Hour)
-			in := kanban.TaskApprovalRequest{
+			in := mindfs.TaskApprovalRequest{
 				UserID: "acct-1", OriginNode: "home", OriginRootID: f.root.ID, OriginTaskID: f.taskID,
 				TargetNode: "home", TargetRootID: f.root.ID, ActionKind: "session.delete",
 				Summary: "删除会话", Payload: map[string]any{"session_key": "sess-1"}, DecisionID: "decision-replay-check",
@@ -353,8 +353,8 @@ func TestTaskPendingAskAnswerDoesNotReplayDifferentApprovalDecision(t *testing.T
 			if _, err := f.lifecycle.CreateTaskApprovalWithID(ctx, in, "replay-check", &expires); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.lifecycle.DecideTaskApproval(ctx, "replay-check", kanban.PendingAskDecisionInput{
-				Decision: kanban.PendingAskDecisionApprove, ActorRole: tc.role, ActorUserID: "acct-1", Note: tc.note,
+			if _, err := f.lifecycle.DecideTaskApproval(ctx, "replay-check", mindfs.PendingAskDecisionInput{
+				Decision: mindfs.PendingAskDecisionApprove, ActorRole: tc.role, ActorUserID: "acct-1", Note: tc.note,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -364,7 +364,7 @@ func TestTaskPendingAskAnswerDoesNotReplayDifferentApprovalDecision(t *testing.T
 				t.Fatalf("mismatched replay status=%d want 409", code)
 			}
 			current, err := f.store.GetPendingAsk(ctx, "replay-check")
-			if err != nil || current.Status != kanban.PendingAskStatusApproved || current.ExecutionClaimToken != "" {
+			if err != nil || current.Status != mindfs.PendingAskStatusApproved || current.ExecutionClaimToken != "" {
 				t.Fatalf("mismatched replay changed approval: %+v err=%v", current, err)
 			}
 		})
@@ -380,7 +380,7 @@ func TestTaskPendingAskAnswerApprovalRejectDropsNote(t *testing.T) {
 		t.Fatalf("reject status=%d want 200", code)
 	}
 	current, err := f.store.GetPendingAsk(context.Background(), ask.ID)
-	if err != nil || current.Status != kanban.PendingAskStatusRejected {
+	if err != nil || current.Status != mindfs.PendingAskStatusRejected {
 		t.Fatalf("ask after reject: %+v err=%v", current, err)
 	}
 	if current.DecisionNote != "" {
@@ -391,11 +391,11 @@ func TestTaskPendingAskAnswerApprovalRejectDropsNote(t *testing.T) {
 func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		want  kanban.PendingAskStatus
+		want  mindfs.PendingAskStatus
 		calls int
 	}{
-		{"proxied", kanban.PendingAskStatusExecuted, 1}, {"success", kanban.PendingAskStatusExecuted, 1}, {"lost", kanban.PendingAskStatusExecutionUnknown, 1}, {"stale", kanban.PendingAskStatusFailed, 0},
-		{"approved-before-execution-retry", kanban.PendingAskStatusApproved, 0},
+		{"proxied", mindfs.PendingAskStatusExecuted, 1}, {"success", mindfs.PendingAskStatusExecuted, 1}, {"lost", mindfs.PendingAskStatusExecutionUnknown, 1}, {"stale", mindfs.PendingAskStatusFailed, 0},
+		{"approved-before-execution-retry", mindfs.PendingAskStatusApproved, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPendingAskAnswerFixture(t)
@@ -416,7 +416,7 @@ func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
 			}
 			f.httpHandler.AgentRouter = router
 			expires := time.Now().Add(time.Hour)
-			in := kanban.TaskApprovalRequest{UserID: "acct-1", OriginNode: "home", OriginRootID: f.root.ID, OriginTaskID: f.taskID, CallerRole: "user", CallerAgent: "cli", TargetNode: "home", TargetRootID: f.root.ID, ActionKind: "session.delete", Summary: "删除会话", Reason: "清理", Payload: map[string]any{"session_key": "sess-1"}, DecisionID: "decision-native"}
+			in := mindfs.TaskApprovalRequest{UserID: "acct-1", OriginNode: "home", OriginRootID: f.root.ID, OriginTaskID: f.taskID, CallerRole: "user", CallerAgent: "cli", TargetNode: "home", TargetRootID: f.root.ID, ActionKind: "session.delete", Summary: "删除会话", Reason: "清理", Payload: map[string]any{"session_key": "sess-1"}, DecisionID: "decision-native"}
 			if tc.name == "stale" {
 				in.Precondition = map[string]any{"updated_at": "old"}
 			}
@@ -424,8 +424,8 @@ func TestTaskPendingAskAnswerApprovalNative(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.name == "approved-before-execution-retry" {
-				if _, err := f.lifecycle.DecideTaskApproval(ctx, "native", kanban.PendingAskDecisionInput{
-					Decision: kanban.PendingAskDecisionApprove, ActorRole: kanban.PendingAskActorUser, ActorUserID: "acct-1",
+				if _, err := f.lifecycle.DecideTaskApproval(ctx, "native", mindfs.PendingAskDecisionInput{
+					Decision: mindfs.PendingAskDecisionApprove, ActorRole: mindfs.PendingAskActorUser, ActorUserID: "acct-1",
 				}); err != nil {
 					t.Fatal(err)
 				}

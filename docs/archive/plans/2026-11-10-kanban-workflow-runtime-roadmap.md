@@ -128,7 +128,7 @@ docs/superpowers/plans/
 5. WP-00 保留 `TestClaudeSubagentRouterRoutesTaskNotificationSummaryAndKeepsParentUpdate`、`TestClosedClaudeSubagentSwallowsFurtherUpdates`、`session_task_test.go` 合法 parent-card 行为；测试命令必须实际匹配所在 package。
 6. WriterGate 当前未接入生产；Service per-account。Gate owner/key 改动需审查 `writer_gate_test.go` 与 G-KU anchors。
 7. G-KN 目前 stale anchor `web/capacitor.config.json` 是 ignored/untracked，不能称为永久 baseline；单独规划 anchor 修复。Fresh worktrees 中 iOS shell generated config 可能不存在，测试需选择可靠 fixture/条件策略。
-8. 文件硬线：`server/internal/kanban/service_outbox.go` 当前超过 500 行；后续编辑前先测试驱动职责拆分或将新增代码放入新文件。
+8. 文件硬线：`server/internal/mindfs/service_outbox.go` 当前超过 500 行；后续编辑前先测试驱动职责拆分或将新增代码放入新文件。
 9. `go.mod` 声明 Go 1.25.0、项目工具链 1.26.5；Go 命令在 repo root，Vitest 在 `web/`。
 10. Executor 与 Worktree 有共享 TaskStore/Service 文件；指定单一 owner 串行整合，不并行改同文件。
 

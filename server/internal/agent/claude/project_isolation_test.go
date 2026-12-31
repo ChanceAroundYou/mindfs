@@ -93,7 +93,7 @@ func TestProjectClaudeToolSet(t *testing.T) {
 	empty := ""
 	policy := &types.ToolPolicy{ProjectClaude: true, DenyByDefault: true, BuiltinTools: &empty}
 	o := OpenOptions{AgentName: "claude", RootPath: t.TempDir(), ConfigDir: t.TempDir(), ToolPolicy: policy}
-	raw, err := os.ReadFile("../../kanban/testdata/project_router_surface.json")
+	raw, err := os.ReadFile("../../mindfs/testdata/project_router_surface.json")
 	if err != nil {
 		t.Fatal(err)
 	}

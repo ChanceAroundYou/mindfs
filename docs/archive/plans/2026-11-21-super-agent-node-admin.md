@@ -209,7 +209,7 @@ Plan 2026-11-21。上一轮（G-NQ 主动监管 S0–S4）之后，用户裁定 
   独立复核等待与 pass 收尾、动作校验矩阵、工具记录、运行期白名单、存储替换与返工水位、
   复核 pass 收尾并标 met、驳回按决策计一轮返工），六处变异各自打红后还原（有契约就不问
   复核 / pass 不标记项 / 跳过符号链接守卫 / 自述算通过 / 不重算整体 Passed / 重放也记返工）。
-  `go test ./server/internal/kanban/` 全绿（274s，首跑一条既有 sqlite 并发 flake，复跑全绿）。
+  `go test ./server/internal/mindfs/` 全绿（274s，首跑一条既有 sqlite 并发 flake，复跑全绿）。
 
 ### T4 完成（2026-11-21）
 
@@ -238,7 +238,7 @@ Plan 2026-11-21。上一轮（G-NQ 主动监管 S0–S4）之后，用户裁定 
   的启动唤醒、在线 `CancelWorkflowNodeForRouter` 写投影并推进下游、预算重启口径），六处
   变异各自打红后还原（忽略 `run_cancelled` 账本 / 不把任务放回 `waiting_user` / 去掉两处
   幂等守卫 / 不补投影 / 引擎仍把取消当前驱阻塞 / 取消只写行不写投影）。
-  `go test ./server/internal/kanban/` 全绿（314.8s）。
+  `go test ./server/internal/mindfs/` 全绿（314.8s）。
 - 边界：不宣称跨进程副作用恢复（沿用 G-KV）；取消发生在 agent 回合中途时，中断仍走
   `interruptWorkflowNodeRuns` 的既有语义。
 
@@ -264,7 +264,7 @@ Plan 2026-11-21。上一轮（G-NQ 主动监管 S0–S4）之后，用户裁定 
   先缩摘要到 120 字节，再缩到前 4 张并把省略数累加进 `node_cards_truncated`。
 - 验证：`router_brief_nodes_test.go` 4 条（卡片状态/摘要/动作、运行中只有取消、16 张上限、
   brief 超限时卡片先缩摘要）。五处变异各自打红后还原（卡片不看行状态 / 运行中也给改档 /
-  去掉上限 / 失败卡不给改档 / 裁剪不缩摘要）。`go test ./server/internal/kanban/` 全绿（230.5s）。
+  去掉上限 / 失败卡不给改档 / 裁剪不缩摘要）。`go test ./server/internal/mindfs/` 全绿（230.5s）。
 - 边界：本任务只做读侧；`inspect_node` / `set_node_model` / `skip_node` 的动作与校验在 T2，
   卡片里先给出动作名，T2 落地后才会被 `validateRouterActions` 接受。
 
@@ -303,7 +303,7 @@ Plan 2026-11-21。上一轮（G-NQ 主动监管 S0–S4）之后，用户裁定 
   success）、跳过拒绝运行中、跳过拒绝已跑过、校验层按卡片拒绝、`inspect_run` 只回单节点、
   apply 走端口并留系统行 + 端口未装配时明确报错）。五处变异各自打红后还原（工具层不看卡片
   动作 / 服务层去掉 in-flight 守卫 / 跳过不唤醒 driver / `inspect_run` 忽略 node_id /
-  校验层跳过节点动作检查）。`go build ./...` 与 `go test ./server/internal/kanban/` 全绿
+  校验层跳过节点动作检查）。`go build ./...` 与 `go test ./server/internal/mindfs/` 全绿
   （279.8s）。
 - 边界：节点级动作只认**顶层 agent 节点**（Loop 内部节点、human_gate 拒绝）；`set_node_model`
   不校验模型档是否存在于当前 harness 的可用列表（与既有按任务选模型同口径，配错时由 agent
@@ -323,7 +323,7 @@ Plan 2026-11-21。上一轮（G-NQ 主动监管 S0–S4）之后，用户裁定 
   已有契约，本轮不重复造。
 - 验证：`TestBriefNodeCardCarriesModel` 先红（字段不存在）后绿；两处变异各自打红后还原
   （卡片不带 model / `workflowRunFrozenNodes` 不看行只认投影）。`go build ./...` 与
-  `go test ./server/internal/kanban/` 全绿（264.3s）。
+  `go test ./server/internal/mindfs/` 全绿（264.3s）。
 - W2 边界（不再扩）：节点级动作只认顶层 agent 节点；模型档不校验 harness 可用列表；
   跨轮历史卡片不做。
 
@@ -349,7 +349,7 @@ workflow 需要显式批准，项目级别、临时使用的可以自由生成�
 - 验证：3 条用例先红（`Graph` 字段不存在）后绿 —— 端到端起 Run（含 `RootID` 落在任务
   项目上、目录版本数不变）、来源互斥、12/13 节点边界与悬空边、校验层复查落库动作；
   5 处变异各自打红后还原（工具不记录图 / 两层互斥都去掉 / 节点上限放开 / 不填作用域 /
-  校验层不复查）。`go test -run 'Router|Workflow|Brief' ./server/internal/kanban/` 全绿。
+  校验层不复查）。`go test -run 'Router|Workflow|Brief' ./server/internal/mindfs/` 全绿。
 - 边界：T1 只放开「这一轮临时用」；固化、派生、模型档层级见 T2–T4（未实现前 Router 没有
   写控制面的工具）。
 
@@ -410,7 +410,7 @@ workflow 需要显式批准，项目级别、临时使用的可以自由生成�
   节点优先 / `NodeRun` 行记实际档）+ `workflow_node_profile_test.go` 2 条（适配层优先读
   prepared profile、未 prepare 时退回节点 params）；7 处变异各自打红后还原（默认档不参与
   解析 / 空白不去 / 空串不归一 / prepare 不落 `Profile` / 适配层退回只看节点 / 落行用裸
-  params / 节点档被默认档覆盖）。`go build ./...` OK；`go test ./server/internal/kanban/
+  params / 节点档被默认档覆盖）。`go build ./...` OK；`go test ./server/internal/mindfs/
   ./server/internal/api/ -count=1` 全绿（335.0s / 57.2s）。
 - 边界：`defaults` 目前只有模型一项，不承载 effort / harness；固化的 workflow 保留它自己的
   `defaults`，任务用它的版本就继承那一版的默认 —— 换版本即换档，不再有第二处开关。
@@ -431,7 +431,7 @@ workflow 需要显式批准，项目级别、临时使用的可以自由生成�
 - 验证：4 条用例先红后绿（临时图带 agent、显式 agent 不被覆盖 + 循环内层 + 不污染原图、固化
   版本带 agent、旧待批准卡在批准时补 agent）+ 1 条提示词/工具描述内容守卫；5 处变异各自打红
   后还原（sanitize 不补 / 覆盖显式 agent / 固化请求不补 / commit 不补 / 提示词删掉默认说明）。
-  `go test ./server/internal/kanban/ -count=1` 全绿（303.1s）。
+  `go test ./server/internal/mindfs/ -count=1` 全绿（303.1s）。
 - **真实模型复验（2026-11-22，隔离实例 7465 / claude sonnet）**：
   - `e2e/test_task_router_w2_node_admin.py` PASS：n1 运行中改它被 409 frozen；未触发的 n2 改
     prompt 成功、NodeRun 的 `input.prompt` 确认执行时用的是新 prompt；Router 在 n1 仍 `running`

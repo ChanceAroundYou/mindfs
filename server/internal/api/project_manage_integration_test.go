@@ -11,7 +11,7 @@ import (
 
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/controlsync/projectref"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // Use an actual project tool, its original approval, and the HTTP execution
@@ -27,19 +27,19 @@ func TestProjectManageOriginalApprovalWithoutRun(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	f.svc.SetApprovalCreator(explicitProjectApprovals{f.lifecycle})
 	f.svc.SetApprovalUserProvider(func() string { return "acct-1" })
-	f.svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeShadow, Agent: "claude"})
-	f.svc.SetRouterAgent(projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+	f.svc.SetRouterConfig(mindfs.RouterConfig{Mode: mindfs.RouterModeShadow, Agent: "claude"})
+	f.svc.SetRouterAgent(projectApprovalModelFunc(func(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
 		raw, _ := json.Marshal(map[string]any{"action_seq": 0, "task_id": f.taskID, "management": map[string]any{"op": "update", "edit": map[string]any{"title": "Updated project task"}}})
 		for _, tool := range req.Tools {
 			if tool.Name == "project_manage" {
 				body, err := tool.Handler(ctx, raw)
 				if err != nil || !strings.Contains(body, `"state":"approval_requested"`) {
-					return kanban.RouterAgentResult{}, fmt.Errorf("manage: %q: %v", body, err)
+					return mindfs.RouterAgentResult{}, fmt.Errorf("manage: %q: %v", body, err)
 				}
-				return kanban.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "等待批准"}, nil
+				return mindfs.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "等待批准"}, nil
 			}
 		}
-		return kanban.RouterAgentResult{}, fmt.Errorf("project_manage missing")
+		return mindfs.RouterAgentResult{}, fmt.Errorf("project_manage missing")
 	}))
 	rs := f.svc.RouterServiceForRoot(f.root.ID)
 	if rs == nil {
@@ -47,19 +47,19 @@ func TestProjectManageOriginalApprovalWithoutRun(t *testing.T) {
 	}
 	t.Cleanup(rs.Close)
 	ref := projectref.ProjectRef{ProjectID: "manage-http", NodeID: "home", RootID: f.root.ID, RootInstance: "manage-instance", Revision: 1}
-	for _, in := range []kanban.EnsureProjectContextInput{{RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectMainContextKey}, {RootID: f.root.ID, Ref: ref, ContextKey: kanban.ProjectTaskContextKey(f.taskID), OwnerID: kanban.ProjectMainContextKey, TaskID: f.taskID}} {
+	for _, in := range []mindfs.EnsureProjectContextInput{{RootID: f.root.ID, Ref: ref, ContextKey: mindfs.ProjectMainContextKey}, {RootID: f.root.ID, Ref: ref, ContextKey: mindfs.ProjectTaskContextKey(f.taskID), OwnerID: mindfs.ProjectMainContextKey, TaskID: f.taskID}} {
 		if _, err := rs.EnsureProjectContext(ctx, in); err != nil {
 			t.Fatal(err)
 		}
 	}
-	msg, _, err := f.svc.PostProjectDialogMessage(ctx, kanban.ProjectDialogMessageInput{RootID: f.root.ID, Ref: ref, Body: "更新任务", Origin: kanban.ProjectDialogOriginUser, Source: "desktop", Timeline: "main", ClientMessageID: "manage-msg", ReplyID: "manage-reply"})
+	msg, _, err := f.svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: f.root.ID, Ref: ref, Body: "更新任务", Origin: mindfs.ProjectDialogOriginUser, Source: "desktop", Timeline: "main", ClientMessageID: "manage-msg", ReplyID: "manage-reply"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = f.svc.RunProjectDialogTurn(ctx, msg, time.Second); err != nil {
 		t.Fatal(err)
 	}
-	asks, err := f.store.ListOpenPendingAsks(ctx, kanban.PendingAskFilter{TaskID: f.taskID, Kind: kanban.PendingAskKindApproval})
+	asks, err := f.store.ListOpenPendingAsks(ctx, mindfs.PendingAskFilter{TaskID: f.taskID, Kind: mindfs.PendingAskKindApproval})
 	if err != nil || len(asks) != 1 {
 		t.Fatalf("approval: %+v %v", asks, err)
 	}
@@ -89,7 +89,7 @@ func TestProjectManageOriginalApprovalWithoutRun(t *testing.T) {
 		t.Fatalf("approval HTTP %d %v", code, body)
 	}
 	final, err := f.store.GetPendingAsk(ctx, card.ID)
-	if err != nil || final.Status != kanban.PendingAskStatusExecuted || final.ExecutionResult["action_id"] != card.ActionPayload["action_id"] || final.ExecutionResult["run_id"] != "" {
+	if err != nil || final.Status != mindfs.PendingAskStatusExecuted || final.ExecutionResult["action_id"] != card.ActionPayload["action_id"] || final.ExecutionResult["run_id"] != "" {
 		t.Fatalf("receipt: %+v %v", final, err)
 	}
 	after, err = store.GetTask(ctx, f.taskID)

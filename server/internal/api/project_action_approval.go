@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 const projectStartApproval = "project.start_workflow"
@@ -31,10 +31,10 @@ var (
 )
 
 type projectApprovalResumer interface {
-	ResumeApprovedProjectAction(context.Context, kanban.PendingAsk) (kanban.ProjectActionSubmitResult, error)
+	ResumeApprovedProjectAction(context.Context, mindfs.PendingAsk) (mindfs.ProjectActionSubmitResult, error)
 }
 
-var projectApprovalPort = func(svc *kanban.Service) projectApprovalResumer {
+var projectApprovalPort = func(svc *mindfs.Service) projectApprovalResumer {
 	if svc == nil {
 		return nil
 	}
@@ -42,7 +42,7 @@ var projectApprovalPort = func(svc *kanban.Service) projectApprovalResumer {
 	return port
 }
 
-func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kanban.PendingAsk, user string) (map[string]any, error) {
+func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a mindfs.PendingAsk, user string) (map[string]any, error) {
 	if h.AppContext == nil || h.AppContext.Kanban == nil {
 		return nil, errProjectResumeUnavailable
 	}
@@ -56,8 +56,8 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 	if port == nil {
 		return nil, errProjectResumeUnavailable
 	}
-	if !ownedAction(a, user) || a.Status != kanban.PendingAskStatusExecuting || a.ExecutionClaimToken == "" ||
-		!kanban.ProjectDecisionActorValid(a) || a.DecidedUserID != user || !isProjectApproval(a.ActionKind) ||
+	if !ownedAction(a, user) || a.Status != mindfs.PendingAskStatusExecuting || a.ExecutionClaimToken == "" ||
+		!mindfs.ProjectDecisionActorValid(a) || a.DecidedUserID != user || !isProjectApproval(a.ActionKind) ||
 		a.ID != original.ID || a.UserID != original.UserID || a.RootID != original.RootID || a.TaskID != original.TaskID ||
 		a.ActionKind != original.ActionKind || a.DecisionID != original.DecisionID || !validProjectCard(a, nodeID) ||
 		!sameProjectBindings(a, original) {
@@ -67,7 +67,7 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 	if err != nil {
 		return nil, err
 	}
-	intent, found, err := kanban.NewProjectOwnership(store, nodeID, nil).ProjectActionIntent(ctx, a.DecisionID)
+	intent, found, err := mindfs.NewProjectOwnership(store, nodeID, nil).ProjectActionIntent(ctx, a.DecisionID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,17 +86,17 @@ func (h *HTTPHandler) resumeProjectApproval(ctx context.Context, original, a kan
 	}
 	validResult := result.ActionID == intent.ActionID && (allowNoRun || strings.TrimSpace(result.RunID) != "")
 	if a.ActionKind == projectStartApproval {
-		validResult = validResult && result.Started && (result.State == kanban.ProjectActionSubmitStarted || result.State == kanban.ProjectActionSubmitProcessed)
+		validResult = validResult && result.Started && (result.State == mindfs.ProjectActionSubmitStarted || result.State == mindfs.ProjectActionSubmitProcessed)
 	} else {
-		validResult = validResult && result.State == kanban.ProjectActionSubmitProcessed && result.Processed && !result.Started
+		validResult = validResult && result.State == mindfs.ProjectActionSubmitProcessed && result.Processed && !result.Started
 	}
 	if !validResult {
-		return nil, kanban.ErrProjectActionSubmitUnknown
+		return nil, mindfs.ErrProjectActionSubmitUnknown
 	}
 	return map[string]any{"action_id": result.ActionID, "run_id": result.RunID, "state": string(result.State), "started": result.Started, "processed": result.Processed}, nil
 }
 
-func validProjectCard(a kanban.PendingAsk, node string) bool {
+func validProjectCard(a mindfs.PendingAsk, node string) bool {
 	action, _ := a.ActionPayload["action_id"].(string)
 	snapshot, _ := a.ActionPrecondition["snapshot_hash"].(string)
 	if len(snapshot) != 64 || strings.ToLower(snapshot) != snapshot {
@@ -106,10 +106,10 @@ func validProjectCard(a kanban.PendingAsk, node string) bool {
 	return err == nil && node != "" && a.RootID != "" && a.TaskID != "" &&
 		a.ActionTarget["node_id"] == node && a.ActionTarget["task_id"] == a.TaskID && a.ActionTarget["root_id"] == a.RootID &&
 		len(a.ActionPayload) == 2 && action != "" && strings.TrimSpace(action) == action &&
-		a.DecisionID == kanban.ProjectActionIntentRequestID(action) && a.ActionPayload["request_id"] == a.DecisionID
+		a.DecisionID == mindfs.ProjectActionIntentRequestID(action) && a.ActionPayload["request_id"] == a.DecisionID
 }
 
-func matchesProjectIntent(a kanban.PendingAsk, i kanban.ProjectActionIntent, node string) bool {
+func matchesProjectIntent(a mindfs.PendingAsk, i mindfs.ProjectActionIntent, node string) bool {
 	pre := a.ActionPrecondition
 	scope, ok := projectApprovalScope(a.ActionKind)
 	return ok && i.Scope == scope && i.ActorID == a.UserID && i.TaskID == a.TaskID && i.RootID == a.RootID && i.NodeID == node &&
@@ -124,7 +124,7 @@ func isProjectApproval(kind string) bool {
 }
 
 // 只比较字符串绑定；非标量不能作为审批凭据。
-func sameProjectBindings(a, b kanban.PendingAsk) bool {
+func sameProjectBindings(a, b mindfs.PendingAsk) bool {
 	same := func(x, y any) bool { v, ok := x.(string); return ok && y == v }
 	return maps.EqualFunc(a.ActionTarget, b.ActionTarget, same) && maps.EqualFunc(a.ActionPayload, b.ActionPayload, same) && maps.EqualFunc(a.ActionPrecondition, b.ActionPrecondition, same)
 }

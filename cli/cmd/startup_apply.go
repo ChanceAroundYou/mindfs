@@ -224,7 +224,7 @@ func parseStartupDuration(field string, value *string) (*time.Duration, error) {
 }
 
 // routerSupervision 解出 config.json 的 router.supervision 段。缺省返回空值，
-// 由 app/kanban 归一化成 off + 默认预算（2 次重试/节点、6 个动作/小时）。
+// 由 app/mindfs 归一化成 off + 默认预算（2 次重试/节点、6 个动作/小时）。
 func routerSupervision(cfg startupConfig) (mode string, maxRetriesPerNode, maxActionsPerRun, maxActionsPerHour, quotaHoldSeconds int) {
 	if cfg.Router == nil || cfg.Router.Supervision == nil {
 		return "", 0, 0, 0, 0

@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"strings"
 
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // The authenticated task endpoint owns dispatch. Preparing the project only
 // supplies a trusted local identity. It does not issue a grant or run a model.
-func (h *HTTPHandler) ordinaryTaskOwner(ctx context.Context, root string) (*kanban.ProjectContext, bool) {
+func (h *HTTPHandler) ordinaryTaskOwner(ctx context.Context, root string) (*mindfs.ProjectContext, bool) {
 	c := h.AppContext.ProjectPilotControl
 	if c == nil || c.Workspace == nil {
 		return nil, false
@@ -24,20 +24,20 @@ func (h *HTTPHandler) ordinaryTaskOwner(ctx context.Context, root string) (*kanb
 			v, err = c.Workspace(ctx, root)
 		}
 	}
-	if err != nil || !v.Enabled || v.RootID != root || v.Main.RootID != root || v.Main.ContextKey != kanban.ProjectMainContextKey {
+	if err != nil || !v.Enabled || v.RootID != root || v.Main.RootID != root || v.Main.ContextKey != mindfs.ProjectMainContextKey {
 		return nil, true
 	}
 	return &v.Main, !v.Active
 }
 
-func (h *HTTPHandler) createOrdinaryTask(w http.ResponseWriter, r *http.Request, svc *kanban.Service, in kanban.CreateTaskInput) {
+func (h *HTTPHandler) createOrdinaryTask(w http.ResponseWriter, r *http.Request, svc *mindfs.Service, in mindfs.CreateTaskInput) {
 	if !h.projectOriginAllowed(r) {
 		respondError(w, http.StatusForbidden, errInvalidRequest("task origin not allowed"))
 		return
 	}
 	in.WorkflowChoice = strings.TrimSpace(in.WorkflowChoice)
 	in.WorkflowVersionID = strings.TrimSpace(in.WorkflowVersionID)
-	if in.WorkflowChoice == kanban.CommentWorkflowChoiceSpecified {
+	if in.WorkflowChoice == mindfs.CommentWorkflowChoiceSpecified {
 		if in.WorkflowVersionID == "" || strings.TrimSpace(in.Input) == "" {
 			respondError(w, 400, errInvalidRequest("specified workflow requires input and workflow_version_id"))
 			return
@@ -48,7 +48,7 @@ func (h *HTTPHandler) createOrdinaryTask(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		in.WorkflowVersionID, in.ProjectWorkflowSnapshot = version.Version, &version
-		if !kanban.IsRoutineProjectGraph(version.Graph) {
+		if !mindfs.IsRoutineProjectGraph(version.Graph) {
 			// Keep non-routine graphs on the reviewed path. Never silently
 			// substitute a direct worker when that path is unavailable.
 			if !h.createWorkspaceTask(w, r, in, true) {

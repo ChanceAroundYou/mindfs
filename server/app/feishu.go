@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/channels/feishu"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 )
 
 // FeishuBinding 是 config.json 里的 chat_id → {node_id, root_id} 显式绑定。
@@ -86,7 +86,7 @@ func shortOpenID(id string) string {
 // feishuCardNotifierFor 只按根级 feishu_relay_url 选出口：非空就把卡片交给
 // 主控代发（worker 的 channels.feishu.enabled=false 时也一样装配）；为空才
 // 退回 M1 的本地 lark-cli 出口。绝不因为通道禁用而静默丢卡片。
-func feishuCardNotifierFor(shared sharedServices, accountID string) kanban.CardNotifier {
+func feishuCardNotifierFor(shared sharedServices, accountID string) mindfs.CardNotifier {
 	if shared.feishuRelay.URL != "" {
 		return &feishu.RelayNotifier{
 			URL:    shared.feishuRelay.URL,
@@ -107,7 +107,7 @@ type feishuCardNotifier struct {
 	accountID string
 }
 
-func (n feishuCardNotifier) NotifyCard(ctx context.Context, notice kanban.CardNotice) error {
+func (n feishuCardNotifier) NotifyCard(ctx context.Context, notice mindfs.CardNotice) error {
 	if n.svc == nil {
 		return nil
 	}

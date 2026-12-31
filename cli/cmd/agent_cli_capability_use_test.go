@@ -72,7 +72,7 @@ func TestLCCapabilityUse(t *testing.T) {
 				t.Error("wait endpoint must not be polled when wait capability is unavailable")
 			}
 			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"error":"target session is bound to a kanban task; use mindfs task message instead","code":"target_is_task_session","task_id":"task_1","hint":"mindfs task message"}`))
+			_, _ = w.Write([]byte(`{"error":"target session is bound to a mindfs task; use mindfs task message instead","code":"target_is_task_session","task_id":"task_1","hint":"mindfs task message"}`))
 		}
 		code, _, stderr := runSessionCLI(t, h, "send", "task_1", "hi", "--root", "mindfs", "--wait")
 		if code != exitDenied {
@@ -146,7 +146,7 @@ func TestLCCapabilityUse(t *testing.T) {
 			raw, _ := io.ReadAll(r.Body)
 			_ = json.Unmarshal(raw, &body)
 			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"error":"target session is bound to a kanban task; use mindfs task message instead","code":"target_is_task_session","task_id":"task_1","hint":"mindfs task message"}`))
+			_, _ = w.Write([]byte(`{"error":"target session is bound to a mindfs task; use mindfs task message instead","code":"target_is_task_session","task_id":"task_1","hint":"mindfs task message"}`))
 		}, "")
 		replies, err := runMCPToolset(t, client, mcpCall(1, "session_send", map[string]any{
 			"session_id": "router-task_1", "message": "hi", "wait": true,

@@ -15,7 +15,7 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/controlsync"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/nodeinfo"
 )
 
@@ -34,11 +34,11 @@ func TestProjectPeerStatusProductionGovernance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	own := kanban.NewProjectOwnership(store, "worker", f.link)
+	own := mindfs.NewProjectOwnership(store, "worker", f.link)
 	if _, err = own.PutProjectOwner(f.ctx, ref, "remote-owner", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = own.WriteProjectDecision(f.ctx, ref, kanban.ProjectDecisionWrite{RequestID: "remote-decision-request", DecisionID: "remote-decision", ExpectedVersion: 0, Kind: "project_policy", PayloadJSON: `{"version":1}`}); err != nil {
+	if _, err = own.WriteProjectDecision(f.ctx, ref, mindfs.ProjectDecisionWrite{RequestID: "remote-decision-request", DecisionID: "remote-decision", ExpectedVersion: 0, Kind: "project_policy", PayloadJSON: `{"version":1}`}); err != nil {
 		t.Fatal(err)
 	}
 	calls := 0

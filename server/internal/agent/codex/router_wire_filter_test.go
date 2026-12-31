@@ -144,7 +144,7 @@ func TestCopyRouterEventsFrames(t *testing.T) {
 }
 
 func TestProjectRouterWireTools(t *testing.T) {
-	raw, err := os.ReadFile("../../kanban/testdata/project_router_surface.json")
+	raw, err := os.ReadFile("../../mindfs/testdata/project_router_surface.json")
 	if err != nil {
 		t.Fatal(err)
 	}

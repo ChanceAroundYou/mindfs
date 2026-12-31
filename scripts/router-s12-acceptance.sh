@@ -55,7 +55,7 @@ run_go() {
   done
 }
 
-run_go mindfs-acceptance ./server/internal/kanban normal \
+run_go mindfs-acceptance ./server/internal/mindfs normal \
   'TestRunflowProjectionMigration.*' 'TestRunflowCanonicalRead.*' \
   'TestKanbanTestProbeNeverWritesProductionDeviceDB.*' 'TestSetupTestDBTemplateAtSweepsStaleDirsAndCleansUp.*' \
   'TestApprovalReplayNotifiesOnlyCreator.*' 'TestLegacyMigrationDrill.*' \
@@ -72,7 +72,7 @@ run_go mindfs-acceptance ./server/internal/kanban normal \
   TestRouterToolSurfaceMatchesGolden TestRouterToolSurfaceHasNoDirectTools 'TestRouterPrompt.*' 'Test.*RouterAction.*'
 
 # 计划 §20.3：关键并发路径必须在 -race 下通过（CAS 写入、恢复领取、共享写锁）。
-run_go mindfs-race ./server/internal/kanban race \
+run_go mindfs-race ./server/internal/mindfs race \
   TestConcurrentRunflowEditsKeepOneRevisionWinner TestConcurrentRunflowSavesLandOneRevision \
   TestRunflowEditRejectsRevisionLostToAnInterveningSave TestRecoveryConcurrentClaimSingleEffect TestWriterGateCausedByRaceStress
 

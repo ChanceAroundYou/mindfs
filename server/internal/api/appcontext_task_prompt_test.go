@@ -10,7 +10,7 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/mindfs"
 	"mindfs/server/internal/session"
 )
 
@@ -24,18 +24,18 @@ func TestBroadcastSessionUpdateRecordsTaskQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetRoot: %v", err)
 	}
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	if _, err := store.CreateTask(ctx,
-		kanban.Task{ID: "task-q", RootID: rootID, TaskNumber: 1, Name: "提问任务", Status: kanban.StatusPending},
-		kanban.TaskEvent{ID: "ev-q", TaskID: "task-q", Type: "created"},
+		mindfs.Task{ID: "task-q", RootID: rootID, TaskNumber: 1, Name: "提问任务", Status: mindfs.StatusPending},
+		mindfs.TaskEvent{ID: "ev-q", TaskID: "task-q", Type: "created"},
 	); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	app.Kanban = kanban.NewService(app)
+	app.Kanban = mindfs.NewService(app)
 
 	created, err := (&usecase.Service{Registry: app}).CreateSession(ctx, usecase.CreateSessionInput{
 		RootID: rootID,
@@ -65,7 +65,7 @@ func TestBroadcastSessionUpdateRecordsTaskQuestion(t *testing.T) {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
 	ask := pendingAskForTool(t, svc, rootID, created.Key, "tool-q")
-	if ask.Status != kanban.PendingAskStatusPending || ask.TaskID != "task-q" {
+	if ask.Status != mindfs.PendingAskStatusPending || ask.TaskID != "task-q" {
 		t.Fatalf("pending ask = %+v", ask)
 	}
 	if len(ask.Questions) != 1 || ask.Questions[0].Question != "继续执行吗？" || len(ask.Questions[0].Options) != 2 {
@@ -77,7 +77,7 @@ func TestBroadcastSessionUpdateRecordsTaskQuestion(t *testing.T) {
 		t.Fatalf("ListTaskActivities: %v", err)
 	}
 	for _, activity := range activities {
-		if activity.Type == kanban.ActivityTypeQuestion {
+		if activity.Type == mindfs.ActivityTypeQuestion {
 			t.Fatalf("question activity must not be written: %#v", activity)
 		}
 	}
@@ -91,18 +91,18 @@ func TestBroadcastSessionUpdateIgnoresNonAskUserTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetRoot: %v", err)
 	}
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	if _, err := store.CreateTask(ctx,
-		kanban.Task{ID: "task-plain", RootID: rootID, TaskNumber: 1, Name: "普通任务", Status: kanban.StatusPending},
-		kanban.TaskEvent{ID: "ev-plain", TaskID: "task-plain", Type: "created"},
+		mindfs.Task{ID: "task-plain", RootID: rootID, TaskNumber: 1, Name: "普通任务", Status: mindfs.StatusPending},
+		mindfs.TaskEvent{ID: "ev-plain", TaskID: "task-plain", Type: "created"},
 	); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	app.Kanban = kanban.NewService(app)
+	app.Kanban = mindfs.NewService(app)
 	created, err := (&usecase.Service{Registry: app}).CreateSession(ctx, usecase.CreateSessionInput{
 		RootID: rootID,
 		Input: session.CreateInput{
@@ -122,7 +122,7 @@ func TestBroadcastSessionUpdateIgnoresNonAskUserTools(t *testing.T) {
 		t.Fatalf("ListTaskActivities: %v", err)
 	}
 	for _, activity := range activities {
-		if activity.Type == kanban.ActivityTypeQuestion {
+		if activity.Type == mindfs.ActivityTypeQuestion {
 			t.Fatalf("non-ask tool created question activity %#v", activity)
 		}
 	}
@@ -137,18 +137,18 @@ func TestBroadcastSessionUpdateCompletesTaskQuestionOnToolComplete(t *testing.T)
 	if err != nil {
 		t.Fatalf("GetRoot: %v", err)
 	}
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	if _, err := store.CreateTask(ctx,
-		kanban.Task{ID: "task-done", RootID: rootID, TaskNumber: 1, Name: "完成会话", Status: kanban.StatusPending},
-		kanban.TaskEvent{ID: "ev-done", TaskID: "task-done", Type: "created"},
+		mindfs.Task{ID: "task-done", RootID: rootID, TaskNumber: 1, Name: "完成会话", Status: mindfs.StatusPending},
+		mindfs.TaskEvent{ID: "ev-done", TaskID: "task-done", Type: "created"},
 	); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	app.Kanban = kanban.NewService(app)
+	app.Kanban = mindfs.NewService(app)
 	created, err := (&usecase.Service{Registry: app}).CreateSession(ctx, usecase.CreateSessionInput{
 		RootID: rootID,
 		Input: session.CreateInput{
@@ -176,7 +176,7 @@ func TestBroadcastSessionUpdateCompletesTaskQuestionOnToolComplete(t *testing.T)
 		t.Fatalf("GetKanbanService: %v", err)
 	}
 	pending := pendingAskForTool(t, svc, rootID, created.Key, "tool-done")
-	if pending.Status != kanban.PendingAskStatusPending {
+	if pending.Status != mindfs.PendingAskStatusPending {
 		t.Fatalf("pending ask after silent completion = %q, want pending (late answer must still land)", pending.Status)
 	}
 	if len(pending.Answer.Values) != 0 {
@@ -192,18 +192,18 @@ func TestMarkTaskQuestionAnsweredDeliversPendingAsk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetRoot: %v", err)
 	}
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	if _, err := store.CreateTask(ctx,
-		kanban.Task{ID: "task-answer", RootID: rootID, TaskNumber: 1, Name: "回答任务", Status: kanban.StatusPending},
-		kanban.TaskEvent{ID: "ev-answer", TaskID: "task-answer", Type: "created"},
+		mindfs.Task{ID: "task-answer", RootID: rootID, TaskNumber: 1, Name: "回答任务", Status: mindfs.StatusPending},
+		mindfs.TaskEvent{ID: "ev-answer", TaskID: "task-answer", Type: "created"},
 	); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	app.Kanban = kanban.NewService(app)
+	app.Kanban = mindfs.NewService(app)
 	created, err := (&usecase.Service{Registry: app}).CreateSession(ctx, usecase.CreateSessionInput{
 		RootID: rootID,
 		Input: session.CreateInput{
@@ -228,7 +228,7 @@ func TestMarkTaskQuestionAnsweredDeliversPendingAsk(t *testing.T) {
 	}
 	// 答案落在统一待办上（真值），不再写第二份任务对话历史。
 	pending := pendingAskForTool(t, svc, rootID, created.Key, "tool-answer")
-	if pending.Status != kanban.PendingAskStatusDelivered {
+	if pending.Status != mindfs.PendingAskStatusDelivered {
 		t.Fatalf("pending ask status = %q, want delivered", pending.Status)
 	}
 	if got := pending.Answer.Values["q_0"].FreeText; got != "继续" {
@@ -237,7 +237,7 @@ func TestMarkTaskQuestionAnsweredDeliversPendingAsk(t *testing.T) {
 
 	// 随后的一轮结算仍要带 answered_question，Router 才知道「用户答复了」；
 	// 这个标记走内存信号，不依赖提问卡。
-	if _, err := svc.SettleSessionTurn(ctx, rootID, kanban.TurnSettledInput{
+	if _, err := svc.SettleSessionTurn(ctx, rootID, mindfs.TurnSettledInput{
 		SessionKey: created.Key, TurnID: "turn-answer", Excerpt: "按你的选择继续完成了。",
 	}); err != nil {
 		t.Fatalf("SettleSessionTurn: %v", err)
@@ -248,7 +248,7 @@ func TestMarkTaskQuestionAnsweredDeliversPendingAsk(t *testing.T) {
 	}
 	found := false
 	for _, event := range events {
-		if event.Kind == kanban.RouterEventTurnSettled {
+		if event.Kind == mindfs.RouterEventTurnSettled {
 			found = strings.Contains(event.PayloadJSON, `"answered_question":true`)
 		}
 	}
@@ -258,7 +258,7 @@ func TestMarkTaskQuestionAnsweredDeliversPendingAsk(t *testing.T) {
 }
 
 // pendingAskForTool 取某会话某工具调用的统一待办。
-func pendingAskForTool(t *testing.T, svc *kanban.Service, rootID, sessionKey, toolUseID string) kanban.PendingAsk {
+func pendingAskForTool(t *testing.T, svc *mindfs.Service, rootID, sessionKey, toolUseID string) mindfs.PendingAsk {
 	t.Helper()
 	askStore, err := svc.PendingAskStoreForRoot(rootID)
 	if err != nil {
@@ -319,7 +319,7 @@ func TestBroadcastSessionUpdateClosesTaskQuestionOnFailedTool(t *testing.T) {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
 	ask := pendingAskForTool(t, svc, rootID, sessionKey, "tool-failed")
-	if ask.Status != kanban.PendingAskStatusCancelled {
+	if ask.Status != mindfs.PendingAskStatusCancelled {
 		t.Fatalf("pending ask status = %q, want cancelled after a failed ask", ask.Status)
 	}
 }
@@ -346,7 +346,7 @@ func TestEndSessionTurnClosesStaleTaskQuestions(t *testing.T) {
 		t.Fatalf("GetKanbanService: %v", err)
 	}
 	ask := pendingAskForTool(t, svc, rootID, sessionKey, "tool-stale")
-	if ask.Status != kanban.PendingAskStatusCancelled {
+	if ask.Status != mindfs.PendingAskStatusCancelled {
 		t.Fatalf("pending ask status = %q, want cancelled after the turn ended", ask.Status)
 	}
 }
@@ -371,8 +371,8 @@ func TestEndSessionTurnClearsAskUserWaitingFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PendingAskStoreForRoot: %v", err)
 	}
-	before, err := askStore.ListPendingAsks(context.Background(), kanban.PendingAskFilter{
-		RootID: rootID, TaskID: "task-turn-flag", SessionKey: sessionKey, Status: kanban.PendingAskStatusPending,
+	before, err := askStore.ListPendingAsks(context.Background(), mindfs.PendingAskFilter{
+		RootID: rootID, TaskID: "task-turn-flag", SessionKey: sessionKey, Status: mindfs.PendingAskStatusPending,
 	})
 	if err != nil {
 		t.Fatalf("ListPendingAsks before turn end: %v", err)
@@ -387,8 +387,8 @@ func TestEndSessionTurnClearsAskUserWaitingFlag(t *testing.T) {
 	}
 	app.EndSessionTurn(rootID, sessionKey, "", turnID)
 
-	after, err := askStore.ListPendingAsks(context.Background(), kanban.PendingAskFilter{
-		RootID: rootID, TaskID: "task-turn-flag", SessionKey: sessionKey, Status: kanban.PendingAskStatusPending,
+	after, err := askStore.ListPendingAsks(context.Background(), mindfs.PendingAskFilter{
+		RootID: rootID, TaskID: "task-turn-flag", SessionKey: sessionKey, Status: mindfs.PendingAskStatusPending,
 	})
 	if err != nil {
 		t.Fatalf("ListPendingAsks after turn end: %v", err)
@@ -406,18 +406,18 @@ func newTaskQuestionTestApp(t *testing.T, taskID string) (*AppContext, string, s
 	if err != nil {
 		t.Fatalf("GetRoot: %v", err)
 	}
-	store, err := kanban.NewTaskStore(root)
+	store, err := mindfs.NewTaskStore(root)
 	if err != nil {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	if _, err := store.CreateTask(ctx,
-		kanban.Task{ID: taskID, RootID: rootID, TaskNumber: 1, Name: "提问任务", Status: kanban.StatusPending},
-		kanban.TaskEvent{ID: "ev-" + taskID, TaskID: taskID, Type: "created"},
+		mindfs.Task{ID: taskID, RootID: rootID, TaskNumber: 1, Name: "提问任务", Status: mindfs.StatusPending},
+		mindfs.TaskEvent{ID: "ev-" + taskID, TaskID: taskID, Type: "created"},
 	); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	app.Kanban = kanban.NewService(app)
+	app.Kanban = mindfs.NewService(app)
 	created, err := (&usecase.Service{Registry: app}).CreateSession(ctx, usecase.CreateSessionInput{
 		RootID: rootID,
 		Input: session.CreateInput{
@@ -430,10 +430,10 @@ func newTaskQuestionTestApp(t *testing.T, taskID string) (*AppContext, string, s
 	return app, rootID, created.Key
 }
 
-func findQuestionActivity(t *testing.T, activities []*kanban.TaskActivity) *kanban.TaskActivity {
+func findQuestionActivity(t *testing.T, activities []*mindfs.TaskActivity) *mindfs.TaskActivity {
 	t.Helper()
 	for _, activity := range activities {
-		if activity.Type == kanban.ActivityTypeQuestion {
+		if activity.Type == mindfs.ActivityTypeQuestion {
 			return activity
 		}
 	}
