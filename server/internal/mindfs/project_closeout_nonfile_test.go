@@ -164,6 +164,16 @@ func TestProjectNonfileReviewCloseout(t *testing.T) {
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
+			// Simulate the interval after SQLite publishes the verdict but before
+			// the local reviewer releases its execution slot. The public status
+			// must agree with the acceptance fence throughout this interval.
+			key := task.RootID + "\x00review-test"
+			runningProjectDeliveryReviews.Store(key, struct{}{})
+			pending, statusErr := svc.ProjectDeliveryReviewStatus(ctx, task.RootID, task.ID, run.ID)
+			runningProjectDeliveryReviews.Delete(key)
+			if statusErr != nil || pending.Status != "running" {
+				t.Fatalf("premature verdict %+v err=%v", pending, statusErr)
+			}
 			_, _, _, err = checkProjectCloseout(ctx, svc, store, task.RootID, "record_acceptance", args)
 			if mode != "pass" {
 				if err == nil {

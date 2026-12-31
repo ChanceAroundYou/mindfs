@@ -208,6 +208,9 @@ func (s *Service) PostProjectDialogMessage(ctx context.Context, in ProjectDialog
 		return ProjectDialogMessage{}, false, err
 	}
 	origin := strings.TrimSpace(in.Origin)
+	if origin == projectDeliveryOrigin {
+		return ProjectDialogMessage{}, false, ErrProjectDialogResultInvalid
+	}
 	if origin == "" {
 		origin = ProjectDialogOriginUser
 	}

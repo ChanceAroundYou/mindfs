@@ -11,10 +11,16 @@ import (
 // The effect and its receipt must commit together. Never infer authorship from
 // current task state (an unrelated manual action can produce the same state).
 type projectEffectKey struct{}
-type projectEffect struct{ action, task, run, kind, digest, routineStamp, ownerOutcome, operator, decidedBy string }
+type projectEffect struct {
+	action, task, run, kind, digest, routineStamp, ownerOutcome, operator, decidedBy string
+	delivery                                                                         *ProjectContext
+}
 
 func (r *projectActionResume) effect(p projectCloseoutProposal) projectEffect {
 	e := projectEffect{action: p.actionID(), task: p.Args.TaskID, run: p.Args.RunID, kind: p.Kind, digest: projectPayloadHash(r.snap.Payload)}
+	if p.Kind == "archive_task" && p.BackgroundArchive {
+		e.delivery = &ProjectContext{ProjectID: p.Ref.ProjectID, RootID: p.Ref.RootID, NodeID: p.Ref.NodeID, Ref: p.Ref, Revision: p.Ref.Revision, RootInstance: p.Ref.RootInstance, OwnerID: p.Owner, ContextKey: ProjectMainContextKey, SessionKey: RouterSessionKeyForProjectContext(p.Ref.ProjectID, ProjectMainContextKey)}
+	}
 	if p.Kind == "record_acceptance" && strings.Contains(p.Stamp, ":tier-routine:") {
 		e.routineStamp = p.Stamp
 	}

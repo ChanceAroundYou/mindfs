@@ -26,6 +26,8 @@ type projectCloseoutProposal struct {
 	// by the absence of a receipt. Never infer that from a legacy snapshot.
 	HasWriteReceipt bool `json:"has_write_receipt,omitempty"`
 	RoutineEdit     bool `json:"routine_edit,omitempty"`
+	// The model turn can be gone when a deferred approval actually executes.
+	BackgroundArchive bool `json:"background_archive,omitempty"`
 }
 
 func (p projectCloseoutProposal) actionID() string {

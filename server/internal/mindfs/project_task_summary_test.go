@@ -28,3 +28,18 @@ func TestProjectTaskNextStepPriority(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectCompletedAdvice(t *testing.T) {
+	for _, tc := range []struct {
+		state   string
+		pending bool
+		want    string
+	}{
+		{"completed", false, "project_archive_task"}, {"archived", false, "none"}, {"cancelled", false, "none"}, {"completed", true, "inspect_action"},
+	} {
+		got, _ := projectTaskAdvice(map[string]any{"pending_action": tc.pending, "execution_state": "task_finished"}, tc.state, false)
+		if got != tc.want {
+			t.Errorf("%+v got %s", tc, got)
+		}
+	}
+}

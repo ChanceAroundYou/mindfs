@@ -59,4 +59,12 @@ func TestProjectWorkspaceDelta(t *testing.T) {
 	if len(moved.Changed) != 1 || moved.Changed[1].ID != "new" {
 		t.Fatalf("new row resent a moved row: %+v", moved)
 	}
+	view.Messages = append(view.Messages, mindfs.WorkspaceExchange{ID: "feedback", Kind: "delivery", Sequence: 4, State: "processed", Answer: "完成并归档"})
+	_, delivery := render(moved.Revision)
+	if len(delivery.Changed) != 1 || delivery.Changed[2].Kind != "delivery" || delivery.Changed[2].Body != "" || delivery.Changed[2].Answer != "完成并归档" || delivery.Runtime != nil {
+		t.Fatalf("delivery appeared as input or changed runtime: %+v", delivery)
+	}
+	if again, _ := render(delivery.Revision); again.Code != http.StatusNoContent {
+		t.Fatalf("duplicate delivery: %s", again.Body.String())
+	}
 }

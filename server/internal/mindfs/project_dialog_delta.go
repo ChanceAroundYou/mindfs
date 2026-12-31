@@ -72,10 +72,10 @@ func projectDialogDeltaMessages(ctx context.Context, db *sql.DB, rootID, project
 		return nil, nil
 	}
 	return queryProjectDialogMessages(ctx, db, projectDialogSelect+`
- WHERE root_id = ? AND project_id = ? AND context_key = ? AND seq > ? AND seq < ?
+ WHERE root_id = ? AND project_id = ? AND context_key = ? AND seq > ? AND seq < ? AND origin<>?
  AND NOT EXISTS (SELECT 1 FROM project_inbox_messages i WHERE i.request_id='dialog:' || project_dialog_messages.id
     AND (i.state='revoked' OR (i.state='processed' AND i.process_evidence=? || project_dialog_messages.id)))
- ORDER BY seq ASC`, rootID, projectID, contextKey, afterSeq, beforeSeq, projectPilotSkippedEvidencePrefix)
+ ORDER BY seq ASC`, rootID, projectID, contextKey, afterSeq, beforeSeq, projectDeliveryOrigin, projectPilotSkippedEvidencePrefix)
 }
 
 // projectDialogPendingCrossTimelineMessages 取仍未答复的跨时间线用户原文。

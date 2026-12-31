@@ -162,7 +162,7 @@ function NodeWorkspace({ root, rootColor: fallbackColor, node, name, mobile, cou
               projectAgent, root_id: root, projectNodeId: node, projectSessionAvailable: !!view?.session_status, projectCompact: w.awaiting ? view?.session_status?.compact : undefined }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
-            inputHistory={w.history.map(msg => msg.body).filter(body => body.trim())}
+            inputHistory={w.history.filter(msg => msg.kind !== "delivery").map(msg => msg.body).filter(body => body.trim())}
             mobileEnterKeySends={w.mobileEnterKeySends}
             sendShortcut={w.sendShortcut}
             onSendMessage={w.send}

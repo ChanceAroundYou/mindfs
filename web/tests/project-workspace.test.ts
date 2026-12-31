@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { applyWorkspaceDelta, fetchWorkspaceSnapshot, fetchWorkspace, updateWorkspace, type Workspace } from "../src/services/task/projectWorkspace";
 import { awaitingReply, latestReplyNotice, mergeExchanges, projectCounts, readChatWindow } from "../src/components/task/useProjectWorkspace";
+import { projectRows } from "../src/components/task/projectChatRows";
 vi.mock("../src/services/net/api", () => ({ protectedFetch: (...a: Parameters<typeof fetch>) => fetch(...a) }));
 vi.mock("../src/services/net/nodeRegistry", () => ({
   getNodeById: (id: string) => id === "edge" ? {id,relayUrl:"/relay/edge"} : null,
@@ -218,4 +219,29 @@ it("reconstructs an incremental Router window, including moved rows and cleared 
     expect((await fetchWorkspaceSnapshot("x", "local", undefined, null)).view).toEqual(view);
     expect(mock.mock.calls[0][0]).toContain("since=" + initial.revision);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("preserves a delivery through full reads, pagination and incremental refresh", async () => {
+  const fp = (n: number) => n.toString(16).padStart(24, "0");
+  const revision = (...parts: number[]) => parts.map(fp).join(".");
+  const original = { id: "user", seq: 1, body: "Deliver", answer: "Started", state: "processed" };
+  const delivery = { id: "delivery", seq: 2, kind: "delivery" as const, body: "", answer: "Archived", state: "processed", at: "2026-12-31T12:00:00Z", answered_at: "2026-12-31T12:00:01Z" };
+  const view = { root_id: "x", token: "v1", enabled: true, project_id: "p", messages: [original], next_before: 0 } as Workspace;
+  const initial = applyWorkspaceDelta({ revision: revision(1, 2, 3), view, runtime: { next_before: 0 }, changed: { 0: original } });
+  const updated = applyWorkspaceDelta({ revision: revision(1, 2, 3, 4), changed: { 1: delivery } }, initial);
+  const refresh = await readChatWindow(async () => updated.view, "p", [original]);
+  expect(refresh.history).toEqual([original, delivery]);
+  const full = await readChatWindow(async () => updated.view, undefined, []);
+  expect(full.history).toEqual(refresh.history);
+  const older = await readChatWindow(async () => ({...updated.view, messages: [original], next_before: 0}), "p", [delivery], 2);
+  expect(older.history).toEqual(refresh.history);
+  expect(older.history.flatMap(m => projectRows(m)).map(row => [row.role, row.content])).toEqual([
+    ["user", "Deliver"], ["assistant", "Started"], ["assistant", "Archived"],
+  ]);
+  expect(awaitingReply(delivery)).toBe(false);
+  expect(awaitingReply({...delivery, state: "consumed", answer: undefined})).toBe(false);
+  const failed = {...original, answer: undefined, state: "failed", phase: "failed" as const};
+  expect(latestReplyNotice([failed, delivery])).toBe("failed");
+  expect(latestReplyNotice([delivery])).toBeUndefined();
+  expect(mergeExchanges([{...delivery, kind: undefined}], [delivery])[0].kind).toBe("delivery");
 });

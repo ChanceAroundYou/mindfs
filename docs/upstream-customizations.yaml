@@ -29574,8 +29574,8 @@ groups:
     title: "工作台与看板紧凑任务卡、多列会话行和移动端看板顶栏"
     kind: feature
     symptom: "分区内重复状态，提醒和结果把卡片撑高，活跃会话与任务难以区分。切换会话和看板时项目名灰底忽高忽低，叠色后深浅不一。"
-    why: "任务卡保留看板动作和状态边框，顶部显示编号、工作树图标与节点色项目名，错误和报警从左下角集中查看。顶栏项目名与看板切换组共用实色灰底、单行高度和圆角，顶栏可点击高度独立保留。"
-    boundary: "看板和工作台复用工作树三态图标，操作行不加分割线。移动端保留侧栏开关并交由系统返回，看板项目选择和视图切换组等高。仅工作台收起正文，审批和提问标记独立保留。编号后按需插入项目名，工作树图标靠右，底部会话先于提醒。宽屏按可用宽度排卡。最近访问在执行中下方，两者复用侧栏会话图标和时间格式。项目选择器按节点和项目多选，支持全选、反选和清空。项目名使用节点原色，编号使用主题色，任务图标使用状态标记色。项目筛选行透明无底，节点色圆环取代勾选框，双击和长按只选该项目。计数只包含待处理和执行中的任务、会话。工作台按分区组织，移除重复状态筛选和会话小标题。两处卡片复用面板底色与左下角提醒，单行会话用节点色边框区分。"
+    why: "任务卡保留看板动作和统一边框，顶部显示编号、工作树图标与节点色项目名，错误和报警从左下角集中查看。顶栏项目名与看板切换组共用实色灰底、单行高度和圆角，顶栏可点击高度独立保留。"
+    boundary: "看板和工作台复用工作树三态图标，操作行不加分割线。移动端保留侧栏开关并交由系统返回，看板项目选择和视图切换组等高。仅工作台收起正文，审批和提问标记独立保留。编号后按需插入项目名，工作树图标靠右，底部会话先于提醒。宽屏按可用宽度排卡。最近访问在执行中下方，两者复用侧栏会话图标和时间格式。项目选择器按节点和项目多选，支持全选、反选和清空。项目名使用节点原色，编号和会话入口使用节点主题色。项目筛选行透明无底，节点色圆环取代勾选框，双击和长按只选该项目。计数只包含待处理和执行中的任务、会话。工作台按分区组织，移除重复状态筛选和会话小标题。两处卡片复用面板底色与左下角提醒，任务和单行会话使用统一边框；移动端筛选入口与工具栏同排，底部视图切换仅以图标和文字着色。"
     files:
       - web/src/components/task/managedTaskList.css
       - web/src/components/action/QueuedMessagesList.tsx
@@ -29607,6 +29607,7 @@ groups:
       - web/src/components/workspace/WorkspaceTaskRow.tsx
       - web/src/components/workspace/WorkspaceBoard.tsx
     tests:
+      - web/tests/workspace-card-visuals.test.ts
       - web/tests/task-card-router-marks.test.mjs
       - web/tests/task-board-view-layering.test.mjs
       - web/tests/action-icons.test.ts
@@ -31208,6 +31209,33 @@ groups:
       - web/src/components/action/actionTypes.ts
       - web/src/components/agent/useContextSaving.ts
       - web/tests/native-compact-refresh.test.ts
+      - server/internal/api/http_project_workspace_delta_test.go
+      - server/internal/mindfs/project_closeout_nonfile_test.go
+      - server/internal/mindfs/project_closeout_resume.go
+      - server/internal/mindfs/project_delivery_feedback.go
+      - server/internal/mindfs/project_delivery_feedback_test.go
+      - server/internal/mindfs/project_delivery_review.go
+      - server/internal/mindfs/project_dialog.go
+      - server/internal/mindfs/project_dialog_delta.go
+      - server/internal/mindfs/project_effect_receipt.go
+      - server/internal/mindfs/project_event_intake.go
+      - server/internal/mindfs/project_owner_loop_test.go
+      - server/internal/mindfs/project_owner_proof_test.go
+      - server/internal/mindfs/project_repair_source.go
+      - server/internal/mindfs/project_repair_source_test.go
+      - server/internal/mindfs/project_review_output.go
+      - server/internal/mindfs/project_task_summary_test.go
+      - server/internal/mindfs/project_workspace.go
+      - server/internal/mindfs/service_completion_verifier_codex.go
+      - server/internal/mindfs/task_store_archive.go
+      - web/src/components/task/projectChatRows.ts
+      - web/src/components/task/useProjectWorkspace.ts
+      - web/src/services/task/projectWorkspace.ts
+      - web/tests/project-chat-progress.test.ts
+      - web/tests/project-router-browser.tsx
+      - web/tests/project-workspace.test.ts
+      - web/tests/project_router_browser.py
+      - web/tests/project_workspace_browser.py
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31250,6 +31278,18 @@ groups:
       - server/internal/mindfs/project_worker_resource_files_test.go
       - server/internal/mindfs/worker_resource_ledger_test.go
       - web/tests/native-compact-refresh.test.ts
+      - server/internal/api/http_project_workspace_delta_test.go
+      - server/internal/mindfs/project_closeout_nonfile_test.go
+      - server/internal/mindfs/project_delivery_feedback_test.go
+      - server/internal/mindfs/project_owner_loop_test.go
+      - server/internal/mindfs/project_owner_proof_test.go
+      - server/internal/mindfs/project_repair_source_test.go
+      - server/internal/mindfs/project_task_summary_test.go
+      - web/tests/project-chat-progress.test.ts
+      - web/tests/project-router-browser.tsx
+      - web/tests/project-workspace.test.ts
+      - web/tests/project_router_browser.py
+      - web/tests/project_workspace_browser.py
     anchors:
       - 'server/internal/mindfs/project_document.go:func publishProjectDocument('
       - 'server/internal/mindfs/project_document_test.go:func TestProjectDocumentStopAtPublish('
@@ -31277,6 +31317,13 @@ groups:
       - 'e2e/test_browser_offline_workbench.py:def test_offline_workbench('
       - 'web/src/components/agent/useContextSaving.ts:projectSessionAvailable'
       - 'internal/agentskills/skills/mindfs-worker.md:worker_resource'
+      - 'server/internal/mindfs/project_delivery_feedback.go:func recordProjectDelivery('
+      - 'server/internal/mindfs/project_delivery_feedback_test.go:func TestProjectDeliveryFeedback('
+      - 'server/internal/mindfs/project_owner_loop_test.go:func TestProjectOwnerLoopModel('
+      - 'server/internal/mindfs/project_owner_proof_test.go:func TestLoopDeliveryReviewEvidence('
+      - 'server/internal/mindfs/project_workspace.go:visibleDelivery'
+      - 'web/src/components/task/projectChatRows.ts:msg.kind === "delivery"'
+      - 'web/tests/project_workspace_browser.py:def verify_delivery('
 
   - id: G-WVT
     title: "项目主控状态与工作台完成态"

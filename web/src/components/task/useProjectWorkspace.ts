@@ -37,7 +37,7 @@ export function mergeExchanges(older: Exchange[], latest: Exchange[]) {
     const calls = settled && tools?.some(call => call.status === "running")
       ? tools.map(call => call.status === "running" ? { ...call, status: "unknown" } : call)
       : tools;
-    if (prev && prev.body === msg.body && prev.answer === msg.answer && prev.state === msg.state &&
+    if (prev && prev.kind === msg.kind && prev.body === msg.body && prev.answer === msg.answer && prev.state === msg.state &&
         prev.seq === msg.seq && prev.at === msg.at && prev.answered_at === msg.answered_at &&
         prev.phase === msg.phase && prev.started_at === msg.started_at && prev.failure_code === msg.failure_code &&
         (prev.tools === calls || JSON.stringify(prev.tools) === JSON.stringify(calls))) continue;
@@ -59,15 +59,16 @@ function pageCursor(view: Workspace) {
 }
 
 export function awaitingReply(item: Exchange) {
-  return !item.answer && item.phase !== "unknown" && item.phase !== "failed" && (item.state === "received" || item.state === "consumed");
+  return item.kind !== "delivery" && !item.answer && item.phase !== "unknown" && item.phase !== "failed" && (item.state === "received" || item.state === "consumed");
 }
 
 export type LatestReplyNotice = "provider_unavailable" | "unknown" | "failed";
 
 /** Classify only the newest user message; old paged rows must not keep a warning alive. */
 export function latestReplyNotice(history: Exchange[], running = false): LatestReplyNotice | undefined {
-  if (running || !history.length) return undefined;
-  const latest = history.reduce((current, item) => item.seq > current.seq ? item : current);
+  const userHistory = history.filter(item => item.kind !== "delivery");
+  if (running || !userHistory.length) return undefined;
+  const latest = userHistory.reduce((current, item) => item.seq > current.seq ? item : current);
   if (latest.answer) return undefined;
   if (latest.phase === "failed" || latest.state === "failed") return "failed";
   if (latest.phase !== "unknown") return undefined;
