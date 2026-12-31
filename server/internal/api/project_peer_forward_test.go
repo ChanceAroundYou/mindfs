@@ -182,7 +182,7 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 	}
 	stop.Store(false)
 	docWrite := projectPeerCommand{Ref: refs["worker"], Account: acct, Target: "dest", Root: "root", Action: agentgw.ActionProjectRouterEditDocument,
-		Write: &mindfs.ProjectPeerWrite{RequestID: "original-request", Document: &mindfs.ProjectPeerDocument{Path: "peer.md", Version: fmt.Sprintf("%x", sha256.Sum256([]byte("target text"))), Old: "target text", New: "updated text"}}}
+		Write: &mindfs.ProjectPeerWrite{RequestID: peerIntakeKey("worker", "p-worker", "inst-worker", "session", "original-request"), Document: &mindfs.ProjectPeerDocument{Path: "peer.md", Version: fmt.Sprintf("%x", sha256.Sum256([]byte("target text"))), Old: "target text", New: "updated text"}}}
 	checks = 0
 	if _, err = worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error {
 		checks++
@@ -197,9 +197,18 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 	if _, err = worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error { return nil }); err == nil {
 		t.Fatal("lost reply reported success")
 	}
-	firstDoc, err := worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error { return nil })
+	lookup := doc
+	lookup.DocumentRequestID = docWrite.Write.RequestID
+	firstDoc, err := worker.forwardOwnerProject(t.Context(), lookup, func(context.Context) error { return nil })
 	if err != nil || !strings.Contains(string(firstDoc), `"state":"verified"`) {
 		t.Fatalf("receipt after disconnect: %s %v", firstDoc, err)
+	}
+	wrongID, wrongPath, mixed := lookup, lookup, lookup
+	wrongID.DocumentRequestID, wrongPath.DocumentPath, mixed.Write = peerIntakeKey("other"), "other.md", docWrite.Write
+	for _, bad := range []projectPeerCommand{wrongID, wrongPath, mixed} {
+		if _, err := worker.forwardOwnerProject(t.Context(), bad, func(context.Context) error { return nil }); err == nil {
+			t.Fatal("mismatched receipt accepted")
+		}
 	}
 	secondDoc, err := worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error { return nil })
 	if err != nil || string(firstDoc) != string(secondDoc) {

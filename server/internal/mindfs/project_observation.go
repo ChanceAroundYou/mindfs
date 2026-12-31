@@ -11,19 +11,23 @@ import (
 func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec {
 	var pages ownerEvidencePages
 	return RouterToolSpec{Name: "project_inspect", Object: RouterToolTask, Action: "inspect_project", Class: RouterToolRead, Mutability: RouterToolReadOnly,
-		Description: "只读。operations 按 task 对账动作和验证结果，integration 按 task 预检合并和回收，resources 看并发占用、冲突和消耗，plan_history 看计划历史。diagnosis 按 task 查询单卡阻塞、回执和下一步。wake 指定 task 时另列独审投递，使用 review_next_before 作为 review_before 单独续页。message_receipt 传 message_id 核对项目主对话答复存档或内部唤醒处理，不能推断用户送达或批准。disposition 查询当前任务处置版本和最后记录；plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（按 task 查当前执行，可指定 run_id，按 next_offset 字节偏移顺序读到 snapshot 后用 project_record_acceptance 裁决，可用 page_size 1–48000 调整页长，默认 12000），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
+		Description: "只读。document_receipt 按 request_id 查本项目文档写入结果，未收到请求号时传原 message_id 和 path 查同回合记录，按 next_offset 续页，不重发。history 可按 message_id、task 或时间范围定位项目原文，query 搜关键词，body_offset/answer_offset 续读长正文；around 返回消息邻文。operations 按 task 对账动作和验证结果，integration 按 task 预检合并和回收，resources 看并发占用、冲突和消耗，plan_history 看计划历史。diagnosis 按 task 查询单卡阻塞、回执和下一步。wake 指定 task 时另列独审投递，使用 review_next_before 作为 review_before 单独续页。message_receipt 传 message_id 核对项目主对话答复存档或内部唤醒处理，不能推断用户送达或批准。disposition 查询当前任务处置版本和最后记录；plan 项目计划；pending 未处理审批和问题，worker_questions 汇总在管任务，可按 task 筛选，以 worker_questions_next_offset 续页；approvals 审批记录；events 任务事件，指定 task 可查完成说明（仅作线索）；routing 调度事件；wake 项目主对话唤醒收据；worktrees 工作树；nodes 节点状态、模型与进度时间；runs 执行版本；receipts 节点事件，按 delivery_id 核对纠偏排队和续聊投递，执行结果另验；acceptance 验收证据，review 独立复核，owner_evidence 逐卡核读原要求、完整差异、验证及分歧（按 task 查当前执行，可指定 run_id，按 next_offset 字节偏移顺序读到 snapshot 后用 project_record_acceptance 裁决，可用 page_size 1–48000 调整页长，默认 12000），usage 用量，config 模型和推理档位，schedules 定时检查，check_report 读取当前 Run 的指定节点 JUnit（提供 task、run_id、node_id），check_status 核对原报告是否失效。按 task（ID 或 #编号）过滤，offset 翻页。无记录不能推断执行成功。",
 		InputSchema: objectSchema(map[string]any{
-			"view":          map[string]any{"type": "string", "enum": []string{"overview", "history", "operations", "integration", "resources", "plan_history", "diagnosis", "message_receipt", "disposition", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
+			"view":          map[string]any{"type": "string", "enum": []string{"document_receipt", "overview", "history", "operations", "integration", "resources", "plan_history", "diagnosis", "message_receipt", "disposition", "plan", "pending", "approvals", "events", "routing", "wake", "worktrees", "nodes", "runs", "receipts", "acceptance", "review", "owner_evidence", "usage", "config", "schedules", "check_report", "check_status"}},
 			"review_before": map[string]any{"type": "integer", "minimum": 0}, "message_id": map[string]any{"type": "string"}, "run_id": map[string]any{"type": "string"}, "node_id": map[string]any{"type": "string"}, "task": projectTaskSelectorSchema(), "offset": map[string]any{"type": "integer", "minimum": 0}, "page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": 48000},
-			"query": map[string]any{"type": "string"}, "before_seq": map[string]any{"type": "integer", "minimum": 1}, "snapshot_seq": map[string]any{"type": "integer", "minimum": 1}, "around": map[string]any{"type": "integer", "minimum": 0, "maximum": 4},
+			"path": map[string]any{"type": "string", "minLength": 1}, "request_id": map[string]any{"type": "string", "minLength": 1}, "query": map[string]any{"type": "string"}, "after_time": map[string]any{"type": "string", "format": "date-time"}, "before_time": map[string]any{"type": "string", "format": "date-time"}, "before_seq": map[string]any{"type": "integer", "minimum": 1}, "snapshot_seq": map[string]any{"type": "integer", "minimum": 1}, "around": map[string]any{"type": "integer", "minimum": 0, "maximum": 4},
 			"body_offset": map[string]any{"type": "integer", "minimum": 0}, "answer_offset": map[string]any{"type": "integer", "minimum": 0},
 			"after_task_number": map[string]any{"type": "integer", "minimum": 0}, "snapshot_task_number": map[string]any{"type": "integer", "minimum": 0},
 		}, []string{"view"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var a struct {
 				View               string `json:"view"`
+				RequestID          string `json:"request_id"`
+				Path               string `json:"path"`
 				MessageID          string `json:"message_id"`
 				Query              string `json:"query"`
+				AfterTime          string `json:"after_time"`
+				BeforeTime         string `json:"before_time"`
 				BeforeSeq          int64  `json:"before_seq"`
 				SnapshotSeq        int64  `json:"snapshot_seq"`
 				Around             int    `json:"around"`
@@ -41,10 +45,13 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			if err := decodeRouterReadArgs(raw, &a); err != nil {
 				return "", err
 			}
+			if (a.AfterTime != "" || a.BeforeTime != "") && a.View != "history" {
+				return "", ErrProjectDialogResultInvalid
+			}
 			if (a.RunID != "" || a.NodeID != "") && a.View != "check_report" && a.View != "check_status" && a.View != "owner_evidence" && !((a.View == "disposition" || a.View == "diagnosis") && a.NodeID == "") {
 				return "", errors.New("INVALID_CHECK_SELECTOR")
 			}
-			if a.View == "message_receipt" && a.MessageID == "" || a.View != "message_receipt" && a.View != "history" && a.MessageID != "" || a.View == "message_receipt" && (a.Task != "" || a.Offset != 0) {
+			if a.View == "message_receipt" && a.MessageID == "" || a.View != "message_receipt" && a.View != "history" && a.View != "document_receipt" && a.MessageID != "" || a.View == "message_receipt" && (a.Task != "" || a.Offset != 0) {
 				return "", ErrProjectDialogResultInvalid
 			}
 			if a.Offset < 0 || a.ReviewBefore < 0 || (a.ReviewBefore != 0 && (a.View != "wake" || a.Task == "" || a.Offset != 0)) {
@@ -53,7 +60,7 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			if a.PageSize != 0 && a.View != "owner_evidence" {
 				return "", errors.New("INVALID_PAGE_SIZE")
 			}
-			_, err := e.routerReadTargetForTurn()
+			target, err := e.routerReadTargetForTurn()
 			if err != nil {
 				return "", err
 			}
@@ -61,9 +68,32 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 			if store == nil || store.root.ID != turn.RootID {
 				return "", ErrRouterReadCrossProject
 			}
+			if a.View == "document_receipt" || a.RequestID != "" || a.Path != "" {
+				var fields map[string]json.RawMessage
+				if a.View != "document_receipt" || json.Unmarshal(raw, &fields) != nil || !turn.LiveProjectOwner(ctx) {
+					return "", ErrProjectDialogResultInvalid
+				}
+				var receipt string
+				switch {
+				case len(fields) == 2 && a.RequestID != "":
+					receipt, err = localDocumentReceipt(ctx, store, turn.Ref, target.auth.ActorID, a.RequestID)
+				case (len(fields) == 3 || len(fields) == 4 && fields["offset"] != nil) && a.MessageID != "" && a.Path != "":
+					receipt, err = localDocumentReceiptsForMessage(ctx, store, turn.Ref, target.auth.ActorID, a.MessageID, a.Path, a.Offset)
+				default:
+					return "", ErrProjectDialogResultInvalid
+				}
+				if err != nil {
+					return "", err
+				}
+				current, err := e.routerReadTargetForTurn()
+				if err != nil || current.auth != target.auth || !turn.LiveProjectOwner(ctx) {
+					return "", ErrRouterReadUnauthorized
+				}
+				return receipt, nil
+			}
 			out := map[string]any{"view": a.View, "project_id": turn.ProjectID, "root_id": turn.RootID, "state": "ok", "as_of": time.Now().UTC()}
 			if a.View == "overview" {
-				if a.Task != "" || a.MessageID != "" || a.Query != "" || a.BeforeSeq != 0 || a.SnapshotSeq != 0 || a.Around != 0 || a.BodyOffset != 0 || a.AnswerOffset != 0 || a.RunID != "" || a.NodeID != "" || a.ReviewBefore != 0 || a.PageSize != 0 {
+				if a.Task != "" || a.MessageID != "" || a.Query != "" || a.AfterTime != "" || a.BeforeTime != "" || a.BeforeSeq != 0 || a.SnapshotSeq != 0 || a.Around != 0 || a.BodyOffset != 0 || a.AnswerOffset != 0 || a.RunID != "" || a.NodeID != "" || a.ReviewBefore != 0 || a.PageSize != 0 {
 					return "", ErrProjectDialogResultInvalid
 				}
 				if a.Offset != 0 || a.AfterTaskNumber < 0 || a.SnapshotTaskNumber < 0 {
@@ -72,10 +102,10 @@ func (e *routerToolEnv) projectInspect(turn *ProjectContextTurn) RouterToolSpec 
 				return projectOverviewRead(ctx, turn, store, a.AfterTaskNumber, a.SnapshotTaskNumber, out)
 			}
 			if a.View == "history" {
-				if a.Task != "" || a.Offset != 0 || a.RunID != "" || a.NodeID != "" || a.PageSize != 0 || a.ReviewBefore != 0 || a.AfterTaskNumber != 0 || a.SnapshotTaskNumber != 0 {
+				if a.Offset != 0 || a.RunID != "" || a.NodeID != "" || a.PageSize != 0 || a.ReviewBefore != 0 || a.AfterTaskNumber != 0 || a.SnapshotTaskNumber != 0 {
 					return "", ErrProjectDialogResultInvalid
 				}
-				return projectHistoryRead(ctx, turn, store, projectHistoryArgs{MessageID: a.MessageID, Query: a.Query, BeforeSeq: a.BeforeSeq, SnapshotSeq: a.SnapshotSeq, Around: a.Around, BodyOffset: a.BodyOffset, AnswerOffset: a.AnswerOffset})
+				return projectHistoryRead(ctx, turn, store, projectHistoryArgs{MessageID: a.MessageID, Task: a.Task, Query: a.Query, AfterTime: a.AfterTime, BeforeTime: a.BeforeTime, BeforeSeq: a.BeforeSeq, SnapshotSeq: a.SnapshotSeq, Around: a.Around, BodyOffset: a.BodyOffset, AnswerOffset: a.AnswerOffset})
 			}
 			taskID := ""
 			if a.Task != "" {

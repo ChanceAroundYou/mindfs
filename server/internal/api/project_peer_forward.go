@@ -150,6 +150,8 @@ func (h *HTTPHandler) handleProjectViaController(w http.ResponseWriter, r *http.
 		}
 		if cmd.Write != nil {
 			h.executeProjectPeerWrite(w, r, c, cmd, nil, confirm)
+		} else if cmd.DocumentRequestID != "" {
+			h.servePeerDocumentReceipt(w, r, cmd)
 		} else if cmd.DocumentPath != "" {
 			h.servePeerDocument(w, r, cmd)
 		} else {

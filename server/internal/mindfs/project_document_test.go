@@ -136,3 +136,138 @@ func TestProjectDocumentStopAtPublish(t *testing.T) {
 		})
 	}
 }
+
+func TestOwnerCreateDocumentAndVerify(t *testing.T) {
+	f := forceCloseFixture(t, "task-a")
+	root := f.store.root.RootPath
+	source := &ownerTurnSource{legacyOwnerSource: legacyOwnerSource{allowed: true}, grant: ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: f.svc.ApprovalUser(), RootPath: root, RootInstance: f.ref.RootInstance, ProjectID: f.ref.ProjectID, Capability: lcVerifiedReadCap(), DecisionVersion: 1, MandateGeneration: 1}}
+	f.svc.SetProjectDialogReadGrantSource(source)
+	f.svc.WriterGate = NewWriterGate()
+	must(t, os.MkdirAll(filepath.Join(root, "nested", ".git"), 0700), "nested")
+	f.next = func(ctx context.Context, req RouterAgentRequest) error {
+		tools := map[string]RouterToolSpec{}
+		for _, tool := range req.Tools {
+			tools[tool.Name] = tool
+		}
+		edit := tools[projectDocumentTool].Handler
+		if edit == nil {
+			return errors.New("missing edit tool")
+		}
+		create := func(name, text string) (string, error) {
+			raw, _ := json.Marshal(documentChange{Path: name, Version: "absent", New: text})
+			return edit(ctx, raw)
+		}
+		for _, name := range []string{"AGENTS.md", "note.sh", "nested/note.md", "../x.md", ".mindfs/note.txt", "missing/new.md"} {
+			if _, err := create(name, "body"); err == nil {
+				return fmt.Errorf("accepted %s", name)
+			}
+		}
+		receipt, err := create("report.md", "first version\n")
+		if err != nil || !strings.Contains(receipt, `"state":"verified"`) {
+			return fmt.Errorf("create: %s %v", receipt, err)
+		}
+		var result map[string]string
+		if err := json.Unmarshal([]byte(receipt), &result); err != nil {
+			return err
+		}
+		id := result["request_id"]
+		inspect := tools["project_inspect"].Handler
+		args, _ := json.Marshal(map[string]string{"view": "document_receipt", "request_id": id})
+		if got, err := inspect(ctx, args); err != nil || got != receipt {
+			return fmt.Errorf("receipt %s %v", got, err)
+		}
+		if _, err := localDocumentReceipt(ctx, f.store, f.ref, "other-account", id); err == nil {
+			return errors.New("wrong actor receipt")
+		}
+		replay, err := create("report.md", "first version\n")
+		if err != nil || replay != receipt {
+			return fmt.Errorf("replay: %s %v", replay, err)
+		}
+		if _, err := create("report.md", "overwrite"); !errors.Is(err, ErrProjectActionSubmitConflict) {
+			return fmt.Errorf("overwrite: %v", err)
+		}
+		if os.Getenv("MINDFS_TEST_ISOLATED_CHECKS") == "1" {
+			raw, err := tools["router_readonly_shell"].Handler(ctx, []byte(`{"argv":["git","diff","--check","report.md"]}`))
+			if err != nil || !strings.Contains(raw, `"result":"clean"`) || !strings.Contains(raw, projectPayloadHash("first version\n")) {
+				return fmt.Errorf("isolated check: %s %v", raw, err)
+			}
+		}
+		return nil
+	}
+	msg, _, err := f.svc.PostProjectDialogMessage(t.Context(), ProjectDialogMessageInput{RootID: f.rootID, Ref: f.ref, Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", Body: "直接新建 report.md 并核对", ClientMessageID: "create-doc"})
+	must(t, err, "post")
+	f.serveProjectDialog(t, msg)
+	f.next = func(ctx context.Context, req RouterAgentRequest) error {
+		for _, tool := range req.Tools {
+			if tool.Name != "project_inspect" {
+				continue
+			}
+			for _, id := range []string{msg.ID, "nonsense"} {
+				args, _ := json.Marshal(map[string]string{"view": "document_receipt", "message_id": id, "path": "report.md"})
+				out, err := tool.Handler(ctx, args)
+				if id == msg.ID {
+					if err != nil || !strings.Contains(out, `"state":"verified"`) || !strings.Contains(out, `"truncated":false`) {
+						return fmt.Errorf("missing receipt by message: %s %v", out, err)
+					}
+				} else if err == nil {
+					return errors.New("unrelated message returned receipt")
+				}
+			}
+			return nil
+		}
+		return errors.New("no inspect")
+	}
+	f.postAndServe(t, "doc-recovery", "核对写入结果")
+	data, err := os.ReadFile(filepath.Join(root, "report.md"))
+	if err != nil || string(data) != "first version\n" {
+		t.Fatalf("document %q %v", data, err)
+	}
+}
+
+func TestPeerDocumentCreateDoesNotClobber(t *testing.T) {
+	f := forceCloseFixture(t, "task-a")
+	f.svc.WriterGate = NewWriterGate()
+	d := ProjectPeerDocument{Path: "peer.md", Version: "absent", New: "initial"}
+	check := func(context.Context) error { return nil }
+	receipt, err := f.svc.ApplyPeerDocument(t.Context(), f.ref, "create", d, check, check)
+	if err != nil || !strings.Contains(receipt, `"state":"verified"`) {
+		t.Fatalf("first: %s %v", receipt, err)
+	}
+	d.New = "different"
+	if _, err := f.svc.ApplyPeerDocument(t.Context(), f.ref, "different", d, check, check); !errors.Is(err, ErrProjectActionSubmitConflict) {
+		t.Fatalf("overwrite: %v", err)
+	}
+}
+
+func TestProjectDocumentReceiptPages(t *testing.T) {
+	f := forceCloseFixture(t, "task-a")
+	const message = "pmsg_test"
+	for i := range 21 {
+		payload, _ := jsonMarshal(map[string]string{"actor": "local", "turn": projectDialogInboxRequestID(message), "path": "test.md", "before": fmt.Sprint(i)})
+		hash := projectPayloadHash(payload)
+		id := "document:" + projectPayloadHash(f.ref.ProjectID+"\x00"+f.ref.RootInstance+"\x00"+hash)
+		receipt, _ := jsonMarshal(map[string]string{"request_id": id, "path": "test.md", "before": fmt.Sprint(i), "state": "verified"})
+		_, err := f.store.db.Exec(`INSERT INTO project_target_receipts(request_id,project_id,node_id,root_id,root_instance,revision,kind,payload_hash,payload_json,receipt_json,applied_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, id, f.ref.ProjectID, f.ref.NodeID, f.ref.RootID, f.ref.RootInstance, f.ref.Revision, projectDocumentTool, hash, payload, receipt, "same-time")
+		must(t, err, "fixture")
+	}
+	seen := map[string]bool{}
+	for _, offset := range []int{0, 20} {
+		out, err := localDocumentReceiptsForMessage(t.Context(), f.store, f.ref, "local", message, "test.md", offset)
+		must(t, err, "read")
+		var page struct {
+			Items []map[string]string `json:"items"`
+			Next  int                 `json:"next_offset"`
+			More  bool                `json:"truncated"`
+		}
+		must(t, json.Unmarshal([]byte(out), &page), "page")
+		if page.More != (offset == 0) || page.Next != 20-offset {
+			t.Fatalf("invalid page %s", out)
+		}
+		for _, r := range page.Items {
+			seen[r["request_id"]] = true
+		}
+	}
+	if len(seen) != 21 {
+		t.Fatalf("found %d receipts", len(seen))
+	}
+}

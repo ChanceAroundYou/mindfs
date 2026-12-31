@@ -22,10 +22,13 @@ type projectPeerMessage struct {
 
 func (cmd projectPeerCommand) validAction() bool {
 	if cmd.Review != nil {
-		return cmd.Message == nil && cmd.Read == nil && cmd.Write == nil && cmd.DocumentPath == "" && cmd.Action == agentgw.ActionProjectRouterStatus && cmd.Review.valid()
+		return cmd.Message == nil && cmd.Read == nil && cmd.Write == nil && cmd.DocumentPath == "" && cmd.DocumentRequestID == "" && cmd.Action == agentgw.ActionProjectRouterStatus && cmd.Review.valid()
 	}
 	if cmd.DocumentPath != "" {
-		return cmd.Message == nil && cmd.Read == nil && cmd.Write == nil && cmd.Action == agentgw.ActionProjectRouterStatus
+		return cmd.Message == nil && cmd.Read == nil && cmd.Write == nil && cmd.Action == agentgw.ActionProjectRouterStatus && (cmd.DocumentRequestID == "" || len(cmd.DocumentRequestID) == len("peer:")+64 && strings.HasPrefix(cmd.DocumentRequestID, "peer:"))
+	}
+	if cmd.DocumentRequestID != "" {
+		return false
 	}
 	if m := cmd.Message; m != nil {
 		return cmd.Action == agentgw.ActionTaskMessage && cmd.Read == nil && cmd.Write == nil &&

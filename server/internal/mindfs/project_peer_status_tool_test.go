@@ -3,6 +3,7 @@ package mindfs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +66,60 @@ func TestProjectPeerStatusToolRequiresActiveTurn(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("calls %d", calls)
+	}
+}
+
+func TestProjectPeerDocumentReceiptUsesOriginalProjectMessage(t *testing.T) {
+	f := newLCDialogActionFixture(t, "peer-document-receipt", nil)
+	f.svc.SetApprovalUserProvider(func() string { return "owner" })
+	root, err := f.svc.Roots.GetRoot(f.rootID)
+	must(t, err, "root")
+	f.svc.SetProjectDialogReadGrantSource(&ownerTurnSource{legacyOwnerSource: legacyOwnerSource{allowed: true}, grant: ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: f.svc.ApprovalUser(), RootPath: root.RootPath, RootInstance: f.ref.RootInstance, ProjectID: f.ref.ProjectID, Capability: lcVerifiedReadCap(), DecisionVersion: 1, MandateGeneration: 1}})
+	var requestID, path string
+	calls := 0
+	f.svc.SetProjectPeerStatusReader(func(ctx context.Context, turn *ProjectContextTurn, _, _ string, check func(context.Context) error) ([]byte, error) {
+		if err := check(context.Background()); err != nil {
+			return nil, err
+		}
+		requestID = ProjectPeerDocumentRequestFromContext(ctx)
+		path = ProjectPeerReadPathFromContext(ctx)
+		calls++
+		return []byte(`{"state":"verified"}`), nil
+	})
+	original, _, err := f.svc.PostProjectDialogMessage(t.Context(), ProjectDialogMessageInput{RootID: f.rootID, Ref: f.ref, Source: "workspace", Origin: ProjectDialogOriginUser, Timeline: "project-main", ClientMessageID: "document-write-origin", Body: "edit notes.md"})
+	must(t, err, "original")
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "recorded"}, nil
+	}
+	if _, err := f.svc.RunProjectDialogTurn(t.Context(), original, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	query, _, err := f.svc.PostProjectDialogMessage(t.Context(), ProjectDialogMessageInput{RootID: f.rootID, Ref: f.ref, Source: "workspace", Origin: ProjectDialogOriginUser, Timeline: "project-main", ClientMessageID: "document-read-query", Body: "check earlier edit"})
+	must(t, err, "query")
+	called := false
+	f.agent.run = func(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
+		for _, tool := range req.Tools {
+			if tool.Name != "project_peer_status" {
+				continue
+			}
+			called = true
+			args := []byte(`{"node":"worker","root":"remote","path":"notes.md","document_request_id":"` + original.ID + `"}`)
+			out, err := tool.Handler(ctx, args)
+			if err != nil || !strings.Contains(out, `"state":"verified"`) {
+				return RouterAgentResult{}, fmt.Errorf("receipt lookup: %s %v", out, err)
+			}
+			bad := []byte(`{"node":"worker","root":"remote","path":"notes.md","document_request_id":"missing-source-message"}`)
+			if _, err := tool.Handler(ctx, bad); err == nil {
+				return RouterAgentResult{}, fmt.Errorf("foreign source message accepted")
+			}
+		}
+		return RouterAgentResult{SessionKey: req.SessionKey, FinalText: "checked"}, nil
+	}
+	if _, err := f.svc.RunProjectDialogTurn(t.Context(), query, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if !called || calls != 1 || requestID != original.ID || path != "notes.md" {
+		t.Fatalf("lookup called=%v reader_calls=%d request=%q path=%q", called, calls, requestID, path)
 	}
 }
 

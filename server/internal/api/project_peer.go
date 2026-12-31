@@ -18,17 +18,18 @@ import (
 
 // projectPeerCommand carries one receipt-bound request bound to a verified project.
 type projectPeerCommand struct {
-	Review       *projectPeerReview       `json:"review,omitempty"`
-	Message      *projectPeerMessage      `json:"message,omitempty"`
-	Read         *projectPeerRead         `json:"read,omitempty"`
-	DocumentPath string                   `json:"document_path,omitempty"`
-	Target       string                   `json:"target"`
-	Account      string                   `json:"account"`
-	Root         string                   `json:"root"`
-	Action       agentgw.ActionKind       `json:"action"`
-	Receipt      string                   `json:"receipt,omitempty"`
-	Write        *mindfs.ProjectPeerWrite `json:"write,omitempty"`
-	Ref          controlsync.ProjectRef   `json:"project_ref"`
+	Review            *projectPeerReview       `json:"review,omitempty"`
+	Message           *projectPeerMessage      `json:"message,omitempty"`
+	Read              *projectPeerRead         `json:"read,omitempty"`
+	DocumentPath      string                   `json:"document_path,omitempty"`
+	DocumentRequestID string                   `json:"document_request_id,omitempty"`
+	Target            string                   `json:"target"`
+	Account           string                   `json:"account"`
+	Root              string                   `json:"root"`
+	Action            agentgw.ActionKind       `json:"action"`
+	Receipt           string                   `json:"receipt,omitempty"`
+	Write             *mindfs.ProjectPeerWrite `json:"write,omitempty"`
+	Ref               controlsync.ProjectRef   `json:"project_ref"`
 }
 
 func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Request, id agentgw.CallerIdentity, action agentgw.ActionKind, q url.Values) {
@@ -171,6 +172,10 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if cmd.DocumentPath != "" {
+		if cmd.DocumentRequestID != "" {
+			h.servePeerDocumentReceipt(w, r, cmd)
+			return
+		}
 		h.servePeerDocument(w, r, cmd)
 		return
 	}
@@ -234,6 +239,13 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *mindfs.Pr
 		return nil, errors.New("source project binding changed")
 	}
 	path := mindfs.ProjectPeerReadPathFromContext(ctx)
+	documentRequestID := mindfs.ProjectPeerDocumentRequestFromContext(ctx)
+	if documentRequestID != "" {
+		if path == "" || write != nil {
+			return nil, errors.New("project document receipt request unavailable")
+		}
+		documentRequestID = peerIntakeKey(turn.Ref.NodeID, turn.Ref.ProjectID, turn.Ref.RootInstance, turn.SessionKey, documentRequestID)
+	}
 	if path != "" && write != nil {
 		return nil, errors.New("project file read unavailable")
 	}
@@ -267,6 +279,17 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *mindfs.Pr
 			}
 			return h.ProjectPeerStatusRecheck(call, turn.Ref)
 		}
+		if documentRequestID != "" {
+			both := func(call context.Context) error {
+				if err := check(call); err != nil {
+					return err
+				}
+				_, err := h.observeLocalProjectPeer(call, h.AppContext.ProjectPilotControl, root, ref)
+				return err
+			}
+			receipt, err := svc.ReadPeerDocumentReceipt(ctx, ref, documentRequestID, path, both)
+			return []byte(receipt), err
+		}
 		if path != "" {
 			both := func(call context.Context) error {
 				if err := check(call); err != nil {
@@ -287,7 +310,7 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *mindfs.Pr
 		return nil, errors.New("unknown project peer")
 	}
 	if !h.NodeRole.IsController() {
-		return h.forwardOwnerProject(ctx, projectPeerCommand{Target: peer.ID, Ref: turn.Ref, Root: root, Account: account, Action: agentgw.ActionKind(write.Action()), Write: write, DocumentPath: path}, func(call context.Context) error {
+		return h.forwardOwnerProject(ctx, projectPeerCommand{Target: peer.ID, Ref: turn.Ref, Root: root, Account: account, Action: agentgw.ActionKind(write.Action()), Write: write, DocumentPath: path, DocumentRequestID: documentRequestID}, func(call context.Context) error {
 			if !turn.LiveProjectOwner(call) || svc.RecheckProjectPeerSource(call, turn) != nil || h.ProjectPeerStatusRecheck == nil || h.ProjectPeerStatusRecheck(call, turn.Ref) != nil {
 				return errors.New("project source changed")
 			}
@@ -298,7 +321,7 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *mindfs.Pr
 	if err != nil || ref.ProjectID == "" || ref.RootInstance == "" || ref.Revision <= 0 {
 		return nil, errors.New("target project unavailable")
 	}
-	req := actionclass.Request{Actor: actionclass.ManagedActor{UserID: account, Role: actionclass.RoleRouter, NodeID: from, RootID: turn.RootID, SessionKey: turn.SessionKey, Source: actionclass.SourceManagedToken, Resolved: true}, Action: actionclass.Action(write.Action()), Target: actionclass.Target{ProjectRef: ref, NodeID: peer.ID, RootID: root, SessionKey: turn.SessionKey, State: actionclass.TargetActive}}
+	req := actionclass.Request{Actor: actionclass.ManagedActor{UserID: account, Role: actionclass.RoleRouter, NodeID: from, RootID: turn.RootID, SessionKey: turn.SessionKey, Source: actionclass.SourceManagedToken, Resolved: true}, Action: actionclass.Action(agentgw.ActionKind(write.Action())), Target: actionclass.Target{ProjectRef: ref, NodeID: peer.ID, RootID: root, SessionKey: turn.SessionKey, State: actionclass.TargetActive}}
 	authorize := func(check context.Context) error {
 		if err := svc.RecheckProjectPeerSource(check, turn); err != nil {
 			return err
@@ -315,7 +338,7 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *mindfs.Pr
 	if err := authorize(ctx); err != nil {
 		return nil, err
 	}
-	cmd := projectPeerCommand{Target: peer.ID, Account: account, Root: root, Action: agentgw.ActionKind(write.Action()), Ref: ref, Write: write, DocumentPath: path}
+	cmd := projectPeerCommand{Target: peer.ID, Account: account, Root: root, Action: agentgw.ActionKind(write.Action()), Ref: ref, Write: write, DocumentPath: path, DocumentRequestID: documentRequestID}
 	receipt, err := projectPeerIssue(h, cmd, req, authorize)
 	if err != nil {
 		return nil, err

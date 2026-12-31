@@ -38,7 +38,7 @@ func (w *ProjectPeerWrite) Action() string {
 	}
 	if w.Document != nil {
 		d := w.Document
-		if w.Agent != "" || w.Model != "" || w.Effort != nil || w.Input != "" || w.Name != "" || w.Goal != "" || w.Sequence != 0 || w.Worktree || strings.TrimSpace(w.RequestID) == "" || strings.TrimSpace(w.RequestID) != w.RequestID || len(w.RequestID) > 128 || !editableDocument(d.Path) || len(d.Version) != 64 || strings.TrimSpace(d.Old) == "" || strings.TrimSpace(d.New) == "" || d.Old == d.New || len(d.Old)+len(d.New) > 256<<10 || strings.ContainsRune(d.New, 0) {
+		if w.Agent != "" || w.Model != "" || w.Effort != nil || w.Input != "" || w.Name != "" || w.Goal != "" || w.Sequence != 0 || w.Worktree || strings.TrimSpace(w.RequestID) == "" || strings.TrimSpace(w.RequestID) != w.RequestID || len(w.RequestID) > 128 || !validDocumentChange(d.Path, d.Version, d.Old, d.New) {
 			return ""
 		}
 		return string(classify.ActionProjectRouterEditDocument)
@@ -151,8 +151,8 @@ func (e *routerToolEnv) projectPeerWrites(turn *ProjectContextTurn, msg ProjectD
 	}
 	text := map[string]any{"type": "string", "minLength": 1}
 	tools = append(tools, RouterToolSpec{Name: "project_peer_edit_document", Action: "project_peer_edit_document", Class: RouterToolWrite, Object: RouterToolNode, Mutability: RouterToolMutable,
-		Description: "使用目标项目读取的版本替换普通文档中的唯一原文。保留相同参数重查原收据；未知结果不得重新执行。",
-		InputSchema: objectSchema(map[string]any{"node": text, "root": text, "path": text, "version": text, "old_text": text, "new_text": text}, []string{"node", "root", "path", "version", "old_text", "new_text"}),
+		Description: "使用目标项目读取的版本替换普通文档中的唯一原文。新建时 version=absent 且 old_text 为空，已有文件将拒绝。保留相同参数重查原收据；未知结果不得重新执行。",
+		InputSchema: objectSchema(map[string]any{"node": text, "root": text, "path": text, "version": text, "old_text": map[string]any{"type": "string"}, "new_text": text}, []string{"node", "root", "path", "version", "old_text", "new_text"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var in struct {
 				Node string `json:"node"`

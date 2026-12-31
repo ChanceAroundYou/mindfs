@@ -165,6 +165,31 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 	if err != nil || len(tasks) != 1 || proposals != 0 {
 		t.Fatalf("tasks=%d proposals=%d err=%v", len(tasks), proposals, err)
 	}
+	requestID := msg.ID
+	var receiptResult string
+	svc.SetRouterAgent(fullProjectModel{projectApprovalModelFunc(func(ctx context.Context, req mindfs.RouterAgentRequest) (mindfs.RouterAgentResult, error) {
+		for _, tool := range req.Tools {
+			if tool.Name == "project_peer_status" {
+				var err error
+				receiptResult, err = tool.Handler(ctx, []byte(fmt.Sprintf(`{"node":"home","root":"target","path":"plain.md","document_request_id":%q}`, requestID)))
+				if err != nil || !strings.Contains(receiptResult, `"state":"verified"`) || !strings.Contains(receiptResult, `"path":"plain.md"`) {
+					return mindfs.RouterAgentResult{}, fmt.Errorf("cross-turn receipt %s %v", receiptResult, err)
+				}
+				return mindfs.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "receipt checked"}, nil
+			}
+		}
+		return mindfs.RouterAgentResult{}, fmt.Errorf("peer status tool missing")
+	})})
+	query, _, err := svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: source.ID, Ref: ref, Origin: mindfs.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "user-2", Body: "check prior document receipt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RunProjectDialogTurn(ctx, query, 5*time.Second); err != nil || !strings.Contains(receiptResult, `"state":"verified"`) {
+		t.Fatalf("cross-turn receipt result=%s err=%v", receiptResult, err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(target.RootPath, "plain.md")); err != nil || string(raw) != "changed text" {
+		t.Fatalf("receipt lookup replayed write: %q %v", raw, err)
+	}
 	grant.WorkspaceOwner = false
 	grant.ActorID = "reader"
 	svc.SetProjectDialogReadGrantSource(nil)
@@ -191,7 +216,7 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 		}
 		return mindfs.RouterAgentResult{SessionKey: req.SessionKey, FinalText: "checked"}, nil
 	})})
-	msg, _, err = svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: source.ID, Ref: ref, Origin: mindfs.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "user-2", Body: "read"})
+	msg, _, err = svc.PostProjectDialogMessage(ctx, mindfs.ProjectDialogMessageInput{RootID: source.ID, Ref: ref, Origin: mindfs.ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main", ClientMessageID: "user-3", Body: "read"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,11 +2,74 @@ package mindfs
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"mindfs/server/internal/controlsync/projectref"
 )
+
+// ReadPeerDocumentReceipt returns an existing receipt for the exact source
+// request and path. It never inspects or changes the target file.
+func (s *Service) ReadPeerDocumentReceipt(ctx context.Context, ref projectref.ProjectRef, request, path string, check func(context.Context) error) (string, error) {
+	_, keyErr := hex.DecodeString(strings.TrimPrefix(request, "peer:"))
+	if s == nil || check == nil || !strings.HasPrefix(request, "peer:") || len(request) != len("peer:")+64 || keyErr != nil || !editableDocument(path) {
+		return "", ErrProjectActionSubmitInvalid
+	}
+	if err := check(ctx); err != nil {
+		return "", err
+	}
+	main, ok, err := s.ResolveProjectContext(ctx, ref.RootID, ref.ProjectID, ProjectMainContextKey)
+	if err != nil || !ok || main.Ref != ref {
+		return "", ErrProjectDialogResultTargetMismatch
+	}
+	store, err := s.taskStore(ref.RootID)
+	if err != nil {
+		return "", err
+	}
+	id := "document:" + projectPayloadHash(ref.ProjectID+"\x00"+ref.RootInstance+"\x00"+request+"\x00"+path)
+	var payloadJSON, payloadHash, receiptJSON string
+	err = store.db.QueryRowContext(ctx, `SELECT payload_json,payload_hash,receipt_json FROM project_target_receipts
+ WHERE request_id=? AND project_id=? AND node_id=? AND root_id=? AND root_instance=? AND revision=? AND kind=?`,
+		id, ref.ProjectID, ref.NodeID, ref.RootID, ref.RootInstance, ref.Revision, projectDocumentTool).Scan(&payloadJSON, &payloadHash, &receiptJSON)
+	if err != nil {
+		return "", err
+	}
+	var payload struct {
+		Actor       string `json:"actor"`
+		Turn        string `json:"turn"`
+		Path        string `json:"path"`
+		Before      string `json:"before"`
+		Replacement string `json:"replacement"`
+	}
+	var receipt struct {
+		RequestID       string `json:"request_id"`
+		State           string `json:"state"`
+		Path            string `json:"path"`
+		Before          string `json:"before"`
+		ExpectedVersion string `json:"expected_version"`
+	}
+	if projectPayloadHash(payloadJSON) != payloadHash || json.Unmarshal([]byte(payloadJSON), &payload) != nil || json.Unmarshal([]byte(receiptJSON), &receipt) != nil || payload.Actor != "peer" || payload.Turn != request || payload.Path != path || receipt.RequestID != id || receipt.Path != path || receipt.Before != payload.Before || !validProjectDocumentVersion(receipt.ExpectedVersion) || (receipt.State != "verified" && receipt.State != "execution_unknown") {
+		return "", errors.New("project document receipt unavailable")
+	}
+	if err := check(ctx); err != nil {
+		return "", err
+	}
+	current, found, err := s.ResolveProjectContext(ctx, ref.RootID, ref.ProjectID, ProjectMainContextKey)
+	if err != nil || !found || current != main {
+		return "", ErrProjectDialogResultTargetMismatch
+	}
+	return receiptJSON, nil
+}
+
+func validProjectDocumentVersion(version string) bool {
+	if len(version) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(version)
+	return err == nil
+}
 
 // ApplyPeerDocument records the original request in the target store. The
 // source confirmation is consumed under the writer lock just before claiming
