@@ -52,13 +52,16 @@ func projectCancellationHistory(ctx context.Context, q messageQueueExecer, row R
 			return 0, "cancellation_history", nil
 		}
 		var p struct {
-			Gen             *int64                  `json:"execution_gen"`
-			Binding         *int64                  `json:"binding_version"`
-			PreviousSession *string                 `json:"previous_session_key"`
-			PreviousStatus  string                  `json:"previous_status"`
-			PreviousOutput  struct{ Reason string } `json:"previous_output"`
-			Mode            string                  `json:"session_mode"`
-			Reason, Status  string
+			Gen             *int64                   `json:"execution_gen"`
+			Binding         *int64                   `json:"binding_version"`
+			PreviousSession *string                  `json:"previous_session_key"`
+			PreviousStatus  string                   `json:"previous_status"`
+			PreviousOutput  struct{ Reason *string } `json:"previous_output"`
+			Session         string                   `json:"session_key"`
+			Mode            string                   `json:"session_mode"`
+			Rebind, Unbind  bool
+			Reason          *string
+			Status          string
 		}
 		if json.Unmarshal([]byte(raw), &p) != nil {
 			return 0, "cancellation_history", nil
@@ -82,19 +85,29 @@ func projectCancellationHistory(ctx context.Context, q messageQueueExecer, row R
 					return 0, "cancellation_generation", nil
 				}
 				old = true
-			case WorkflowEventNodeSessionBound, WorkflowEventNodeWorktreeBound, WorkflowEventNodeAgentDone:
+			case WorkflowEventNodeSessionBound:
+				if p.Gen == nil || p.Rebind || p.Unbind || p.Session != row.SessionKey {
+					return 0, "cancellation_binding", nil
+				}
+			case WorkflowEventNodeWorktreeBound, WorkflowEventNodeAgentDone:
 			default:
 				return 0, "cancellation_history", nil
 			}
 			continue
 		}
 		if kind == WorkflowEventNodeCancelled {
+			if p.Reason == nil {
+				return 0, "cancellation_history", nil
+			}
 			if seq == prior {
 				if !old && p.Gen == nil {
 					return 0, "cancellation_generation", nil
 				}
-				priorReason = p.Reason
+				priorReason = *p.Reason
 			} else if seq == final {
+				if row.Output["reason"] != *p.Reason {
+					return 0, "cancellation_history", nil
+				}
 				done = true
 			}
 			continue
@@ -114,7 +127,7 @@ func projectCancellationHistory(ctx context.Context, q messageQueueExecer, row R
 			if retried && (!correction || !stamp.Equal(retryAt)) {
 				return 0, "cancellation_order", nil
 			}
-			if queued || p.PreviousStatus != RunflowNodeCancelled || p.Status != RunflowNodePending || p.PreviousOutput.Reason != priorReason {
+			if queued || p.PreviousStatus != RunflowNodeCancelled || p.Status != RunflowNodePending || p.PreviousOutput.Reason == nil || *p.PreviousOutput.Reason != priorReason {
 				return 0, "cancellation_history", nil
 			}
 			if p.Binding == nil || *p.Binding != row.BindingVersion || p.PreviousSession == nil || *p.PreviousSession != row.SessionKey {

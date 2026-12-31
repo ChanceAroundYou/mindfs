@@ -14,7 +14,8 @@ func cancelledTwice(t *testing.T) (*lcCloseoutFixture, PendingAsk) {
 		row.ExecutionGen = 2
 		_, e := f.store.db.ExecContext(ctx, "UPDATE runflow_nodes SET execution_gen=2 WHERE id=?", row.ID)
 		must(t, e, "gen2")
-		_, err := f.store.db.ExecContext(ctx, "INSERT INTO runflow_events(run_id,seq,type,created_at) VALUES (?,15,'run_resumed','2026-12-30T00:00:00Z')", run.ID)
+		_, err := f.store.db.ExecContext(ctx, `INSERT INTO runflow_events(run_id,seq,node_id,node_run_id,type,payload_json,created_at)
+ VALUES (?,15,?,?,'node_queued','{"execution_gen":2}','2026-12-30T00:00:00Z')`, run.ID, row.NodeID, row.ID)
 		must(t, err, "earlier history")
 		_, err = f.store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, NodeID: row.NodeID, RunflowNodeID: row.ID, Type: WorkflowEventNodeStarted, Payload: map[string]any{"execution_gen": 2}})
 		must(t, err, "start")
@@ -74,6 +75,8 @@ func TestProjectCancellationHistoryGuards(t *testing.T) {
 		{"payload_json='{}' WHERE seq=16", "cancellation_generation"},
 		{"payload_json=json_set(payload_json,'$.execution_gen',3) WHERE seq=16", "cancellation_generation"},
 		{"payload_json=json_set(payload_json,'$.execution_gen',3) WHERE seq=17", "cancellation_generation"},
+		{`type='node_session_bound',payload_json='{"execution_gen":2,"session_key":"other"}' WHERE seq=16`, "cancellation_binding"},
+		{"payload_json=json_remove(payload_json,'$.reason') WHERE seq=21", "cancellation_history"},
 		{"node_run_id='other' WHERE seq=19", "cancellation_history"},
 		{"payload_json=json_set(payload_json,'$.binding_version',5) WHERE seq=19", "cancellation_binding"},
 		{"payload_json=json_set(payload_json,'$.previous_session_key','other') WHERE seq=19", "cancellation_binding"},
