@@ -30973,7 +30973,7 @@ groups:
     symptom: "长文本输入时上下键无论光标在哪都会切换历史消息，桌面端拖入文件也没有统一的附件反馈。"
     why: "按渲染行边界判断历史切换，保留编辑器行移动。普通聊天和 Project Router 共用桌面拖放目标，复用待发送附件流程，避免两套行为继续分叉。"
     files:
-      - docs/plans/2026-12-31-composer-history-and-drop.md
+      - docs/archive/plans/2026-12-31-composer-history-and-drop.md
       - web/src/components/action/ActionBar.tsx
       - web/src/components/action/AttachmentDropTarget.tsx
       - web/src/components/action/attachmentDropTarget.css

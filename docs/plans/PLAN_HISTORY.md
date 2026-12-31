@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-31 桌面端输入历史边界与文件拖放（Scope: G-WVR）
+
+- [实现与验收](../archive/plans/2026-12-31-composer-history-and-drop.md) — 输入框按渲染行边界切换历史，普通聊天与 Project Router 支持桌面文件拖放。
+
 ## 2026-12-31 跨项目原卡文字指令（Scope: G-WVQ）
 
 - [原卡投递与隔离验收](../archive/plans/2026-12-31-peer-task-message.md) — 同账户普通会话按目标项目转交原卡指令，核对编号、来源和收据。
