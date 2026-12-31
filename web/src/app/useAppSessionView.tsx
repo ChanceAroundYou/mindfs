@@ -19,7 +19,7 @@ export type UseAppSessionViewParams = {
   sessionViewerComposerOverlayInset: number;
   selectedSessionLoading: boolean;
   getRootDisplayName: (rootId: string | null | undefined) => string;
-  getDisplayNodeColor: (rootId: string) => string | null;
+  getDisplayNodeColor: (rootId: string, nodeId?: string | null) => string | null;
   managedRootByIdRef: React.RefObject<Record<string, ManagedRootPayload>>;
   gitFileStatsByPath: Record<string, GitFileStat>;
   handleSelectedSessionFileClick: (target: string | RelatedFileClickTarget) => void;
@@ -55,7 +55,7 @@ export function useAppSessionView(params: UseAppSessionViewParams) {
   // 再退回当前项目 —— 与下面 rootId 的算法同口径，别用两套。
   const headerMenuRootId = selectedSession?.root_id || currentRootId;
   const headerMenuNodeId =
-    String((selectedSessionSnapshot as any)?._nodeId || "") ||
+    String((selectedSessionSnapshot as any)?._nodeId || (selectedSession as any)?._nodeId || "") ||
     (headerMenuRootId ? getNodeIdForRoot(headerMenuRootId) : "");
   // 菜单顶部要显示「节点 / 项目 / 会话名 / 会话编号」。节点名只在 managed root 条目上，
   // 且同名项目在 byId 里只有唯一归属，取不到就退回节点 id（会话管理里仍可区分）。
@@ -128,7 +128,7 @@ export function useAppSessionView(params: UseAppSessionViewParams) {
       loading={selectedSessionLoading}
       rootId={selectedSession?.root_id || currentRootId}
       rootDisplayName={getRootDisplayName(selectedSession?.root_id || currentRootId)}
-      rootColor={getDisplayNodeColor(String(selectedSession?.root_id || currentRootId || ""))}
+      rootColor={getDisplayNodeColor(String(selectedSession?.root_id || currentRootId || ""), headerMenuNodeId)}
       rootPath={
         managedRootByIdRef.current[
           selectedSession?.root_id || currentRootId || ""

@@ -188,7 +188,7 @@ function SessionCard({
         />
 
         {editing ? (
-          <InlineEditor value={draftName} label={t("sessionList.rename")} inputRef={inputRef}
+          <InlineEditor value={draftName} label={t("sessionList.rename")} inputRef={inputRef} accentColor={effectiveNodeColor || undefined}
             onChange={setDraftName} busy={saving} onSave={submitRename} onCancel={cancelEditing} />
         ) : (
           <button

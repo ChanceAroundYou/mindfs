@@ -872,7 +872,7 @@ groups:
     title: UI 基础设施（自建对话框 / Toast / 面板外壳）
     kind: fix
     symptom: "原生 window.prompt/alert/confirm 弹出来：样式与主题不符、移动端不可用、阻塞主线程、无法取消。"
-    why: "本地用 DialogHost + services/dialog 的 promptDialog/alertDialog/confirmDialog 替代所有系统弹窗，禁止在组件里直接用 window.*。"
+    why: "本地用 DialogHost + services/dialog 的 promptDialog/alertDialog/confirmDialog 替代所有系统弹窗，禁止在组件里直接用 window.*。会话行内重命名输入框和确认按钮使用会话所属节点的主题色。"
     anchors:
       - 'web/src/components/common/ChevronIcon.tsx:export function DisclosureSummary('
       - 'web/src/components/agent/AgentSelectorTrigger.tsx:<ChevronIcon open={open}'

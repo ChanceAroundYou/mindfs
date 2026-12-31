@@ -46,7 +46,7 @@ export function SessionViewerHeader({ nodeId, interactionMode, rootId, rootColor
         rootDisplayName={rootDisplayName} onRootClick={onRootClick} />
     ) : null}
     {editing ? (
-      <InlineEditor value={edit.name} label={t("sessionList.rename")}
+      <InlineEditor value={edit.name} label={t("sessionList.rename")} accentColor={accent}
         onChange={name => setEdit({ ...edit, name })} onCancel={() => setEdit(null)}
         onSave={async () => {
           const name = edit.name.trim();
