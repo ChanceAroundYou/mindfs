@@ -5,9 +5,12 @@ package mindfs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/agent/types"
 )
@@ -107,4 +110,46 @@ func testApprovedWorkerResource(t *testing.T, shared bool) {
 	if _, err := invoke(snapshot); err == nil {
 		t.Fatal("revoked check accepted")
 	}
+}
+
+// Keep the test child alive after it reads the snapshot so revocation cannot
+// accidentally be tested only by the final check after normal process exit.
+func TestWorkerSnapshotRevocationDuringChild(t *testing.T) {
+	requireSnapshotHost(t)
+	f, source, op := newWorkerResourceFixture(t, false)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd, err := snapshotCommand(ctx, "wc -c", "before")
+	must(t, err, "snapshot")
+	cmd.Args[len(cmd.Args)-1] = `/bin/sh -c '/wc -c < /input && echo ready >&2 && while :; do :; done'`
+	var ready atomic.Bool
+	cmd.Stderr = snapshotReadyWriter{&ready}
+	revoked := false
+	validate := func() error {
+		if ready.Load() && !revoked {
+			revokeWorkerResource(t, f, source, op)
+			revoked = true
+		}
+		grant, err := f.svc.ResolveWorkerResource(ctx, source, op)
+		if err != nil {
+			return err
+		}
+		if grant.State != "allowed" {
+			return types.ErrWorkerBoundaryRevoked
+		}
+		return nil
+	}
+	got, err := runSnapshot(ctx, cancel, cmd, "wc -c", "before", validate)
+	if !revoked || got != "" || err == nil || errors.Is(err, context.DeadlineExceeded) || cmd.ProcessState == nil || cmd.ProcessState.Success() {
+		t.Fatalf("revoked=%v output=%q state=%v err=%v", revoked, got, cmd.ProcessState, err)
+	}
+}
+
+type snapshotReadyWriter struct{ ready *atomic.Bool }
+
+func (w snapshotReadyWriter) Write(b []byte) (int, error) {
+	if string(b) == "ready\n" {
+		w.ready.Store(true)
+	}
+	return len(b), nil
 }

@@ -116,17 +116,7 @@ func TestWorkerResourceOwnerDecision(t *testing.T) {
 				_, err := f.store.db.Exec("UPDATE pending_asks SET status='cancelled' WHERE id=?", x.ApprovalID)
 				must(t, err, "%s", change)
 			case "revoke":
-				f.next = func(ctx context.Context, req RouterAgentRequest) error {
-					for _, tool := range req.Tools {
-						if tool.Name == "project_manage" {
-							raw, _ := json.Marshal(map[string]any{"task": x.TaskID, "management": map[string]string{"op": "revoke_resource", "entry": "撤销", "request_id": op.RequestID}})
-							_, err := tool.Handler(ctx, raw)
-							return err
-						}
-					}
-					return errors.New("missing management")
-				}
-				f.postAndServe(t, "revoke", "撤销资料访问")
+				revokeWorkerResource(t, f, x, op)
 			case "unknown":
 				value := "updated"
 				op.Action, op.OperationID, op.Content = "write", "same", &value
@@ -149,4 +139,19 @@ func TestWorkerResourceOwnerDecision(t *testing.T) {
 			}
 		})
 	}
+}
+
+func revokeWorkerResource(t *testing.T, f *lcCloseoutFixture, x WorkerResourceSource, op types.WorkerResourceOperation) {
+	t.Helper()
+	f.next = func(ctx context.Context, req RouterAgentRequest) error {
+		for _, tool := range req.Tools {
+			if tool.Name == "project_manage" {
+				raw, _ := json.Marshal(map[string]any{"task": x.TaskID, "management": map[string]string{"op": "revoke_resource", "entry": "撤销", "request_id": op.RequestID}})
+				_, err := tool.Handler(ctx, raw)
+				return err
+			}
+		}
+		return errors.New("missing management")
+	}
+	f.postAndServe(t, "revoke", "撤销资料访问")
 }

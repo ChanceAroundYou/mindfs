@@ -15,6 +15,22 @@ import (
 var errSnapshotIsolation = errors.New("isolated file check unavailable (Linux bubblewrap required)")
 
 func checkTextSnapshot(ctx context.Context, command, text string, validate func() error) (string, error) {
+	if runtime.GOOS != "linux" || validate == nil {
+		return "", errSnapshotIsolation
+	}
+	if err := validate(); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	cmd, err := snapshotCommand(ctx, command, text)
+	if err != nil {
+		return "", err
+	}
+	return runSnapshot(ctx, cancel, cmd, command, text, validate)
+}
+
+func snapshotCommand(ctx context.Context, command, text string) (*exec.Cmd, error) {
 	var binary, script string
 	switch command {
 	case "wc -w", "wc -c":
@@ -28,16 +44,8 @@ func checkTextSnapshot(ctx context.Context, command, text string, validate func(
 		binary, script = "git", `/git diff --no-index --check -- /dev/null /input >/dev/null
 case $? in 0|1) echo clean;; 2|3) echo whitespace_errors;; *) exit 1;; esac`
 	default:
-		return "", ErrProjectActionSubmitInvalid
+		return nil, ErrProjectActionSubmitInvalid
 	}
-	if runtime.GOOS != "linux" || validate == nil {
-		return "", errSnapshotIsolation
-	}
-	if err := validate(); err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/bwrap", "--unshare-all", "--new-session", "--die-with-parent", "--clearenv", "--setenv", "LC_ALL", "C",
 		"--ro-bind", "/usr/lib", "/usr/lib", "--symlink", "usr/lib", "/lib", "--ro-bind-try", "/usr/lib64", "/usr/lib64", "--symlink", "usr/lib64", "/lib64",
 		"--ro-bind", "/bin/sh", "/bin/sh", "--ro-bind", "/usr/bin/"+binary, "/"+binary, "--dev", "/dev",
@@ -45,6 +53,10 @@ case $? in 0|1) echo clean;; 2|3) echo whitespace_errors;; *) exit 1;; esac`
 	cmd.Dir = "/"
 	cmd.Env = []string{"LC_ALL=C"}
 	cmd.Stdin = strings.NewReader(text)
+	return cmd, nil
+}
+
+func runSnapshot(ctx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, command, text string, validate func() error) (string, error) {
 	var out bytes.Buffer
 	cmd.Stdout = &projectCheckBoundedWriter{out: &out, remaining: 256}
 	if err := cmd.Start(); err != nil {
