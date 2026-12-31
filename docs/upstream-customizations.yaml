@@ -31027,6 +31027,8 @@ groups:
       - server/internal/kanban/project_context_sessions.go
       - web/src/app/appSession.ts
       - web/src/app/useMultiProjectSessions.ts
+      - web/src/services/session/sessionApi.ts
+      - web/src/shared/sessionTypes.ts
       - web/src/components/account/NodeBadgeHeader.tsx
       - web/src/components/session/MultiProjectSessionList.tsx
       - web/src/components/session/SessionViewerWaitingIndicator.tsx
@@ -31047,5 +31049,6 @@ groups:
       - 'server/internal/kanban/project_context_sessions.go:func (s *Service) ListProjectMainSessions'
       - 'web/src/components/account/NodeBadgeHeader.tsx:projectRouter?.running'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:const parked ='
+      - 'web/src/services/session/sessionApi.ts:projectRouter:'
       - 'web/src/components/task/TaskCardRows.tsx:const parked ='
       - 'web/src/components/workspace/WorkspaceBoard.tsx:const isUnreadTask ='
