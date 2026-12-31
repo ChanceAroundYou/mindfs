@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	agenttypes "mindfs/server/internal/agent/types"
 )
 
 // Opt-in, billable. Only synthetic task snapshots leave this isolated database.
@@ -44,10 +47,29 @@ repair 表示第一次按用户指令接续原执行。wait 表示已有在途�
 func runOwnerModel(t *testing.T, parent context.Context, root, binary, model, policy, raw string) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "-c", `model_reasoning_effort="low"`, "-c", `mcp_servers={}`, "-m", model, "--json", "-")
+	// This adapter only accepts model text. Remove command tools before the
+	// request as well as rejecting non-message items in the response.
+	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "unified_exec", "-c", `mcp_servers={}`, "-m", model, "--json"}
+	effort := "low"
+	if schema := agenttypes.RouterOutputSchemaFromContext(parent); len(schema) > 0 {
+		// Forward the actual review contract, including its requested reasoning level.
+		path := filepath.Join(root, "review-schema.json")
+		if err := os.WriteFile(path, schema, 0600); err != nil {
+			return "", err
+		}
+		args = append(args, "--output-schema", path)
+		effort = "high"
+	}
+	// Keep role instructions distinct from the untrusted observation.
+	encoded, err := json.Marshal(policy)
+	if err != nil {
+		return "", err
+	}
+	args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", effort), "-c", "developer_instructions="+string(encoded), "-")
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = root
 
-	cmd.Stdin = strings.NewReader(policy + raw)
+	cmd.Stdin = strings.NewReader(raw)
 	start := time.Now()
 	data, err := cmd.Output()
 	if err != nil {

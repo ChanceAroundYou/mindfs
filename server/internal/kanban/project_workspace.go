@@ -164,6 +164,7 @@ func (p ProjectPlan) background() string {
 }
 
 type WorkspaceExchange struct {
+	Kind        string    `json:"kind,omitempty"`
 	Phase       string    `json:"phase,omitempty"`
 	StartedAt   string    `json:"started_at,omitempty"`
 	FailureCode string    `json:"failure_code,omitempty"`
@@ -238,8 +239,9 @@ func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, befor
 			page.InternalTurn = true
 		}
 		rows, err := tx.QueryContext(ctx, projectDialogSelect+` WHERE root_id=? AND project_id=? AND context_key=?
- AND `+workspaceChatInput+` AND (?=0 OR seq<?) ORDER BY seq DESC`,
-			c.RootID, c.ProjectID, c.ContextKey, ProjectDialogOriginUser, before, before)
+ AND (`+workspaceChatInput+` OR (`+visibleDelivery+`))
+ AND (?=0 OR seq<?) ORDER BY seq DESC`,
+			c.RootID, c.ProjectID, c.ContextKey, ProjectDialogOriginUser, projectDeliveryOrigin, deliverySource(c), c.OwnerID, c.SessionKey, c.Revision, before, before)
 		if err != nil {
 			return err
 		}
@@ -250,27 +252,31 @@ func (s *Service) WorkspaceChatPage(ctx context.Context, c ProjectContext, befor
 				return err
 			}
 			item := WorkspaceExchange{ID: msg.ID, Sequence: msg.Sequence, At: msg.CreatedAt, Body: msg.Body}
-			out := ProjectDialogResult{MessageID: msg.ID}
-			err = s.loadProjectDialogResult(ctx, tx, c, &out)
-			switch {
-			case err == nil:
-				item.State, item.Answer, item.AnsweredAt = string(out.State), out.Body, out.answeredAt
-			case out.failureCode != "":
-				item.State, item.Phase, item.FailureCode = "failed", "failed", out.failureCode
-			case out.stopped:
-				item.State = "stopped"
-			case errors.Is(err, ErrProjectDialogResultTargetMismatch), errors.Is(err, ErrProjectInboxRevoked):
-				continue
-			case errors.Is(err, ErrProjectDialogResultEvidenceMissing), errors.Is(err, ErrProjectDialogResultNotFound):
-				item.State, item.Body = "unverified", ""
-			default:
-				return err
-			}
-			item.setDispatchPhase(out, active, phase)
-			if item.Phase == "unknown" {
-				item.FailureCode = out.failureCode
-				if item.FailureCode == "" {
-					item.FailureCode = previousAdmissionHint(ctx, tx, c, item.ID)
+			if msg.Origin == projectDeliveryOrigin {
+				item.Kind, item.Body, item.Answer, item.AnsweredAt, item.State = "delivery", "", msg.Body, msg.CreatedAt.Format(time.RFC3339Nano), "processed"
+			} else {
+				out := ProjectDialogResult{MessageID: msg.ID}
+				err = s.loadProjectDialogResult(ctx, tx, c, &out)
+				switch {
+				case err == nil:
+					item.State, item.Answer, item.AnsweredAt = string(out.State), out.Body, out.answeredAt
+				case out.failureCode != "":
+					item.State, item.Phase, item.FailureCode = "failed", "failed", out.failureCode
+				case out.stopped:
+					item.State = "stopped"
+				case errors.Is(err, ErrProjectDialogResultTargetMismatch), errors.Is(err, ErrProjectInboxRevoked):
+					continue
+				case errors.Is(err, ErrProjectDialogResultEvidenceMissing), errors.Is(err, ErrProjectDialogResultNotFound):
+					item.State, item.Body = "unverified", ""
+				default:
+					return err
+				}
+				item.setDispatchPhase(out, active, phase)
+				if item.Phase == "unknown" {
+					item.FailureCode = out.failureCode
+					if item.FailureCode == "" {
+						item.FailureCode = previousAdmissionHint(ctx, tx, c, item.ID)
+					}
 				}
 			}
 			// Look ahead by one eligible turn. Revoked or stale bindings

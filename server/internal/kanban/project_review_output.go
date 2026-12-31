@@ -124,6 +124,9 @@ func parseProjectReviewOutput(raw string) ([]string, error) {
 		return nil, errors.New("project review: defect requires fail verdict")
 	}
 	if verdict == CompletionVerdictFail || verdict == CompletionVerdictUncertain {
+		if len(findings) == 0 && len(missing) == 0 && len(lists["evidence_missing"]) > 0 {
+			missing = projectPureEvidenceMissing(raw)
+		}
 		return append(findings, missing...), errProjectReviewRejected
 	}
 	if verdict != CompletionVerdictPass {

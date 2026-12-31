@@ -31207,6 +31207,33 @@ groups:
       - web/src/components/action/actionTypes.ts
       - web/src/components/agent/useContextSaving.ts
       - web/tests/native-compact-refresh.test.ts
+      - server/internal/api/http_project_workspace_delta_test.go
+      - server/internal/kanban/project_closeout_nonfile_test.go
+      - server/internal/kanban/project_closeout_resume.go
+      - server/internal/kanban/project_delivery_feedback.go
+      - server/internal/kanban/project_delivery_feedback_test.go
+      - server/internal/kanban/project_delivery_review.go
+      - server/internal/kanban/project_dialog.go
+      - server/internal/kanban/project_dialog_delta.go
+      - server/internal/kanban/project_effect_receipt.go
+      - server/internal/kanban/project_event_intake.go
+      - server/internal/kanban/project_owner_loop_test.go
+      - server/internal/kanban/project_owner_proof_test.go
+      - server/internal/kanban/project_repair_source.go
+      - server/internal/kanban/project_repair_source_test.go
+      - server/internal/kanban/project_review_output.go
+      - server/internal/kanban/project_task_summary_test.go
+      - server/internal/kanban/project_workspace.go
+      - server/internal/kanban/service_completion_verifier_codex.go
+      - server/internal/kanban/task_store_archive.go
+      - web/src/components/task/projectChatRows.ts
+      - web/src/components/task/useProjectWorkspace.ts
+      - web/src/services/task/projectWorkspace.ts
+      - web/tests/project-chat-progress.test.ts
+      - web/tests/project-router-browser.tsx
+      - web/tests/project-workspace.test.ts
+      - web/tests/project_router_browser.py
+      - web/tests/project_workspace_browser.py
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31249,6 +31276,18 @@ groups:
       - server/internal/kanban/project_worker_resource_files_test.go
       - server/internal/kanban/worker_resource_ledger_test.go
       - web/tests/native-compact-refresh.test.ts
+      - server/internal/api/http_project_workspace_delta_test.go
+      - server/internal/kanban/project_closeout_nonfile_test.go
+      - server/internal/kanban/project_delivery_feedback_test.go
+      - server/internal/kanban/project_owner_loop_test.go
+      - server/internal/kanban/project_owner_proof_test.go
+      - server/internal/kanban/project_repair_source_test.go
+      - server/internal/kanban/project_task_summary_test.go
+      - web/tests/project-chat-progress.test.ts
+      - web/tests/project-router-browser.tsx
+      - web/tests/project-workspace.test.ts
+      - web/tests/project_router_browser.py
+      - web/tests/project_workspace_browser.py
     anchors:
       - 'server/internal/kanban/project_document.go:func publishProjectDocument('
       - 'server/internal/kanban/project_document_test.go:func TestProjectDocumentStopAtPublish('
@@ -31276,6 +31315,13 @@ groups:
       - 'e2e/test_browser_offline_workbench.py:def test_offline_workbench('
       - 'web/src/components/agent/useContextSaving.ts:projectSessionAvailable'
       - 'internal/agentskills/skills/mindfs-worker.md:worker_resource'
+      - 'server/internal/kanban/project_delivery_feedback.go:func recordProjectDelivery('
+      - 'server/internal/kanban/project_delivery_feedback_test.go:func TestProjectDeliveryFeedback('
+      - 'server/internal/kanban/project_owner_loop_test.go:func TestProjectOwnerLoopModel('
+      - 'server/internal/kanban/project_owner_proof_test.go:func TestLoopDeliveryReviewEvidence('
+      - 'server/internal/kanban/project_workspace.go:visibleDelivery'
+      - 'web/src/components/task/projectChatRows.ts:msg.kind === "delivery"'
+      - 'web/tests/project_workspace_browser.py:def verify_delivery('
 
   - id: G-WVT
     title: "项目主控状态与工作台完成态"

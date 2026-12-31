@@ -11,11 +11,23 @@ import (
 )
 
 func TestProjectPureEvidenceMissing(t *testing.T) {
+	const single = `{"verdict":"uncertain","findings":[],"missing":[],"evidence_missing":["logs"],"defect":null}`
+	shown, err := parseProjectReviewOutput(single)
+	if !errors.Is(err, errProjectReviewRejected) || !reflect.DeepEqual(shown, []string{"logs"}) || reviewOutputReceipt(single, false).Mixed {
+		t.Fatalf("single gap lost: %v %v", shown, err)
+	}
 	for _, tc := range []struct {
 		raw  string
 		want []string
 	}{
+		{single, []string{"logs"}},
 		{`{"verdict":"uncertain","findings":[],"missing":["logs"],"evidence_missing":["logs"]}`, []string{"logs"}},
+		{`{"verdict":"uncertain","findings":[],"missing":["notes.md：缺少记录"],"evidence_missing":["notes.md 缺少记录"],"defect":null}`, nil},
+		{`{"verdict":"uncertain","findings":[],"missing":[],"evidence_missing":["logs"]}`, nil},
+		{`{"verdict":"uncertain","findings":[],"missing":null,"evidence_missing":["logs"],"defect":null}`, nil},
+		{`{"verdict":"uncertain","findings":[],"evidence_missing":["logs"],"defect":null}`, nil},
+		{`{"verdict":"uncertain","findings":["bug"],"missing":[],"evidence_missing":["logs"],"defect":null}`, nil},
+		{`{"verdict":"uncertain","findings":[],"missing":[],"evidence_missing":[" "],"defect":null}`, nil},
 		{`{"verdict":"uncertain","findings":["actual defect"],"missing":["logs"],"evidence_missing":["logs"]}`, nil},
 		{`{"verdict":"fail","findings":[],"missing":["broken"],"evidence_missing":["broken"]}`, nil},
 		{`{"verdict":"uncertain","findings":[],"missing":["logs","broken"],"evidence_missing":["logs"]}`, nil},

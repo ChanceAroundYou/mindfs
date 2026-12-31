@@ -3,6 +3,13 @@ import { mergeExchanges } from "../src/components/task/useProjectWorkspace";
 import { projectRows, projectInputLabel } from "../src/components/task/projectChatRows";
 
 const message = { id: "m", seq: 37, body: "check", state: "consumed" };
+it("renders a delivery as one assistant row with its own identity and timestamp", () => {
+  const delivery = { id: "delivery", seq: 38, kind: "delivery" as const, body: "", answer: "Archived summary", state: "processed", answered_at: "2026-12-31T12:00:00Z" };
+  expect(projectRows(delivery, [{id: 1, name: "internal", status: "complete"}])).toEqual([
+    { seq: 77, role: "assistant", content: "Archived summary", timestamp: delivery.answered_at },
+  ]);
+  expect(projectRows({...delivery, answer: ""})).toEqual([]);
+});
 it("keeps timeline identity on polling and updates the same tool before the answer", () => {
   const old = [message];
   expect(mergeExchanges(old, [{ ...message }])).toBe(old);

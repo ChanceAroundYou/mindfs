@@ -113,12 +113,22 @@ func verifyReviewSourceBaseline(ctx context.Context, svc *Service, store *TaskSt
 // accepted the object. Legacy output has no evidence_missing field.
 func projectPureEvidenceMissing(raw string) []string {
 	var v struct {
-		Verdict         string   `json:"verdict"`
-		Findings        []string `json:"findings"`
-		Missing         []string `json:"missing"`
-		EvidenceMissing []string `json:"evidence_missing"`
+		Verdict           string
+		Findings, Missing []string
+		EvidenceMissing   []string `json:"evidence_missing"`
+		Defect            json.RawMessage
 	}
-	if json.Unmarshal([]byte(raw), &v) != nil || v.Verdict != CompletionVerdictUncertain || v.Findings == nil || len(v.Findings) != 0 || len(v.Missing) == 0 || len(v.Missing) != len(v.EvidenceMissing) {
+	if json.Unmarshal([]byte(raw), &v) != nil || v.Verdict != CompletionVerdictUncertain || v.Findings == nil || len(v.Findings) != 0 || v.Missing == nil || len(v.EvidenceMissing) == 0 {
+		return nil
+	}
+	// New reviewers specify the missing proof once. Accept duplicate legacy
+	// lists only when they agree exactly, never a subset or a fuzzy match.
+	if len(v.Missing) == 0 {
+		if string(v.Defect) != "null" {
+			return nil
+		}
+		v.Missing = v.EvidenceMissing
+	} else if len(v.Missing) != len(v.EvidenceMissing) || len(v.Defect) > 0 && string(v.Defect) != "null" {
 		return nil
 	}
 	for i := range v.Missing {

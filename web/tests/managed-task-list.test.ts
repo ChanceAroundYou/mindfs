@@ -73,8 +73,7 @@ describe("ManagedTaskList", () => {
     const onOpenTask = vi.fn();
     entries.mockReturnValue([{ task: item }]);
     const tree = ManagedTaskList({ ...props, onOpenTask }) as any;
-    const details = tree.props.children[1];
-    const list = details.props.children[1];
+    const list = tree.props.children[2];
     const row = list.props.children[0];
     row.props.children.props.onClick();
     expect(onOpenTask).toHaveBeenCalledWith(item);
@@ -94,7 +93,8 @@ describe("ManagedTaskList", () => {
     expect(html).toContain("task.defaultTitle");
     expect(html).toContain("task.column.pending");
     expect(html).toContain("task.column.waitingUser");
-    expect((html.match(/data-status="waiting"/g) || []).length).toBe(2);
+    expect((html.match(/class="pr-managed-state" data-status="waiting"/g) || []).length).toBe(2);
+    expect(html).toContain('class="pr-managed-summary" data-status="waiting"');
     expect(html).not.toContain("internal-");
     expect(html).not.toContain("/secret/");
   });

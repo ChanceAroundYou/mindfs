@@ -121,7 +121,9 @@ func projectTaskAdvice(progress map[string]any, recovery string, hasSource bool)
 		return "inspect_action", "inspect the existing approval or action receipt before taking another action"
 	}
 	switch recovery {
-	case "archived", "cancelled", "completed":
+	case "completed":
+		return "project_archive_task", "already completed; archive only if requested or within the agreed scope"
+	case "archived", "cancelled":
 		return "none", ""
 	}
 	if progress["prior_run_active"] == true {

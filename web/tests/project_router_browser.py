@@ -6,36 +6,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 from project_accent_browser import check_project_accent
-
-
-def open_workspace(browser, root, width, height, *, headers=False, ordinary=False, theme=False):
-    page = browser.new_page(locale="zh-CN", viewport={"width": width, "height": height},
-                            has_touch=width < 600, is_mobile=width < 600)
-    page.set_default_timeout(6500)
-    errors = []
-    page.on("pageerror", lambda err: errors.append(str(err)))
-    css, = root.glob("assets/*.css")
-    origin = "https://isolated.invalid/"
-
-    def static_only(route):
-        url = route.request.url
-        if url.partition("?")[0] == origin:
-            route.fulfill(content_type="text/html", body=f"""
-            <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <link rel="stylesheet" href="assets/{css.name}">
-            <div id="root" style="display:flex;height:100dvh"></div>
-            <script type="module" src="./workspace.js"></script>""")
-            return
-        path = url.removeprefix(origin)
-        asset = (root / path).resolve()
-        if (path == "workspace.js" or path.startswith("assets/")) and asset.is_relative_to(root) and asset.is_file():
-            route.fulfill(path=asset)
-        else:
-            route.abort()
-
-    page.route("**/*", static_only)
-    page.goto(origin + ("?theme" if theme else "?headers" if headers else "?ordinary" if ordinary else ""))
-    return page, errors
+from project_workspace_browser import open_workspace, verify_delivery, verify_managed_summary, verify_long_header_controls
 
 
 def verify_ordinary_codex(browser, root, width, height):
@@ -188,7 +159,7 @@ def verify_codex_settings(browser, root, width, height):
 def verify_headers(browser, root, width):
     page, errors = open_workspace(browser, root, width, 844, headers=True)
     page.locator('header .pr-tabs [role="group"]').wait_for()
-    controls = page.locator('header h1 button, header button[aria-haspopup="dialog"], header .pr-tabs [role="group"]')
+    controls = page.locator('header .project-header-action:not(.pr-tabs button), header .pr-tabs [role="group"]')
     for theme, scale in (("light", 1.4), ("light", 1), ("dark", 1), ("meadow", 1), ("moss", 1)):
         page.evaluate("t => document.documentElement.dataset.theme = t", theme)
         page.locator('.mindfs-font-scale-region').evaluate(
@@ -203,15 +174,14 @@ def verify_headers(browser, root, width):
         height, _, bg, radius = boxes[0]
         assert (height == 20 if scale == 1 else height > 20) and radius == "6px", boxes
         assert not bg.startswith("rgba") and "/" not in bg and bg != "transparent", boxes
-    for button in page.locator('header h1 button, header button[aria-haspopup="dialog"], header .pr-tabs button').all():
+    for button in page.locator('header .project-header-action:not(.pr-tabs button), header .pr-tabs button').all():
         assert button.evaluate("""el => {
           const {x, y, width, height} = el.getBoundingClientRect();
           return [-16, 16].every(dy => el.contains(document.elementFromPoint(x + width/2, y + height/2 + dy)));
         }"""), button.inner_text()
-    page.locator('header button[aria-haspopup="dialog"]').click()
-    expect(page.get_by_role("dialog")).to_be_visible()
-    page.get_by_role("searchbox").press("Escape")
-    expect(page.get_by_role("dialog")).not_to_be_visible()
+    picker = page.locator("header .project-header-action:not(.pr-tabs button)").last
+    picker.click()
+    expect(page.locator("body")).to_have_attribute("data-chat", "demo:local")
     page.get_by_role("button", name="项目对话", exact=True).click()
     expect(page.locator(".pr-head")).to_be_visible()
     # Include the outside margins so moving whitespace out of summary cannot hide a regression.
@@ -222,21 +192,23 @@ def verify_headers(browser, root, width):
     assert overview_height <= (72 if width < 600 else 64), overview_height
     expect(page.locator(".pr-head [role=status], .pr-head [role=alert]")).to_have_count(0)
     expect(page.get_by_text("答复证据不完整")).to_have_count(0)
+    verify_managed_summary(page)
     page.get_by_role("button", name="任务看板", exact=True).click()
     expect(page.get_by_text("测试看板", exact=True)).to_be_visible()
     # Stress the same controls with an unbroken name. On narrow screens the
     # board actions should move below the project before it becomes a thin column.
-    picker = page.locator('header button[aria-haspopup="dialog"]')
     picker.locator("span").first.evaluate("el => el.textContent = 'LongProjectName'.repeat(4)")
-    assert picker.evaluate("""button => {
+    assert picker.evaluate("""(button, width) => {
       const bar = button.closest("header").getBoundingClientRect();
       const label = button.querySelector("span"), rect = label.getBoundingClientRect();
-      return label.scrollWidth <= label.clientWidth + 1 && rect.top >= bar.top && rect.bottom <= bar.bottom;
-    }""")
+      return label.scrollWidth <= label.clientWidth + 1 && rect.top >= bar.top && rect.bottom <= bar.bottom
+        && (width >= 600 || rect.height > parseFloat(getComputedStyle(label).lineHeight));
+    }""", width)
     if width < 400:
         project = picker.bounding_box()
         tabs = page.locator('header .pr-tabs [role="group"]').bounding_box()
         assert project["width"] > width * .65 and project["y"] + project["height"] <= tabs["y"]
+    verify_long_header_controls(page, picker)
     assert not errors, errors
     page.close()
     print(f"{width}px headers passed")
@@ -504,6 +476,7 @@ if __name__ == "__main__":
                            check=True, cwd=Path(__file__).resolve().parents[1])
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
+            verify_delivery(browser, root)
             verify_failed_reset(browser, root)
             check_project_accent(browser, root, open_workspace)
             verify_rapid_selection(browser, root)

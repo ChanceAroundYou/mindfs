@@ -37,13 +37,16 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 	}
 	// Use precisely the same binding for snapshot, anchor, neighbors and rows.
 	const visible = `WITH visible AS (
- SELECT m.id,m.seq,m.body,m.created_at,m.reply_id,m.root_id,i.state,i.turn_id,i.request_id,i.process_evidence
+ SELECT m.id,m.seq,m.body,m.created_at,m.reply_id,m.root_id,m.origin,i.state,i.turn_id,i.request_id,i.process_evidence
  FROM project_dialog_messages m JOIN project_inbox_messages i
  ON i.request_id='dialog:'||m.id AND i.root_id=m.root_id AND i.project_id=m.project_id AND i.body=m.body
  WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=? AND m.origin=?
- AND m.source='workspace' AND m.timeline='project-main' AND i.task_id='' AND i.session_key=? AND i.binding_version=?) `
+ AND m.source='workspace' AND m.timeline='project-main' AND i.task_id='' AND i.session_key=? AND i.binding_version=?
+ UNION ALL
+ SELECT id,seq,body,created_at,reply_id,root_id,origin,state,'','',''
+ FROM project_dialog_messages WHERE root_id=? AND project_id=? AND context_key=? AND ` + visibleDelivery + `) `
 	scoped := func(extra ...any) []any {
-		return append([]any{b.RootID, b.ProjectID, b.ContextKey, b.OwnerID, ProjectDialogOriginUser, b.SessionKey, b.Revision}, extra...)
+		return append([]any{b.RootID, b.ProjectID, b.ContextKey, b.OwnerID, ProjectDialogOriginUser, b.SessionKey, b.Revision, b.RootID, b.ProjectID, b.ContextKey, projectDeliveryOrigin, deliverySource(b), b.OwnerID, b.SessionKey, b.Revision}, extra...)
 	}
 	var snapshot int64
 	if err := tx.QueryRowContext(ctx, visible+`SELECT COALESCE(MAX(seq),0) FROM visible`, scoped()...).Scan(&snapshot); err != nil {
@@ -77,7 +80,7 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 			}
 		}
 	}
-	const querySQL = visible + `SELECT m.id,m.seq,m.body,m.created_at,m.state,COALESCE(r.reply_id,''),COALESCE(r.body,''),COALESCE(r.created_at,'')
+	const querySQL = visible + `SELECT m.id,m.seq,m.body,m.created_at,m.state,m.origin,COALESCE(r.reply_id,''),COALESCE(r.body,''),COALESCE(r.created_at,'')
  FROM visible m LEFT JOIN router_reply_ledger r ON r.root_id=m.root_id AND r.scope_key=? AND m.state='processed'
  AND m.turn_id=m.request_id AND m.process_evidence='answer:'||m.id AND r.reply_id=m.process_evidence
  AND r.message_id=m.id AND r.turn_id=m.request_id AND r.reply_to_id=m.reply_id AND r.turn_kind='user' AND r.kind='say' AND trim(r.body)<>''
@@ -85,9 +88,9 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
  AND (?='' OR instr(lower(m.body),lower(?))>0 OR instr(lower(COALESCE(r.body,'')),lower(?))>0)
  ORDER BY m.seq DESC LIMIT ?`
 	type row struct {
-		id                                               string
-		seq                                              int64
-		body, created, receipt, replyID, reply, answered string
+		id                                                       string
+		seq                                                      int64
+		body, created, receipt, origin, replyID, reply, answered string
 	}
 	selected := make([]row, 0, 11)
 
@@ -100,7 +103,7 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 		batch := make([]row, 0, candidatePage)
 		for rows.Next() {
 			var x row
-			if err := rows.Scan(&x.id, &x.seq, &x.body, &x.created, &x.receipt, &x.replyID, &x.reply, &x.answered); err != nil {
+			if err := rows.Scan(&x.id, &x.seq, &x.body, &x.created, &x.receipt, &x.origin, &x.replyID, &x.reply, &x.answered); err != nil {
 				rows.Close()
 				return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
 			}
@@ -148,7 +151,10 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 		if bodyNext > 0 {
 			item["body_next_offset"] = bodyNext
 		}
-		if x.replyID != "" && x.receipt == string(ProjectInboxProcessed) {
+		if x.origin == projectDeliveryOrigin {
+			item["role"] = "router"
+			item["source"] = projectDeliveryOrigin
+		} else if x.replyID != "" && x.receipt == string(ProjectInboxProcessed) {
 			answer, answerNext := projectHistoryTextPage(x.reply, answerOffset)
 			answerItem := map[string]any{"reply_id": x.replyID, "role": "router", "created_at": x.answered, "source": "router_reply_ledger", "body": answer, "truncated": answerNext > 0}
 			if answerNext > 0 {

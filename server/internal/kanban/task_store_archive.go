@@ -85,6 +85,9 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 			if err = recordProjectEffect(ctx, tx, task.ID, e.run, "archive_task"); err != nil {
 				return Task{}, err
 			}
+			if err = recordProjectDelivery(ctx, tx, task, e); err != nil {
+				return Task{}, err
+			}
 		}
 		return task, tx.Commit()
 	}

@@ -25,7 +25,7 @@ func TestProjectRouterPromptContract(t *testing.T) {
 		"收尾操作可省略当前任务的 run_id",
 		"仅有一个可返修节点或系统已给出有效 repair_source，可省略对应参数",
 		"project_record_acceptance",
-		"project_complete_task",
+		"project_complete_task", "独审通过也要核实用户指定的凭据",
 		"project_archive_task", "force_close", "未验证项", "project_manage", "不为收尾另建任务",
 		"proposal_queued", "可在主对话本轮启动",
 		"必须传已核实的 run_id 和 revision",
