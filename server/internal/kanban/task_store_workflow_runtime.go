@@ -107,6 +107,9 @@ func (s *TaskStore) transitionRunflowNode(ctx context.Context, n RunflowNode, fr
 		if eventType == WorkflowEventNodeRequeued && n.Status == RunflowNodePending {
 			guard = unsentNodeGuard
 		}
+		if eventType == WorkflowEventNodeRequeued && payload["reason"] == "startup_started_without_session" {
+			guard = " AND session_key=''"
+		}
 		// Only an unbound startup attempt can carry its instruction across
 		// generations. A concurrent session bind must win over this requeue.
 		if eventType == WorkflowEventNodeRequeued && unboundProjectCorrection(n, payload["reason"]) {
@@ -123,7 +126,7 @@ func (s *TaskStore) transitionRunflowNode(ctx context.Context, n RunflowNode, fr
 		}
 		args := append([]any{to, pendingReason, stamp, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)
 		if guard != "" {
-			args = append(args, n.SessionKey, legacyAutoRestoreReason)
+			args = append(args, n.SessionKey, n.Output["reason"])
 		}
 		res, err = tx.ExecContext(ctx,
 			`UPDATE runflow_nodes SET status=?, pending_reason=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`+guard, args...)
@@ -168,7 +171,7 @@ func statusArgs(statuses []string) []any {
 }
 
 // RequeueRunflowNode is only for evidence-backed restart (pending-not-sent
-// or a running row whose session is known resumable). It keeps the session
+// or a running row with no bound session). It keeps the session
 // binding and row identity; the original claim/start events stay in the
 // ledger, so the retry is auditable. 重新排队清空诊断原因：这一行重新变成
 // 「可执行」，等待解释不再成立。

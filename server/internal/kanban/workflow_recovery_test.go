@@ -131,7 +131,7 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		}
 	})
 
-	t.Run("bound_session_with_evidence_resumes_same_session", func(t *testing.T) {
+	t.Run("resumable_session_does_not_prove_unsent", func(t *testing.T) {
 		ctx := context.Background()
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-resume")
 		runner := newRuntimeRunner(-1)
@@ -152,13 +152,9 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RecoverOnStartupForRoot: %v", err)
 		}
-		if len(plan.ResumeRunflowNodeIDs) != 1 || plan.NeedsUser {
-			t.Fatalf("plan = %+v, want resume without needs-user", plan)
-		}
 		waitRuntimeIdle(t, svc, root.ID, task.ID)
-		sessions := runner.sessionSnapshot()
-		if len(sessions) != 1 || sessions[0] != "sess-known" {
-			t.Fatalf("resumed sessions = %v, want [sess-known]", sessions)
+		if len(plan.ResumeRunflowNodeIDs) != 0 || !plan.NeedsUser || runner.calls() != 0 {
+			t.Fatalf("resumable session replay: plan=%+v calls=%d", plan, runner.calls())
 		}
 	})
 

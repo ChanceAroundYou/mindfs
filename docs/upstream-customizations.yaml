@@ -22556,11 +22556,11 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-WT
-    title: 重启恢复按写入证据分类，证据门只对显式 writes_workspace 要求写操作
+    title: 启动恢复防止外部副作用重放，证据门只对显式 writes_workspace 要求写操作
     kind: fix
-    symptom: "重启后，明明什么都没发生的节点被挂起：任务停在等待处理，节点标成「结果未知」，用户只能手动重试。另一侧，只读或读多写少的节点跑完却显示失败/阻塞，理由是没有观察到写操作 —— 可它本来就不需要写。"
-    why: "原策略把两种不确定混为一谈：（1）重启恢复对任何「会话不可证明可恢复」的节点一律标 unknown 并挂起任务，但最常见的是会话根本不存在——还没发出 turn 或会话被清理——此时没有任何副作用需要防重放。（2）证据门把 writes_workspace 的缺省 true 当成「本轮必须写文件」的承诺，而缺省值原本只用于 writer gate 互斥。两者都造成用户可见的误伤。现在恢复只在新证据同时满足「会话不存在」与「工作区自 StartedAt 后无文件修改（跳过 .git）」时重排；扫描失败、StartedAt 缺失、会话存在但不可恢复都保持 unknown，永不自动重放。证据门只在节点**显式**写 writes_workspace=true 时要求写证据，缺省零写保留 done 并打一条可操作提示。"
-    boundary: "不改 writes_workspace 缺省值与 writer gate 的互斥语义；不扫描 agent 转录推断写操作，只认文件系统 mtime；unknown 的防重放不变量不放松。"
+    symptom: "工作区没有文件变化时，重启可能再次派发已经执行过的外部操作。另有只读节点因没有写入而被误判失败。"
+    why: "已启动并绑定会话的回合可能已经产生工作区外副作用。只凭文件时间或会话可续接重排会新发提示。缺少原执行结果时停在待核实，旧版两类危险重排行也要隔离。证据门仍只在显式 writes_workspace=true 时要求写证据。"
+    boundary: "不改 writes_workspace 缺省值与 writer gate 的互斥语义。"
     files:
       - server/internal/api/workflow_output_repair.go
       - server/internal/kanban/service_workspace_gate.go
@@ -22570,7 +22570,7 @@ groups:
       - server/internal/api/workflow_output_repair_test.go
       - server/internal/kanban/workflow_recovery_write_evidence_test.go
     anchors:
-      - 'server/internal/kanban/workflow_recovery.go:startup_no_write_evidence'
+      - 'server/internal/kanban/workflow_recovery_write_evidence_test.go:func TestStartupExternalEffectNoReplay('
       - 'server/internal/kanban/workflow_recovery_write_evidence.go:func (s *Service) runflowNodeWorkspaceWritesSinceStart'
       - 'server/internal/kanban/service_workspace_gate.go:Declared bool'
       - 'server/internal/api/workflow_output_repair.go:!ws.Declared'
@@ -24864,15 +24864,19 @@ groups:
       - 'server/internal/kanban/task_store_wal_test.go:TestTaskStoreEnablesWALAndBusyTimeout'
       - 'server/internal/kanban/task_store_wal_test.go:TestTaskStoreConcurrentWritersDoNotHitDatabaseLocked'
   - id: G-ZV
-    title: 启动对账中间档：活会话留给健康巡检，无写证据才重排，终态任务开放行转 unknown
+    title: 启动对账保留活跃执行，未派发可重排，已绑定结果不明则停放
     kind: fix
-    symptom: 重启后要么把仍在跑的节点再次重排（并行写工作树），要么把明确无副作用的节点标成 ambiguous 要人确认；终态任务下悬挂的 open 行一直挡着重试。
-    why: 对 running 行先看会话是否仍在回复（是则不动，交给健康巡检）；found 但不可 resume 时，仅当 StartedAt 之后工作树确无写入才 requeue(startup_no_write_evidence)，否则维持 ambiguous unknown；终态任务里的 open 行统一 MarkUnknown(startup_terminal_task_open_node)。写证据判定拆在 workflow_recovery_write_evidence.go，投影 helper 拆在 workflow_recovery_projection.go（500 行棘轮）。合上游若回到二分法，会出现并行工作树写入或误报 ambiguous。
+    symptom: 重启可能重复派发已执行的操作，或使确认未派发的工作无法继续。
+    why: 未绑定的启动行可重排，写入时须复核会话仍为空。活跃执行由原驱动收尾，静态会话探针和工作区无变化均无法证明未派发。终态任务残留开放行继续按未知处理。
     files:
+      - server/internal/kanban/task_store_workflow_runtime.go
+      - server/internal/kanban/task_store_workflow_node_runs.go
+      - server/internal/kanban/workflow_recovery_recheck.go
       - server/internal/kanban/workflow_recovery.go
       - server/internal/kanban/workflow_recovery_projection.go
       - server/internal/kanban/workflow_recovery_write_evidence.go
     tests:
+      - server/internal/kanban/workflow_recovery_write_evidence_test.go
       - server/internal/kanban/workflow_recovery_startup_tiers_test.go
       - server/internal/kanban/workflow_recovery_unknown_settled_test.go
       - server/internal/kanban/workflow_recovery_test.go
@@ -24880,7 +24884,7 @@ groups:
       - 'server/internal/kanban/workflow_recovery.go:func (s *Service) recoverRunflowsOnStartup'
       - 'server/internal/kanban/workflow_recovery_write_evidence.go:func (s *Service) runflowNodeWorkspaceWritesSinceStart'
       - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryLiveSessionLeavesRunningRowAlone'
-      - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryFoundSessionWithoutWritesRequeues'
+      - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryFoundSessionWithoutWritesParks'
       - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryTerminalTaskOpenRowBecomesUnknown'
   - id: G-ZW
     title: 工作流图指纹 graph_hash：定义变更可判别

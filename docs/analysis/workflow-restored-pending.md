@@ -41,3 +41,44 @@ ok  	mindfs/server/internal/kanban	2.352s
 $ GOMAXPROCS=2 go test . -run '^TestRestoredPending' -count=10
 ok  	mindfs/server/internal/kanban	5.482s
 ```
+
+## 追加复现：工作区外副作用与会话续接
+
+基线 `861390350e9358fe0712f5ac22676c4040f3d7e7`。在已启动且已绑定的节点上，测试 runner 只把一次操作记入内存账本，工作目录为空，模拟外部操作完成、节点终态尚未写入时进程退出。前三例分别模拟会话缺失、存在但不可确认和可续接。后两例先持久化旧版重排，再模拟重启。修前五例都产生了第二次操作。
+
+```text
+$ GOMAXPROCS=2 go test . -run '^TestStartupExternalEffectNoReplay$' -count=1
+--- FAIL: TestStartupExternalEffectNoReplay (0.52s)
+    --- FAIL: TestStartupExternalEffectNoReplay/missing (0.11s)
+        workflow_recovery_write_evidence_test.go:185: startup=1 effects=2 gen=0->1 status=success reason=<nil>
+    --- FAIL: TestStartupExternalEffectNoReplay/unconfirmed (0.09s)
+        workflow_recovery_write_evidence_test.go:185: startup=1 effects=2 gen=0->1 status=success reason=<nil>
+    --- FAIL: TestStartupExternalEffectNoReplay/resumable (0.12s)
+        workflow_recovery_write_evidence_test.go:185: startup=1 effects=2 gen=0->1 status=success reason=<nil>
+    --- FAIL: TestStartupExternalEffectNoReplay/legacy-no-write (0.11s)
+        workflow_recovery_write_evidence_test.go:185: startup=1 effects=2 gen=1->2 status=success reason=<nil>
+    --- FAIL: TestStartupExternalEffectNoReplay/legacy-resumable (0.10s)
+        workflow_recovery_write_evidence_test.go:185: startup=1 effects=2 gen=1->2 status=success reason=<nil>
+```
+
+生产适配器 `sessionStateProbeFunc.Probe` 只查元数据，目前不会返回 resumable=true。注入该返回值后，旧分支调用 RequeueRunflowNode，升代后由 driver 经 RunPreparedWorkflowNode 再次调用 runWorkflowTurn 发送提示。同一会话可以承载多个不同回合，不能据此确认原回合未派发。
+
+未绑定快照也有竞态。在读出 running 行和写入重排之间绑定会话，旧版仍会重排。扩大回归还发现上一版按任务跳过 driver 会漏掉确证未派发的指令。修前摘录如下。
+
+```text
+$ GOMAXPROCS=2 go test . -run '^Test(StartupUnboundSnapshotAfterSessionBind|ProjectCorrectionStartedUnboundRecovery)$' -count=1
+--- FAIL: TestProjectCorrectionStartedUnboundRecovery (0.04s)
+--- FAIL: TestStartupUnboundSnapshotAfterSessionBind (0.03s)
+    workflow_recovery_write_evidence_test.go:223: stale unbound requeue changed=true err=<nil>
+```
+
+修复后，原驱动持有的已绑定执行继续等待原回调。已启动且绑定、没有活跃证据或可靠结果的行保留原代次，记录 `startup_ambiguous_side_effect` 并停在 `recovery_required`。未发送的明确指令仍按原门槛处理，未绑定启动行在重排写入时复核会话为空。旧版 `startup_no_write_evidence` 和 `startup_session_resumable` 生成的空起止 pending 行与旧版自动恢复行同样隔离，直接启动也会被拒。若旧版已经再次发出操作，需按各代外部记录核对实际结果，本修复无法撤销已发生的副作用。
+
+以下在 `server/internal/kanban` 执行。五种场景每次均模拟三轮启动对账，每轮重复唤醒三次，校验副作用累计一次、节点级未知事件一次、身份和代次不变。验证覆盖隔离库和内存 runner，未对真实服务执行重启。
+
+```text
+$ GOMAXPROCS=2 go test . -run 'Test(Startup|WorkflowRecoveryResumesLoopInnerAgentDone|RestoredPending|Recheck|RecoveredUnknown|RunflowNodeWorkspaceWrites|ProjectCorrection.*Recovery|RecoverOnStartupForRoot|ReopenKeepsQueue|WorkflowHumanGate|RunflowtimeStartup|RunflowtimePause|RunflowtimeCancel|RestoreRunflowNode|NodeSessionRebind)' -count=1
+ok  	mindfs/server/internal/kanban	3.669s
+$ GOMAXPROCS=2 go test . -run '^Test(StartupExternalEffectNoReplay|StartupUnboundSnapshotAfterSessionBind|RestoredPendingOriginalDriver|RestoredPendingTwoCards)$' -count=10
+ok  	mindfs/server/internal/kanban	12.493s
+```

@@ -33,8 +33,8 @@ func TestStartupRecoveryLiveSessionLeavesRunningRowAlone(t *testing.T) {
 	}
 }
 
-// 原会话已不在跑、StartedAt 之后工作区零写入 → 没有副作用可重放，可以重排。
-func TestStartupRecoveryFoundSessionWithoutWritesRequeues(t *testing.T) {
+// 原会话存在且工作区无写入，仍无法排除外部副作用。
+func TestStartupRecoveryFoundSessionWithoutWritesParks(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-ended", "run-ended", WorkflowDefinition{
 		Nodes: []WorkflowNode{
@@ -48,11 +48,8 @@ func TestStartupRecoveryFoundSessionWithoutWritesRequeues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if len(plan.ResumeRunflowNodeIDs) != 1 || plan.ResumeRunflowNodeIDs[0] != nr.ID {
-		t.Fatalf("resume node runs = %v, want [%s]", plan.ResumeRunflowNodeIDs, nr.ID)
-	}
-	if len(plan.UnknownTaskIDs) != 0 {
-		t.Fatalf("no-write session must not be unknown: %v", plan.UnknownTaskIDs)
+	if len(plan.ResumeRunflowNodeIDs) != 0 || !plan.NeedsUser || len(plan.UnknownTaskIDs) != 1 || plan.UnknownTaskIDs[0] != nr.ID {
+		t.Fatalf("expected unresolved execution, got %+v", plan)
 	}
 	waitRuntimeIdle(t, svc, root.ID, run.TaskID)
 }

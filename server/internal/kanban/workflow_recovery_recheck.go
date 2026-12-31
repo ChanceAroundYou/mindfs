@@ -88,12 +88,20 @@ func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, n
 	return nil
 }
 
-// 旧版本唯一的自动恢复写入指纹。只用于隔离，不能据此认定执行结果。
-const legacyAutoRestoreReason = "worker session still active; auto-restored by recheck"
+// 旧版巡检恢复和启动重排留下的原因。只用于隔离，不能据此认定执行结果。
+const (
+	legacyAutoRestoreReason = "worker session still active; auto-restored by recheck"
+	legacyNoWriteReason     = "startup_no_write_evidence"
+	legacyResumableReason   = "startup_session_resumable"
+)
 
 func legacyAutoRestored(n RunflowNode) bool {
-	return n.Status == RunflowNodePending && n.PendingReason == "" && n.StartedAt.IsZero() &&
-		n.FinishedAt.IsZero() && n.Output["reason"] == legacyAutoRestoreReason && !workflowNodeParked(n.Output)
+	switch n.Output["reason"] {
+	case legacyAutoRestoreReason, legacyNoWriteReason, legacyResumableReason:
+		return n.Status == RunflowNodePending && n.PendingReason == "" && n.StartedAt.IsZero() &&
+			n.FinishedAt.IsZero() && !workflowNodeParked(n.Output)
+	}
+	return false
 }
 
 func (s *Service) parkLegacyRestore(ctx context.Context, store *TaskStore, run *Runflow, n RunflowNode) (bool, error) {
