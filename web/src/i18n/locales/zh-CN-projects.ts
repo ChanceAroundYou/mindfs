@@ -229,6 +229,8 @@ export const zhCNProjects = {
   "directory.gitHistory": "Git 历史",
   "fileOperation.delete": "删除",
   "fileOperation.download": "下载",
+  "fileOperation.copyFullPath": "复制完整路径",
+  "fileOperation.pathCopied": "完整路径已复制",
   "fileOperation.menu": "文件操作",
   "fileOperation.menuFor": "文件操作：{name}",
   "fileOperation.rename": "重命名",

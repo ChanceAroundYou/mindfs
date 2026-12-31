@@ -1,4 +1,4 @@
-import { ProjectPicker } from "../../layout/ProjectNavigation";
+import { ProjectChatBadge } from "../../layout/ProjectChatBadge";
 import { InlineEditor } from "../common/InlineEditor";
 import React from "react";
 import { projectNameStyle, rootBadgeButtonStyle } from "../../shared/rootBadgeStyle";
@@ -67,26 +67,13 @@ export function Breadcrumbs({
             busy={rootRenaming} onChange={value => onRootDraftChange?.(value)}
             onSave={() => onRootRenameSubmit?.()} onCancel={() => onRootRenameCancel?.()} />
         ) : (
-          <RootPicker root={root} enabled={kind !== "diff"}><button
-            type="button"
-            className="project-header-action"
-            onClick={() => onPathClick?.(".")}
-            style={{
-              ...rootBadgeButtonStyle,
-              ...projectNameStyle,
-              background: "var(--node-badge-bg)",
-              color: String(rootColor || "").trim() || "var(--text-primary)",
-              cursor: "pointer",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.textDecoration = "underline";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.textDecoration = "none";
-            }}
-          >
-            {rootDisplayName || root}
-          </button></RootPicker>
+          kind === "diff" ? (
+            <span style={{ ...rootBadgeButtonStyle, ...projectNameStyle, color: String(rootColor || "").trim() || "var(--text-primary)" }}>
+              {rootDisplayName || root}
+            </span>
+          ) : (
+            <ProjectChatBadge rootId={root} rootDisplayName={rootDisplayName || root} rootColor={rootColor} />
+          )
         )
       )}
       {parts.length > 0 && (
@@ -125,8 +112,4 @@ export function Breadcrumbs({
       )}
     </div>
   );
-}
-
-function RootPicker({ root, enabled, children }: { root: string; enabled: boolean; children: React.ReactNode }) {
-  return enabled ? <ProjectPicker root={root}>{children}</ProjectPicker> : <>{children}</>;
 }
