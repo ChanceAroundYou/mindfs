@@ -17,6 +17,7 @@ Vitest 默认复用 VM 线程池，每个文件使用独立上下文。19 个只
 
 ```bash
 cd web && npm test        # 前端 Vitest 测试
+make test-web-changed     # 仅测试文件变更时筛选 Vitest；源码等变更跑完整 Web 门禁，默认 BASE=origin/main
 make test                 # 后端 Go 测试
 ```
 
@@ -26,3 +27,8 @@ make test                 # 后端 Go 测试
 启用前按 `scripts/mindfs-iso.sh` 检查隔离实例和成本，涉及真实节点时按 `e2e/live/` 的
 约定检查环境。旧消息跳转后的尾部渲染尚缺真实浏览器覆盖，标为单独的 `todo`，
 不计入六项有运行条件的用例。
+
+`make test-web-changed` 只在改动限于现有 `web/tests/*.test.ts` / `*.test.mjs` 文件时
+使用 Vitest 的 `--changed` 依赖图。测试大量通过 `fs.readFileSync` 读取源码，Vitest
+无法从模块图推出这些动态文件依赖；源码、测试读取器、配置、依赖清单或新加测试文件
+变化时，自动回退到完整 typecheck + Vitest，避免漏跑源码守卫。
