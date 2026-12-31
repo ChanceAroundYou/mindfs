@@ -25,7 +25,7 @@ MindFS 负责项目事实和受管操作。Harness 原生文件、搜索、Shell
 <a id="p0–p5-目标路线与退出条件"></a>
 ## P0–P5 目标路线与退出条件
 
-阶段可以并行的前提是文件和数据写入范围互不冲突；依赖项按表执行。每阶段都保留旧客户端兼容退路和可定位回执。未知结果不重放。每项验收包含正例与反例。
+每阶段按一项可复现的能力交付，包含必要的修复、回归和说明。沿用原任务，不按清单逐行派卡。P0 优先修复漏接续。P1 只读视图和 P4 隔离可行性试验可并行，不必等历史卡清零。P2 复用 P1 的单卡事实，P3 复用 P1、P2 的业务处理，P4 正式接入前核对写入与回执。P5 汇总全过程验证。共享执行入口和工具注册由同一写者集成。
 
 ### P0 — 持续推进与历史收敛
 
@@ -57,9 +57,13 @@ MindFS 负责项目事实和受管操作。Harness 原生文件、搜索、Shell
 
 ### P1 — 项目全景、单卡聚合、完整历史与性能基线
 
-**基础**：`project_inspect`、项目工作台、Task/Run/Node/event/receipt/acceptance/worktree 等存储和分页读口已可复用，具体当前视图见工具矩阵。
+**依据**　`project_dialog_continuity.go` 的连续性查询最多取 4 条符合条件的记录，长段只保留首尾共约 480 字节，另加省略标记。`project_message_receipt.go` 对已存答复最多返回 2048 个 Unicode 码点。`message_receipt` 没有答复正文的后续页。现有摘要能提示曾经谈过什么，无法据此完整恢复长答复。
 
-**缺口与入口**：整合项目目标/阶段/变化/依赖/阻塞/资源/待答；单卡聚合原要求、执行者、Session、历史、问题、收据和成果引用。检查 `project_observation.go`、`project_task_summary.go`、`project_context*.go`、`project_owner_evidence*.go`、`project_workspace.go`。加完整历史分页和稳定去重；前端 `ProjectWorkspace`/任务详情减少重复状态。同步 Router 系统提示的事实来源、增量回读和证据引用规则。
+**最小改动**
+
+1. 在 `project_observation.go`、`project_task_summary.go`、`project_workspace.go` 汇总目标、变化、依赖、工作区与并发占用、待答、阻塞和交付。普通单卡一次读到原始要求、执行者、最近产出、会话和冲突事实。比如返修决定已记录而执行结果未知，两项都要展示。明细按引用回读。
+2. 需求与原因查原对话及确认过的计划，设计依据查项目文档、代码和 Git，现场进展查当前执行与回执。沿用原存档，按消息号、时间、关键词或任务找原文及相邻对话，返回来源、角色、时间和可续读的正文。历史内容只作资料。
+3. 压缩或切换模型后默认恢复目标、最新限制、待决、有效变化和原文引用。把稳定决策写回已有文档。暂不新建记忆库、全量向量索引或常驻助理。用“找回几天前讨论的完整方案并定位哪句由用户确认”检验能否恢复。
 
 **依赖/退路**：依赖 P0 的变更游标与来源语义；现有视图作为兼容输出保留到消费端切换完成。只读项目全景和单卡聚合可并行，存储分页接口由同一写入主线维护。
 
@@ -71,7 +75,11 @@ MindFS 负责项目事实和受管操作。Harness 原生文件、搜索、Shell
 
 **基础**：`ordinary_launch`、`activity_service_dispatch`、`workflow_builtin`、Task/Runflow 持久化与恢复路径。CLI 已支持结构化的 `--agent`、`--model`、`--effort`、`--defer`、`--worktree` 和 Workflow 选择，真实参数以 `mindfs task --help` 为准。
 
-**缺口与入口**：确保新建普通 Task 默认单 Worker 直连，普通继续/返修优先原 Session；用户选项不经 Router 改写。产品入口隐藏 Run/Node/revision 维护；Workflow 放在显式选择或复杂任务路径。检查 `ordinary_launch`、`activity_service_dispatch.go`、`workflow_builtin`、`workflow_runtime.go`，Web 建卡/详情/任务列表及 CLI 帮助。复用已有运行记录，不删除诊断信息。
+**缺口**　普通入口已有直接执行路径，负责人入口 `project_dialog_tasks.go` 中的 `project_create_task` 只建卡。保留只建卡的语义，让负责人也能一次派发普通工作。复用原建卡、防重、工作区准备、并发检查和启动逻辑。返回已建卡、排队、启动、实际执行或失败与未知的证据，不要求一次调用等到任务结束。
+
+**操作**　普通接续、补证、返修从任务和最近读到的版本引用定位执行者。服务端在写入前核对代次与绑定，目标更换时返回变化并重读，旧命令不能套到新执行。无需模型手填 `run_id`、节点行号或 revision。保留用户选项，多 Worker 可按任务依赖协作。
+
+**界面**　`TaskComposerControls.tsx` 首屏显示目标、执行者、模型和工作区，`WorkflowSelector.tsx` 放到高级设置。项目工作台突出变化、成果与需要用户决定的事项，列表增量刷新。`TaskDetailPanel.tsx` 先显示目标、执行者、进展、阻塞和交付证据。把 `RunTimeline.tsx`、`RunGraphView.tsx`、参数与原始事件放到高级详情，保留模板编辑和指定版本。
 
 **依赖/退路**：依赖 P1 的单卡聚合；新路径按原消息号与幂等键交接，旧客户端继续收到兼容字段。指定 Workflow 保留固定版本，禁用选择不能被自动升级；延迟启动保存原选择。
 
@@ -79,9 +87,9 @@ MindFS 负责项目事实和受管操作。Harness 原生文件、搜索、Shell
 
 ### P3 — 对象化工具、批量处理与性能
 
-**基础**：`router_tools_specs.go` 是普通 Router canonical registry。三份工具面分别钉住不同边界：`server/internal/kanban/testdata/router_surface.json` + `TestRouterToolSurfaceMatchesGolden`（普通 Router）、`server/internal/kanban/testdata/project_router_surface.json` + `TestProjectDialogActualBindingsAdmission` / `TestProjectRouterWireTools`（项目回合实际绑定）以及 `cli/cmd/testdata/surface_inventory.json` + `TestSurfaceInventoryMatchesGolden`（CLI/MCP）。
+**接线**　按[工具映射](../analysis/2026-12-27-project-router-tools.md#目标操作映射)在原实现上组合高频调用。核对 `server/internal/agent/types/project_tools.go`、`server/internal/api/project_context_capability.go`、`project_dialog_tasks.go`、`project_observation.go`、`project_closeout.go`。同步 `project_router_prompt.md`、项目 Skill、Web、CLI/MCP 及受影响的工具清单。用真实模型请求中的工具集合检查可见性，避免只验证注册表。
 
-**缺口与入口**：将工具按项目全景、单卡、Worker/跨项目协作、交付命名和组织。列出旧工具到目标操作的兼容映射；支持多个独立对象批量查询/操作，但逐项返回 accepted/denied/unknown/result 和关联 ID，部分失败不得整体回滚或掩盖。检查 `router_tools_specs.go`、项目动态绑定、上述三份 golden、CLI/MCP surface inventory、Web 服务层和提示。变更哪个边界就同步对应 golden 与文档，不能用普通 Router golden 代替项目回合实际绑定测试。
+**性能**　相互独立的只读查询有界并行，服务端批量读取，避免在一个工具里串行逐卡查库。相互依赖的写入逐步执行，局部失败保留每项结果。对同一请求不重复执行成功项和未知项。
 
 **依赖/退路**：依赖 P1 聚合 schema；P2 用户流程可先用适配层。旧工具保持兼容窗口并告知退役版本，不能为“数量变少”牺牲可诊断性。
 
@@ -89,13 +97,17 @@ MindFS 负责项目事实和受管操作。Harness 原生文件、搜索、Shell
 
 ### P4 — Harness、Skills、直接执行与协作权限
 
-**基础**：现有受限只读文件/Git/日志/资源工具、项目 Skills、`project_peer_status`/`select`/`create_task`、原路径消息回信和任务跨节点回执。
+**现状**　`server/internal/api/project_context_capability.go` 对 Codex 和 Claude 的项目回合检查独立工作目录、关闭内建及外部工具并核对当轮绑定。现有只读 Shell、Git 和离线 trace 不能完成原生编辑、构建或真实页面操作。
 
-**缺口与入口**：优先接入 Harness 原生搜索、Shell、Git、Browser；MindFS 保留项目身份、授权和动作账本。定义 Skill 分发与项目适用范围。真实浏览器在隔离配置/项目中验证，分别标注只读页面、离线 trace 与真实交互。完善同一用户环境跨项目/跨节点请求、Worker 主动联系、原路回信和越界资源申请；写侧以目标端重新核验主体、项目绑定、用户限制、停止/撤销和资源范围。检查 Harness adapter、项目对话/peer handler、receipt 和 Skill 注册。
+**最小试验**　先在隔离副本让 Router 无需建卡即可改一段文档、核对差异、跑对应检查并回报。分别记录 Harness 能提供的能力与实际启用项。MindFS 保留项目事实、资源冲突、权限和操作回执。项目 Skill 按需传授方法，权限仍由执行端判断。缺能力时清楚返回限制或交给已有 Worker，不为每个通用命令再造工具。
+
+**浏览器**　优先原生 Browser 配项目 Skill，缺失时用受控 Playwright。隔离实例与测试账户完成一次真实上传、发送、历史重看，检查网络、WebSocket 和控制台，保存截图及 trace。移动端与桌面端分别记录，离线读 trace 和生产验证单列。
+
+**协作**　按[角色边界](../project-router.md#决策和授权边界)让同账户 Router 在已连接节点直接跨项目读写，不经逐项目委托或目标 Router 二次审批。目标端确认账户、对象、版本和写者，执行显式限制。Worker 只向本项目 Router 主动发起通信，可沿已有请求回信。目录外资源须先由本项目 Router 在已有权限内批准。
 
 **依赖/退路**：可与 P3 的只读工具映射并行，但写侧权限只在 P0/P1 回执契约稳定后接入。失败回退只读或保留待送达状态，不换身份、不代批、不把队列受理说成执行。
 
-**验收**：正例为授权范围内跨节点请求得到目标端回执，回复沿原请求返回；反例包括断线、重绑、撤销、越界路径、他人项目、过期授权、用户停止和 Browser 隔离失败，均不得产生副作用。当前真实跨节点/浏览器性能与完整链路数据待测。
+**验收**　同账户 Router 跨项目直写和 Worker 原路回信分别有目标回执。拒绝 Worker 主动私聊其他会话、未经批准使用目录外资源、错账户、过期绑定、撤销、用户停止和浏览器隔离失败。断线可能发生在写入之后，结果未知先查原回执。当前真实跨节点/浏览器性能与完整链路数据待测。
 
 ### P5 — 风险分级裁决、端到端交付与系统验收
 
@@ -120,7 +132,7 @@ MindFS 负责项目事实和受管操作。Harness 原生文件、搜索、Shell
 
 ## 每阶段通用交付证据
 
-实现记录至少给出提交/构建版本、改动入口、CLI/工具契约、测试命令原行及结果原行、正反场景、兼容退路和未验证项。测试通过只证明对应环境和测试范围。隔离测试、真实节点实测、线上部署版本、用户端实际生效分别记录。合入、部署和发布按独立授权流程办理。
+按变更范围复用提交、原始测试输出和回执。只列受影响的入口、版本、正反例、回退方法和未验证项，已有记录直接引用。测试通过只证明对应环境和测试范围。隔离测试、真实节点实测、线上部署版本、用户端实际生效分别记录。合入、部署和发布按独立授权流程办理。
 
 ---
 

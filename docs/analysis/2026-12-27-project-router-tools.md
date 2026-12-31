@@ -50,23 +50,31 @@ mindfs project --help
 | 为什么没有反馈 | 核对内部回合、动作回执和工作台答复。独审投递按 `review_next_before` 续到 `review_before` | `internal_turn_only` 表示内部处理；答复存档、终端送达和用户批准分别举证 |
 | 证据读全了吗 | `owner_evidence` 指定任务和当前 Run，按返回的 `next_offset` 顺序读到 `snapshot`。默认每页 12000 字节，`page_size` 范围 1–48000 | 不用字符数推偏移。游标停滞或版本变化要查原因。完整快照只证明这次证据读取，仍需核对所需原件 |
 | 需要项目负责人修正原卡 | 普通受管会话按[原卡指南](../features/conversation-driven-tasks.md)使用 `task message`，同账户主控可指定远端项目。源码见 `project_peer_message.go` | 目标端核对受管任务、来源、停止和撤销。复用原请求，入队后查实际动作。该文字入口不允许夹带工作流、模型或审批 |
-| Worker 有新发现 | 同项目用 CLI `task message` 或公共 MCP `task_message` 报告。项目审阅请求由收到请求的本机会话用 `project review-reply` 原号回复 | 进度报告和审阅回复都不产生授权。跨项目 Worker 自主双向通信仍属 P4 目标 |
+| Worker 有新发现 | 同项目用 CLI `task message` 或公共 MCP `task_message` 报告。项目审阅请求由收到请求的本机会话用 `project review-reply` 原号回复 | 进度报告和审阅回复都不产生授权。P4 只允许 Worker 主动联系本项目 Router 或沿已有请求回信 |
 
 ## 目标操作映射
 
-| 目标对象与意图 | 典型输入 | 期望输出/失败语义 | 当前迁移来源 |
-|---|---|---|---|
-| 项目全景：目标、阶段、近况、阻塞、依赖、冲突、待答和待审批 | project ID/root、分页游标、关注范围 | 一份按更新时间增量的全景；每项带源 ID/版本。权限外项目拒绝；视图缺失返回不可用，不能回空成功 | 当前 `project_inspect`、`project_tasks`、`router_capabilities`、`project_peer_status` 和工作台状态；P1 聚合 |
-| 单卡聚合：原始要求、执行者、Session、完整历史、问题、回执、成果 | Task ID 或唯一项目内编号、事件/附件/历史游标 | 稳定分页，明确截断和下一游标；合并 Worker 事实与负责人解释但保留来源。未知回执不推断失败 | `project_tasks`、`project_inspect` 的 diagnosis/events/runs/nodes/receipts/acceptance/worktrees 等可用视图，CLI `task get/runs/message` |
-| 继续/分工/批量 | Task IDs、每项目标/执行限制、幂等 key | 每项返回 accepted/denied/unknown/result 和原始 request/action ID；局部失败留在对应项，不掩盖其他结果 | CLI `task message`；项目 `project_create_task` 可建卡但自身不启动；`project_peer_create_task` 跨项目建卡与独立动作回执 |
-| Worker/跨项目协作 | 发件人身份、来源任务、目标项目/任务、正文、request key | 目标端重验绑定和限制；同项目报告沿原路径进入 Router，跨项目越界需授权申请；断线标 pending/unknown | `task_message`、`project_peer_status`、`project_peer_select`、`project_peer_create_task`、`mindfs project create-task --task-key` |
-| 交付与收尾 | 交付版本、原要求、证据引用、复核范围、风险类别 | 分开记录补证、工具故障、真实缺陷、独审、验收、完成、归档；逐项回执。证据不足保持未决 | `project_review`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、普通 Task complete/archive |
-| Harness 原生执行与 Skills | 项目授权上下文、目标、Skill 版本与工作区 | 文件/搜索/Shell/Git/Browser 由 Harness 原生适配；Browser 需隔离。越界资源给申请而非静默扩权 | 当前只读 Router 工具、项目 Skills、Harness adapter；真实 Browser 集成待验证 |
+下表的名字只表示项目对话的**拟议职责**，不要当作现有命令或必须新增的工具清单。以对象和独立意图命名，优先沿用已有实现。常用操作常驻，高级能力按需加载。若两项操作的权限、失败处理或结果不同，保留各自语义。公共 MCP 已有的名称和参数不随项目工具重命名。
+
+| 拟议入口 | 典型请求与结果 | 当前复用点 |
+|---|---|---|
+| `project_overview` | 一次看目标、变化、依赖、阻塞、可用资源、待答和成果。携上次游标只返回变化及来源。某节点读失败，保留其他节点与失败原因 | `project_tasks`、`project_inspect` 的 plan、resources、pending、operations 及工作台 |
+| `project_history` | 按关键词、时间和关联任务定位讨论，凭消息号读取原文、邻近问答和下一页，区分用户裁决与模型建议 | 既有项目对话存档、答复账本，补足 `message_receipt` 的截断限制 |
+| `task_inspect` | 一次读取指定任务的原始目标、当前执行者、会话、进展、问题、证据和下一页引用。待决动作与实际执行并列 | diagnosis、events、runs、nodes、receipts、acceptance、worktrees |
+| `task_dispatch` | 指定新目标或已有卡，带执行偏好及请求号。给出实际到达的阶段、对象 ID 和后续核对入口。保留只建卡选项 | `project_create_task` 只建卡，普通执行走 `ordinary_launch`，统一首发 |
+| `task_resume`、`task_repair` | 用原卡及读取时的版本引用接续，返修附具体反例或缺口。已换代则要求重读 | `project_control_node`、`project_request_repair`、`project_manage` |
+| `worker_inspect`、`worker_answer` | 查原问题、执行上下文和代次，直接答复。问题已过期则返回现状，不让用户代传 | `pending`、`router_read_node_session`、`project_control_node` |
+| `peer_project_inspect`、`peer_task_dispatch` | 同账户 Router 显式指定节点和项目，可直接协调、读写，无需目标 Router 代批。Worker 只可向本项目 Router 主动请求，或按已有请求回信 | `project_peer_status`、`project_peer_create_task`、会话审阅及收据。现有入口各有范围 |
+| `task_evidence`、`task_review`、`task_decide` | 核对同一成果版本、测试与风险。证据不全先补读，实质反例才返修，必要独审单独留证 | owner_evidence、`project_review`、`project_record_acceptance` |
+| `task_close`、`task_disposition` | 条件满足时一次请求完成日常收尾，各步有独立回执。例外处置和正常验收分开，合入、回收和发布按原范围判断 | `project_complete_task`、`project_archive_task`、`project_disposition` |
+| `action_reconcile` | 按原动作号核对结果。无法判断时只停止该动作的重放，继续无依赖事项 | operations、`project_manage` 的对账能力 |
+
+**组合示例**　用户要同时查三张卡时，批量拉取独立事实，逐卡列结果和错误。用户要求完成并归档时，若完成已生效但归档失败，保留已完成证据，只处理归档。批量读取与连续写入的失败处理不同。显式 Workflow、附件以及 Harness 原生能力按场景使用，不塞进通用管理入口。
 
 ## 协议与恢复要求
 
 - **逐项回执**：批量操作逐项有请求 ID、对象 ID、状态、错误类别、目标端回执和后续查询指针。不能用批次整体 200 覆盖部分失败。
-- **幂等与未知**：相同请求 ID 和相同参数回原结果；参数冲突报冲突。启动后若缺少效果证据，状态为 unknown，先按原请求号对账，不建新请求重放。
+- **幂等与未知**：相同请求 ID 和相同参数复用原结果或给出核对原回执的入口；参数冲突报冲突。启动后若缺少效果证据，状态为 unknown，先按原请求号对账，不建新请求重放。
 - **版本与迟到回调**：绑定、Task/Run 代次、配置快照和交付版本共同约束写入。过期或迟到结果可记入历史供查证，不能改当前投影或复活终态。
 - **历史与压缩**：项目概要说明水位、最近变化和待看项；原文/附件/事件按需读取，分页有稳定游标。摘要必须保留来源引用，压缩和恢复不创建新的业务事实。
 - **权限**：目标节点再次核对调用者、项目实例、当前绑定、用户限制和停止/撤销。收到消息或认识同一账户不等于获得写权限。必须用户决定的操作保持审批待办，不代批。
@@ -74,18 +82,7 @@ mindfs project --help
 
 ## 性能与端到端比较
 
-统一场景固定版本、模型、节点、权限、数据规模和工作树策略；候选/基线交错运行并记录原始时间戳和 token/字节。最少包括单卡、返修、批量、跨节点、阻塞后恢复和未知回执。
-
-| 度量 | 算法 | 当前基线 |
-|---|---|---|
-| 模型往返 | 每项交付从用户首条意图到验收完成的 Router 与 Worker 请求总数、失败重试另计 | 待测 |
-| 重复查询 | 相同事实与版本重复读取/检查次数，分页前进不算重复 | 待测 |
-| 上下文体积 | 每模型请求输入 token、工具输出字节、历史原文/引用字节；报累计和峰值 | 待测 |
-| 启动耗时 | task accepted 到执行器/远端明确 started 收据的分布 | 待测 |
-| 端到端耗时 | 用户意图受理到证据匹配的验收完成；拆执行、等待、复核、恢复 | 待测 |
-| 重复效果数 | 同 key 重试产生的多余 Run、消息、写入或模型启动，目标 0 | 待测 |
-
-离线 trace、隔离库测试、真实设备测量与线上已部署测量单独列列，不能拼成同一基线。性能改善不能以放松授权、丢弃历史或降低验收要求换取。
+按[量化验收](../project-router.md#量化验收)做同场对照。分别测项目全景、单卡诊断、派发、技术答疑、收尾、批量读取、跨节点失败恢复。记录从用户输入到首个有效答复、Worker 实际启动、结束后负责人接续的时间。工具调用数与底层查询次数一起报，防止把多次串行等待藏到一个接口里。离线 trace、隔离测试与真实设备分别统计。无完整数据时标待测。
 
 ## 保留的历史与隔离材料
 
