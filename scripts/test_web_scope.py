@@ -18,6 +18,11 @@ CROSS_REPO_MARKERS = (
     ".gitignore",
     "agents.json",
     ".claude/",
+    ".github/",
+    "internal/",
+    "e2e/",
+    "README.md",
+    "README.zh.md",
 )
 
 
@@ -40,8 +45,8 @@ def choose_scope(files: list[str], untracked: bool = False) -> str:
 def is_cross_repo_path(path: str) -> bool:
     path = path.replace("\\", "/")
     return (
-        path.startswith(("server/", "cli/", "scripts/", "docs/", ".claude/"))
-        or path in {"Makefile", "AGENTS.md", ".gitignore", "agents.json", "release-notes.md"}
+        path.startswith(("server/", "cli/", "scripts/", "docs/", ".claude/", ".github/", "internal/", "e2e/"))
+        or path in {"Makefile", "AGENTS.md", ".gitignore", "agents.json", "release-notes.md", "README.md", "README.zh.md"}
     )
 
 
