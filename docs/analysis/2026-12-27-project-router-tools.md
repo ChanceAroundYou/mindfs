@@ -1,3 +1,101 @@
+# Project Router 工具：源码契约与目标操作映射
+
+> 证据范围：本地派发基线 `28530643` 的源码、CLI help 和仓库 golden。该基线没有线上核验。本页把可定位的当前注册与 12 月 31 日目标操作分开；`目标`栏不是当前可调用 API。
+>
+> 产品原则见[Project Router 基线](../project-router.md)，分阶段工作见[生命周期计划](../plans/2026-12-23-task-lifecycle.md#p0–p5-目标路线与退出条件)。
+
+## 读工具时的规则
+
+1. 先读当前回合绑定的 schema。普通 Router、项目主对话和公共 CLI/MCP 分别核对下文三份清单。CLI 以 `mindfs task --help`、`mindfs project --help` 为准。网页和其他客户端有各自版本。
+2. 注册表存在只证明源码包含该工具，不证明某节点已部署或当前会话有权限。`project_inspect` 空结果只代表对应视图无记录；错误/缺表必须显示不可用。
+3. 先核对对象、项目/任务、来源和权限，再读完整历史或执行操作。跨节点请求用稳定 key；受理、送达、执行和结果分别查回执。
+4. 离线 trace、只读页面分析和隔离真实 Browser 是三种不同能力。`router_browser_inspect` 一类 trace 读取不代表已连接真实浏览器。
+
+## 当前源码可定位入口
+
+| 当前入口/工具族 | 当前能证明的事 | 不能从名称推出的事 | 主要实现/注册 |
+|---|---|---|---|
+| Router canonical registry | 任务、Workflow、Runflow、Node、User 以及只读检查的工具 schema 和 handler 在一处注册；旧名不保证有 alias | 不是对象化项目全景 API，也不是所有项目工具都在此表 | `server/internal/kanban/router_tools_specs.go`、`router_tools.go` |
+| Task: inspect/rename/complete/archive | 当前任务可检查、改名、完成或归档等；操作要按当轮边界授权 | 完成和归档不是“验收成功”的同义词；归档不代表部署或合入 | router registry；普通 CLI 为 `task get`, `task complete`, `task archive` 等 |
+| Workflow / Runflow | 可列读/改 Workflow、检查/启动/暂停或编辑运行副本；复杂图的实际节点执行有持久记录 | 普通 Task 不应被迫先手工组织 Workflow/Runflow；工具存在不等于普通任务默认使用它 | registry、`workflow_builtin`、Runflow runtime |
+| Node / Session | 检查节点、读关联会话、发送指令、答复及选择配置等受限操作 | Worker 自报、消息排队或 Node 状态不能单独证明交付 | registry、`project_dialog_*`、执行回执 |
+| 只读项目/代码证据 | 项目检查视图、文件/日志/Git/资源查询等可查当前有权限的范围 | 只读命令不等于任意 Shell；分页没读完不能称完整历史 | `project_observation.go`、`router_tools_*`、read boundary |
+| 项目 CLI | `mindfs project status --root <id> [--node <node>]`；`select`；`create-task` 支持 `--worktree`，仅指定 `--node` 时接受 `--task-key`。还有 `review-reply` | 受管普通会话本机建卡限当前项目。跨节点读权限不能推导建卡权限 | `cli/cmd/agent_cli_project.go`，以 `mindfs project --help` 为准 |
+| 普通任务 CLI | `task create` 有 agent/model/effort/defer/worktree/Workflow 选项；`task get/runs/list` 查任务与执行，`task message` 写入留言或进度报告 | 默认直接执行不能被误述成 Router 先规划；命令受理不能当 Worker 启动回执 | `cli/cmd/agent_cli_task.go`，以 `mindfs task --help` 为准 |
+| 项目专用工具/peer | 项目建卡、项目检查和 peer 状态/选择/建卡有独立处理路径 | 不假设任一项目操作能跨项目、跨节点写入或自动通过审批 | `project_native_intake.go`、`project_exec_gate.go`、项目 API/工具；具体 schema 逐版本看注册 |
+
+当前项目回合还会动态绑定一组非 `router_tools_specs.go` 工具。源码可定位名包括只读 `project_tasks`、`project_inspect`、`project_find_files`、`router_capabilities` 和 `project_peer_status`，以及写入 `project_create_task`、`project_peer_select`、`project_peer_create_task`、`project_manage`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、`project_control_node`、`project_control_run` 与 `project_review`。可见集合按回合来源和能力动态缩小；此清单是源码名，不是任一部署或调用方的完整可用清单。
+
+三份 golden 分别钉住不同工具面，不能互相替代：`server/internal/kanban/testdata/router_surface.json` + `TestRouterToolSurfaceMatchesGolden` 是普通 Router registry；`server/internal/kanban/testdata/project_router_surface.json` 由 API `project_surface_test.go` 的 `checkOwnerSurface` 读取，`TestProjectDialogActualBindingsAdmission` 与 Codex `TestProjectRouterWireTools` 核对项目回合实际绑定；`cli/cmd/testdata/surface_inventory.json` + `TestSurfaceInventoryMatchesGolden` 是 CLI/MCP 动词。增加、删除或改名必须同步实际受影响的 golden 与使用文档。验证命令为：
+
+```sh
+go test ./server/internal/kanban -run '^TestRouterToolSurfaceMatchesGolden$' -count=1
+go test ./server/internal/api -run '^TestProjectDialogActualBindingsAdmission$' -count=1
+go test ./server/internal/agent/codex -run '^TestProjectRouterWireTools$' -count=1
+go test ./cli/cmd -run '^TestSurfaceInventoryMatchesGolden$' -count=1
+mindfs task --help
+mindfs project --help
+```
+
+上述是复现路径；本卡是否执行测试按实施核验记录报告。帮助命令展示本机安装版本，不自动代表源码二进制或其他节点。
+
+### 按问题选择现有入口
+
+以下为派发基线的角色与工具。普通会话先查 `mindfs-controller`，执行者查 `mindfs-worker`，项目对话使用运行时注入的 `mindfs-project-router`。公共 MCP 的 `task_create` 和 CLI 的 `task create` 共享普通建卡请求。项目工具参数见 `server/internal/kanban/project_observation.go`。
+
+| 问题 | 读取顺序 | 如何解释 |
+|---|---|---|
+| 这张卡谁在做 | `project_tasks` 确定对象，`project_inspect` 传 `task`，依次看 `diagnosis`、`runs`、`nodes`，必要时读对应会话 | 当前绑定、执行行和最后产出一起判断。任务头不能证明执行者活跃 |
+| 预约有没有接续 | 看 `schedules`、`routing` 和 `wake`，用内部消息号查 `message_receipt`，再对 `operations` 和 `receipts` | `skipped` 要读原因。旧调度让位于项目侧、过期 Run、内部无动作都可能呈现跳过。消息号、事件号和请求号不可互换 |
+| Worker 在等谁回答 | `project_inspect` 指定 `view=pending` 和任务，从 `worker_questions` 取当前问题。用原任务的 `project_control_run` 传 `run_id`，在 `control` 中传 `mode=answer`、`revision`、`reason`、`ask_id` 和 `answers` | 只答权限内的技术问题。账户审批另看 `items`，不能用答题代批。旧问题失效时先刷新，分别核对答复送达与实际接续 |
+| 为什么没有反馈 | 核对内部回合、动作回执和工作台答复。独审投递按 `review_next_before` 续到 `review_before` | `internal_turn_only` 表示内部处理；答复存档、终端送达和用户批准分别举证 |
+| 证据读全了吗 | `owner_evidence` 指定任务和当前 Run，按返回的 `next_offset` 顺序读到 `snapshot`。默认每页 12000 字节，`page_size` 范围 1–48000 | 不用字符数推偏移。游标停滞或版本变化要查原因。完整快照只证明这次证据读取，仍需核对所需原件 |
+| 需要项目负责人修正原卡 | 普通受管会话按[原卡指南](../features/conversation-driven-tasks.md)使用 `task message`，同账户主控可指定远端项目。源码见 `project_peer_message.go` | 目标端核对受管任务、来源、停止和撤销。复用原请求，入队后查实际动作。该文字入口不允许夹带工作流、模型或审批 |
+| Worker 有新发现 | 同项目用 CLI `task message` 或公共 MCP `task_message` 报告。项目审阅请求由收到请求的本机会话用 `project review-reply` 原号回复 | 进度报告和审阅回复都不产生授权。P4 只允许 Worker 主动联系本项目 Router 或沿已有请求回信 |
+
+## 目标操作映射
+
+下表的名字只表示项目对话的**拟议职责**，不要当作现有命令或必须新增的工具清单。以对象和独立意图命名，优先沿用已有实现。常用操作常驻，高级能力按需加载。若两项操作的权限、失败处理或结果不同，保留各自语义。公共 MCP 已有的名称和参数不随项目工具重命名。
+
+| 拟议入口 | 典型请求与结果 | 当前复用点 |
+|---|---|---|
+| `project_overview` | 一次看目标、变化、依赖、阻塞、可用资源、待答和成果。携上次游标只返回变化及来源。某节点读失败，保留其他节点与失败原因 | `project_tasks`、`project_inspect` 的 plan、resources、pending、operations 及工作台 |
+| `project_history` | 按关键词、时间和关联任务定位讨论，凭消息号读取原文、邻近问答和下一页，区分用户裁决与模型建议 | 既有项目对话存档、答复账本，补足 `message_receipt` 的截断限制 |
+| `task_inspect` | 一次读取指定任务的原始目标、当前执行者、会话、进展、问题、证据和下一页引用。待决动作与实际执行并列 | diagnosis、events、runs、nodes、receipts、acceptance、worktrees |
+| `task_dispatch` | 指定新目标或已有卡，带执行偏好及请求号。给出实际到达的阶段、对象 ID 和后续核对入口。保留只建卡选项 | `project_create_task` 只建卡，普通执行走 `ordinary_launch`，统一首发 |
+| `task_resume`、`task_repair` | 用原卡及读取时的版本引用接续，返修附具体反例或缺口。已换代则要求重读 | `project_control_node`、`project_request_repair`、`project_manage` |
+| `worker_inspect`、`worker_answer` | 查原问题、执行上下文和代次，直接答复。问题已过期则返回现状，不让用户代传 | `project_inspect(view=pending)`、`router_read_node_session`、`project_control_run` 的 `control.mode=answer` |
+| `peer_project_inspect`、`peer_task_dispatch` | 同账户 Router 显式指定节点和项目，可直接协调、读写，无需目标 Router 代批。Worker 只可向本项目 Router 主动请求，或按已有请求回信 | `project_peer_status`、`project_peer_create_task`、会话审阅及收据。现有入口各有范围 |
+| `task_evidence`、`task_review`、`task_decide` | 核对同一成果版本、测试与风险。证据不全先补读，有实质反例才返修，必要独审单独留证 | owner_evidence、`project_review`、`project_record_acceptance` |
+| `task_close`、`task_disposition` | 条件满足时一次请求完成日常收尾，各步有独立回执。例外处置和正常验收分开，合入、回收和发布按原范围判断 | `project_complete_task`、`project_archive_task`、`project_disposition` |
+| `action_reconcile` | 按原动作号核对结果。无法判断时只停止该动作的重放，继续无依赖事项 | operations、`project_manage` 的对账能力 |
+
+**组合示例**　用户要同时查三张卡时，批量拉取独立事实，逐卡列结果和错误。用户要求完成并归档时，若完成已生效但归档失败，保留已完成证据，只处理归档。批量读取与连续写入的失败处理不同。显式 Workflow、附件以及 Harness 原生能力按场景使用，不塞进通用管理入口。
+
+## 协议与恢复要求
+
+- **逐项回执**：批量操作逐项有请求 ID、对象 ID、状态、错误类别、目标端回执和后续查询指针。不能用批次整体 200 覆盖部分失败。
+- **幂等与未知**：相同请求 ID 和相同参数复用原结果或给出核对原回执的入口；参数冲突报冲突。启动后若缺少效果证据，状态为 unknown，先按原请求号对账，不建新请求重放。
+- **版本与迟到回调**：绑定、Task/Run 代次、配置快照和交付版本共同约束写入。过期或迟到结果可记入历史供查证，不能改当前投影或复活终态。
+- **历史与压缩**：项目概要说明水位、最近变化和待看项；原文/附件/事件按需读取，分页有稳定游标。摘要必须保留来源引用，压缩和恢复不创建新的业务事实。
+- **权限**：目标节点再次核对调用者、项目实例、当前绑定、用户限制和停止/撤销。收到消息或认识同一账户不等于获得写权限。必须用户决定的操作保持审批待办，不代批。
+- **失败分类**：读取失败、工具 schema 错、超时、远端不可达、权限拒绝、业务缺陷和结果未知应区分。修复工具通道不能伪装成产品缺陷；队列 accepted 不算执行完成。
+
+## 性能与端到端比较
+
+按[量化验收](../project-router.md#量化验收)做同场对照。分别测项目全景、单卡诊断、派发、技术答疑、收尾、批量读取、跨节点失败恢复。记录从用户输入到首个有效答复、Worker 实际启动、结束后负责人接续的时间。工具调用数与底层查询次数一起报，防止把多次串行等待藏到一个接口里。离线 trace、隔离测试与真实设备分别统计。无完整数据时标待测。
+
+## 保留的历史与隔离材料
+
+本文件此前的工具矩阵按 12 月 27 日候选视角记录了授权策略、旧工具缺口、双端客户端测试与隔离用例。历史数字和测试边界继续保留在对应报告与 task-lifecycle 计划的实施记录中；它们不能直接作为 `28530643` 当前线上能力或本次方案完成证据。旧 Task Router/试点入口只用于迁移定位，不是今天推荐的用户操作方式。
+
+---
+
+## 2026-12-27 原矩阵（历史记录）
+
+以下原文保留当日的候选工具、审批规则和隔离验收材料。字段、工具可见性和节点能力均按当时上下文描述；用于追溯历史裁决，不覆盖上文的 2026-12-31 源码分层，也不证明当前线上行为。
+历史原文把旧 Task Router 的 `router_surface.json` 与项目主对话工具混写；现行项目绑定必须按上文的 `project_router_surface.json` 及其实际绑定测试核对。
+
 # 项目负责人实际工具与验收矩阵
 
 2026-12-27。本文回答三个问题：本轮实际能调用什么、每个写入动作由谁决定、结果怎么查和怎么恢复。产品口径见[策略放行与人工确认](../project-router.md#策略放行与人工确认)，实施进度与验收记录见[接管计划](../plans/2026-12-23-task-lifecycle.md#接管与退役验收)。

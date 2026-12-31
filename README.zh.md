@@ -49,7 +49,7 @@ MindFS 提供 Android 壳（Capacitor），封装网页版并从 GitHub Releases
 
 ### 任务看板
 
-- **任务编排**：任务是对话。Router 按每条用户留言决定跑工作流还是直接回答，执行过程中可随时调整计划，不再受固定阶段流水线约束。
+- **任务协作**：Task 表达工作目标，聚合进展、问题、历史与成果；普通任务默认由一个 Worker 执行，Project Router 统筹项目目标、接续和交付。[Project Router 与任务生命周期](docs/project-router.md) · [对话式任务说明](docs/features/conversation-driven-tasks.md)。
 - **并发执行**：可并行运行多个任务，按需为任务启用独立 worktree 隔离。
 - **工作流**：在可视化编辑器里编排 agent、人工审批与通知节点，也可以让 Agent 按描述起草；支持项目内发布，全局发布需批准。
 - **深度关联**：任务、worktree、会话、文件之间动态关联交互。
