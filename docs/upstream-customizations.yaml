@@ -31225,3 +31225,15 @@ groups:
       - 'web/src/app/useSessionRelatedFiles.ts:const waiting = pendingKeys.length > 0'
       - 'web/src/components/file/fileTreeEntries.tsx:const isRootWaiting'
       - 'web/src/components/workspace/WorkspaceBoard.tsx:const isUnreadTask ='
+
+  - id: G-WVV
+    title: "普通会话一次性定时唤醒"
+    kind: feature
+    symptom: "普通聊天结束后无法自主预约回到原会话检查结果。"
+    why: "工作流和任务预约不能保留普通聊天的执行目标。保留原节点调度、用户优先和稳定投递号，避免忙时抢占或重启后重复执行。"
+    files:
+      - docs/plans/2026-12-31-session-wake.md
+    tests:
+      - scripts/check-upstream/main_test.go
+    anchors:
+      - 'docs/plans/2026-12-31-session-wake.md:## 使用契约'
