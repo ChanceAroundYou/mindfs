@@ -182,3 +182,70 @@ func TestProjectWakePlanErrorBeforePost(t *testing.T) {
 		})
 	}
 }
+
+// Only an original, standalone exceptional event may finish its turn during
+// archive. A combined version can have the same task_error reason.
+func TestProjectWakePlanErrorInFlight(t *testing.T) {
+	for _, mode := range []string{"plan_arrives", "error_changes", "archive_combined", "archive_standalone"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newPlanWake(t)
+			ctx, main := t.Context(), f.binds["main"]
+			count := 1
+			if mode == "archive_combined" {
+				f.approve(t, f.propose(f.deps))
+				f.sweep(1)
+				f.consumeNotice("plan_updated", "", true, true)
+				f.sweep(1)
+				count++
+			}
+			f.setError(privateWakeError)
+			f.sweep(count)
+			msg, req := f.errorNotice("task_error")
+			switch mode {
+			case "plan_arrives":
+				f.approve(t, f.propose(f.deps))
+				f.finish(0)
+				f.finish(1)
+			case "error_changes":
+				f.setError(privateWakeError + "2")
+			default:
+				must(t, f.store.UpdateTaskStatus(ctx, f.id, StatusSuccess, true), "complete")
+				_, err := f.svc.ArchiveTask(ctx, ArchiveTaskInput{RootID: f.rootID, TaskID: f.id, Archived: true})
+				must(t, err, "archive")
+				row, err := loadProjectInboxRow(ctx, f.store.db, req)
+				must(t, err, "inbox")
+				p, err := parseProjectTaskEventPayload(row.payloadJSON)
+				must(t, err, "payload")
+				events, err := projectTaskEventProjectionFor(ctx, f.store.db, f.rootID, f.svc.ApprovalUser(), "other-request", p.Events)
+				if err != nil || len(events) != 0 {
+					t.Fatalf("unrelated request retained event: %v %+v", err, events)
+				}
+			}
+			before := f.modelCalls()
+			f.next = func(context.Context, RouterAgentRequest) error { return nil }
+			must(t, f.rs.dispatchProjectDialog(ctx, f.store, main, msg), "dispatch")
+			receipt, err := f.store.ProjectInbox().GetReceipt(ctx, req)
+			must(t, err, "receipt")
+			wantCalls, wantEvidence := 0, projectTaskEventSkippedEvidence(msg.ID)
+			if mode == "archive_standalone" {
+				wantCalls, wantEvidence = 1, projectTaskEventEvidence(msg.ID)
+			}
+			if receipt.State != ProjectInboxProcessed || receipt.ProcessEvidence != wantEvidence || f.modelCalls()-before != wantCalls {
+				t.Fatalf("calls=%d evidence=%s", f.modelCalls()-before, receipt.ProcessEvidence)
+			}
+			f.sweep(count)
+			switch mode {
+			case "plan_arrives":
+				count++
+				f.sweep(count)
+				f.consumeNotice("dependencies_ready", privateWakeError, true, false)
+			case "error_changes":
+				count++
+				f.sweep(count)
+				f.consumeNotice("task_error", privateWakeError+"2", false, false)
+			}
+			f.sweep(count)
+			f.sweep(count)
+		})
+	}
+}
