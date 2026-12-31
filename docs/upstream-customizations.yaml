@@ -30367,6 +30367,7 @@ groups:
       - web/tests/session-list-row-shared.test.ts
       - web/tests/session-status-badges.test.mjs
       - web/tests/session-task-group.test.mjs
+      - web/tests/source-architecture-contracts.test.mjs
       - web/tests/task-agent-model-selection.test.mjs
       - web/tests/task-agent-override.test.mjs
       - web/tests/task-card-router-marks.test.mjs
@@ -30377,6 +30378,7 @@ groups:
       - web/tests/task-message-composer.test.mjs
       - web/tests/task-panel-unification.test.mjs
       - web/tests/task-run-immediately.test.mjs
+      - web/tests/source-architecture-contracts.test.mjs
       - web/tests/theme-token-semantics.test.mjs
       - web/tests/ui-reuse.test.mjs
       - web/tests/viewer-shared-behavior.test.ts

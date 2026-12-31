@@ -1,9 +1,34 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { redirectSingleFileModule } from "./tests/source-map.mjs";
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
+const bundledSplitTests = [
+  "action-handlers",
+  "agent-config-lifecycle",
+  "app-domain-layer",
+  "app-root-selection",
+  "app-session-layer",
+  "app-state-domains",
+  "app-state-refs",
+  "app-view-composition",
+  "document-preview-view",
+  "managed-roots",
+  "markdown-viewer",
+  "realtime-ws-task-handlers",
+  "send-message",
+  "session-connection-outbound",
+  "session-lifecycle",
+  "session-pane",
+  "session-stream-cache",
+  "session-stream-timeline",
+  "session-viewer-scroll",
+].map((name) => `tests/${name}-split.test.mjs`);
+const bundledSharedAnalysisTests = [
+  "tests/naming-convention.test.mjs",
+  "tests/ui-reuse.test.mjs",
+];
 
 const movedSourceModules = {
   name: "resolve-moved-source-modules-for-tests",
@@ -34,6 +59,7 @@ export default defineConfig({
       ["**/login-entry-split.test.ts", "forks"],
       ["**/{frontend-split,mirror-publish,quick-switch}.test.mjs", "forks"],
     ],
+    exclude: [...configDefaults.exclude, ...bundledSplitTests, ...bundledSharedAnalysisTests],
     include: ["tests/**/*.test.ts", "tests/**/*.test.mjs"],
     clearMocks: false,
   },

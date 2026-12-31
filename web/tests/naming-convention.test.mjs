@@ -99,6 +99,8 @@ function isHookDeclaration(declaration) {
       || (ts.isVariableDeclaration(declaration.node) && declaration.node.initializer));
 }
 
+export { SRC, walk, sourceFor, parsedFile };
+
 // This includes every *Utils.ts file, so a second scan adds no coverage.
 test(".ts files contain no JSX", () => {
   const violations = walk(SRC).filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))

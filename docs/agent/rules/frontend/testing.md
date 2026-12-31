@@ -9,7 +9,7 @@
 
 ## 运行隔离
 
-Vitest 默认复用线程，每个文件使用独立的 VM 上下文。依赖 Node 模块加载器或跨上下文严格原型比较的文件，在 `web/vitest.config.ts` 的 `poolMatchGlobs` 中单列为 `forks`。诊断环境差异可用 `npm test -- --pool=forks` 对照。渲染测试把大型静态依赖放在模块顶层导入，避免把首次编译耗时计入单条交互断言。
+Vitest 默认复用 VM 线程池，每个文件使用独立上下文。19 个只读源码拆分守卫、整树命名规则与 UI 复用审计合并在 `source-architecture-contracts.test.mjs`，共享文件上下文和命名测试的源码/AST 缓存，原测试模块和各自断言仍由分组入口加载。依赖 Node 模块加载器或跨上下文严格原型比较的文件，在 `web/vitest.config.ts` 的 `poolMatchGlobs` 中单列为 `forks`；glob 以 `webRoot` 绝对路径匹配。诊断环境差异可用 `npm test -- --pool=forks` 对照。渲染测试把大型静态依赖放在模块顶层导入，避免把首次编译耗时计入单条交互断言。
 
 ## 测试命令
 

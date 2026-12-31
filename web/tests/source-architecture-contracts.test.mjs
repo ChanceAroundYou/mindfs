@@ -1,0 +1,22 @@
+// Keep read-only source guards in one isolated Vitest file and share AST caches.
+import "./action-handlers-split.test.mjs";
+import "./agent-config-lifecycle-split.test.mjs";
+import "./app-domain-layer-split.test.mjs";
+import "./app-root-selection-split.test.mjs";
+import "./app-session-layer-split.test.mjs";
+import "./app-state-domains-split.test.mjs";
+import "./app-state-refs-split.test.mjs";
+import "./app-view-composition-split.test.mjs";
+import "./document-preview-view-split.test.mjs";
+import "./managed-roots-split.test.mjs";
+import "./markdown-viewer-split.test.mjs";
+import "./realtime-ws-task-handlers-split.test.mjs";
+import "./send-message-split.test.mjs";
+import "./session-connection-outbound-split.test.mjs";
+import "./session-lifecycle-split.test.mjs";
+import "./session-pane-split.test.mjs";
+import "./session-stream-cache-split.test.mjs";
+import "./session-stream-timeline-split.test.mjs";
+import "./session-viewer-scroll-split.test.mjs";
+import "./naming-convention.test.mjs";
+import "./ui-reuse.test.mjs";
