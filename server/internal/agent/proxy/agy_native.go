@@ -87,7 +87,7 @@ func (s *Server) handleAGYPostToolUse(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	valid := s.sessions[token] == process && s.sessions[key] == st && st.transport == process && st.foldAllowed && process.agyConversationRevision == revision
 	s.mu.Unlock()
-	if !valid || !s.AGYNativeEnabled() || r.Context().Err() != nil {
+	if !valid || r.Context().Err() != nil {
 		return
 	}
 	rt := s.harnessRuntimeFor(harnessAntigravity)
@@ -126,15 +126,15 @@ func (s *Server) handleAGYPostToolUse(w http.ResponseWriter, r *http.Request) {
 	if len(e.Result)-len(pointer) < rt.cfg.FirstForwardMinSavings {
 		return
 	}
-	if r.Context().Err() != nil || !s.AGYNativeEnabled() {
+	if r.Context().Err() != nil || !s.agyNativeActive() {
 		return
 	}
 	path, err = rt.archive.Write(e.Result)
-	if err != nil || r.Context().Err() != nil || !s.AGYNativeEnabled() {
+	if err != nil || r.Context().Err() != nil || !s.agyNativeActive() {
 		return
 	}
 	record := fold.FirstForwardRecord{
-		TS: time.Now().Unix(), Name: filepath.Base(path), Category: decision.Category,
+		Native: true, TS: time.Now().Unix(), Name: filepath.Base(path), Category: decision.Category,
 		OriginalBytes: len(e.Result), CompactBytes: len(pointer), Lines: lines,
 	}
 	state.Commit(fold.NewPointerCacheKey("run_command", command, []byte(e.Result)), fold.FirstForwardEntry{Record: record, Path: path, Literal: pointer})

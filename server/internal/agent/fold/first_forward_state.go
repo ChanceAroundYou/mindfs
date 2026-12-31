@@ -11,6 +11,7 @@ import (
 // archive file name — never the tool output, command, arguments, or session
 // key.
 type FirstForwardRecord struct {
+	Native        bool   `json:"native,omitempty"`
 	TS            int64  `json:"ts"`
 	Name          string `json:"name"`
 	Category      string `json:"category"`
