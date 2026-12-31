@@ -81,7 +81,7 @@ const workbenchRow = readFileSync(new URL("../src/components/workspace/Workspace
 assert.match(workbenchRow, /<TaskCardRows/);
 assert.match(cardRows, /taskCardSurfaceStyle\(task, selected\)/);
 assert.match(cardRows, /textOverflow: "ellipsis"/);
-assert.match(cardRows, /color: "var\(--accent-color\)"[^}]*}\}>{numberLabel}/);
+assert.match(cardRows, /color: workspaceColor \|\| "var\(--accent-color\)"[^}]*}\}>{numberLabel}/);
 // 死代码 TaskCardText.tsx 必须已删除 —— 它是早期正文溢出测量方案的残留，全仓库无引用。
 let taskCardText = "";
 try {
@@ -93,12 +93,12 @@ assert.equal(taskCardText, "", "TaskCardText.tsx 死代码必须已删除");
 });
 
 
-test("任务卡跟随面板底色，边框区分未启动、待处理、运行、成功、异常", async () => {
+test("任务卡使用统一中性边框，选中态单独提示", async () => {
   const { taskCardSurfaceStyle } = await import("../src/components/task/taskStyles.ts");
   const states = [{ status: "pending" }, { status: "pending", started_at: "2026-12-28" },
     { status: "running" }, { status: "success" }, { status: "cancelled", last_error: "error" }];
   const cards = states.map(task => taskCardSurfaceStyle(task));
-  assert.equal(new Set(cards.map(card => card.border)).size, states.length);
+  assert.ok(cards.every(card => card.border === "1px solid var(--border-color)"));
   assert.ok(cards.every(card => card.background === "var(--menu-solid-bg, var(--menu-bg))"));
   const selected = taskCardSurfaceStyle(states[1], true);
   assert.equal(selected.background, cards[1].background);

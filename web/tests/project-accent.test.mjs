@@ -27,14 +27,14 @@ test("project accent follows the exact node and root and clears when absent", ()
   expect(projectAccentStyle("var(--accent-color)")).toEqual({});
 });
 
-test("each bottom tab uses the active project color for its label, icon and selection", () => {
+test("each bottom tab uses the active project color for its label and icon with a transparent background", () => {
   for (const value of ["workspace", "board", "files", "chat"]) {
     for (const { node, color } of projects) {
       const html = render(h(MobileNavigation, { root: "demo", value, onChange() {} }), node);
       const active = html.match(/<button[^>]*aria-selected="true"[^>]*>.*?<\/button>/g);
       expect(active).toHaveLength(1);
       expect(active[0]).toContain("color:" + color);
-      expect(active[0]).toContain("color-mix(in srgb, " + color);
+      expect(active[0]).toContain("background:transparent");
       expect(active[0]).toContain("currentColor");
       expect(html.match(/aria-selected="false"/g)).toHaveLength(3);
     }

@@ -84,7 +84,7 @@ assert.equal(
 );
 // 不得再有绕开 CSS 变量的选中态硬编码蓝
 assert.doesNotMatch(agentSelector, /#3b82f6|rgba\(59, 130, 246/, "AgentSelector must use theme variables, not hardcoded blue");
-assert.match(mainViewSwitcher, /var\(--node-row-selected-bg\)/, "main view switcher selected bg must be the neutral node-row token");
+assert.match(mainViewSwitcher, /background: "transparent"/, "main view switcher tabs keep a transparent background");
 assert.doesNotMatch(mainViewSwitcher, /#2563eb/, "main view switcher must not inline the old default accent");
 // rootBadgeStyle 只保留中性灰底，色由各消费点的节点色决定
 assert.match(rootBadgeStyle, /var\(--node-badge-bg\)/);

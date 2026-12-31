@@ -29606,6 +29606,9 @@ groups:
       - web/src/components/workspace/WorkspaceTaskMeta.tsx
       - web/src/components/workspace/WorkspaceTaskRow.tsx
       - web/src/components/workspace/WorkspaceBoard.tsx
+      - web/tests/node-colors-and-workspace-preferences.test.mjs
+      - web/tests/project-accent.test.mjs
+      - web/tests/task-card-wrap.test.mjs
     tests:
       - web/tests/workspace-card-visuals.test.ts
       - web/tests/task-card-router-marks.test.mjs
@@ -29623,6 +29626,8 @@ groups:
       - web/tests/task-card-parity.test.mjs
       - web/tests/fixtures/workspace-projects.tsx
       - web/tests/workspace_projects_browser.py
+      - web/tests/node-colors-and-workspace-preferences.test.mjs
+      - web/tests/project-accent.test.mjs
     anchors:
       - 'web/src/shared/rootBadgeStyle.ts:minHeight: "var(--project-control-height)"'
       - 'web/src/components/task/projectWorkspace.css:min-height: var(--project-control-height);'
