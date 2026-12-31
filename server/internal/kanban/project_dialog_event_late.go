@@ -62,14 +62,11 @@ func projectTaskEventProjectionFor(ctx context.Context, q messageQueueExecer, ro
 	out := make([]projectTaskEventPayloadEvent, 0, len(events))
 	for _, ev := range events {
 		if ev.ProjectGeneration != 0 {
-			fact, err := projectRunWakeFact(ctx, q, root, ev.TaskID, ev.RunID, ev.ProjectGeneration)
+			fact, err := projectTaskWakeFact(ctx, q, root, ev.TaskID, ev.RunID, ev.ProjectGeneration, actor, ev.Version, ev.Reason)
 			if err != nil {
 				return nil, err
 			}
-			if fact.actor != "" && fact.actor != actor {
-				continue
-			}
-			if ev.ProjectGeneration == fact.generation && ev.Version != "" && fact.version == ev.Version && fact.reason == ev.Reason && fact.attempt == ev.Attempt {
+			if (fact.actor == "" || fact.actor == actor) && ev.ProjectGeneration == fact.generation && ev.Version != "" && fact.version == ev.Version && fact.reason == ev.Reason && fact.attempt == ev.Attempt {
 				out = append(out, ev)
 			}
 			continue
@@ -234,6 +231,9 @@ func (rs *RouterService) prepareLateProjectTaskEvent(ctx context.Context, c Proj
 		}
 		if !changed {
 			return false, ErrProjectDialogAlreadyConsumed
+		}
+		if err = restoreFilteredIdleCursors(ctx, tx, request, payload.Events, nil); err != nil {
+			return false, err
 		}
 		if _, _, err = inbox.ConfirmProcessed(ctx, ProjectInboxProcessRequest{RequestID: request, Evidence: projectTaskEventSkippedEvidence(msg.ID)}); err != nil {
 			return false, err

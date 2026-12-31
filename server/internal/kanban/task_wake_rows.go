@@ -19,8 +19,11 @@ func (store *TaskStore) taskWakeRowsFor(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, user, task string) ([]taskWakeRow, error) {
 	args := []any{store.root.ID, "task-wake:" + user, taskWakeRoute, "project-task-wake:" + user, taskWakeSource}
-	query := `SELECT w.wait_id,w.session_key,c.source_id,w.cursor,
- COALESCE(q.wakeup_id,''),COALESCE(q.claimed_by,''),COALESCE(q.due_at,''),COALESCE(q.attempts,0),w.target_json
+	// A filtered idle item keeps its original claim identity even after the
+	// consumption transaction restores the acknowledged subscription cursor.
+	query := `SELECT w.wait_id,w.session_key,c.source_id,
+ CASE WHEN q.run_id='' AND q.change_version=w.trigger_change_version AND w.trigger_evidence_json<>'' THEN q.change_version ELSE w.cursor END,
+ COALESCE(q.wakeup_id,''),COALESCE(q.claimed_by,''),COALESCE(q.due_at,''),COALESCE(q.attempts,0),COALESCE(q.reason,''),w.target_json
  FROM project_waits w
  JOIN project_wait_conditions c ON c.wait_id=w.wait_id AND c.condition_id='change' AND c.source_kind='task_change'
  LEFT JOIN project_wait_wakeups q ON w.wait_id=q.wait_id
@@ -41,7 +44,7 @@ func (store *TaskStore) taskWakeRowsFor(ctx context.Context, q interface {
 		var r taskWakeRow
 		r.target.UserID = user
 		var target string
-		if err := rows.Scan(&r.waitID, &r.target.SessionKey, &r.TaskID, &r.cursor, &r.wakeID, &r.request, &r.due, &r.attempts, &target); err != nil {
+		if err := rows.Scan(&r.waitID, &r.target.SessionKey, &r.TaskID, &r.cursor, &r.wakeID, &r.request, &r.due, &r.attempts, &r.claimedReason, &target); err != nil {
 			return nil, err
 		}
 		if target != taskWakeRoute {

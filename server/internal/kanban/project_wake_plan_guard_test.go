@@ -90,11 +90,18 @@ func TestProjectWakePlanSuperseded(t *testing.T) {
 }
 
 func TestProjectWakePlanStaleInFlight(t *testing.T) {
-	for _, name := range []string{"unblocked", "rebinding", "actor", "revised", "started", "paused", "stopped", "deferred", "archived"} {
+	checkStalePlan(t, false)
+}
+
+func checkStalePlan(t *testing.T, withError bool) {
+	for _, name := range []string{"unblocked", "rebinding", "actor", "revised", "started", "paused", "stopped", "deferred", "archived", "question"} {
 		t.Run(name, func(t *testing.T) {
 			f := newPlanWake(t)
 			ctx := t.Context()
 			f.approve(t, f.propose(f.deps))
+			if withError {
+				f.setError(privateWakeError)
+			}
 			f.sweep(1)
 			main := f.binds["main"]
 			msg, err := nextProjectDialogMessage(ctx, f.store, main)
@@ -124,6 +131,12 @@ func TestProjectWakePlanStaleInFlight(t *testing.T) {
 				svc, e := f.svc.ActivityServiceForRoot(f.rootID)
 				must(t, e, "activity")
 				_, _, err = svc.PostTaskMessage(ctx, TaskMessageInput{RootID: f.rootID, TaskID: f.id, Body: "later", Defer: true})
+			case "question":
+				_, err = NewPendingAskStore(f.store.db).CreatePendingAsk(ctx, PendingAskCreate{
+					ID: "hold", TaskID: f.id, Source: PendingAskSourceRouter, Kind: PendingAskKindQuestion,
+					SessionKey: RouterQuestionPendingAskSession(f.id),
+					Questions:  []PendingAskQuestion{{ID: "q", Question: "Continue?", Options: []PendingAskOption{{ID: "a", Label: "yes"}, {ID: "b", Label: "no"}}}},
+				})
 			case "archived":
 				_, err = f.store.db.Exec("UPDATE tasks SET archived_at='2026-12-30T00:00:00Z' WHERE id=?", f.id)
 			}
@@ -137,6 +150,12 @@ func TestProjectWakePlanStaleInFlight(t *testing.T) {
 			receipt, err := f.store.ProjectInbox().GetReceipt(ctx, req)
 			if err != nil || receipt.ProcessEvidence != projectTaskEventSkippedEvidence(msg.ID) {
 				t.Fatalf("stale receipt %+v %v", receipt, err)
+			}
+			if name == "question" {
+				f.sweep(1)
+				f.sweep(2)
+				f.errorNotice("awaiting_user")
+				f.sweep(2)
 			}
 			if name == "unblocked" {
 				f.sweep(1)
@@ -217,8 +236,19 @@ func TestProjectWakePlanUnknown(t *testing.T) {
 
 func TestProjectWakePlanRevalidateBeforePost(t *testing.T) {
 	f := newPlanWake(t)
-	ctx := t.Context()
 	f.approve(t, f.propose(f.deps))
+	check := f.interruptPlanPost()
+	f.finish(0)
+	f.finish(1)
+	check()
+	f.sweep(1)
+	f.sweep(2)
+	f.consume(false)
+	f.sweep(2)
+}
+
+func (f *planWakeFixture) interruptPlanPost() func() {
+	t, ctx := f.t, f.t.Context()
 	_, err := f.store.db.Exec("CREATE TRIGGER interrupt_plan BEFORE INSERT ON project_inbox_messages BEGIN SELECT RAISE(ABORT,'interrupted before plan post'); END")
 	must(t, err, "interrupt")
 	user := f.svc.ApprovalUser()
@@ -234,19 +264,15 @@ func TestProjectWakePlanRevalidateBeforePost(t *testing.T) {
 	must(t, err, "original fact")
 	_, err = f.store.db.Exec("DROP TRIGGER interrupt_plan")
 	must(t, err, "end fault")
-	f.finish(0)
-	f.finish(1)
-	tx, err := f.store.db.Begin()
-	must(t, err, "begin")
-	check := checkProjectWakeDelivery(ctx, tx, rows, rows[0].request)
-	must(t, tx.Rollback(), "rollback")
-	if !errors.Is(check, ErrProjectCutoverTargetMismatch) {
-		t.Fatalf("stale post: %v", check)
+	return func() {
+		tx, err := f.store.db.Begin()
+		must(t, err, "begin")
+		check := checkProjectWakeDelivery(ctx, tx, rows, rows[0].request)
+		must(t, tx.Rollback(), "rollback")
+		if !errors.Is(check, ErrProjectCutoverTargetMismatch) {
+			t.Fatalf("stale post: %v", check)
+		}
 	}
-	f.sweep(1)
-	f.sweep(2)
-	f.consume(false)
-	f.sweep(2)
 }
 
 func TestProjectWakePlanDeferredInitial(t *testing.T) {
@@ -260,6 +286,7 @@ func TestProjectWakePlanDeferredInitial(t *testing.T) {
 	f.finish(0)
 	f.finish(1)
 	f.sweep(0)
+	f.setError(privateWakeError)
 	f.sweep(0)
 	msg, err := f.store.MessageQueue().GetMessage(t.Context(), "project-initial-"+f.id)
 	must(t, err, "original queue")
