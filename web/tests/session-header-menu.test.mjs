@@ -71,3 +71,8 @@ test("session-header-menu", async () => {
     assert.ok(!en.includes('"' + dead + '"'), `en-US 还留着没人用的 ${dead}`);
   }
 });
+
+test("archived sessions do not expose scheduled wake", () => {
+  const menu = readFileSync(new URL("../src/components/session/SessionHeaderMenu.tsx", import.meta.url), "utf8");
+  assert.match(menu, /!archived && rootId && sessionKey && <SessionWakeMenu/);
+});

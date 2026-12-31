@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/index";
 import { EditIcon, TrashIcon } from "../common/ActionIcons";
 import { copyText } from "../../platform/clipboard";
 import { SESSION_MAINTENANCE_EVENT, shortSessionKey } from "../../shared/sessionMaintenance";
+import { SessionWakeMenu } from "./SessionWakeMenu";
 import { menuItemStyle } from "../../shared/styles";
 
 /**
@@ -119,6 +120,8 @@ export function SessionHeaderMenu({
             right: 0,
             width: "min(260px, calc(100vw - 64px))",
             boxSizing: "border-box",
+            maxHeight: "min(70vh, 600px)",
+            overflowY: "auto",
             padding: "6px",
             borderRadius: "10px",
             border: "1px solid var(--border-color)",
@@ -179,6 +182,7 @@ export function SessionHeaderMenu({
               {t("session.projectFiles")}
             </button>
           ) : <>
+          {!archived && rootId && sessionKey && <SessionWakeMenu key={JSON.stringify([rootId, sessionKey, nodeId])} root={rootId} sessionKey={sessionKey} nodeId={nodeId} />}
           <button type="button" onClick={() => {
               closeMenu();
               onRename?.();

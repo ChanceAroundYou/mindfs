@@ -331,6 +331,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 只恢复已授权的权威项目主上下文。
 	services.Kanban.StartProjectDialogSupervisor(m.ctx)
 	services.StartTaskWakes(m.ctx)
+	services.StartSessionWakes(m.ctx)
 
 	log.Printf("[workspace] 已就绪 user=%s primary=%v projects=%s meta=%s",
 		userID, primary, filepath.Dir(registryPath), metaRoot)

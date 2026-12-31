@@ -47,7 +47,7 @@ func (h *StreamHub) reserveTaskWake(root, key, title string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.ensurePendingSessionLocked(key)
-	if state.Active || state.QueueFrozen || len(state.Queue) > 0 {
+	if state.Active || state.AwaitingAnswer || state.QueueFrozen || len(state.Queue) > 0 {
 		return false
 	}
 	state.RootID, state.SessionTitle, state.Active = root, title, true
@@ -110,7 +110,7 @@ func (s *AppContext) deliverTaskWake(ctx context.Context, b kanban.TaskWakeBatch
 	// 不为一次后台通知加载全部会话历史。占位时再次核对。
 	hub.mu.RLock()
 	state := hub.pendingSessions[b.SessionKey]
-	busy := state != nil && (state.Active || state.QueueFrozen || len(state.Queue) > 0)
+	busy := state != nil && (state.Active || state.AwaitingAnswer || state.QueueFrozen || len(state.Queue) > 0)
 	hub.mu.RUnlock()
 	if busy {
 		return kanban.TaskWakeBusy, nil
