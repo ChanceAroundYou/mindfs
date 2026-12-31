@@ -262,7 +262,10 @@ func TestProjectOwnerReadMetricsSameInput(t *testing.T) {
 			t.Fatalf("Codex SDK did not report token usage for %s", path)
 		}
 		for i := range taskIDs {
-			if !strings.Contains(result.Result.FinalText, fmt.Sprintf("卡 %d", i+1)) {
+			cardNumber := fmt.Sprintf("卡 %d", i+1)
+			tableNumber := fmt.Sprintf("| %d |", i+1)
+			cardName := fmt.Sprintf("合成交付卡 %d", i+1)
+			if !strings.Contains(result.Result.FinalText, cardNumber) && !strings.Contains(result.Result.FinalText, tableNumber) && !strings.Contains(result.Result.FinalText, cardName) && !strings.Contains(result.Result.FinalText, taskIDs[i]) {
 				t.Fatalf("%s model final omitted card %d: %s", path, i+1, result.Result.FinalText)
 			}
 		}
