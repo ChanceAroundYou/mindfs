@@ -27,7 +27,7 @@ export function EditActions({ busy, disabled, onSave, onCancel }: Actions) {
         onClick={e => { e.stopPropagation(); if (save) void onSave(); else onCancel(); }}
         style={{ display: "grid", placeItems: "center", width: 26, height: 28, padding: 0,
           border: 0, background: "transparent", cursor: "pointer",
-          color: save ? "var(--accent-color)" : "var(--text-secondary)" }}>
+          color: "var(--text-secondary)" }}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d={save ? "M4 12l5 5L20 6" : "M6 6l12 12M18 6L6 18"} />
@@ -41,7 +41,7 @@ export const editorStyle: React.CSSProperties = {
   minWidth: 0, flex: 1, boxSizing: "border-box", padding: "3px 7px",
   fontFamily: "inherit", fontSize: 13, lineHeight: 1.5, fontWeight: 500,
   color: "inherit", background: "transparent", borderRadius: 6,
-  border: "1px solid var(--accent-color)",
+  border: "1px solid var(--text-secondary)",
 };
 
 // The owner decides how editing starts (menu or pencil) and when a save succeeds.

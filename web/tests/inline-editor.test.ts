@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { editKeyAction } from "../src/components/common/InlineEditor";
+import { editKeyAction, editorStyle } from "../src/components/common/InlineEditor";
+import { readFileSync } from "node:fs";
+
+test("inline rename controls use neutral colors", () => {
+  expect(editorStyle.border).toBe("1px solid var(--text-secondary)");
+  const source = readFileSync(new URL("../src/components/common/InlineEditor.tsx", import.meta.url), "utf8");
+  expect(source).not.toContain("var(--accent-color)");
+});
 
 test("editor separates IME, line breaks, explicit save and cancellation", () => {
   expect(editKeyAction({key:"Enter"})).toBe("save");
