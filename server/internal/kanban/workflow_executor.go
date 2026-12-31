@@ -161,7 +161,7 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 		// attempt (explicit, visible) and leave retry to a new attempt.
 		return s.failWorkflowNodeAttempt(ctx, store, run, node, runflowNode, err, map[string]any{"error": err.Error()})
 	}
-	return s.finalizeWorkflowNodeResult(ctx, store, run, node, runflowNode, result)
+	return s.finishOriginalWorkflowResult(ctx, store, run, node, runflowNode, result)
 }
 
 // failWorkflowNodeAttempt persists the failure and still returns the cause: the

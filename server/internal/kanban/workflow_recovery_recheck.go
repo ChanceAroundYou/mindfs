@@ -2,21 +2,11 @@ package kanban
 
 import (
 	"context"
-	"fmt"
-	"log"
 	"time"
 )
 
-// recheckRecoveredRunflows 对启动对账留下的 recovery-pending/cancelled 节点做持续核查。
-//
-// 核查两类情况：
-// 1. 状态已被其他路径推进 → 清掉退避行
-// 2. worker 实际仍活但节点被错误停成 recovery-pending/cancelled → 自动恢复到 pending
-//
-// 自动恢复的判据：worker 会话仍在回复（Active=true）。证据充分时直接调用
-// RestoreRunflowNode，让节点重新进入调度器跟踪。
-//
-// 频率跟随协调循环（每 30 秒），有界扫描避免资源滥用。
+// 会话活跃只能阻止重发。巡检保留原执行身份，收尾由原 runner 回调负责。
+// 旧版巡检已升代的行不能再当作未发送，先隔离，再按通常的未决节点退避。
 func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, now time.Time) error {
 	if s == nil {
 		return nil
@@ -40,7 +30,7 @@ func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, n
 			continue
 		}
 		task, err := store.GetTask(ctx, run.TaskID)
-		if err != nil {
+		if err != nil || task.RunflowID != run.ID {
 			// 该 Run 不属于这个 root；store 是 root 作用域的，GetTask 会拒绝。
 			continue
 		}
@@ -52,6 +42,13 @@ func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, n
 		for _, nr := range runflowNodes {
 			if checked >= routerProbePerTickLimit {
 				break
+			}
+			if !resolvedRun && legacyAutoRestored(nr) {
+				checked++
+				if _, err := s.parkLegacyRestore(ctx, store, run, nr); err != nil {
+					return err
+				}
+				continue
 			}
 			key := routerProbeKeyUnknownNode(nr.ID)
 			// 可恢复目标按行判定：cancelled 行与 recovery-required 的 parked pending
@@ -79,24 +76,6 @@ func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, n
 				}
 			}
 
-			// 尝试自动恢复：检查 worker 是否仍活
-			if s.workerStillActive(ctx, store, task, nr) {
-				// 证据充分，自动恢复到可调度的 pending
-				reason := fmt.Sprintf("worker session still active; auto-restored by recheck")
-				if _, err := store.RestoreRunflowNode(ctx, fresh, reason); err != nil {
-					// 恢复失败只记日志，不中断巡检
-					log.Printf("[recheck] restore.failed run=%s node=%s err=%v", run.ID, nr.NodeID, err)
-					continue
-				}
-				// 恢复后把投影重置为 pending 并清掉 park 标记，否则引擎仍把该行
-				// 当成「停在等待上」而跳过。
-				_ = s.resetWorkflowNodeProjection(ctx, store, run.ID, nr.NodeID)
-				// 恢复成功，清掉退避行
-				_ = routerStore.clearRouterProbe(ctx, rootID, key)
-				log.Printf("[recheck] restored run=%s node=%s status=%s→pending", run.ID, nr.NodeID, nr.Status)
-				continue
-			}
-
 			// 证据不足，记一次核查并拉长下一次间隔
 			probe.TaskID = run.TaskID
 			probe.Kind = routerProbeKindUnknownNode
@@ -109,34 +88,26 @@ func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, n
 	return nil
 }
 
-// workerStillActive 检查 worker 会话是否仍在回复。
-// 判据：会话活跃（Active=true）且最近有输出（LastEventAt 在 5 分钟内）。
-func (s *Service) workerStillActive(ctx context.Context, store *TaskStore, task Task, nr RunflowNode) bool {
-	if s.sessionLiveProbe == nil {
-		return false
-	}
-	// 查找节点的会话
-	sessionKey := runflowNodeSessionKey(nr)
-	if sessionKey == "" {
-		return false
-	}
-	state, ok := s.sessionLiveProbe(sessionKey)
-	if !ok || !state.Active {
-		return false
-	}
-	// 检查最近是否有输出（5 分钟内有活动）
-	recentCutoff := time.Now().UTC().Add(-5 * time.Minute)
-	if state.LastEventAt.IsZero() || state.LastEventAt.Before(recentCutoff) {
-		return false
-	}
-	return true
+// 旧版本唯一的自动恢复写入指纹。只用于隔离，不能据此认定执行结果。
+const legacyAutoRestoreReason = "worker session still active; auto-restored by recheck"
+
+func legacyAutoRestored(n RunflowNode) bool {
+	return n.Status == RunflowNodePending && n.PendingReason == "" && n.StartedAt.IsZero() &&
+		n.FinishedAt.IsZero() && n.Output["reason"] == legacyAutoRestoreReason && !workflowNodeParked(n.Output)
 }
 
-// runflowNodeSessionKey 从 RunflowNode 提取会话键。
-// 节点的会话键在 SessionKey 字段，若为空则回退到任务主会话。
-func runflowNodeSessionKey(nr RunflowNode) string {
-	if nr.SessionKey != "" {
-		return nr.SessionKey
+func (s *Service) parkLegacyRestore(ctx context.Context, store *TaskStore, run *Runflow, n RunflowNode) (bool, error) {
+	changed, err := store.MarkRunflowNodeRecoveryPending(ctx, n, "legacy_auto_restore_original_result_unknown")
+	if err != nil || !changed || n.LoopPath != "" {
+		return changed, err
 	}
-	return "" // 无会话键时无法判断，返回空
+	fresh, err := store.RunflowNodeByID(ctx, n.ID)
+	if err != nil {
+		return true, err
+	}
+	if fresh.ExecutionGen != n.ExecutionGen || fresh.PendingReason != RunflowNodePendingReasonRecoveryRequired {
+		return true, nil
+	}
+	_, err = s.saveWorkflowNodeProjection(ctx, store, run, fresh, fresh.Status, fresh.Output)
+	return true, err
 }
