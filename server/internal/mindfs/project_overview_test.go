@@ -60,8 +60,23 @@ func TestProjectInspectOverviewStableBatchAndResources(t *testing.T) {
 	if len(items) != 20 || overview["tasks_truncated"] != true {
 		t.Fatalf("first overview page: %s", mustJSON(t, overview))
 	}
+	var oneByOneBytes int
+	perStart := time.Now()
+	for _, raw := range items {
+		item := raw.(map[string]any)
+		got := call(map[string]any{"view": "resources", "task": item["task_id"]})
+		b, _ := json.Marshal(got)
+		oneByOneBytes += len(b)
+	}
+	perElapsed := time.Since(perStart)
+	whole, _ := json.Marshal(overview)
+	t.Logf("same fixture: overview calls=1 bytes=%d elapsed=%s; per-card resources calls=%d bytes=%d elapsed=%s", len(whole), overviewElapsed, len(items), oneByOneBytes, perElapsed)
+	// A later insertion belongs only to a new snapshot.
+	if _, err := store.CreateTask(ctx, Task{ID: "later", RootID: f.root, Status: StatusPending, Name: "later"}, TaskEvent{ID: "later-event", TaskID: "later", Type: "created"}); err != nil {
+		t.Fatal(err)
+	}
 	page2 := call(map[string]any{"view": "overview", "after_task_number": items[19].(map[string]any)["number"], "snapshot_task_number": overview["snapshot_task_number"]})
-	if len(page2["tasks"].([]any)) != 1 {
+	if len(page2["tasks"].([]any)) != 1 || page2["tasks"].([]any)[0].(map[string]any)["task_id"] != ids[20] || page2["tasks_truncated"] != false {
 		t.Fatalf("second overview page: %s", mustJSON(t, page2))
 	}
 	dependent := items[1].(map[string]any)
@@ -77,17 +92,43 @@ func TestProjectInspectOverviewStableBatchAndResources(t *testing.T) {
 	if len(approvalItems) != 1 || approvalItems[0].(map[string]any)["approval_id"] != "overview-approval" {
 		t.Fatalf("pending approval missing: %s", mustJSON(t, global["approvals"]))
 	}
-	var oneByOneBytes int
-	perStart := time.Now()
-	for _, raw := range items {
-		item := raw.(map[string]any)
-		got := call(map[string]any{"view": "resources", "task": item["task_id"]})
-		b, _ := json.Marshal(got)
-		oneByOneBytes += len(b)
+	// Compare exactly the execution and dependency facts required for triage.
+	env := &routerToolEnv{projectReadTarget: func() (*routerReadTarget, error) { return &routerReadTarget{}, nil }}
+	taskTool := env.projectTasks(turn)
+	read := func(a map[string]any) (map[string]map[string]any, int) {
+		t.Helper()
+		raw, err := taskTool.Handler(ctx, mustJSON(t, a))
+		must(t, err, "read plans")
+		var page struct{ Items []map[string]any }
+		must(t, json.Unmarshal([]byte(raw), &page), "read plans page")
+		out := map[string]map[string]any{}
+		for _, row := range page.Items {
+			out[row["task_id"].(string)] = row
+		}
+		return out, len(raw)
 	}
-	perElapsed := time.Since(perStart)
-	whole, _ := json.Marshal(overview)
-	t.Logf("same fixture: overview calls=1 bytes=%d elapsed=%s; per-card resources calls=%d bytes=%d elapsed=%s", len(whole), overviewElapsed, len(items), oneByOneBytes, perElapsed)
+	for _, id := range ids[1:] {
+		dependency := ids[0]
+		_, err := store.db.ExecContext(ctx, `INSERT INTO project_task_edit_state(root_id,task_id,goal,acceptance_json,depends_on_json,revision,updated_at) VALUES(?,?,?,'["checked"]',?,1,'now') ON CONFLICT(root_id,task_id) DO UPDATE SET acceptance_json=excluded.acceptance_json`, f.root, id, "check "+id, `["`+dependency+`"]`)
+		must(t, err, "seed plans")
+	}
+	ts := time.Now()
+	rows, nbytes := read(map[string]any{"progress": true})
+	elapsed := time.Since(ts)
+	if len(rows) != 20 {
+		t.Fatal(len(rows))
+	}
+	serialBytes := 0
+	ts = time.Now()
+	for id, row := range rows {
+		one, size := read(map[string]any{"task": id})
+		serialBytes += size
+		plan := row["planning"].(map[string]any)
+		if plan["blocked"] != true || len(plan["acceptance"].([]any)) != 1 || string(mustJSON(t, plan)) != string(mustJSON(t, one[id]["planning"])) || row["status"] != one[id]["status"] || row["progress"].(map[string]any)["run_state"] != one[id]["progress"].(map[string]any)["run_state"] {
+			t.Fatalf("inconsistent triage for %s: %v %v", id, row, one)
+		}
+	}
+	t.Logf("same snapshot planning/status/run_state: page calls=1 bytes=%d elapsed=%v; exact calls=%d bytes=%d elapsed=%v", nbytes, elapsed, len(rows), serialBytes, time.Since(ts))
 	for i := 0; i < 21; i++ {
 		state := "pending"
 		if i == 10 {
@@ -99,5 +140,34 @@ func TestProjectInspectOverviewStableBatchAndResources(t *testing.T) {
 	approvals, err := projectOverviewPendingApprovals(ctx, store, b, "owner")
 	if err != nil || approvals["truncated"] != true || approvals["full_history_from_start"] != "project_inspect(view=approvals,offset=0)" {
 		t.Fatalf("cannot safely continue %#v %v", approvals, err)
+	}
+	_, err = store.db.ExecContext(ctx, `UPDATE project_task_edit_state SET depends_on_json='["hidden-dependency"]' WHERE task_id=?`, ids[1])
+	must(t, err, "simulate unavailable dependency")
+	for _, a := range []map[string]any{{"task": ids[1]}, {"progress": true}} {
+		rows, _ := read(a)
+		plan := rows[ids[1]]["planning"].(map[string]any)
+		if plan["blocked"] != true || plan["dependency_state"] != "unavailable" || len(plan["depends_on"].([]any)) != 0 {
+			t.Fatalf("unavailable dependency disclosed: %v", plan)
+		}
+	}
+	_, err = store.db.ExecContext(ctx, `UPDATE project_task_edit_state SET acceptance_json='invalid' WHERE task_id=?`, ids[1])
+	must(t, err, "simulate corrupt planning")
+	rows, _ = read(map[string]any{"progress": true})
+	if rows[ids[1]] == nil || rows[ids[2]] == nil || rows[ids[1]]["planning"].(map[string]any)["state"] != "unavailable" || rows[ids[2]]["planning"].(map[string]any)["revision"] != float64(1) {
+		t.Fatal("invalid acceptance hid other plans or appeared empty")
+	}
+	for _, bad := range []string{"invalid", `{"a":"hidden"}`, `[1]`} {
+		_, err = store.db.ExecContext(ctx, `UPDATE project_task_edit_state SET acceptance_json='[]',depends_on_json=? WHERE task_id=?`, bad, ids[1])
+		must(t, err, "seed damaged dependencies")
+		rows, _ = read(map[string]any{"progress": true})
+		if rows[ids[1]]["planning"].(map[string]any)["state"] != "unavailable" || rows[ids[2]]["planning"].(map[string]any)["revision"] != float64(1) {
+			t.Fatalf("damaged dependencies affected other plans: %s", bad)
+		}
+	}
+	_, err = store.db.ExecContext(ctx, `ALTER TABLE project_task_edit_state RENAME COLUMN goal TO unreadable`)
+	must(t, err, "simulate unavailable table column")
+	rows, _ = read(map[string]any{"task": ids[0]})
+	if rows[ids[0]]["planning"].(map[string]any)["state"] != "unavailable" {
+		t.Fatal("query failure reported as no plan")
 	}
 }

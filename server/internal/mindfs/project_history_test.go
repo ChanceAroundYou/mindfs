@@ -49,9 +49,14 @@ func TestProjectHistoryReadScopedStablePages(t *testing.T) {
 	if len(items) != 10 || page["truncated"] != true || strings.Contains(string(mustJSON(t, page)), "internal secret") {
 		t.Fatalf("wrong history page: %s", mustJSON(t, page))
 	}
+	inserted := f.post(t, ProjectDialogMessageInput{Body: "用户追加", ClientMessageID: "after-page", ReplyID: "after-page-reply", Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main"})
+	latest := read(projectHistoryArgs{Query: "追加"})
+	if len(latest["items"].([]any)) != 1 || int64(latest["snapshot_seq"].(float64)) != inserted.Sequence {
+		t.Fatalf("missing update %v", latest)
+	}
 	older := read(projectHistoryArgs{BeforeSeq: int64(page["before_seq"].(float64)), SnapshotSeq: snapshot})
 	olderItems := older["items"].([]any)
-	if len(olderItems) != 2 {
+	if len(olderItems) != 2 || older["truncated"] != false || older["before_seq"] != nil {
 		t.Fatalf("unstable continuation: %s", mustJSON(t, older))
 	}
 	seen := map[string]bool{}
@@ -88,6 +93,14 @@ func TestProjectHistoryReadScopedStablePages(t *testing.T) {
 	answerMatch := read(projectHistoryArgs{Query: "uniqueanswerphrase", SnapshotSeq: snapshot})["items"].([]any)
 	if len(answerMatch) != 1 || answerMatch[0].(map[string]any)["message_id"] != first.ID || answerMatch[0].(map[string]any)["answer"] == nil {
 		t.Fatalf("answer search did not return validated reply: %s", mustJSON(t, answerMatch))
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE router_reply_ledger SET body=? WHERE reply_id=?`, strings.Repeat("长", 48004), "answer:"+first.ID); err != nil {
+		t.Fatal(err)
+	}
+	original := read(projectHistoryArgs{MessageID: first.ID})["items"].([]any)[0].(map[string]any)["answer"].(map[string]any)
+	more := read(projectHistoryArgs{MessageID: first.ID, AnswerOffset: int(original["body_next_offset"].(float64))})["items"].([]any)[0].(map[string]any)["answer"].(map[string]any)
+	if more["truncated"] != false || original["body"].(string)+more["body"].(string) != strings.Repeat("长", 48004) {
+		t.Fatal("answer lost across pages")
 	}
 	if _, err := store.db.ExecContext(ctx, `UPDATE router_reply_ledger SET reply_to_id='wrong-message' WHERE root_id=? AND reply_id=?`, f.root, "answer:"+first.ID); err != nil {
 		t.Fatal(err)

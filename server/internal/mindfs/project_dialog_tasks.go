@@ -221,6 +221,7 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				priorReviewRuns = projectTaskPriorReviewRuns(ctx, store, visible, reviewSummaries != nil)
 				executionSummaries = projectTaskExecutionSummaries(ctx, store, visible, turn.holder.service.ApprovalUser())
 			}
+			plans, planErr := projectPagePlans(ctx, store, mainScope, visible, true)
 			for _, task := range visible {
 				if task.RootID != turn.RootID || !projectHintID(task.ID) || !projectHintTaskStatus(task.Status) {
 					continue
@@ -228,7 +229,7 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				name, _ := redactRouterReadContent(task.Name)
 				runes := []rune(name)
 				row := map[string]any{"task_id": task.ID, "task_number": task.TaskNumber, "name": string(runes[:min(len(runes), 120)]), "status": task.Status, "started_at": task.StartedAt, "archived_at": task.ArchivedAt}
-				if planning, err := projectTaskEditInfo(ctx, store, task); err != nil {
+				if planning := plans[task.ID]; planErr != nil {
 					row["planning"] = map[string]any{"state": "unavailable"}
 				} else if len(planning) > 0 {
 					row["planning"] = planning
