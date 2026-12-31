@@ -373,7 +373,7 @@ Codex 项目回合在尚未收到响应流且上游明确返回 502、503 或 50
 
 控制或返修出现 `execution_unknown` 时，在 `project_inspect(view=approvals,task)` 找到原审批号。当前项目负责人可以调用 `project_manage`，例如 `{"task":"#123","management":{"op":"reconcile_action","approval_id":"ask_abc"}}`。这只核对已有动作，不发起提案或重放操作。已处理仅证明原请求生效，发送入队或恢复调度都要另查 Worker 进度。只有与修改同事务写入回执的新版改图、节点投影校正和返修可以据回执缺失确认回滚。外部中断、回答、暂停或恢复缺少确证时保留未知，不能用当前空闲代替原结果。
 
-若旧节点控制的结果仍为 `execution_unknown`，负责人可在 `force_close.cancelled_target_controls` 核对已取消目标的原审批号、动作号、执行代次和取消事件序号。原认领须为未知，快照与当前项目、任务和 Run 相符，取消事件须与节点结束时间一致。通常取消发生在两次认领之后。若取消严格早于两次认领，仅对 resume 和 reconcile 核对原提案与当前取消状态的完整快照、最新尝试和事件历史。换代、换绑、同一节点有后续事件或取消顺序不明均阻止该例外。可在 approvals 查看原操作、节点与两次认领时间。逆序时原决策与审批快照必须相符，同一动作不能存在发送或打断记录。正序的发送和打断还要核对底层投递已停止、会话和代次一致。收口事务再次核对并把这些信息写入 `last_disposition.cancelled_target_controls`。原控制的结果仍为未知，不重发，不据此判定控制成功。其他未知动作仍会阻止收口。
+若旧节点控制的结果仍为 `execution_unknown`，负责人可在 `force_close.cancelled_target_controls` 核对已取消目标的原审批号、动作号、执行代次和取消事件序号。原认领须为未知，快照与当前项目、任务和 Run 相符，取消事件须与节点结束时间一致。通常取消发生在两次认领之后。若取消严格早于两次认领，仅对 resume 和 reconcile 核对原提案与当前取消状态的完整快照、最新尝试和事件历史。提案后换代、换绑、最终取消后同一节点有新事件或取消顺序不明均阻止该例外。同行有一次更早取消时，须有前代见证，原地排队明确承接该取消，重试与排队指向相同的下一代且沿用原会话，才能在审计中同时列出 prior_cancel_seq 和 cancel_seq。cancellation_generation、cancellation_binding、cancellation_order、cancellation_history 分别要求核实代次、绑定、时序和事件链。可在 approvals 查看原操作、节点与两次认领时间。逆序时原决策与审批快照必须相符，同一动作不能存在发送或打断记录。正序的发送和打断还要核对底层投递已停止、会话和代次一致。收口事务再次核对并把这些信息写入 `last_disposition.cancelled_target_controls`。原控制的结果仍为未知，不重发，不据此判定控制成功。其他未知动作仍会阻止收口。
 
 ### 项目管理与独立验证
 
