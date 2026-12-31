@@ -3,8 +3,6 @@ package kanban
 import (
 	"context"
 	"errors"
-	"strings"
-	"time"
 )
 
 // 任务级动作：暂停 / 恢复 / 完成 / 取消 / 失败 / 删除。
@@ -192,20 +190,12 @@ func (s *Service) Reopen(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	if !isTerminalStatus(task.Status) {
 		return store.GetDetail(ctx, task.ID)
 	}
-	previous := task.Status
-	if err := store.ReopenTask(ctx, task.ID); err != nil {
+	if err := store.reopenTask(ctx, task.ID, in.Reason); err != nil {
 		return TaskDetail{}, err
 	}
 	if _, err := NewPendingAskStore(store.db).EndOpenWorkflowQuestionAsksForTask(ctx, task.ID, "task reopened"); err != nil {
 		return TaskDetail{}, err
 	}
-	_ = store.AddEvent(ctx, TaskEvent{
-		ID:        newID("event"),
-		TaskID:    task.ID,
-		Type:      "reopened",
-		Payload:   eventPayload(map[string]any{"from": previous, "reason": strings.TrimSpace(in.Reason)}),
-		CreatedAt: time.Now().UTC(),
-	})
 	detail, err := store.GetDetail(ctx, task.ID)
 	if err == nil && s.Runner != nil {
 		s.Runner.TaskUpdated(in.RootID, detail)

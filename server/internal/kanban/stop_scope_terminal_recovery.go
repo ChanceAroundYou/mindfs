@@ -84,6 +84,10 @@ WHERE root_id=? AND id=? AND (status='running' OR (status='pending' AND last_err
 // ReopenTask 仅对已提交终态的卡解除停止保护并清除归档标记。
 // 保留 started_at、历史 Run、回复与结果摘要，恢复到待处理状态。
 func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {
+	return s.reopenTask(ctx, taskID, "")
+}
+
+func (s *TaskStore) reopenTask(ctx context.Context, taskID, reason string) error {
 	if err := ensureStopScopeSchema(ctx, s.db); err != nil {
 		return err
 	}
@@ -94,6 +98,14 @@ func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {
 	defer tx.Rollback()
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	taskID = strings.TrimSpace(taskID)
+	// Record the actual transition in the same transaction as the status.
+	// A second reopen of a pending task inserts nothing.
+	if _, err = tx.ExecContext(ctx, `INSERT INTO task_events (id,task_id,type,payload_json,created_at)
+ SELECT ?,id,'reopened',json_object('from',status,'to','pending','reason',?),?
+ FROM tasks WHERE id=? AND status IN ('success','cancelled')`,
+		newID("event"), strings.TrimSpace(reason), now, taskID); err != nil {
+		return err
+	}
 	// Only an explicit reopen of a committed terminal task can lift its seal.
 	if _, err = tx.ExecContext(ctx, `UPDATE stop_scopes SET state='reauthorized', updated_at=?
 WHERE task_id=? AND terminal=1 AND state IN ('sealed','confirmed')
