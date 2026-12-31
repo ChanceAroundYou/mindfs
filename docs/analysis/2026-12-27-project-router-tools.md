@@ -6,7 +6,7 @@
 
 ## 读工具时的规则
 
-1. MCP/Router 工具以当前运行版本的 schema 和 `server/internal/kanban/router_tools_specs.go` 为准。CLI 以 `mindfs task --help`、`mindfs project --help` 为准。网页和其他客户端有各自版本。
+1. 先读当前回合绑定的 schema。普通 Router、项目主对话和公共 CLI/MCP 分别核对下文三份清单。CLI 以 `mindfs task --help`、`mindfs project --help` 为准。网页和其他客户端有各自版本。
 2. 注册表存在只证明源码包含该工具，不证明某节点已部署或当前会话有权限。`project_inspect` 空结果只代表对应视图无记录；错误/缺表必须显示不可用。
 3. 先核对对象、项目/任务、来源和权限，再读完整历史或执行操作。跨节点请求用稳定 key；受理、送达、执行和结果分别查回执。
 4. 离线 trace、只读页面分析和隔离真实 Browser 是三种不同能力。`router_browser_inspect` 一类 trace 读取不代表已连接真实浏览器。
@@ -21,7 +21,7 @@
 | Node / Session | 检查节点、读关联会话、发送指令、答复及选择配置等受限操作 | Worker 自报、消息排队或 Node 状态不能单独证明交付 | registry、`project_dialog_*`、执行回执 |
 | 只读项目/代码证据 | 项目检查视图、文件/日志/Git/资源查询等可查当前有权限的范围 | 只读命令不等于任意 Shell；分页没读完不能称完整历史 | `project_observation.go`、`router_tools_*`、read boundary |
 | 项目 CLI | `mindfs project status --root <id> [--node <node>]`；`select`；`create-task` 支持 `--task-key`、`--worktree`；还有 `review-reply` | CLI help 不证明远端执行成功或系统版本部署 | `cli/cmd/agent_cli_project.go`，以 `mindfs project --help` 为准 |
-| 普通任务 CLI | `task create` 有 agent/model/effort/defer/worktree/Workflow 选项；`task message/get/runs/list` 查任务与执行 | 默认直接执行不能被误述成 Router 先规划；命令受理不能当 Worker 启动回执 | `cli/cmd/agent_cli_task.go`，以 `mindfs task --help` 为准 |
+| 普通任务 CLI | `task create` 有 agent/model/effort/defer/worktree/Workflow 选项；`task get/runs/list` 查任务与执行，`task message` 写入留言或进度报告 | 默认直接执行不能被误述成 Router 先规划；命令受理不能当 Worker 启动回执 | `cli/cmd/agent_cli_task.go`，以 `mindfs task --help` 为准 |
 | 项目专用工具/peer | 项目建卡、项目检查和 peer 状态/选择/建卡有独立处理路径 | 不假设任一项目操作能跨项目、跨节点写入或自动通过审批 | `project_native_intake.go`、`project_exec_gate.go`、项目 API/工具；具体 schema 逐版本看注册 |
 
 当前项目回合还会动态绑定一组非 `router_tools_specs.go` 工具。源码可定位名包括只读 `project_tasks`、`project_inspect`、`project_find_files`、`router_capabilities` 和 `project_peer_status`，以及写入 `project_create_task`、`project_peer_select`、`project_peer_create_task`、`project_manage`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、`project_control_node`、`project_control_run` 与 `project_review`。可见集合按回合来源和能力动态缩小；此清单是源码名，不是任一部署或调用方的完整可用清单。
@@ -39,13 +39,26 @@ mindfs project --help
 
 上述是复现路径；本卡是否执行测试按实施核验记录报告。帮助命令展示本机安装版本，不自动代表源码二进制或其他节点。
 
+### 按问题选择现有入口
+
+以下为派发基线的角色与工具。普通会话先查 `mindfs-controller`，执行者查 `mindfs-worker`，项目对话使用运行时注入的 `mindfs-project-router`。公共 MCP 的 `task_create` 和 CLI 的 `task create` 共享普通建卡请求。项目工具参数见 `server/internal/kanban/project_observation.go`。
+
+| 问题 | 读取顺序 | 如何解释 |
+|---|---|---|
+| 这张卡谁在做 | `project_tasks` 确定对象，`project_inspect` 传 `task`，依次看 `diagnosis`、`runs`、`nodes`，必要时读对应会话 | 当前绑定、执行行和最后产出一起判断。任务头不能证明执行者活跃 |
+| 预约有没有接续 | 看 `schedules`、`routing` 和 `wake`，用内部消息号查 `message_receipt`，再对 `operations` 和 `receipts` | `skipped` 要读原因。旧调度让位于项目侧、过期 Run、内部无动作都可能呈现跳过。消息号、事件号和请求号不可互换 |
+| 为什么没有反馈 | 核对内部回合、动作回执和工作台答复。独审投递按 `review_next_before` 续到 `review_before` | `internal_turn_only` 表示内部处理；答复存档、终端送达和用户批准分别举证 |
+| 证据读全了吗 | `owner_evidence` 指定任务和当前 Run，按返回的 `next_offset` 顺序读到 `snapshot`。默认每页 12000 字节，`page_size` 范围 1–48000 | 不用字符数推偏移。游标停滞或版本变化要查原因。完整快照只证明这次证据读取，仍需核对所需原件 |
+| 需要项目负责人修正原卡 | 普通受管会话按[原卡指南](../features/conversation-driven-tasks.md)使用 `task message`，同账户主控可指定远端项目。源码见 `project_peer_message.go` | 目标端核对受管任务、来源、停止和撤销。复用原请求，入队后查实际动作。该文字入口不允许夹带工作流、模型或审批 |
+| Worker 有新发现 | 同项目用 CLI `task message` 或公共 MCP `task_message` 报告。项目审阅请求由收到请求的本机会话用 `project review-reply` 原号回复 | 进度报告和审阅回复都不产生授权。跨项目 Worker 自主双向通信仍属 P4 目标 |
+
 ## 目标操作映射
 
 | 目标对象与意图 | 典型输入 | 期望输出/失败语义 | 当前迁移来源 |
 |---|---|---|---|
 | 项目全景：目标、阶段、近况、阻塞、依赖、冲突、待答和待审批 | project ID/root、分页游标、关注范围 | 一份按更新时间增量的全景；每项带源 ID/版本。权限外项目拒绝；视图缺失返回不可用，不能回空成功 | 当前 `project_inspect`、`project_tasks`、`router_capabilities`、`project_peer_status` 和工作台状态；P1 聚合 |
-| 单卡聚合：原始要求、执行者、Session、完整历史、问题、回执、成果 | Task ID 或唯一项目内编号、事件/附件/历史游标 | 稳定分页，明确截断和下一游标；合并 Worker 事实与负责人解释但保留来源。未知回执不推断失败 | `project_tasks`、`project_inspect` 的 task/events/runs/nodes/receipts/acceptance/worktrees 等可用视图，CLI `task get/runs/message` |
-| 继续/分工/批量 | Task IDs、每项目标/执行限制、幂等 key | 每项返回 accepted/denied/unknown/completed 和原始 request/action ID；局部失败留在对应项，不掩盖其他结果 | CLI `task message`；项目 `project_create_task` 可建卡但自身不启动；`project_peer_create_task` 跨项目建卡与独立动作回执 |
+| 单卡聚合：原始要求、执行者、Session、完整历史、问题、回执、成果 | Task ID 或唯一项目内编号、事件/附件/历史游标 | 稳定分页，明确截断和下一游标；合并 Worker 事实与负责人解释但保留来源。未知回执不推断失败 | `project_tasks`、`project_inspect` 的 diagnosis/events/runs/nodes/receipts/acceptance/worktrees 等可用视图，CLI `task get/runs/message` |
+| 继续/分工/批量 | Task IDs、每项目标/执行限制、幂等 key | 每项返回 accepted/denied/unknown/result 和原始 request/action ID；局部失败留在对应项，不掩盖其他结果 | CLI `task message`；项目 `project_create_task` 可建卡但自身不启动；`project_peer_create_task` 跨项目建卡与独立动作回执 |
 | Worker/跨项目协作 | 发件人身份、来源任务、目标项目/任务、正文、request key | 目标端重验绑定和限制；同项目报告沿原路径进入 Router，跨项目越界需授权申请；断线标 pending/unknown | `task_message`、`project_peer_status`、`project_peer_select`、`project_peer_create_task`、`mindfs project create-task --task-key` |
 | 交付与收尾 | 交付版本、原要求、证据引用、复核范围、风险类别 | 分开记录补证、工具故障、真实缺陷、独审、验收、完成、归档；逐项回执。证据不足保持未决 | `project_review`、`project_record_acceptance`、`project_request_repair`、`project_complete_task`、`project_archive_task`、普通 Task complete/archive |
 | Harness 原生执行与 Skills | 项目授权上下文、目标、Skill 版本与工作区 | 文件/搜索/Shell/Git/Browser 由 Harness 原生适配；Browser 需隔离。越界资源给申请而非静默扩权 | 当前只读 Router 工具、项目 Skills、Harness adapter；真实 Browser 集成待验证 |

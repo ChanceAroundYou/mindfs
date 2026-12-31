@@ -51,7 +51,7 @@ The in-app updater checks the manifest above on launch (configurable via `VITE_A
 
 ### Task Board
 
-- **Task Orchestration**: Tasks capture work goals, progress, questions, history, and deliverables. Ordinary tasks default to one Worker; a Project Router coordinates project goals, follow-up, and delivery. [Project Router and task lifecycle](docs/project-router.md) · [task guide](docs/features/conversation-driven-tasks.md).
+- **Task Orchestration**: Tasks capture work goals, progress, questions, history, and deliverables. Ordinary tasks default to one Worker. A Project Router coordinates project goals, follow-up, and delivery. [Project Router and task lifecycle](docs/project-router.md) · [task guide](docs/features/conversation-driven-tasks.md).
 - **Concurrent Execution**: Run multiple tasks in parallel, with optional per-task worktree isolation.
 - **Workflows**: Compose agent, human-approval and notification nodes in a visual editor, or let the agent draft one from a description. Publish project-wide, or globally with approval.
 - **Deep Linking**: Dynamic, interactive associations between tasks, worktrees, sessions, and files.

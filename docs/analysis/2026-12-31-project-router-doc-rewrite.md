@@ -2,7 +2,7 @@
 
 ## 范围
 
-本次基线为隔离工作树 `task-322`、提交 `28530643ba17abc03f34962eb075498441b374c4`；开始时工作区干净。只改以下互相引用的现行文档：
+派发基线为 `28530643ba17abc03f34962eb075498441b374c4`。初稿 `05052956` 后的修订已纳入 `task-322` 的 `ecfb9f24d`。本轮从修订版另开 `docs/router-baseline-1231` 校订，不在原执行者工作树写入。以下按派发基线列出完整交付范围。
 
 | 文件 | 调整与保留理由 |
 |---|---|
@@ -18,7 +18,7 @@
 | 本核验记录 | 留下覆盖范围、口径更正、来源映射、可复现命令及未验证项 |
 | `docs/upstream-customizations.yaml` | 将本核验记录和普通 Router、项目回合、CLI 三套 surface 验证入口钉入既有 G-WUV 登记，满足 `check-upstream` 的 delta 覆盖要求 |
 
-未改运行时提示、Skill、产品代码、测试、golden、部署材料、历史归档或原始 trace。只在现有 G-WUV 组登记新增核验文档及两项验证入口，不新建组。
+未改运行时提示、Skill、产品代码、测试、golden、部署材料、历史归档或原始 trace。沿用 G-WUV。清单仅新增 10 行，包含 2 个文件、4 项测试和 4 个锚点。
 
 ## 主要口径更正
 
@@ -41,7 +41,22 @@
 
 源码定位在本地基线 `28530643`；命令帮助来自当前本机安装 `mindfs`，不代表其他节点版本。源代码路径、CLI 参数、golden 和证据边界在 [工具矩阵](2026-12-27-project-router-tools.md) 具体列出。
 
-## 核验命令与原始结果
+## 接续校订与复验
+
+- 保留 `28530643` 中普通会话向异地原卡转交正文的用法，区分 Worker 报告、项目审阅回复和 P4 目标。把现有角色和原卡命令移回使用指南。例外收口与正常验收分开记录。
+- P0 区分两种缺口。#321 的逐项消费修订在 `6ddb34593`，#323 的新实例巡检在 `bf8e7d230`。校订时本地 `main` 为 `71b03b868`，仅包含后者。两者都不能由本次文档复验推断为已经共同上线。
+- 对 11 份 Markdown 的本地相对链接及锚点逐一核对。对长计划自“接管与退役验收”起的正文、工具矩阵历史原文、R01–R19 逐项比对原版本。对完整清单逐行比对，原有行顺序及内容保留。此处的历史一致性检查不构成对历史结论的重新验收。
+- 后续复核请固定文档提交，先用 `git diff --stat 28530643 HEAD` 确认 12 文件，再按文件查看 `git diff 28530643 HEAD -- 路径`。大文件按字节偏移读到末页，记录总长度、已读范围和最终版本。任何缺页都保留为未核范围。
+
+在本轮隔离分支执行以下测试，逐项检查 JSON 结果。四个包均通过，九个指定的顶层用例全部实际执行。
+
+```sh
+go test -p 1 -count=1 -json -run '^Test(RouterToolSurfaceMatchesGolden|ProjectDialogActualBindingsAdmission|ProjectRouterWireTools|SurfaceInventoryMatchesGolden|ManagedChatInstructionReachesProjectMain|ProjectPeerStatusViaPrimaryReceipt|CLITaskMessageByNumberTargetsExactCard|ProjectWakeLateTurnToAction|ProjectScheduledRunReplaced)$' ./server/internal/kanban ./server/internal/api ./server/internal/agent/codex ./cli/cmd
+```
+
+## 原候选核验命令与原始结果
+
+以下保留 `task-322` 候选中已有的记录。耗时和覆盖数属于当时的工作树。
 
 链接检查覆盖本次改动的 11 份 Markdown（含本核验记录），检查相对目标文件和本次引用的锚点：
 
@@ -90,7 +105,7 @@ mindfs project create-task --root <id> [--node <node> [--task-key <id>]] [--name
 
 ## 未验证项
 
-- 本任务没有连接或检查真实线上节点；上述源码、测试和本机 help 不能证明哪个节点已部署或用户端已生效。
+- 本轮只读核对任务快照和本机版本。未在真实节点验证 P0–P5 的端到端行为。
 - 没有实现系统代码，因此 P0–P5 目标行为不是本次代码验收结果。实现责任归属仍待用户决定。
 - 真实跨节点/跨项目回信、隔离 Browser 与项目 Skills、批量逐项回执、压缩恢复和统一同场性能数字均待实施/待测。性能表明确标为待测。
-- 没有重跑 Go/前端全量套件或现场任务；本次已执行范围仅为普通 Router、项目回合实际绑定、Codex wire、CLI surface golden、文档链接、`git diff --check` 和 upstream 定制门禁。
+- 未跑 Go 和前端全量套件，未重放现场任务。文档校验不代表原卡独审通过或负责人能力验收完成。
