@@ -52,6 +52,19 @@ export async function fetchWorkflowNodeRuns(rootId: string, taskId: string, node
   };
 }
 
+// The marker prevents an older server that ignores the filter from being
+// mistaken for a scoped response. Full history remains available on expansion.
+export async function fetchCurrentWorkflowNodeRuns(rootId: string, taskId: string, runId: string, nodeId?: string): Promise<WorkflowRunNodeRuns[]> {
+  const params = new URLSearchParams({ root_id: rootId, current_run_id: runId });
+  const payload = await protectedJSON<{ current_only?: boolean; runs?: WorkflowRunNodeRuns[] }>(
+    appURL(`/api/tasks/${encodeURIComponent(taskId)}/runflow/nodes`, params, nodeId),
+  );
+  if (payload?.current_only !== true || !Array.isArray(payload.runs) || payload.runs.length !== 1 || payload.runs[0]?.id !== runId || payload.runs[0]?.task_id !== taskId) {
+    throw new Error("Current run snapshot unavailable");
+  }
+  return payload.runs;
+}
+
 /**
  * PUT /api/tasks/{id}/runflow 的 409：本地 revision 落后，或编辑触碰了冻结节点。
  * current_revision 由服务端在冲突体里带上（后端并行改动）；缺失时调用方回退到重新拉取。

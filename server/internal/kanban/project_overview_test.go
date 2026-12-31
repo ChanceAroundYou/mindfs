@@ -88,4 +88,16 @@ func TestProjectInspectOverviewStableBatchAndResources(t *testing.T) {
 	perElapsed := time.Since(perStart)
 	whole, _ := json.Marshal(overview)
 	t.Logf("same fixture: overview calls=1 bytes=%d elapsed=%s; per-card resources calls=%d bytes=%d elapsed=%s", len(whole), overviewElapsed, len(items), oneByOneBytes, perElapsed)
+	for i := 0; i < 21; i++ {
+		state := "pending"
+		if i == 10 {
+			state = "executed"
+		}
+		_, err := store.db.ExecContext(ctx, `INSERT INTO pending_asks(id,task_id,source,kind,action_kind,user_id,root_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, fmt.Sprintf("more-%02d", i), ids[0], "action_gate", "approval", "project.test", "owner", f.root, state, "later", "later")
+		must(t, err, "add approval")
+	}
+	approvals, err := projectOverviewPendingApprovals(ctx, store, b, "owner")
+	if err != nil || approvals["truncated"] != true || approvals["full_history_from_start"] != "project_inspect(view=approvals,offset=0)" {
+		t.Fatalf("cannot safely continue %#v %v", approvals, err)
+	}
 }

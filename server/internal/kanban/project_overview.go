@@ -22,9 +22,11 @@ func projectOverviewRead(ctx context.Context, turn *ProjectContextTurn, store *T
 	plan.Stage, _ = redactRouterReadContent(plan.Stage)
 	plan.Roadmap, _ = redactRouterReadContent(plan.Roadmap)
 	for i := range plan.Goals {
+		plan.Goals[i].Status, _ = redactRouterReadContent(plan.Goals[i].Status)
 		plan.Goals[i].Title, _ = redactRouterReadContent(plan.Goals[i].Title)
 	}
 	for i := range plan.Stages {
+		plan.Stages[i].Status, _ = redactRouterReadContent(plan.Stages[i].Status)
 		plan.Stages[i].Title, _ = redactRouterReadContent(plan.Stages[i].Title)
 	}
 	if snapshot == 0 {
@@ -152,7 +154,7 @@ func projectOverviewPendingApprovals(ctx context.Context, store *TaskStore, bind
 	}
 	result := map[string]any{"items": items, "truncated": truncated}
 	if truncated {
-		result["next_view"] = "project_inspect(view=approvals,offset=20)"
+		result["full_history_from_start"] = "project_inspect(view=approvals,offset=0)"
 	}
 	return result, nil
 }

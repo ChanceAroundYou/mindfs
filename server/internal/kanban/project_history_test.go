@@ -96,6 +96,11 @@ func TestProjectHistoryReadScopedStablePages(t *testing.T) {
 	if len(missingEvidence) != 0 {
 		t.Fatalf("reply with damaged linkage was searchable: %s", mustJSON(t, missingEvidence))
 	}
+	_, err := store.db.ExecContext(ctx, `UPDATE project_inbox_messages SET binding_version=binding_version+1 WHERE request_id=?`, "dialog:"+first.ID)
+	must(t, err, "move old request out of binding")
+	if _, err := projectHistoryRead(ctx, turn, store, projectHistoryArgs{MessageID: first.ID, Around: 1}); err != ErrProjectDialogResultNotFound {
+		t.Fatalf("foreign anchor: %v", err)
+	}
 }
 
 func mustJSON(t *testing.T, value any) []byte {

@@ -64,6 +64,34 @@ func (h *HTTPHandler) handleTaskRunflowNodesGet(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
+	// A detail-panel prefetch only needs the current run. Recheck the engine
+	// after reading so a replaced run cannot be presented as current.
+	if current := strings.TrimSpace(r.URL.Query().Get("current_run_id")); current != "" {
+		taskID := chi.URLParam(r, "id")
+		engine, err := store.TaskEngine(r.Context(), taskID)
+		if err != nil || engine.Engine != kanban.EngineWorkflow || engine.RunflowID != current {
+			respondError(w, http.StatusConflict, kanban.ErrRunflowNotFound)
+			return
+		}
+		run, err := store.RunflowByID(r.Context(), current)
+		if err != nil || run == nil || run.TaskID != taskID {
+			respondError(w, http.StatusNotFound, kanban.ErrRunflowNotFound)
+			return
+		}
+		nodes, err := store.ListRunflowNodes(r.Context(), current)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, err)
+			return
+		}
+		engine, err = store.TaskEngine(r.Context(), taskID)
+		if err != nil || engine.Engine != kanban.EngineWorkflow || engine.RunflowID != current {
+			respondError(w, http.StatusConflict, kanban.ErrRunflowNotFound)
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]any{"current_only": true, "runflow_nodes": nodes,
+			"runs": []runWithRunflowNodes{{Runflow: run, RunflowNodes: nodes}}})
+		return
+	}
 	runs, err := store.ListRunflowsForTask(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err)

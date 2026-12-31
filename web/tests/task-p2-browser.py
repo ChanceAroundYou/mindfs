@@ -1,12 +1,9 @@
 """Isolated real-browser composer check; all data stays in the fixture page."""
-from pathlib import Path
 import subprocess
 from playwright.sync_api import sync_playwright
 
-bundle = Path('dist/.browser-fixture/task-p2-browser.js')
-bundle.parent.mkdir(parents=True, exist_ok=True)
-subprocess.run(['node_modules/.bin/esbuild', 'tests/fixtures/task-p2-browser.tsx', '--bundle',
-                '--define:import.meta.env={}', f'--outfile={bundle}', '--log-level=error'], check=True)
+bundle = subprocess.run(['node_modules/.bin/esbuild', 'tests/fixtures/task-p2-browser.tsx', '--bundle',
+                '--define:import.meta.env={}', '--log-level=error'], check=True, stdout=subprocess.PIPE, text=True).stdout
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     for width in (360, 1024):
@@ -16,7 +13,7 @@ with sync_playwright() as playwright:
         page.on('console', lambda message: errors.append(message.text) if message.type == 'error' else None)
         page.route('**/*', lambda route: route.abort())
         page.set_content('<div id="root"></div>')
-        page.add_script_tag(path=str(bundle))
+        page.add_script_tag(content=bundle)
         page.get_by_test_id('task-advanced-controls').click()
         page.get_by_test_id('workflow-selector-trigger').click(timeout=3000)
         menu = page.get_by_test_id('workflow-menu')

@@ -81,6 +81,21 @@ func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 	if len(out.Runs) != 2 {
 		t.Fatalf("runs = %d, want 2 (every round): %s", len(out.Runs), rec.Body.String())
 	}
+	currentRec := doReq(t, h, http.MethodGet, nodesPath+"&current_run_id="+round2.ID, "")
+	var current struct {
+		CurrentOnly bool `json:"current_only"`
+		Runs        []struct {
+			ID           string               `json:"id"`
+			RunflowNodes []kanban.RunflowNode `json:"runflow_nodes"`
+		} `json:"runs"`
+	}
+	if currentRec.Code != http.StatusOK || json.Unmarshal(currentRec.Body.Bytes(), &current) != nil || !current.CurrentOnly || len(current.Runs) != 1 || current.Runs[0].ID != round2.ID || len(current.Runs[0].RunflowNodes) != 1 {
+		t.Fatalf("current run response: %d %s", currentRec.Code, currentRec.Body)
+	}
+	staleRec := doReq(t, h, http.MethodGet, nodesPath+"&current_run_id="+engine.RunflowID, "")
+	if staleRec.Code != http.StatusConflict {
+		t.Fatalf("stale current run: %d %s", staleRec.Code, staleRec.Body)
+	}
 	if out.Runs[1].Status != "pending" {
 		t.Fatalf("queued node must not count as running; got %q", out.Runs[1].Status)
 	}

@@ -60,7 +60,7 @@ export function RunViewEntry({
   const { t } = useI18n();
   const [nodeOpsNonce, setNodeOpsNonce] = useState(0);
   const entryRefreshKey = `${refreshKey ?? ""}|${nodeOpsNonce}`;
-  const { runId, engineReady, engine, runs, runsKey, loading, error } = useRunViewEntry(rootId, taskId, nodeId, entryRefreshKey, open);
+  const { runId, engineReady, engine, runs, runsKey, loading, error } = useRunViewEntry(rootId, taskId, nodeId, entryRefreshKey, open, taskStatus === "running");
   const readTail = React.useCallback((key: string) => fetchSessionTail(rootId, key, nodeId), [rootId, nodeId]);
   const previews = React.useCallback(() => fetchRunPreviews(rootId, taskId, runId, nodeId),
     [rootId, taskId, runId, nodeId]);
@@ -80,7 +80,7 @@ export function RunViewEntry({
 
   useEffect(() => {
     const expected = JSON.stringify([rootId, taskId, nodeId, entryRefreshKey, runId]);
-    onExecutorsChange?.(open && engineReady && !loading && !error && task && runs && runsKey === expected
+    onExecutorsChange?.(engineReady && task && runs && runsKey === expected
       ? currentTaskExecutors(task, runId, runs) : []);
   }, [open, engineReady, loading, error, task, runs, runsKey, rootId, taskId, nodeId, entryRefreshKey, runId, onExecutorsChange]);
 

@@ -35,53 +35,65 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 	if err != nil || !found || current != b {
 		return "", ErrProjectDialogResultTargetMismatch
 	}
+	// Use precisely the same binding for snapshot, anchor, neighbors and rows.
+	const visible = `WITH visible AS (
+ SELECT m.id,m.seq,m.body,m.created_at,m.reply_id,m.root_id,i.state,i.turn_id,i.request_id,i.process_evidence
+ FROM project_dialog_messages m JOIN project_inbox_messages i
+ ON i.request_id='dialog:'||m.id AND i.root_id=m.root_id AND i.project_id=m.project_id AND i.body=m.body
+ WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=? AND m.origin=?
+ AND m.source='workspace' AND m.timeline='project-main' AND i.task_id='' AND i.session_key=? AND i.binding_version=?) `
+	scoped := func(extra ...any) []any {
+		return append([]any{b.RootID, b.ProjectID, b.ContextKey, b.OwnerID, ProjectDialogOriginUser, b.SessionKey, b.Revision}, extra...)
+	}
 	var snapshot int64
-	if a.SnapshotSeq == 0 {
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM project_dialog_messages WHERE root_id=? AND project_id=? AND context_key=? AND owner_id=?`, b.RootID, b.ProjectID, b.ContextKey, b.OwnerID).Scan(&snapshot); err != nil {
-			return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
-		}
-	} else {
-		snapshot = a.SnapshotSeq
+	if err := tx.QueryRowContext(ctx, visible+`SELECT COALESCE(MAX(seq),0) FROM visible`, scoped()...).Scan(&snapshot); err != nil {
+		return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
+	}
+	if a.SnapshotSeq > 0 {
+		snapshot = min(a.SnapshotSeq, snapshot)
 	}
 	before := a.BeforeSeq
-	var aroundMin, aroundMax int64
 	if before == 0 {
 		before = snapshot + 1
 	}
+	var aroundMin int64
 	if a.MessageID != "" {
 		var target int64
-		if err := tx.QueryRowContext(ctx, `SELECT seq FROM project_dialog_messages WHERE id=? AND root_id=? AND project_id=? AND context_key=? AND owner_id=? AND origin=? AND source='workspace' AND timeline='project-main' AND seq<=?`, strings.TrimPrefix(a.MessageID, "dialog:"), b.RootID, b.ProjectID, b.ContextKey, b.OwnerID, ProjectDialogOriginUser, snapshot).Scan(&target); err != nil {
+		err := tx.QueryRowContext(ctx, visible+`SELECT seq FROM visible WHERE id=? AND seq<=?`, scoped(strings.TrimPrefix(a.MessageID, "dialog:"), snapshot)...).Scan(&target)
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", ErrProjectDialogResultNotFound
 		}
-		aroundMin, aroundMax = target, target
+		if err != nil {
+			return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
+		}
+		aroundMin, before = target, target+1
 		if a.Around > 0 {
-			base := `root_id=? AND project_id=? AND context_key=? AND owner_id=? AND origin=? AND source='workspace' AND timeline='project-main'`
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT seq FROM project_dialog_messages WHERE `+base+` AND seq<=? ORDER BY seq DESC LIMIT 1 OFFSET ?),1)`, b.RootID, b.ProjectID, b.ContextKey, b.OwnerID, ProjectDialogOriginUser, target, a.Around).Scan(&aroundMin); err != nil {
-				return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
-			}
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT seq FROM project_dialog_messages WHERE `+base+` AND seq>=? AND seq<=? ORDER BY seq ASC LIMIT 1 OFFSET ?),?)`, b.RootID, b.ProjectID, b.ContextKey, b.OwnerID, ProjectDialogOriginUser, target, snapshot, a.Around, snapshot).Scan(&aroundMax); err != nil {
+			err := tx.QueryRowContext(ctx, visible+`SELECT
+    COALESCE((SELECT seq FROM visible WHERE seq<=? ORDER BY seq DESC LIMIT 1 OFFSET ?),1),
+    COALESCE((SELECT seq FROM visible WHERE seq>=? AND seq<=? ORDER BY seq LIMIT 1 OFFSET ?),?)+1`,
+				scoped(target, a.Around, target, snapshot, a.Around, snapshot)...).Scan(&aroundMin, &before)
+			if err != nil {
 				return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
 			}
 		}
-		before = aroundMax + 1
 	}
-	querySQL := `SELECT m.id,m.seq,m.body,m.created_at,i.state,COALESCE(r.reply_id,''),COALESCE(r.body,''),COALESCE(r.created_at,'')
-FROM project_dialog_messages m JOIN project_inbox_messages i ON i.request_id='dialog:'||m.id AND i.root_id=m.root_id AND i.project_id=m.project_id
-LEFT JOIN router_reply_ledger r ON r.root_id=m.root_id AND r.scope_key=? AND i.state='processed' AND i.turn_id=i.request_id AND i.process_evidence='answer:'||m.id AND r.reply_id=i.process_evidence AND r.message_id=m.id AND r.turn_id=i.request_id AND r.reply_to_id=m.reply_id AND r.turn_kind='user' AND r.kind='say' AND trim(r.body)<>''
-WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=? AND m.origin=? AND m.source='workspace' AND m.timeline='project-main'
- AND m.seq<=? AND m.seq<? AND i.task_id='' AND i.session_key=? AND i.binding_version=? AND i.body=m.body
-	 AND (?='' OR instr(lower(m.body),lower(?))>0 OR instr(lower(COALESCE(r.body,'')),lower(?))>0) AND (?=0 OR m.seq>=?)
-	ORDER BY m.seq DESC LIMIT ? OFFSET ?`
+	const querySQL = visible + `SELECT m.id,m.seq,m.body,m.created_at,m.state,COALESCE(r.reply_id,''),COALESCE(r.body,''),COALESCE(r.created_at,'')
+ FROM visible m LEFT JOIN router_reply_ledger r ON r.root_id=m.root_id AND r.scope_key=? AND m.state='processed'
+ AND m.turn_id=m.request_id AND m.process_evidence='answer:'||m.id AND r.reply_id=m.process_evidence
+ AND r.message_id=m.id AND r.turn_id=m.request_id AND r.reply_to_id=m.reply_id AND r.turn_kind='user' AND r.kind='say' AND trim(r.body)<>''
+ WHERE m.seq<=? AND m.seq<? AND m.seq>=?
+ AND (?='' OR instr(lower(m.body),lower(?))>0 OR instr(lower(COALESCE(r.body,'')),lower(?))>0)
+ ORDER BY m.seq DESC LIMIT ?`
 	type row struct {
 		id                                               string
 		seq                                              int64
 		body, created, receipt, replyID, reply, answered string
 	}
 	selected := make([]row, 0, 11)
-	candidateOffset := 0
-	const candidatePage = 128
+
+	const candidatePage = 12
 	for len(selected) < 11 {
-		rows, err := tx.QueryContext(ctx, querySQL, projectDialogScopeKey(b.ProjectID, b.ContextKey), b.RootID, b.ProjectID, b.ContextKey, b.OwnerID, ProjectDialogOriginUser, snapshot, before, b.SessionKey, b.Revision, a.Query, a.Query, a.Query, aroundMin, aroundMin, candidatePage, candidateOffset)
+		rows, err := tx.QueryContext(ctx, querySQL, scoped(projectDialogScopeKey(b.ProjectID, b.ContextKey), snapshot, before, aroundMin, a.Query, a.Query, a.Query, candidatePage)...)
 		if err != nil {
 			return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
 		}
@@ -115,7 +127,9 @@ WHERE m.root_id=? AND m.project_id=? AND m.context_key=? AND m.owner_id=? AND m.
 				break
 			}
 		}
-		candidateOffset += len(batch)
+		if len(batch) > 0 {
+			before = batch[len(batch)-1].seq
+		}
 		if len(batch) < candidatePage || len(batch) == 0 {
 			break
 		}

@@ -256,15 +256,8 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.Pr
 				if err := check(call); err != nil {
 					return err
 				}
-				c := h.AppContext.ProjectPilotControl
-				if c == nil || c.Workspace == nil {
-					return errors.New("target workspace unavailable")
-				}
-				v, err := c.Workspace(call, root)
-				if err != nil || v.RootID != root || v.Main.Ref != ref || !v.Enabled || !v.Active || !v.Ready {
-					return errors.New("target workspace changed")
-				}
-				return h.ProjectPeerStatusRecheck(call, ref)
+				_, err := h.observeLocalProjectPeer(call, h.AppContext.ProjectPilotControl, root, ref)
+				return err
 			}
 			return svc.ReadLocalPeerDocument(ctx, ref, path, both)
 		}
@@ -327,18 +320,44 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.Pr
 }
 
 func (h *HTTPHandler) executeLocalProjectPeer(ctx context.Context, c *PilotControl, cmd projectPeerCommand, check func(context.Context) error) ([]byte, error) {
-	if c == nil || c.Workspace == nil || h.ProjectPeerStatusRecheck == nil || check == nil || check(ctx) != nil || h.ProjectPeerStatusRecheck(ctx, cmd.Ref) != nil {
+	if c == nil || h.ProjectPeerStatusRecheck == nil || check == nil || check(ctx) != nil || h.ProjectPeerStatusRecheck(ctx, cmd.Ref) != nil {
 		return nil, errors.New("project source or target unavailable")
 	}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
 	if cmd.Write == nil {
-		h.projectStatus(w, r, c, cmd.Root)
+		v, err := h.observeLocalProjectPeer(ctx, c, cmd.Root, cmd.Ref)
+		if err != nil {
+			return nil, err
+		}
+		observed := &PilotControl{Observe: func(context.Context, string) (ProjectWorkspace, error) { return v, nil }, Snapshot: c.Snapshot}
+		h.projectStatus(w, r, observed, cmd.Root)
+		if check(ctx) != nil {
+			return nil, errors.New("project source changed")
+		}
+		if _, err := h.observeLocalProjectPeer(ctx, c, cmd.Root, cmd.Ref); err != nil {
+			return nil, err
+		}
 	} else {
+		if c.Workspace == nil {
+			return nil, errors.New("target workspace unavailable")
+		}
 		h.executeProjectPeerWrite(w, r, c, cmd, check)
 	}
 	if w.Code != http.StatusOK {
 		return nil, fmt.Errorf("project peer command failed: HTTP %d", w.Code)
 	}
 	return w.Body.Bytes(), nil
+}
+
+// observeLocalProjectPeer never initializes a workspace or adopts legacy tasks.
+func (h *HTTPHandler) observeLocalProjectPeer(ctx context.Context, c *PilotControl, root string, ref controlsync.ProjectRef) (ProjectWorkspace, error) {
+	if h.ProjectPeerStatusRecheck == nil || h.ProjectPeerStatusRecheck(ctx, ref) != nil || c == nil || c.Observe == nil {
+		return ProjectWorkspace{}, errors.New("target project unavailable")
+	}
+	v, err := c.Observe(ctx, root)
+	if err != nil || v.RootID != root || v.Main.Ref != ref || !v.Enabled || !v.Active || !v.Ready {
+		return ProjectWorkspace{}, errors.New("target workspace changed")
+	}
+	return v, nil
 }

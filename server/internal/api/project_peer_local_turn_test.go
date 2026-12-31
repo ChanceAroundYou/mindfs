@@ -43,7 +43,13 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 	svc.SetApprovalUserProvider(func() string { return account })
 	svc.SetApprovalCreator(&recordingApprovalCreator{})
 	c := &PilotControl{}
+	workspaceCalls, observeCalls := 0, 0
 	c.Workspace = func(context.Context, string) (ProjectWorkspace, error) {
+		workspaceCalls++
+		return ProjectWorkspace{RootID: target.ID, Main: main, Ready: true, Active: true, Enabled: true}, nil
+	}
+	c.Observe = func(context.Context, string) (ProjectWorkspace, error) {
+		observeCalls++
 		return ProjectWorkspace{RootID: target.ID, Main: main, Ready: true, Active: true, Enabled: true}, nil
 	}
 	proposals := 0
@@ -81,7 +87,11 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 	svc.SetRouterAgent(fullProjectModel{projectApprovalModelFunc(func(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
 		for _, tool := range req.Tools {
 			if tool.Name == "project_peer_status" {
+				before := workspaceCalls
 				content, err := tool.Handler(ctx, []byte(`{"node":"home","root":"target","path":"notes.md"}`))
+				if workspaceCalls != before || observeCalls == 0 {
+					return kanban.RouterAgentResult{}, fmt.Errorf("read mutated workspace")
+				}
 				if err != nil || !strings.Contains(content, "target note") || !strings.Contains(content, "[REDACTED]") || strings.Contains(content, "samplepassword12345") || strings.Contains(content, `"version"`) {
 					return kanban.RouterAgentResult{}, fmt.Errorf("read %s %v", content, err)
 				}
@@ -156,5 +166,43 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 	next, err := svc.RunProjectDialogTurn(ctx, msg, 5*time.Second)
 	if err != nil || next.Result.FinalText != "checked" || !invoked {
 		t.Fatalf("non-owner result=%+v err=%v invoked=%v", next.Result, err, invoked)
+	}
+}
+
+func TestLocalPeerStatusUsesObservationAndRejectsRevocation(t *testing.T) {
+	f := newGovernanceFixture(t)
+	ref := controlsync.ProjectRef{NodeID: "home", RootID: f.root.ID, RootInstance: "instance", ProjectID: "project", Revision: 1}
+	state := ProjectWorkspace{RootID: f.root.ID, ProjectID: ref.ProjectID, Main: kanban.ProjectContext{Ref: ref}, Enabled: true, Ready: true, Active: true}
+	workspaces, observations := 0, 0
+	c := &PilotControl{Workspace: func(context.Context, string) (ProjectWorkspace, error) { workspaces++; return state, nil }, Observe: func(context.Context, string) (ProjectWorkspace, error) { observations++; return state, nil }}
+	stopped := false
+	f.handler.ProjectPeerStatusRecheck = func(context.Context, controlsync.ProjectRef) error {
+		if stopped {
+			return fmt.Errorf("stopped")
+		}
+		return nil
+	}
+	cmd := projectPeerCommand{Root: f.root.ID, Ref: ref}
+	check := func(context.Context) error { return nil }
+	if _, err := f.handler.executeLocalProjectPeer(t.Context(), c, cmd, check); err != nil || workspaces != 0 || observations != 2 {
+		t.Fatalf("status err=%v workspace=%d observations=%d", err, workspaces, observations)
+	}
+	stopped = true
+	if _, err := f.handler.executeLocalProjectPeer(t.Context(), c, cmd, check); err == nil || workspaces != 0 || observations != 2 {
+		t.Fatalf("stopped status err=%v workspace=%d observations=%d", err, workspaces, observations)
+	}
+	stopped = false
+	state.Active = false
+	if _, err := f.handler.executeLocalProjectPeer(t.Context(), c, cmd, check); err == nil {
+		t.Fatal("inactive target accepted")
+	}
+	state.Active = true
+	state.Main.Ref.Revision++
+	if _, err := f.handler.executeLocalProjectPeer(t.Context(), c, cmd, check); err == nil {
+		t.Fatal("changed binding accepted")
+	}
+	c.Observe = nil
+	if _, err := f.handler.executeLocalProjectPeer(t.Context(), c, cmd, check); err == nil || workspaces != 0 {
+		t.Fatal("missing observation used workspace")
 	}
 }

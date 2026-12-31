@@ -1,7 +1,7 @@
 export { confirmDialog as confirmSessionChange } from "../../services/dialog";
 export { fetchSessionTail, fetchRunPreviews, updateNodeSettings } from "../../services/task/runView";
 import { useEffect, useRef, useState } from "react";
-import { applyWorkflowNodeSessionOperation, fetchTaskEngine, fetchWorkflowNodeRuns } from "../../services/task/runView";
+import { applyWorkflowNodeSessionOperation, fetchCurrentWorkflowNodeRuns, fetchTaskEngine, fetchWorkflowNodeRuns } from "../../services/task/runView";
 import type { WorkflowNodeSessionOperation, WorkflowRunNodeRuns } from "../../shared/taskComments";
 
 // 运行视图入口的取数逻辑（.ts，允许 import services —— 视图 .tsx 不允许）。
@@ -42,8 +42,9 @@ export function useRunViewEntry(
   taskId: string,
   nodeId?: string,
   refreshKey?: string,
-  /** 由同一行的胶囊组控制：折叠时不取节点行，但保留已取到的状态。 */
+  /** 展开时读取完整历史；运行中的详情可预取当前 Run。 */
   open = false,
+  prefetchCurrent = false,
 ): RunViewState {
   const [runId, setRunId] = useState("");
   const [engineReady, setEngineReady] = useState(false);
@@ -53,6 +54,7 @@ export function useRunViewEntry(
   const [runs, setRuns] = useState<WorkflowRunNodeRuns[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [runsKey, setRunsKey] = useState("");
+  const [fullRunsKey, setFullRunsKey] = useState("");
   const [error, setError] = useState("");
   const identityRef = useRef("");
   const loadedRunIdRef = useRef("");
@@ -100,34 +102,38 @@ export function useRunViewEntry(
     setError("");
   }, [runId]);
 
-  // 展开时才取数（折叠状态不发请求）。refreshKey 也重取：新回合开始的 Run 与
-  // 节点行都是回合中途才出现的，不跟着重取就永远停在展开那一刻的快照。
-  //
+  // Prefetch only the current run for an open task detail. Full history is
+  // fetched only on expansion and reused across subsequent open/close toggles.
   useEffect(() => {
-    if (!open || !runId || engineKey !== expectedEngineKey) {
-      setRunsKey("");
+    if ((!open && !prefetchCurrent) || !runId || engineKey !== expectedEngineKey) {
+      setLoading(false);
+      return undefined;
+    }
+    const key = JSON.stringify([rootId, taskId, nodeId, refreshKey, runId]);
+    if (open ? fullRunsKey === key : runsKey === key) {
       setLoading(false);
       return undefined;
     }
     let cancelled = false;
     setLoading(true);
-    fetchWorkflowNodeRuns(rootId, taskId, nodeId)
-      .then(async (result) => {
+    const load = async () => {
+      try {
+        const next = open ? (await fetchWorkflowNodeRuns(rootId, taskId, nodeId)).runs
+          : await fetchCurrentWorkflowNodeRuns(rootId, taskId, runId, nodeId);
         if (cancelled) return;
-        setRuns(result.runs);
-        setRunsKey(JSON.stringify([rootId, taskId, nodeId, refreshKey, runId]));
+        setRuns(next);
+        setRunsKey(key);
+        if (open) setFullRunsKey(key);
         setError("");
-      })
-      .catch((err) => {
+      } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
+      }
     };
-  }, [open, runId, rootId, taskId, nodeId, refreshKey, engineKey, expectedEngineKey]);
+    void load();
+    return () => { cancelled = true; };
+  }, [open, prefetchCurrent, runId, rootId, taskId, nodeId, refreshKey, engineKey, expectedEngineKey, runsKey, fullRunsKey]);
 
   return {
     runId,
