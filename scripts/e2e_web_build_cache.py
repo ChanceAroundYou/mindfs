@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,18 @@ import subprocess
 
 
 MARKER = ".mindfs-e2e-build.json"
+
+
+@contextmanager
+def build_lock(web: Path):
+    lock_dir = web / ".vite"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    with (lock_dir / "e2e-build.lock").open("a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
 def git_output(root: Path, *args: str) -> str:
@@ -36,6 +50,7 @@ def build_fingerprint(root: Path, env: dict[str, str], deploy_prefix: str) -> st
         {
             "web_tree": web_tree,
             "deploy_prefix": deploy_prefix,
+            "build_stamp": env.get("MFS_BUILD_STAMP", ""),
             "node": node,
             "platform": platform.system(),
             "architecture": platform.machine(),

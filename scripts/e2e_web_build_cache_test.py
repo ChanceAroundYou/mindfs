@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
-from e2e_web_build_cache import build_fingerprint, cache_matches, write_cache_marker
+from e2e_web_build_cache import build_fingerprint, build_lock, cache_matches, write_cache_marker
 
 
 class E2EWebBuildCacheTest(unittest.TestCase):
@@ -51,6 +51,17 @@ class E2EWebBuildCacheTest(unittest.TestCase):
                 build_fingerprint(root, {"VITE_MIND_FS_BASE": "/mindfs"}, "/mindfs")
             )
 
+    def test_build_stamp_changes_fingerprint(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_repo(root)
+            base = {"VITE_MIND_FS_BASE": "/mindfs"}
+            first = build_fingerprint(root, base, "/mindfs")
+            second = build_fingerprint(
+                root, {**base, "MFS_BUILD_STAMP": "forced-stamp"}, "/mindfs"
+            )
+            self.assertNotEqual(first, second)
+
     def test_cached_dist_requires_matching_marker_and_index(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             dist = Path(temp) / "dist"
@@ -62,6 +73,13 @@ class E2EWebBuildCacheTest(unittest.TestCase):
             self.assertFalse(cache_matches(dist, "def"))
             (dist / "index.html").unlink()
             self.assertFalse(cache_matches(dist, "abc"))
+
+    def test_build_lock_is_worktree_local_and_created_on_demand(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            web = Path(temp) / "web"
+            web.mkdir()
+            with build_lock(web):
+                self.assertTrue((web / ".vite" / "e2e-build.lock").is_file())
 
 
 if __name__ == "__main__":

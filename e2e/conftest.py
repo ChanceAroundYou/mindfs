@@ -32,7 +32,7 @@ from typing import Iterator
 
 import pytest
 from playwright.sync_api import Page, TimeoutError as PWTimeout, sync_playwright
-from scripts.e2e_web_build_cache import build_fingerprint, cache_matches, write_cache_marker
+from scripts.e2e_web_build_cache import build_fingerprint, build_lock, cache_matches, write_cache_marker
 
 REPO = Path(__file__).resolve().parent.parent
 WEB = REPO / "web"
@@ -95,18 +95,19 @@ def web_dist() -> Path:
     subprocess.run(["python3", str(REPO / "scripts" / "prepare_web_deps.py")], cwd=REPO, check=True)
     if os.environ.get("E2E_SKIP_BUILD") != "1":
         build_env = {**os.environ, "VITE_MIND_FS_BASE": DEPLOY_PREFIX}
-        fingerprint = build_fingerprint(REPO, build_env, DEPLOY_PREFIX)
-        if cache_matches(DIST, fingerprint):
-            print("[e2e] reusing unchanged web build")
-        else:
-            subprocess.run(
-                ["npm", "run", "build"],
-                cwd=WEB,
-                env=build_env,
-                check=True,
-            )
-            if fingerprint:
-                write_cache_marker(DIST, fingerprint)
+        with build_lock(WEB):
+            fingerprint = build_fingerprint(REPO, build_env, DEPLOY_PREFIX)
+            if cache_matches(DIST, fingerprint):
+                print("[e2e] reusing unchanged web build")
+            else:
+                subprocess.run(
+                    ["npm", "run", "build"],
+                    cwd=WEB,
+                    env=build_env,
+                    check=True,
+                )
+                if fingerprint:
+                    write_cache_marker(DIST, fingerprint)
     index = DIST / "index.html"
     assert index.is_file(), f"缺少前端产物：{index}（去掉 E2E_SKIP_BUILD 先构建）"
     return DIST
