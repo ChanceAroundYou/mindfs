@@ -5,7 +5,10 @@ import path from "node:path";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { fileURLToPath } from "node:url";
 import { BRAND } from "./src/shared/brand";
+
+const webRoot = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * 单一规范化：与 web/src/services/prefix.ts 的 normalizePrefix 保持同一规则。
@@ -468,6 +471,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    cacheDir: path.join(webRoot, ".vite"),
     base: viteBase,
     plugins: [
       tailwindcss(),

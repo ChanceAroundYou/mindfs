@@ -20,6 +20,7 @@ const movedSourceModules = {
 };
 
 export default defineConfig({
+  cacheDir: path.join(webRoot, ".vite"),
   plugins: [movedSourceModules],
   test: {
     environment: "node",
