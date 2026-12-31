@@ -154,6 +154,9 @@ func (d *loopDelivery) review(ctx context.Context, req RouterAgentRequest) (Rout
 	if d.f != nil && (!strings.Contains(req.Prompt, ownerLoopUserText) || !strings.Contains(req.Prompt, ownerLoopGoal)) {
 		return result, fmt.Errorf("review missing original or split instructions: %s", req.Prompt)
 	}
+	if d.f != nil && (!strings.Contains(req.Prompt, "不能作为本次复核的前置条件") || !strings.Contains(req.Prompt, "核验凭据仍须逐项核对")) {
+		return result, fmt.Errorf("independent review must separate downstream owner actions from required evidence")
+	}
 	var verdict string
 	if d.binary != "" {
 		verdict, err = d.model(ctx, req.DeveloperInstructions+"\n不要使用工具；以下是 router_read_file 的真实结果。只返回所要求的 JSON。\n", req.Prompt+"\n"+raw)

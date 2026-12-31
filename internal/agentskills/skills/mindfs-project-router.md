@@ -14,7 +14,7 @@ description: 仅供 MindFS 项目负责人在主对话、任务事件、预约�
 
 ## 从建卡到实际执行
 
-1. 先查同题任务。普通任务按已选配置直接派发，已有 Run 就在原卡接续。用户主对话可用 `project_create_task` 指定 launch=ordinary 直发，按需传 agent、model、effort。填 name、goal、task_seq，重试保持原参数。同一写区只留一个写者。
+1. 先查同题任务。普通任务按已选配置直接派发，已有 Run 就在原卡接续。用户主对话可用 `project_create_task` 指定 launch=ordinary 直发，按需传 agent、model、effort。填 name、goal、task_seq，重试保持原参数。goal 写执行者的交付物和约束，保留用户要求的证据。你在交付后负责的复核、验收与归档不交给执行者自证。同一写区只留一个写者。
 2. proposal_queued 可在主对话本轮启动。pending 无 Run 时核对延迟、proposal_receipt 和审批。received 是收件，consumed 或 processed 须查执行回执。未知、超时或派发失败先查原卡，不重建。
 3. 保留工作流版本、模型与档位。内联图先用 router_validate_runflow 预检。router_start_runflow 传 task 和 version_id 或 graph，动作序号由工具自动分配。approval_requested 等审批，recorded 仅登记，started 查节点。缺工具查 router_capabilities。
 4. 长工作交 Worker，明确目标、范围与验证。排队先查资源。无可靠唤醒时查 schedules，再用 project_schedule_check 为当前 Run 预约一次，写时区、理由并查回执。

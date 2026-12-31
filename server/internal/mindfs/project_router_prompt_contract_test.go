@@ -16,7 +16,7 @@ func TestProjectRouterPromptContract(t *testing.T) {
 	}
 	for _, want := range []string{
 		"view=overview", "history", "launch=ordinary", "single_worker", "project_edit_document", "project_peer_edit_document", "allow_resource", "deny_resource", "revoke_resource", "wait_sources", "continuation_blockers", "turn_settled", "project_tasks(progress=true)", "router_validate_runflow", "project_session_review_status", "router_readonly_shell", "mixed_evidence", "proposal_receipt", "control.mode",
-		"可立即推进的原卡", "project_schedule_check", "不得把查询、承诺或后台活动当成进展",
+		"goal 写执行者的交付物和约束", "可立即推进的原卡", "project_schedule_check", "不得把查询、承诺或后台活动当成进展",
 		`project_tasks(task="#319")`,
 		"验收、返修和下一步",
 		"router_start_runflow",

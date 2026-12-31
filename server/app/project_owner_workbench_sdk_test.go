@@ -220,6 +220,16 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 			if realModel {
 				t.Setenv("CODEX_HOME", originalCodexHome)
 				t.Log("model mode: real isolated synthetic project (existing Codex provider)")
+				// Capture tool outcomes even if the browser times out before delivery.
+				trace := &recoverySDK{RouterAgent: ws}
+				ws.Kanban.SetRouterAgent(trace)
+				defer func() {
+					trace.mu.Lock()
+					defer trace.mu.Unlock()
+					for _, call := range trace.log {
+						t.Logf("isolated SDK call %s", call)
+					}
+				}()
 			} else if complete {
 				script.mu.Lock()
 				script.active = true
@@ -248,6 +258,8 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 				tasks, taskErr := store.ListTasks(ctx, mindfs.ListTasksOptions{})
 				t.Logf("failure tasks=%+v err=%v", tasks, taskErr)
 				for _, task := range tasks {
+					review, reviewErr := ws.Kanban.ProjectDeliveryReviewStatus(ctx, root.ID, task.ID, task.RunflowID)
+					t.Logf("delivery review: %+v err=%v", review, reviewErr)
 					events, eventErr := store.ListEvents(ctx, task.ID)
 					t.Logf("task=%s events=%+v err=%v", task.ID, events, eventErr)
 				}

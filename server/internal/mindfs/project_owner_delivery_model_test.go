@@ -11,9 +11,14 @@ import (
 	"time"
 )
 
+type deliveryComputeResult struct {
+	answer string
+	err    error
+}
+
 type isolatedDeliveryWorker struct {
 	calls    atomic.Int32
-	complete chan string
+	complete chan deliveryComputeResult
 	compute  func(context.Context, string) (string, error)
 }
 
@@ -25,7 +30,7 @@ func (w *isolatedDeliveryWorker) RunWorkflowNode(ctx context.Context, e Workflow
 		return WorkflowNodeResult{}, fmt.Errorf("duplicate worker")
 	}
 	answer, err := w.compute(ctx, e.Prompt)
-	w.complete <- answer
+	w.complete <- deliveryComputeResult{answer, err}
 	return WorkflowNodeResult{Outcome: WorkflowNodeDone, SessionKey: "isolated-delivery", Output: map[string]any{"summary": answer}}, err
 }
 
@@ -66,7 +71,7 @@ func testProjectOwnerDelivery(t *testing.T, model func(context.Context, string, 
 	f.svc.SetApprovalUserProvider(func() string { return "account" })
 	f.svc.SetApprovalCreator(&recordingMindfsApprovalCreator{})
 	f.svc.SetProjectDialogReadGrantSource(eventOwnerSource{&ProjectDialogReadGrant{WorkspaceOwner: true, ActorID: "account", RootID: f.rootID, ProjectID: f.ref.ProjectID, Revision: f.ref.Revision, RootInstance: f.ref.RootInstance, RootPath: f.store.root.RootPath, Capability: lcVerifiedReadCap()}})
-	worker := &isolatedDeliveryWorker{complete: make(chan string, 1), compute: func(ctx context.Context, prompt string) (string, error) {
+	worker := &isolatedDeliveryWorker{complete: make(chan deliveryComputeResult, 1), compute: func(ctx context.Context, prompt string) (string, error) {
 		if !strings.Contains(prompt, "17") || !strings.Contains(prompt, "23") {
 			return "", fmt.Errorf("missing task input")
 		}
@@ -132,7 +137,7 @@ func testProjectOwnerDelivery(t *testing.T, model func(context.Context, string, 
 		if !strings.Contains(string(proof), "391") {
 			return result, fmt.Errorf("unexpected evidence %s", proof)
 		}
-		answer, err := model(c, "你负责核验，检查工作结果是否等于17乘23，正确则只输出 checked:实际整数，错误则只输出 fail。", string(proof))
+		answer, err := model(c, "你负责核验，独立计算 17 乘 23，与节点输出 JSON 的 summary 字段中的整数比较。正确则只输出 checked:实际整数，错误则只输出 fail。", string(proof))
 		if err != nil || answer != "checked:391" {
 			return result, fmt.Errorf("verification %s %v", answer, err)
 		}
@@ -144,8 +149,8 @@ func testProjectOwnerDelivery(t *testing.T, model func(context.Context, string, 
 	must(t, f.rs.dispatchProjectDialog(ctx, f.store, main, msg), "initial")
 	select {
 	case v := <-worker.complete:
-		if v != "391" {
-			t.Fatalf("worker result %q", v)
+		if v.err != nil || v.answer != "391" {
+			t.Fatalf("worker result %q: %v", v.answer, v.err)
 		}
 	case <-time.After(100 * time.Second):
 		t.Fatal("worker timeout")
