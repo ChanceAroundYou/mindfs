@@ -307,14 +307,12 @@ func verifyProjectRoutineArtifactsCommitted(ctx context.Context, svc *Service, s
 		}
 		// Resolve an exact tree entry, not a Git pathspec. Compare the bytes
 		// even when status was suppressed by assume-unchanged or skip-worktree.
-		entry, err := projectBaselineGit(ctx, baseline.Root, "--literal-pathspecs", "ls-tree", "-z", baseline.Commit, "--", filepath.ToSlash(relative))
-		meta, _, _ := strings.Cut(string(entry), "\t")
-		parts := strings.Fields(meta)
-		if err != nil || len(parts) != 3 || parts[0] != "100644" || parts[1] != "blob" {
+		blobOID, err := projectFixedCommitRegularBlob(ctx, baseline.Root, baseline.Commit, relative)
+		if err != nil {
 			return fmt.Errorf("project closeout: acceptance item %d: artifact %q is not committed in the workspace", i+1, item.EvidenceRef)
 		}
 		hash, err := projectBaselineGit(ctx, baseline.Root, "hash-object", "--no-filters", "--", relative)
-		if err != nil || string(hash) != parts[2] {
+		if err != nil || string(hash) != blobOID {
 			return fmt.Errorf("project closeout: acceptance item %d: artifact %q differs from its commit", i+1, item.EvidenceRef)
 		}
 	}

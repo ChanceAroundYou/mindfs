@@ -61,8 +61,7 @@ func (s *Service) ProjectDeliveryReviewStatus(ctx context.Context, rootID, taskI
 
 var runningProjectDeliveryReviews sync.Map
 
-// StartProjectDeliveryReview must only be called after approval of actionID and
-// the exact selection. A fresh approval/actionID permits retry after failure.
+// StartProjectDeliveryReview requires approval of actionID and the exact selection.
 func (s *Service) StartProjectDeliveryReview(ctx context.Context, rootID, taskID, runID, actionID string, selection RouterSelection, expected ProjectDeliveryBaseline) error {
 	return s.startProjectDeliveryReview(ctx, rootID, taskID, runID, actionID, selection, expected, nil, "")
 }
@@ -274,6 +273,7 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 			if json.Unmarshal([]byte(out), &part) == nil && part.Content != "" {
 				reads = append(reads, observed{append(json.RawMessage(nil), args...), sha256.Sum256([]byte(out))})
 			}
+			out = projectReviewVerifiedCommit(call, baseline, target.root, out)
 		}
 		return out, err
 	}
@@ -298,6 +298,7 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 	}
 	latestRequest := latestUserMessageBody(ctx, store, task.ID)
 	prompt := fmt.Sprintf("独立核对任务 %s（%s），工作流 %s，提交 %s。任务原始要求：%s\n最近用户要求：%s\n检查实际文件是否完成任务；不得以执行者自述代替证据。", task.Name, task.ID, runIDOf(run), baseline.Commit, request, latestRequest)
+	prompt += "\nrouter_read_file 结果若带 verified_commit，只表示该次完整读取的文件字节与该提交中的文件字节相同；这不证明作者身份、发布或验收。不要据此要求用户提供额外报告。"
 	tools := []RouterToolSpec{tool}
 	instructions := codexVerifierReadInstructions
 	nonfile := newProjectNonfileReview(ctx, store, task, run, baseline)
