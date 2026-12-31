@@ -9,27 +9,23 @@ import (
 	"slices"
 )
 
-// Only an applied plan on an unstarted card can generate this advisory.
-// Evaluate the same durable facts during observation, posting and consumption.
-func projectPlanWakeFact(ctx context.Context, q messageQueueExecer, root, task string, generation int64) (projectRunFact, error) {
+// Observation, inbox insertion and consumption use the same eligibility and
+// approval checks. A pending card can have both an error and an applied plan.
+func projectTaskWakeFact(ctx context.Context, q messageQueueExecer, root, task, runID string, generation int64, actor, cursor, reason string) (projectRunFact, error) {
+	if runID != "" {
+		return projectRunWakeFact(ctx, q, root, task, runID, generation)
+	}
 	var none projectRunFact
-	if ok, err := projectExecTablePresent(ctx, q, "project_task_edit_state"); err != nil || !ok {
-		return none, err
-	}
-	plan, err := projectTaskEditStateFrom(ctx, q, root, task)
-	if err != nil || plan.Revision <= 0 {
-		return none, err
-	}
-	var title string
-	err = q.QueryRowContext(ctx, `SELECT t.name FROM tasks t
- WHERE t.root_id=? AND t.id=? AND t.status='pending' AND t.started_at='' AND t.archived_at='' AND t.last_error=''
+	var title, lastError string
+	err := q.QueryRowContext(ctx, `SELECT t.name,t.last_error FROM tasks t
+ WHERE t.root_id=? AND t.id=? AND t.status='pending' AND t.started_at='' AND t.archived_at=''
  AND NOT EXISTS (SELECT 1 FROM pending_asks WHERE task_id=t.id AND status='pending' AND kind='question')
  AND NOT EXISTS (SELECT 1 FROM message_queue WHERE task_id=t.id AND target_kind='router'
    AND json_valid(payload_json) AND json_extract(payload_json,'$.deferred')=1)
  AND NOT EXISTS (SELECT 1 FROM task_events e WHERE e.task_id=t.id AND e.type='task_created' AND json_valid(e.payload_json)
    AND json_extract(e.payload_json,'$.dispatch_intent.start_immediately')=0
    AND NOT EXISTS (SELECT 1 FROM project_task_cutover_claims c WHERE c.root_id=t.root_id AND c.task_id=t.id AND c.state='resolved'
-     AND c.effect_id='task-instruction:'||json_extract(e.payload_json,'$.dispatch_intent.initial_message_id')))`, root, task).Scan(&title)
+     AND c.effect_id='task-instruction:'||json_extract(e.payload_json,'$.dispatch_intent.initial_message_id')))`, root, task).Scan(&title, &lastError)
 	if errors.Is(err, sql.ErrNoRows) {
 		return none, nil
 	}
@@ -53,6 +49,27 @@ func projectPlanWakeFact(ctx context.Context, q messageQueueExecer, root, task s
 	b := route.binding
 	current, ok, err := lookupProjectContext(ctx, q, root, b.ProjectID, b.ContextKey)
 	if err != nil || !ok || current != b {
+		return none, err
+	}
+	plan, err := projectPlanWakeFact(ctx, q, b, title, generation)
+	if err != nil {
+		return none, err
+	}
+	// A different account's approval cannot authorize a plan reminder.
+	// An independent task error has no plan payload or approval dependency.
+	if plan.actor != "" && plan.actor != actor {
+		plan = none
+	}
+	return projectIdleNotice(plan, lastError, generation, cursor, reason), nil
+}
+
+func projectPlanWakeFact(ctx context.Context, q messageQueueExecer, b ProjectContext, title string, generation int64) (projectRunFact, error) {
+	var none projectRunFact
+	if ok, err := projectExecTablePresent(ctx, q, "project_task_edit_state"); err != nil || !ok {
+		return none, err
+	}
+	plan, err := projectTaskEditStateFrom(ctx, q, b.RootID, b.TaskID)
+	if err != nil || plan.Revision <= 0 {
 		return none, err
 	}
 	action, actor, err := projectPlanUpdateReceipt(ctx, q, b, plan, title, generation)

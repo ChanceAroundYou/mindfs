@@ -32,7 +32,7 @@ func checkProjectWakeDelivery(ctx context.Context, tx *sql.Tx, rows []taskWakeRo
 	}
 	for _, r := range rows {
 		if r.ProjectGeneration != 0 {
-			fact, err := projectRunWakeFact(ctx, tx, r.RootID, r.TaskID, r.RunID, r.ProjectGeneration)
+			fact, err := projectTaskWakeFact(ctx, tx, r.RootID, r.TaskID, r.RunID, r.ProjectGeneration, r.target.UserID, r.cursor, r.Reason)
 			if err != nil {
 				return err
 			}

@@ -207,12 +207,15 @@ func (s *Service) consumeProjectedDialogReceipt(ctx context.Context, c ProjectCo
 			if err != nil {
 				return err
 			}
-			current, err := projectTaskEventProjectionFor(ctx, tx, c.RootID, s.ApprovalUser(), p.Events)
+			current, err := projectTaskEventProjectionFor(ctx, tx, c.RootID, s.ApprovalUser(), requestID, p.Events)
 			if err != nil {
 				return err
 			}
 			if len(current) == 0 || projectTaskEventBody(current) != body {
 				return errProjectProjectionChanged
+			}
+			if err = restoreFilteredIdleCursors(ctx, tx, requestID, p.Events, current); err != nil {
+				return err
 			}
 		}
 		if msg.Origin == ProjectDialogOriginUser {

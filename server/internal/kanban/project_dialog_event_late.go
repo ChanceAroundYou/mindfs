@@ -55,21 +55,18 @@ func projectEventRunMatches(ctx context.Context, q queryRower, taskID, runID str
 // task is not proof of completion, and a successful run on a pending task needs review.
 func projectTaskEventProjection(ctx context.Context, q messageQueueExecer, root string, events []projectTaskEventPayloadEvent) ([]projectTaskEventPayloadEvent, error) {
 	// Do not surface account-specific plan notifications in historical prompts.
-	return projectTaskEventProjectionFor(ctx, q, root, "", events)
+	return projectTaskEventProjectionFor(ctx, q, root, "", "", events)
 }
 
-func projectTaskEventProjectionFor(ctx context.Context, q messageQueueExecer, root, actor string, events []projectTaskEventPayloadEvent) ([]projectTaskEventPayloadEvent, error) {
+func projectTaskEventProjectionFor(ctx context.Context, q messageQueueExecer, root, actor, request string, events []projectTaskEventPayloadEvent) ([]projectTaskEventPayloadEvent, error) {
 	out := make([]projectTaskEventPayloadEvent, 0, len(events))
 	for _, ev := range events {
 		if ev.ProjectGeneration != 0 {
-			fact, err := projectRunWakeFact(ctx, q, root, ev.TaskID, ev.RunID, ev.ProjectGeneration)
+			visible, err := projectWakeVisible(ctx, q, root, actor, request, ev)
 			if err != nil {
 				return nil, err
 			}
-			if fact.actor != "" && fact.actor != actor {
-				continue
-			}
-			if ev.ProjectGeneration == fact.generation && ev.Version != "" && fact.version == ev.Version && fact.reason == ev.Reason && fact.attempt == ev.Attempt {
+			if visible {
 				out = append(out, ev)
 			}
 			continue
@@ -221,7 +218,7 @@ func (rs *RouterService) prepareLateProjectTaskEvent(ctx context.Context, c Proj
 			events = payload.Events
 		}
 	} else {
-		events, err = projectTaskEventProjectionFor(ctx, tx, c.RootID, rs.service.ApprovalUser(), payload.Events)
+		events, err = projectTaskEventProjectionFor(ctx, tx, c.RootID, rs.service.ApprovalUser(), request, payload.Events)
 	}
 	if err != nil {
 		return false, err
@@ -234,6 +231,9 @@ func (rs *RouterService) prepareLateProjectTaskEvent(ctx context.Context, c Proj
 		}
 		if !changed {
 			return false, ErrProjectDialogAlreadyConsumed
+		}
+		if err = restoreFilteredIdleCursors(ctx, tx, request, payload.Events, nil); err != nil {
+			return false, err
 		}
 		if _, _, err = inbox.ConfirmProcessed(ctx, ProjectInboxProcessRequest{RequestID: request, Evidence: projectTaskEventSkippedEvidence(msg.ID)}); err != nil {
 			return false, err

@@ -65,6 +65,7 @@ type taskWakeRow struct {
 	TaskWakeEvent
 	target                               TaskWakeTarget
 	waitID, cursor, wakeID, request, due string
+	claimedReason                        string
 	attempts                             int
 	legacyVersion                        string
 	observedAttempt                      *string // Non-nil even for the first (unversioned) attempt.
@@ -115,8 +116,8 @@ func (s *Service) taskWakeFact(ctx context.Context, store *TaskStore, r *taskWak
 		r.Reason = "awaiting_user"
 		r.AskID = ask
 		evidence = ask
-	case r.project != nil && (r.RunID != "" || status == StatusPending && started == "" && lastError == ""):
-		fact, err := projectRunWakeFact(ctx, store.db, store.root.ID, r.TaskID, r.RunID, r.project.Generation)
+	case r.project != nil && (r.RunID != "" || status == StatusPending && started == ""):
+		fact, err := projectTaskWakeFact(ctx, store.db, store.root.ID, r.TaskID, r.RunID, r.project.Generation, r.target.UserID, r.cursor, r.claimedReason)
 		if err != nil {
 			return "", false, err
 		}

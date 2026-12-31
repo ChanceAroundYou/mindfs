@@ -30901,8 +30901,8 @@ groups:
   - id: G-WVP
     title: "按最终节点事实接续项目并核对后续安排"
     kind: fix
-    symptom: "回合先处理、节点结果后写入，或任务头投影滞后时，负责人可能错过可行动状态。无 Run 卡也会漏掉人工更新，以及两次扫描之间前置重开后再次完成的事实。旧裁决和未证实的等待还会遮住本代动作。"
-    why: "在原项目订阅中按执行和结算证据补扫，按项目归属重验收件。保留暂停与原裁决，只有验证过的来源才能建议接续，单个异常不能拖住独立项。"
+    symptom: "回合先处理、节点结果后写入，或任务头投影滞后时，负责人可能错过可行动状态。无 Run 卡也会漏掉人工更新，以及两次扫描之间前置重开后再次完成的事实。同卡的旧错误还会遮住新计划和前置就绪。前置已全部满足时，单卡也可能隐藏原唤醒已消费但未确认的阻塞。旧裁决和未证实的等待还会遮住本代动作。"
+    why: "在原项目订阅中按执行和结算证据补扫，按项目归属重验收件。无 Run 时分别比对已核实的计划和错误摘要，过期项沿用上次有效游标，冻结或归档时保留在途独立错误的原回执路径。保留暂停与原裁决，只有验证过的来源才能建议接续，单个异常不能拖住独立项。"
     files:
       - docs/project-router.md
       - docs/analysis/project-router-followthrough-loop.md
@@ -30926,10 +30926,15 @@ groups:
       - server/internal/kanban/project_task_followthrough.go
       - server/internal/kanban/project_task_followthrough_test.go
       - server/internal/kanban/project_task_summary.go
+      - server/internal/kanban/project_task_wake.go
       - server/internal/kanban/project_wake_fact.go
       - server/internal/kanban/project_wake_fact_test.go
+      - server/internal/kanban/project_wake_idle.go
       - server/internal/kanban/project_wake_plan.go
+      - server/internal/kanban/project_wake_plan_error_delivery_test.go
+      - server/internal/kanban/project_wake_plan_error_test.go
       - server/internal/kanban/project_wake_plan_guard_test.go
+      - server/internal/kanban/project_wake_plan_read_test.go
       - server/internal/kanban/project_wake_plan_reopen_test.go
       - server/internal/kanban/project_wake_plan_test.go
       - server/internal/kanban/project_wake_recovery_test.go
@@ -30945,11 +30950,20 @@ groups:
       - server/internal/kanban/project_router_prompt_contract_test.go
       - server/internal/kanban/project_task_followthrough_test.go
       - server/internal/kanban/project_wake_fact_test.go
+      - server/internal/kanban/project_wake_plan_error_delivery_test.go
+      - server/internal/kanban/project_wake_plan_error_test.go
       - server/internal/kanban/project_wake_plan_guard_test.go
+      - server/internal/kanban/project_wake_plan_read_test.go
       - server/internal/kanban/project_wake_plan_reopen_test.go
       - server/internal/kanban/project_wake_plan_test.go
       - server/internal/kanban/project_wake_recovery_test.go
     anchors:
+      - 'server/internal/kanban/project_wake_idle.go:func projectIdleNotice('
+      - 'server/internal/kanban/project_wake_idle.go:func restoreFilteredIdleCursors('
+      - 'server/internal/kanban/project_wake_idle.go:func projectWakeVisible('
+      - 'server/internal/kanban/project_wake_plan_error_test.go:func TestProjectWakePlanErrorFirst('
+      - 'server/internal/kanban/project_wake_plan_error_delivery_test.go:func TestProjectWakePlanErrorStale('
+      - 'server/internal/kanban/project_wake_plan_error_delivery_test.go:func TestProjectWakePlanErrorInFlight('
       - 'server/internal/kanban/project_wake_fact.go:func projectRunWakeFact('
       - 'server/internal/kanban/project_wake_plan.go:func projectPlanWakeFact('
       - 'server/internal/kanban/project_wake_plan_reopen_test.go:func TestProjectWakePlanReopenBetweenSweeps('
@@ -30959,6 +30973,7 @@ groups:
       - 'server/internal/kanban/project_wake_unposted.go:fact.generation != r.ProjectGeneration'
       - 'server/internal/kanban/project_dialog_consume.go:errProjectProjectionChanged'
       - 'server/internal/kanban/project_task_followthrough.go:func projectWaitHints('
+      - 'server/internal/kanban/project_wake_plan_read_test.go:func TestProjectWakePlanReadConfirmation('
       - 'server/internal/kanban/project_task_summary.go:func projectBatchAdvice('
       - 'server/internal/kanban/project_task_continuation.go:func projectDependencySource('
       - 'server/internal/kanban/project_review_notifications.go:return errors.Join(failures...)'

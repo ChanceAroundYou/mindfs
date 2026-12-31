@@ -22,9 +22,6 @@ type projectRunFact struct {
 }
 
 func projectRunWakeFact(ctx context.Context, q messageQueueExecer, root, task, runID string, generation int64) (projectRunFact, error) {
-	if runID == "" {
-		return projectPlanWakeFact(ctx, q, root, task, generation)
-	}
 	var none projectRunFact
 	var fact projectRunFact
 	var status string

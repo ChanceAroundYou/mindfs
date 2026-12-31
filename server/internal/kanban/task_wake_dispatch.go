@@ -196,9 +196,9 @@ func (s *Service) observeTaskWake(ctx context.Context, store *TaskStore, r *task
 		_, _, err := p.CancelWait(ctx, r.waitID, "task inactive")
 		return false, err
 	}
-	if version == "" {
+	if version == "" || r.project != nil && r.RunID == "" && projectIdleRemainder(r.cursor, version) {
 		if r.cursor != "" {
-			_, err = store.db.ExecContext(ctx, "UPDATE project_waits SET cursor='' WHERE wait_id=? AND status='waiting' AND cursor=?", r.waitID, r.cursor)
+			_, err = store.db.ExecContext(ctx, "UPDATE project_waits SET cursor=? WHERE wait_id=? AND status='waiting' AND cursor=?", version, r.waitID, r.cursor)
 		}
 		return false, err
 	}
@@ -211,6 +211,7 @@ func (s *Service) observeTaskWake(ctx context.Context, store *TaskStore, r *task
 	}
 	_, changed, err := p.ApplyObservation(ctx, r.waitID, "change", ProjectWaitObservation{
 		SourceKind: taskWakeSource, SourceID: r.TaskID, ChangeVersion: version, RunID: r.RunID, Reason: r.Reason, Status: status,
+		EvidenceJSON: projectIdleEvidence(r),
 	})
 	if err != nil || !changed {
 		return false, err

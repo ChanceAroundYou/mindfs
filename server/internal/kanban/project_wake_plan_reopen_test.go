@@ -142,6 +142,7 @@ func TestProjectWakePlanReopenUnknown(t *testing.T) {
 	if err != nil || receipt.State != ProjectInboxConsumed {
 		t.Fatalf("lost unknown receipt: %+v %v", receipt, err)
 	}
+	f.checkUnknownCard()
 }
 
 func TestProjectWakePlanReopenPartial(t *testing.T) {
