@@ -49,11 +49,7 @@ func TestAGYNativeCompactLoopback(t *testing.T) {
 			original := "Command exited with code 0.\n\nCommand output:\n" + strings.ReplaceAll(lines.String(), "\n", "\r\n")
 			archive := fold.NewArchiveStore(filepath.Join(dir, "antigravity"), 0, 0).PathFor(original)
 			quoted := "'" + strings.ReplaceAll(archive, "'", "'\\''") + "'"
-			model := &agyCompactModel{commands: []string{
-				"cat out", "sed -n '50,249p' " + quoted, "cat " + quoted, "cat out; exit 1", "",
-				"sed -n '154p' " + quoted, "",
-				"cat out", "",
-			}}
+			model := &agyCompactModel{}
 			srv := httptest.NewServer(model)
 			defer srv.Close()
 			pool := NewPoolWithOptions(defaultConfig(), PoolOptions{LiveCompactMode: "on", LiveCompactArchiveDir: dir})
@@ -74,6 +70,16 @@ func TestAGYNativeCompactLoopback(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 			defer cancel()
 			in := types.OpenSessionInput{SessionKey: "offline", RootPath: work, AgentName: "antigravity", SessionChannel: channel}
+			setEnabled := func(enabled bool) {
+				t.Helper()
+				got, err := pool.SetAGYNativeCompactEnabled(enabled)
+				if err != nil || !got.Available || got.Enabled != enabled {
+					t.Fatalf("change native compact to %t: %+v, %v", enabled, got, err)
+				}
+			}
+			// Launch with the preference off. Re-enabling must work in the
+			// process already serving this session, including a probe's process.
+			setEnabled(false)
 			if channel == "" {
 				probe := in
 				probe.SessionKey = "probe"
@@ -83,61 +89,90 @@ func TestAGYNativeCompactLoopback(t *testing.T) {
 				}
 				pool.Close(probe.SessionKey)
 			}
-			turn := func(prompt string) string {
+			turn := func(prompt string, commands ...string) (string, []string) {
 				t.Helper()
 				s, err := pool.GetOrCreate(ctx, in)
 				if err != nil {
 					t.Fatal(err)
 				}
+				model.mu.Lock()
+				model.prompt = "LC_FIXTURE " + prompt
+				model.commands = commands
+				model.results = nil
+				model.mu.Unlock()
 				if err := s.SendMessage(ctx, "LC_FIXTURE "+prompt); err != nil {
 					t.Fatal(err)
 				}
-				return s.SessionID()
+				model.mu.Lock()
+				defer model.mu.Unlock()
+				if len(model.results) != len(commands)+1 {
+					t.Fatalf("%q: got %d model requests", prompt, len(model.results))
+				}
+				return s.SessionID(), model.results[1:]
 			}
-			in.AgentSessionID = turn("Check the test run")
-			pool.Close(in.SessionKey)
-			model.mu.Lock()
-			got := append([]string(nil), model.results...)
-			model.mu.Unlock()
+			checkChip := func(status string, count, saved int) {
+				t.Helper()
+				v := pool.AGYNativeCompactSnapshot(in.SessionKey)
+				if v == nil || v.Status != status || v.Results != count || v.LatestSavedBytes != saved || v.TotalSavedBytes != saved {
+					t.Fatalf("expected %s, %d results and %d bytes, got %+v", status, count, saved, v)
+				}
+			}
+			id, disabled := turn("Check with compaction off", "cat out")
+			if disabled[0] != original {
+				t.Fatal("disabled hook changed tool output")
+			}
+			checkChip("off", 0, 0)
+			setEnabled(true)
+			checkChip("ready", 0, 0)
+			active, got := turn("Check the test run", "cat out", "sed -n '50,249p' "+quoted, "cat "+quoted, "cat out; exit 1")
+			in.AgentSessionID = active
+			if in.AgentSessionID != id {
+				t.Fatal("changed session on toggle")
+			}
 			const middle = "example.com/pkg150"
-			if len(got) != 5 || !strings.Contains(got[1], fold.PointerMarker) || !strings.Contains(got[1], archive) || strings.Contains(got[1], middle) || strings.Contains(got[1], "/context/read") {
+			if !strings.Contains(got[0], fold.PointerMarker) || !strings.Contains(got[0], archive) || strings.Contains(got[0], middle) || strings.Contains(got[0], "/context/read") {
 				t.Fatalf("missing native pointer or wrong archive on first forward (%d model requests)", len(got))
 			}
+			saved := len(original) - len(got[0])
+			checkChip("ready", 1, saved)
+			pool.Close(in.SessionKey)
 			raw, err := os.ReadFile(archive)
 			if err != nil || string(raw) != original {
 				t.Fatalf("archive mismatch: %v (%d bytes)", err, len(raw))
 			}
-			for i, output := range got[2:] {
+			for i, output := range got[1:] {
 				if !strings.Contains(output, middle) || strings.Contains(output, fold.PointerMarker) ||
 					(i == 0 && strings.Contains(output, "example.com/pkg0")) ||
 					(i == 1 && !strings.Contains(output, "example.com/pkg299")) ||
 					(i == 2 && !strings.Contains(output, "code 1")) {
-					t.Fatalf("readback or failure folded at %d", i+2)
+					t.Fatalf("readback or failure folded at %d", i+1)
 				}
 			}
-			if id := turn("Check the archived line"); id != in.AgentSessionID {
-				t.Fatal("conversation changed on resume")
+			resumed, line := turn("Check the archived line", "sed -n '154p' "+quoted)
+			if resumed != in.AgentSessionID || !strings.Contains(line[0], middle) || strings.Contains(line[0], "pkg149") {
+				t.Fatal("missing requested archive line after resume")
 			}
-			turn("Show the full output verbatim")
-			model.mu.Lock()
-			defer model.mu.Unlock()
-			if len(model.results) != 9 || !strings.Contains(model.results[6], middle) || strings.Contains(model.results[6], "pkg149") {
-				t.Fatalf("expected archived line after resume, got %d scripted requests", len(model.results))
-			}
-			control := model.results[8]
-			if control != original || len(control)-len(got[1]) < 1024 {
+			checkChip("ready", 1, saved)
+			_, full := turn("Show the full output verbatim", "cat out")
+			checkChip("ready", 1, saved)
+			setEnabled(false)
+			checkChip("off", 1, saved)
+			control := full[0]
+			if control != original || len(control)-len(got[0]) < 1024 {
 				t.Fatalf("verbatim control invalid (%d bytes)", len(control))
 			}
 			if rows := pool.compactProxy.SessionFoldUsage(in.SessionKey); len(rows) != 0 {
 				t.Fatal("hook fabricated model usage")
 			}
-			t.Logf("archive=%d B, model tool output: verbatim=%d B, compact=%d B", len(raw), len(control), len(got[1]))
+			t.Logf("archive=%d B, model tool output: verbatim=%d B, compact=%d B", len(raw), len(control), len(got[0]))
 		})
 	}
 }
 
 type agyCompactModel struct {
 	mu                sync.Mutex
+	prompt            string
+	sequence          int
 	commands, results []string
 }
 
@@ -162,11 +197,13 @@ func (m *agyCompactModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	finish := "stop"
 	// AGY can issue extra background requests, including after the final
 	// turn. Only consume the scripted steps for this conversation.
-	var fixture bool
+	var marker string
+
 	var last string
 	for _, row := range body.Messages {
 		if row.Role == "user" && strings.Contains(string(row.Content), "LC_FIXTURE") {
-			fixture = true
+
+			marker = string(row.Content)
 		}
 		if row.Role == "tool" {
 			var content string
@@ -176,17 +213,25 @@ func (m *agyCompactModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if fixture && len(body.Tools) > 0 {
+	if len(body.Tools) > 0 {
+		// A resumed AGY can replay the previous prompt while summarizing.
+		// Only the current turn may consume commands. The final request answers it.
 		m.mu.Lock()
+		var command string
 		n := len(m.results)
-		if n < len(m.commands) {
+		if m.prompt != "" && strings.Contains(marker, m.prompt) && n <= len(m.commands) {
 			m.results = append(m.results, last)
+			if n < len(m.commands) {
+				command = m.commands[n]
+				m.sequence++
+			}
 		}
+		seq := m.sequence
 		m.mu.Unlock()
-		if n < len(m.commands) && m.commands[n] != "" {
-			args, _ := json.Marshal(map[string]any{"CommandLine": m.commands[n], "WaitMsBeforeAsync": 4000, "toolSummary": "fixture"})
+		if command != "" {
+			args, _ := json.Marshal(map[string]any{"CommandLine": command, "WaitMsBeforeAsync": 4000, "toolSummary": "fixture"})
 			delete(msg, "content")
-			msg["tool_calls"] = []any{map[string]any{"index": 0, "id": fmt.Sprintf("call_%d", n+1), "type": "function", "function": map[string]string{"name": "run_command", "arguments": string(args)}}}
+			msg["tool_calls"] = []any{map[string]any{"index": 0, "id": fmt.Sprintf("call_%d", seq), "type": "function", "function": map[string]string{"name": "run_command", "arguments": string(args)}}}
 			finish = "tool_calls"
 		}
 	}

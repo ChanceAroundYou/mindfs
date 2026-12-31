@@ -102,6 +102,9 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [x] `server/internal/agent/claude/session_tool_summaries.go`（201 行，已达标）
 - [x] `server/internal/agent/codex/session_tools.go`（211 行，已达标）
 - [ ] `server/internal/agent/config.go`（334，B2 已拆一轮）— 剩装载/合并一条线，可按「装载」「合并」再拆。
+- [ ] `server/internal/agent/fold/first_forward_state.go`（385）— 下次将留存记录的索引与恢复移出会话内状态。
+- [ ] `server/internal/agent/proxy/agy_native_test.go`（307）— 下次将进程绑定与重新绑定测试单独归组。
+- [ ] `server/internal/api/http_routes.go`（362）— 下次将 Agent 数据面路由按域独立注册。
 - [ ] `server/internal/agent/pool.go`（392）— 下次把会话打开后的归属登记与竞争处理拆到同包文件。
 - [ ] `server/internal/agent/pool_open.go`（415）— 已拆出 AGY 网关和原生钩子。下次按协议拆分适配器参数组装。
 - [ ] `server/internal/agent/fold/pointer.go`（344）— 下次把首次精简卡片与回读提示一起拆出。

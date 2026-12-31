@@ -10111,7 +10111,8 @@ groups:
       - 'server/internal/agent/pool.go:ArchiveDir:       opts.LiveCompactArchiveDir'
       - 'server/internal/agent/pool_context_saving.go:func (p *Pool) SessionContextSaving(sessionKey string) fold.ContextSaving'
       - 'server/internal/api/usecase/session_context_saving.go:func (s *Service) GetSessionContextSaving('
-      - 'server/internal/api/usecase/session_context_saving.go:view.ContextSaving = pool.SessionContextSaving(agentPoolSessionKey(key, agentName))'
+      - 'server/internal/api/usecase/session_context_saving.go:poolKey := agentPoolSessionKey(key, agentName)'
+      - 'server/internal/api/usecase/session_context_saving.go:view.ContextSaving = pool.SessionContextSaving(poolKey)'
       - 'server/internal/api/http_session_context_saving.go:func (h *HTTPHandler) handleSessionContextSaving('
       - 'server/internal/api/http_routes.go:r.Get("/api/sessions/{key}/context-saving", h.handleSessionContextSaving)'
       - 'server/app/server.go:liveCompactArchiveDir = filepath.Join(configDir, "context")'
@@ -28667,8 +28668,29 @@ groups:
     kind: feature
     symptom: "共用协议可能混淆宿主身份，交错的短请求可能使窗口投影虚高，未缓存输入增量也可能被误记为折叠代价。"
     why: "保留跨宿主接入约束、用量配对和成本归因验收方法，避免按模型猜测窗口或把请求缩减率当作账单收益。"
-    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。终帧完整写入后按事件采集用量，换体切断归因。空白差异只进独立容量对照，暂停格式诊断时保留严格校验。优化遍历须保留双摘要和前缀边界，SSE 复杂键及数值回退完整检查。原生历史仅作离线聚合，不能回填代理样本。Messages 部分和不得替代校准值或与旧总量拼成重建估算。仅普通 Codex 聊天提示按需读取，规则文档中的零散测试词不得触发首次精简。AGY 原生工具钩子与网关互斥，按进程和会话绑定，只精简成功且可回读的输出，不伪造模型用量。"
+    boundary: "宿主显式注册，冲突降级，原文回读与响应绑定到对应实例。终帧完整写入后按事件采集用量，换体切断归因。空白差异只进独立容量对照，暂停格式诊断时保留严格校验。优化遍历须保留双摘要和前缀边界，SSE 复杂键及数值回退完整检查。原生历史仅作离线聚合，不能回填代理样本。Messages 部分和不得替代校准值或与旧总量拼成重建估算。仅普通 Codex 聊天提示按需读取，规则文档中的零散测试词不得触发首次精简。AGY 原生工具钩子与网关互斥，按进程和会话绑定，只精简成功且可回读的输出，不伪造模型用量。原生胶囊按已标记的记录汇总字节，开关只在当前节点生效，沿用原有回读权限和停用条件。"
     files:
+      - server/internal/agent/fold/first_forward_state.go
+      - server/internal/agent/pool_agy_native_view.go
+      - server/internal/agent/proxy/agy_native_view.go
+      - server/internal/api/http_antigravity_native_compact.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/usecase/session_context_saving.go
+      - web/src/components/agent/ContextSavingIndicator.tsx
+      - web/src/components/agent/formatBytes.ts
+      - web/src/components/agent/nativeCompactView.ts
+      - web/src/components/agent/useContextSaving.ts
+      - web/src/components/file/FileTree.tsx
+      - web/src/components/settings/NativeCompactSection.tsx
+      - web/src/components/settings/SettingsPage.tsx
+      - web/src/components/settings/nativeCompactController.ts
+      - web/src/components/settings/useNativeCompact.ts
+      - web/src/i18n/locales/en-US-agents.ts
+      - web/src/i18n/locales/en-US-projects.ts
+      - web/src/i18n/locales/zh-CN-agents.ts
+      - web/src/i18n/locales/zh-CN-projects.ts
+      - web/src/services/agent/contextSaving.ts
+      - web/src/services/agent/nativeCompact.ts
       - cli/cmd/agy_compact.go
       - cli/cmd/mindfs_entry.go
       - server/internal/agent/fold/pointer.go
@@ -28725,6 +28747,15 @@ groups:
       - scripts/live-compact-native/native_counts.py
       - server/internal/agent/proxy/responses_stream_unique.go
     tests:
+      - server/internal/agent/pool_agy_native_view_test.go
+      - server/internal/agent/proxy/agy_native_view_test.go
+      - server/internal/api/http_antigravity_native_compact_test.go
+      - server/internal/api/usecase/session_context_saving_test.go
+      - web/tests/context-saving-chip.test.mjs
+      - web/tests/native-compact-api.test.ts
+      - web/tests/native-compact-refresh.test.ts
+      - web/tests/native-compact-render.test.ts
+      - web/tests/native-compact.test.ts
       - cli/cmd/agy_compact_test.go
       - server/internal/agent/pool_agy_native_test.go
       - server/internal/agent/pool_compact_proxy_test.go
@@ -28760,6 +28791,12 @@ groups:
       - server/cmd/live-compact-report/main_test.go
       - server/internal/agent/proxy/live_compact_accounting_test.go
     anchors:
+      - 'server/internal/agent/pool_agy_native_view_test.go:func TestAGYChipUsesLiveTransportBeforeConfiguredGateway('
+      - 'server/internal/agent/proxy/agy_native_view_test.go:func TestAGYNativeViewSettingAndHistory('
+      - 'server/internal/api/http_antigravity_native_compact_test.go:func TestAntigravityNativeCompactSettingRoundTrip('
+      - 'server/internal/api/usecase/session_context_saving_test.go:func TestGetSessionContextSavingNativeCompactOnlyForOrdinaryAGYChat('
+      - 'web/tests/native-compact-render.test.ts:renders ready state before any result'
+      - 'web/tests/native-compact-refresh.test.ts:refreshes only the session on the node whose setting was saved'
       - 'server/internal/agent/pool_agy_native_live_test.go:func TestAGYNativeCompactLoopback('
       - 'cli/cmd/agy_compact_test.go:func TestAGYCompactCommandDoesNotFollowRedirectOrUseProxy('
       - 'server/internal/agent/pool_agy_native_test.go:func TestAGYNativeDedicatedProbeAndFailure('

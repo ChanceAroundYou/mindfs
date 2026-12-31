@@ -113,7 +113,15 @@ export type ProjectCompactView = {
   saved_bytes?: number;
 };
 
+export type NativeCompact = {
+  status: "ready" | "guarded" | "off" | "unknown";
+  results: number;
+  latest_saved_bytes: number;
+  total_saved_bytes: number;
+};
+
 export type SessionContextSaving = {
+  native_compact?: NativeCompact;
   project_compact_status?: "ready" | "guarded" | "off" | "unknown";
   latest: ContextSavingEntry;
   requests: number;

@@ -91,6 +91,18 @@ func TestAGYNativePostToolUse(t *testing.T) {
 	if err != nil || size != len(result) || !strings.Contains(got, fmt.Sprintf("lines=%d ", strings.Count(result, "\n"))) {
 		t.Fatalf("pointer does not describe full archived result: %q", got)
 	}
+	if view := s.AGYNativeCompactSnapshot("native", id, "session"); view.Results != 1 || view.TotalSavedBytes != len(result)-len(got) {
+		t.Fatalf("native accounting: %+v", view)
+	}
+	if _, err := s.SetAGYNativeCompactEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if got := post("native")["overwriteResult"]; got != "" {
+		t.Fatal("disabled hook folded")
+	}
+	if _, err := s.SetAGYNativeCompactEnabled(true); err != nil {
+		t.Fatal(err)
+	}
 	state := s.sessionFirstForward(antigravityConversationStateKey("native", id))
 	names := state.ProtectedNames()
 	if len(names) != 1 {
