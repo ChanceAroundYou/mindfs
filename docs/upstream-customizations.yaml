@@ -25010,7 +25010,11 @@ groups:
       会话活跃不能授权重试或撤销取消。保留 Router 显式恢复入口，自动巡检只隔离
       旧版恢复行。原 driver 凭同一执行的结构化回调完成收尾，沿原图接续一次。
       TestRestoredPending 系列覆盖并发巡检、存量重启、代次和待答边界。
+      新进程启动时观察到的活跃执行由巡检逐代核实。会话结束后只有同绑定的
+      持久结果可续收尾，否则停在 recovery_required，不能靠回合通知签收。
     files:
+      - server/internal/kanban/service.go
+      - server/internal/kanban/workflow_recovery_live.go
       - docs/analysis/workflow-restored-pending.md
       - server/internal/kanban/workflow_recovery.go
       - server/internal/kanban/workflow_recovery_result.go
@@ -25032,11 +25036,14 @@ groups:
       - server/internal/kanban/workflow_recovery_recheck.go
       - server/internal/kanban/task_store_workflow_node_runs.go
     tests:
+      - server/internal/kanban/workflow_recovery_live_test.go
       - server/internal/kanban/workflow_restored_pending_test.go
       - server/internal/kanban/workflow_restore_test.go
       - server/internal/kanban/workflow_recovery_recheck_test.go
       - server/internal/kanban/router_user_turn_supervision_test.go
     anchors:
+      - 'server/internal/kanban/workflow_recovery_live.go:func (s *Service) recheckLiveExecution('
+      - 'server/internal/kanban/workflow_recovery_live_test.go:func TestStartupLiveWithoutDriver('
       - 'server/internal/kanban/workflow_recovery_result.go:func (s *Service) finishOriginalWorkflowResult('
       - 'server/internal/kanban/workflow_recovery_recheck.go:func legacyAutoRestored('
       - 'server/internal/kanban/task_store_workflow_runtime.go:restorableRunflowNodeStatuses  = []string{RunflowNodeCancelled}'

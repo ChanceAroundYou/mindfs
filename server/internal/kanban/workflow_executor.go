@@ -251,7 +251,7 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 			RunID: run.ID, Type: WorkflowEventNodeAgentDone, NodeID: node.ID,
 			RunflowNodeID: runflowNode.ID,
-			Payload:       map[string]any{"output": output, "reason": reason, "execution_gen": runflowNode.ExecutionGen},
+			Payload:       map[string]any{"output": output, "reason": reason, "execution_gen": runflowNode.ExecutionGen, "binding_version": runflowNode.BindingVersion, "session_key": runflowNode.SessionKey},
 		}); err != nil {
 			// 没写进证据就别继续 merge：宁可留 running 等恢复判 unknown，
 			// 也不要制造一个重启后无法解释的合并。

@@ -88,6 +88,7 @@ type Service struct {
 	// pending so the same driver re-reads state once more instead of starting a
 	// second concurrent turn.
 	workflowDrives        map[string]*workflowDrive
+	recoveredLive         map[recoveredExecution]bool // mu 保护，true 表示正在核查
 	workflowCancellers    map[string]WorkflowNodeCanceller
 	workflowTerminators   map[string]WorkflowNodeTerminator
 	workflowCancelTimeout time.Duration
