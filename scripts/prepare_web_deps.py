@@ -41,10 +41,14 @@ def platform_mismatch(package: dict) -> bool:
         platform.system().lower(), platform.system().lower()
     )
     arch = normalized_arch()
-    return bool(
-        (systems and system not in systems and f"!{system}" not in systems)
-        or (cpus and arch not in cpus and f"!{arch}" not in cpus)
-    )
+    def excluded(values: list[str] | None, current: str) -> bool:
+        if not values:
+            return False
+        denied = f"!{current}" in values
+        allowed = [value for value in values if not value.startswith("!")]
+        return denied or bool(allowed) and current not in allowed
+
+    return excluded(systems, system) or excluded(cpus, arch)
 
 
 def installed_tree_matches(web: Path) -> bool:
@@ -70,11 +74,14 @@ def installed_tree_matches(web: Path) -> bool:
         if name == "":
             continue
         locked_package = expected.get(name)
-        if not isinstance(locked_package, dict):
+        if not isinstance(locked_package, dict) or not isinstance(installed_package, dict):
+            return False
+        package_dir = web / "node_modules" / name.removeprefix("node_modules/")
+        if not package_dir.is_dir():
             return False
         for field in ("version", "resolved", "integrity"):
-            installed_value = installed_package.get(field)
-            if installed_value and installed_value != locked_package.get(field):
+            locked_value = locked_package.get(field)
+            if locked_value is not None and installed_package.get(field) != locked_value:
                 return False
     for name, locked_package in expected.items():
         if name == "" or name in actual or not isinstance(locked_package, dict):
@@ -85,32 +92,47 @@ def installed_tree_matches(web: Path) -> bool:
     return True
 
 
+def verified_link(web: Path) -> bool:
+    destination = web / "node_modules"
+    return destination.is_symlink() and destination.is_dir() and installed_tree_matches(web)
+
+
+def destination_status(web: Path, is_primary: bool) -> str:
+    destination = web / "node_modules"
+    if destination.is_symlink():
+        return "linked" if verified_link(web) else "invalid-link"
+    if destination.exists():
+        return "primary" if is_primary and installed_tree_matches(web) else "private"
+    return "missing"
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     web = root / "web"
     destination = web / "node_modules"
     check_only = "--check" in sys.argv[1:]
-    if destination.is_symlink() and not check_only:
-        if destination.is_dir():
-            if not installed_tree_matches(web):
-                print(
-                    f"[web-deps] linked install does not match package-lock.json: {destination.resolve()}",
-                    file=sys.stderr,
-                )
-                return 1
+    rows = worktrees(root)
+    is_primary = any(candidate.resolve() == root and branch == "main" for candidate, branch in rows)
+    status = destination_status(web, is_primary)
+    if not check_only:
+        if status == "linked":
             print(f"[web-deps] using linked install: {destination.resolve()}")
             return 0
-        print(f"[web-deps] broken node_modules link: {destination}", file=sys.stderr)
-        return 1
-    if destination.is_dir() and not check_only:
-        print("[web-deps] worktree already has its own install; leaving it untouched")
-        return 0
-    if destination.exists() and not check_only:
-        print(f"[web-deps] node_modules path is not a directory: {destination}", file=sys.stderr)
-        return 1
+        if status == "primary":
+            print(f"[web-deps] using verified primary install: {destination}")
+            return 0
+        if status == "private":
+            print(
+                f"[web-deps] refusing a private node_modules copy in this worktree: {destination}",
+                file=sys.stderr,
+            )
+            return 1
+        if status == "invalid-link":
+            print(f"[web-deps] broken or mismatched node_modules link: {destination}", file=sys.stderr)
+            return 1
 
     candidates = []
-    for candidate, branch in worktrees(root):
+    for candidate, branch in rows:
         if candidate.resolve() == root:
             continue
         candidate_web = candidate / "web"
@@ -137,10 +159,11 @@ def main() -> int:
     try:
         os.symlink(source.resolve(), destination, target_is_directory=True)
     except FileExistsError:
-        if destination.is_dir():
+        if verified_link(web):
             print(f"[web-deps] another setup linked {destination.resolve()}")
             return 0
-        raise
+        print(f"[web-deps] concurrent setup left an invalid destination: {destination}", file=sys.stderr)
+        return 1
     print(f"[web-deps] linked matching install: {destination} -> {source.resolve()}")
     return 0
 

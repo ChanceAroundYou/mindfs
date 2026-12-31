@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from prepare_web_deps import installed_tree_matches, platform_mismatch
+from prepare_web_deps import destination_status, installed_tree_matches, platform_mismatch, verified_link
 
 
 class PrepareWebDepsTest(unittest.TestCase):
@@ -42,6 +42,7 @@ class PrepareWebDepsTest(unittest.TestCase):
         }
         (web / "package-lock.json").write_text(json.dumps(expected), encoding="utf-8")
         (modules / ".package-lock.json").write_text(json.dumps(actual), encoding="utf-8")
+        (modules / "vite").mkdir(parents=True)
 
     def test_matching_install_allows_platform_optional_packages_to_be_absent(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -71,6 +72,44 @@ class PrepareWebDepsTest(unittest.TestCase):
 
     def test_platform_mismatch_is_detected(self) -> None:
         self.assertTrue(platform_mismatch({"os": ["win32"]}))
+
+    def test_explicitly_excluded_current_platform_is_mismatch(self) -> None:
+        import platform
+
+        system = {"windows": "win32", "darwin": "darwin", "linux": "linux"}.get(
+            platform.system().lower(), platform.system().lower()
+        )
+        self.assertTrue(platform_mismatch({"os": [f"!{system}"]}))
+
+    def test_missing_installed_package_directory_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_install(root, {})
+            (root / "web" / "node_modules" / "vite").rmdir()
+            self.assertFalse(installed_tree_matches(root / "web"))
+
+    def test_existing_link_is_accepted_only_when_verified(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_install(root, {})
+            web = root / "web"
+            (web / "node_modules").rename(root / "installed")
+            (web / "node_modules").symlink_to(root / "installed", target_is_directory=True)
+            self.assertTrue(verified_link(web))
+            (root / "installed" / ".package-lock.json").write_text("{}", encoding="utf-8")
+            self.assertFalse(verified_link(web))
+
+    def test_private_install_is_not_accepted_in_a_secondary_worktree(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_install(root, {})
+            self.assertEqual(destination_status(root / "web", is_primary=False), "private")
+
+    def test_verified_primary_install_can_be_shared_by_other_worktrees(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_install(root, {})
+            self.assertEqual(destination_status(root / "web", is_primary=True), "primary")
 
 
 if __name__ == "__main__":
