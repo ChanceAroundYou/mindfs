@@ -872,7 +872,7 @@ groups:
     title: UI 基础设施（自建对话框 / Toast / 面板外壳）
     kind: fix
     symptom: "原生 window.prompt/alert/confirm 弹出来：样式与主题不符、移动端不可用、阻塞主线程、无法取消。"
-    why: "本地用 DialogHost + services/dialog 的 promptDialog/alertDialog/confirmDialog 替代所有系统弹窗，禁止在组件里直接用 window.*。"
+    why: "本地用 DialogHost + services/dialog 的 promptDialog/alertDialog/confirmDialog 替代所有系统弹窗，禁止在组件里直接用 window.*。会话行内重命名输入框和确认按钮使用会话所属节点的主题色。"
     anchors:
       - 'web/src/components/common/ChevronIcon.tsx:export function DisclosureSummary('
       - 'web/src/components/agent/AgentSelectorTrigger.tsx:<ChevronIcon open={open}'
@@ -24389,6 +24389,7 @@ groups:
       - server/internal/api/ws_session_message.go
       - docs/archive/plans/2026-12-14-turn-convergence-askuser-lifecycle.md
       - docs/archive/analysis/turn-closure-progress.md
+      - server/internal/agent/claude/session_unknown_result_converge_test.go
     tests:
       - server/internal/agent/claude/session_unknown_result_converge_test.go
       - server/internal/agent/claude/session_ask_lifecycle_test.go
@@ -25689,6 +25690,7 @@ groups:
       - server/internal/agent/codex/router_wire_filter_test.go
       - server/internal/api/http_task_project_pilot_test.go
       - server/internal/api/project_context_capability_test.go
+      - server/internal/api/project_context_codex_real_test.go
       - server/internal/mindfs/project_action_intent_test.go
       - server/internal/mindfs/project_action_resume_test.go
       - server/internal/mindfs/project_control_node.go
@@ -26648,6 +26650,7 @@ groups:
       # SDK 只在进程启动时登记 MCP。复用旧句柄会漏掉新授权，或让迟到调用使用新授权。
       - server/internal/api/project_dialog_sdk_test.go
       - server/internal/api/project_context_capability_test.go
+      - server/internal/api/project_context_codex_real_test.go
       # 运行提示词、常规派发档、执行行、显式覆盖和旧任务重试。
       - server/internal/mindfs/worker_dispatch_policy_test.go
       - server/internal/mindfs/workflow_default_model_test.go
@@ -27524,7 +27527,7 @@ groups:
       - 'server/internal/mindfs/project_dialog_tasks_test.go:func TestProjectIntakeBoundaries('
       - 'server/internal/api/http_project_workspace.go:func (c *PilotControl) DialogTaskIntake('
       - 'server/app/project_dialog_dispatch_test.go:func TestProjectDialogDispatch('
-      - 'server/internal/api/project_context_capability_test.go:func TestProjectCloseoutToolWhitelist('
+      - 'server/internal/api/project_context_codex_real_test.go:func TestProjectCloseoutToolWhitelist('
       # 登记、工作台与执行须用同一证据门。归档不能消耗邻卡、其他根或未处理的认领。
       - 'server/internal/mindfs/project_closeout_acceptance.go:func checkProjectAcceptance('
       - 'server/internal/mindfs/project_closeout_tiered_test.go:func TestProjectCloseoutTieredRoutineDocsClose('
@@ -29606,6 +29609,9 @@ groups:
       - web/src/components/workspace/WorkspaceTaskMeta.tsx
       - web/src/components/workspace/WorkspaceTaskRow.tsx
       - web/src/components/workspace/WorkspaceBoard.tsx
+      - web/tests/node-colors-and-workspace-preferences.test.mjs
+      - web/tests/project-accent.test.mjs
+      - web/tests/task-card-wrap.test.mjs
     tests:
       - web/tests/workspace-card-visuals.test.ts
       - web/tests/task-card-router-marks.test.mjs
@@ -29623,6 +29629,8 @@ groups:
       - web/tests/task-card-parity.test.mjs
       - web/tests/fixtures/workspace-projects.tsx
       - web/tests/workspace_projects_browser.py
+      - web/tests/node-colors-and-workspace-preferences.test.mjs
+      - web/tests/project-accent.test.mjs
     anchors:
       - 'web/src/shared/rootBadgeStyle.ts:minHeight: "var(--project-control-height)"'
       - 'web/src/components/task/projectWorkspace.css:min-height: var(--project-control-height);'
@@ -31236,6 +31244,36 @@ groups:
       - web/tests/project-workspace.test.ts
       - web/tests/project_router_browser.py
       - web/tests/project_workspace_browser.py
+      - server/app/project_owner_recovery_test.go
+      - server/app/project_owner_repair_positive_test.go
+      - server/app/project_owner_workbench_worker_test.go
+      - server/internal/api/project_context_capability_test.go
+      - server/internal/api/project_context_codex_real_test.go
+      - cli/cmd/agent_cli_project.go
+      - docs/project-session-review.md
+      - internal/agentskills/skills/mindfs-controller.md
+      - server/internal/agentgw/types.go
+      - server/internal/api/appcontext_worker_channel.go
+      - server/internal/api/project_context_capability_binding_test.go
+      - server/internal/api/project_peer_review.go
+      - server/internal/api/project_peer_review_test.go
+      - server/internal/api/project_session_review_remote_ledger_test.go
+      - server/internal/api/project_session_review_remote_process_test.go
+      - server/internal/api/project_session_review_remote_reply.go
+      - server/internal/api/project_session_review_remote_worker.go
+      - server/internal/api/project_session_review_remote_worker_test.go
+      - server/internal/api/project_session_review_remote_write.go
+      - server/internal/api/usecase/session_runtime_ctx.go
+      - server/internal/api/usecase/session_runtime_worker_identity_test.go
+      - server/internal/mindfs/project_session_review_remote.go
+      - server/app/project_owner_read_metrics_test.go
+      - server/internal/mindfs/project_closeout_evidence.go
+      - server/internal/mindfs/project_review_file_commit.go
+      - server/internal/mindfs/project_review_file_commit_test.go
+      - e2e/owner_workbench_history.py
+      - server/app/project_owner_workbench_ledger_test.go
+      - server/app/project_owner_workbench_responses_test.go
+      - server/app/project_owner_workbench_sdk_test.go
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31290,6 +31328,23 @@ groups:
       - web/tests/project-workspace.test.ts
       - web/tests/project_router_browser.py
       - web/tests/project_workspace_browser.py
+      - server/app/project_owner_recovery_test.go
+      - server/app/project_owner_repair_positive_test.go
+      - server/app/project_owner_workbench_worker_test.go
+      - server/internal/api/project_context_capability_test.go
+      - server/internal/api/project_context_codex_real_test.go
+      - server/internal/api/project_context_capability_binding_test.go
+      - server/internal/api/project_peer_review_test.go
+      - server/internal/api/project_session_review_remote_ledger_test.go
+      - server/internal/api/project_session_review_remote_process_test.go
+      - server/internal/api/project_session_review_remote_worker_test.go
+      - server/internal/api/usecase/session_runtime_worker_identity_test.go
+      - server/app/project_owner_read_metrics_test.go
+      - server/internal/mindfs/project_review_file_commit_test.go
+      - e2e/owner_workbench_history.py
+      - server/app/project_owner_workbench_ledger_test.go
+      - server/app/project_owner_workbench_responses_test.go
+      - server/app/project_owner_workbench_sdk_test.go
     anchors:
       - 'server/internal/mindfs/project_document.go:func publishProjectDocument('
       - 'server/internal/mindfs/project_document_test.go:func TestProjectDocumentStopAtPublish('

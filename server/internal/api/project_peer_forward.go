@@ -60,7 +60,7 @@ func (h *HTTPHandler) readProjectForward(w http.ResponseWriter, r *http.Request,
 	if !decodeProjectCommand(w, r, cmd) {
 		return false
 	}
-	if cmd.Read != nil || !cmd.validAction() || !h.activePeerAccount(cmd.Account) || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account || cmd.Receipt == "" || cmd.Target == "" || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || cmd.Ref.NodeID == "" || cmd.Ref.NodeID == cmd.Target || !peerCommandAllowed(cmd.Action) || cmd.Write.Action() != string(cmd.Action) {
+	if cmd.Read != nil || !cmd.validAction() || !h.activePeerAccount(cmd.Account) || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account || cmd.Receipt == "" || cmd.Target == "" || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || cmd.Ref.NodeID == "" || cmd.Ref.NodeID == cmd.Target || (cmd.Review == nil && (!peerCommandAllowed(cmd.Action) || cmd.Write.Action() != string(cmd.Action))) || (cmd.Review != nil && cmd.Review.Operation != "reply") {
 		http.Error(w, "project operation unavailable", 403)
 		return false
 	}
@@ -76,6 +76,10 @@ func (h *HTTPHandler) handleProjectSourceCheck(w http.ResponseWriter, r *http.Re
 		http.Error(w, "invalid project source", 403)
 		return
 	}
+	if cmd.Review != nil {
+		h.verifyRemoteProjectReviewSource(w, r, cmd)
+		return
+	}
 	entry, ok := h.consumeProjectPeerReceipt(cmd)
 	if !ok || entry.authority.Actor.Role != "" || entry.turnCheck == nil || entry.turnCheck(r.Context()) != nil {
 		http.Error(w, "inactive project turn", 403)
@@ -87,6 +91,10 @@ func (h *HTTPHandler) handleProjectSourceCheck(w http.ResponseWriter, r *http.Re
 func (h *HTTPHandler) handleProjectViaController(w http.ResponseWriter, r *http.Request) {
 	var src projectPeerCommand
 	if !h.readProjectForward(w, r, &src) {
+		return
+	}
+	if src.Review != nil {
+		h.receiveRemoteProjectReviewReply(w, r, src)
 		return
 	}
 	deny := func() { http.Error(w, "project forward unavailable", http.StatusForbidden) }

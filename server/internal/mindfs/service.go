@@ -62,8 +62,9 @@ type Service struct {
 	projectPeerStatusReader ProjectPeerStatusReader
 	workerResourceResolver  WorkerResourceResolver
 	projectPeerWriter       ProjectPeerWriter
-	// projectSessionReviewWriter 是 app 装配的本节点审阅协作桥（api 实现校验与投递）。
+	// projectSessionReviewWriter 是 app 装配的审阅协作桥（api 实现校验与投递）。
 	projectSessionReviewWriter ProjectSessionReviewWriter
+	projectReviewPeerDelivery  func(context.Context, *ProjectContextTurn, ProjectSessionReview) string
 	// parallelMainTree 控制「没有独立 worktree 的任务」是否共用主树并行写入。
 	// nil = 默认开启（2026-11-17 用户决策：默认并行 + 总开关）。任务内仍串行；
 	// 关闭后恢复全局独占，任何时刻只有一个任务能写同一物理树。

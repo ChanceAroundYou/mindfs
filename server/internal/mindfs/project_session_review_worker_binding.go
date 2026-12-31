@@ -55,22 +55,47 @@ func (s *Service) ProjectSessionReviewWorkerBinding(ctx context.Context, rootID,
 		if err != nil || bound != candidate.RunID {
 			continue
 		}
+		stopped, err := reviewWorkerStopped(ctx, store.db, candidateTask, candidate.RunID, candidate.ID)
+		if err != nil || stopped {
+			continue
+		}
 		activeCount++
 		taskID, node = candidateTask, candidate
 	}
 	return taskID, node, found, activeCount == 1, nil
 }
 
+func reviewWorkerStopped(ctx context.Context, db *sql.DB, taskID, runID, nodeID string) (bool, error) {
+	var stopped bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM stop_scopes
+ WHERE task_id=? AND state IN ('sealed','confirmed') AND
+ (terminal=1 OR (run_id=? AND (runflow_node_id='' OR runflow_node_id=?))))`, taskID, runID, nodeID).Scan(&stopped)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "no such table: stop_scopes") {
+		return false, nil
+	}
+	return stopped, err
+}
+
 func sameProjectSessionReviewOrigin(row, want ProjectSessionReview, in ProjectSessionReviewReply) bool {
+	nodeMatches := row.NodeID == in.NodeID
+	if row.RemoteRoute != nil {
+		nodeMatches = row.RemoteRoute.TargetRef.NodeID == in.NodeID &&
+			sameReviewRouteJSON(row.RemoteRoute, mustReviewRouteJSON(want.RemoteRoute))
+	}
 	return row.RequestID == want.RequestID && row.RequestID == in.RequestID &&
 		row.AccountID == want.AccountID && row.AccountID == in.AccountID &&
-		row.NodeID == want.NodeID && row.NodeID == in.NodeID &&
+		row.NodeID == want.NodeID && nodeMatches &&
 		row.RootID == want.RootID && row.ProjectID == want.ProjectID && row.SessionKey == in.SessionKey &&
 		row.TaskID == in.TaskID && row.ProjectRootInstance == want.ProjectRootInstance &&
 		row.ProjectRevision == want.ProjectRevision && row.ProjectOwnerID == want.ProjectOwnerID &&
 		row.ProjectMainSessionKey == want.ProjectMainSessionKey && row.WorkerRunID == want.WorkerRunID &&
 		row.WorkerNodeID == want.WorkerNodeID && row.ExecutionGen == want.ExecutionGen &&
 		row.BindingVersion == want.BindingVersion && row.DeliveryState != "" && want.DeliveryState != ""
+}
+
+func mustReviewRouteJSON(route *ProjectSessionReviewRemoteRoute) string {
+	raw, _ := projectSessionReviewRouteJSON(route)
+	return raw
 }
 
 func projectReviewWorkerCurrentTx(ctx context.Context, tx *sql.Tx, row ProjectSessionReview) bool {
@@ -86,5 +111,15 @@ func projectReviewWorkerCurrentTx(ctx context.Context, tx *sql.Tx, row ProjectSe
 	return err == nil && row.TaskID != "" && runTaskID == row.TaskID && sessionKey == row.SessionKey &&
 		nodeStatus == RunflowNodeRunning && taskStatus == StatusRunning && archivedAt == "" &&
 		engine == EngineWorkflow && boundRunID == row.WorkerRunID &&
-		bindingVersion == row.BindingVersion && executionGen == row.ExecutionGen
+		bindingVersion == row.BindingVersion && executionGen == row.ExecutionGen &&
+		!projectReviewWorkerStoppedTx(ctx, tx, row)
+}
+
+func projectReviewWorkerStoppedTx(ctx context.Context, tx *sql.Tx, row ProjectSessionReview) bool {
+	var stopped bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM stop_scopes
+ WHERE task_id=? AND state IN ('sealed','confirmed') AND
+ (terminal=1 OR (run_id=? AND (runflow_node_id='' OR runflow_node_id=?))))`,
+		row.TaskID, row.WorkerRunID, row.WorkerNodeID).Scan(&stopped)
+	return err != nil || stopped
 }

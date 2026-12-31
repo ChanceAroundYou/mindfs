@@ -2,6 +2,7 @@ package claude
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	claudeagent "github.com/roasbeef/claude-agent-sdk-go"
@@ -61,29 +62,31 @@ func TestIgnoredResultConvergesAfterBoundedGrace(t *testing.T) {
 // TestIgnoredResultGraceResetsOnActivity 钉住「真实进展顺延窗口」：助手持续产出时
 // 后台通知不能把它误杀；停滞后窗口才重新开始计时。
 func TestIgnoredResultGraceResetsOnActivity(t *testing.T) {
-	s, _ := newResultTestSession()
-	s.unknownConvergeGrace = 40 * time.Millisecond
-	waiter := make(chan error, 1)
-	s.enqueueTurn(waiter)
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := newResultTestSession()
+		s.unknownConvergeGrace = 40 * time.Millisecond
+		waiter := make(chan error, 1)
+		s.enqueueTurn(waiter)
 
-	s.handleResultMessage(backgroundResult(), nil)
+		s.handleResultMessage(backgroundResult(), nil)
 
-	// 累计约 6 个窗口的时间里持续有真实进展，回合不能被收口。
-	deadline := time.Now().Add(240 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		s.touchTurnActivity()
-		select {
-		case err := <-waiter:
-			t.Fatalf("turn converged while generation still active: %v", err)
-		case <-time.After(8 * time.Millisecond):
+		// 累计约 6 个窗口的时间里持续有真实进展，回合不能被收口。
+		deadline := time.Now().Add(240 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			s.touchTurnActivity()
+			select {
+			case err := <-waiter:
+				t.Fatalf("turn converged while generation still active: %v", err)
+			case <-time.After(8 * time.Millisecond):
+			}
 		}
-	}
 
-	// 停止产出后，仍在有限窗口内收口（不会因反复 ignored 而无限续命）。
-	err := assertTurnCompleted(t, waiter)
-	if !isTurnCanceledError(err) {
-		t.Fatalf("stalled ignored turn converged with %v, want turn canceled", err)
-	}
+		// 停止产出后，仍在有限窗口内收口（不会因反复 ignored 而无限续命）。
+		err := assertTurnCompleted(t, waiter)
+		if !isTurnCanceledError(err) {
+			t.Fatalf("stalled ignored turn converged with %v, want turn canceled", err)
+		}
+	})
 }
 
 // TestIgnoredResultGraceExemptWhileQuestionPending 钉住「合法等待不误杀」：

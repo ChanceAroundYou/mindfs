@@ -36,6 +36,9 @@ func TestProjectOwnerLoop(t *testing.T) {
 	runProjectOwnerLoop(t, "", deterministicOwnerLoopChoice)
 }
 
+// This is comparison evidence only: the optional model chooses a text action,
+// then runProjectOwnerLoop invokes project tool handlers from its test adapter.
+// The real SDK callback and error-output loop is covered in the API package.
 func TestProjectOwnerLoopModel(t *testing.T) {
 	binary := os.Getenv("MINDFS_TEST_OWNER_CODEX")
 	if binary == "" {

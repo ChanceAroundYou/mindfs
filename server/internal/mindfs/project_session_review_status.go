@@ -7,6 +7,13 @@ import (
 	"strings"
 )
 
+// SetProjectReviewPeerDelivery installs the controller's read-only peer probe.
+func (s *Service) SetProjectReviewPeerDelivery(probe func(context.Context, *ProjectContextTurn, ProjectSessionReview) string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.projectReviewPeerDelivery = probe
+}
+
 func (s *Service) ProjectSessionReviewStatus(ctx context.Context, rootID, requestID string) (ProjectSessionReviewStatus, error) {
 	if strings.TrimSpace(requestID) == "" {
 		return ProjectSessionReviewStatus{}, errors.New("project session review: request number required")
@@ -39,7 +46,7 @@ func (s *Service) ProjectSessionReviewStatus(ctx context.Context, rootID, reques
 	case row.DeliveryState == "submitted":
 		state = "submitted"
 	}
-	return ProjectSessionReviewStatus{
+	status := ProjectSessionReviewStatus{
 		RequestID:     row.RequestID,
 		State:         state,
 		NodeID:        row.NodeID,
@@ -54,7 +61,18 @@ func (s *Service) ProjectSessionReviewStatus(ctx context.Context, rootID, reques
 		Execution:     "unknown",
 		LastError:     row.LastError,
 		WakeMessageID: row.WakeMessageID,
-	}, nil
+	}
+	if route := row.RemoteRoute; route != nil && route.OriginRef.NodeID == row.NodeID {
+		status.TargetNode, status.TargetRoot = route.TargetRef.NodeID, route.TargetRef.RootID
+		status.PeerDelivery = "unavailable"
+		s.mu.Lock()
+		probe := s.projectReviewPeerDelivery
+		s.mu.Unlock()
+		if turn, ok := ProjectContextTurnFromContext(ctx); ok && turn != nil && turn.Ref == route.OriginRef && turn.OwnerID == route.OwnerID && turn.SessionKey == route.MainSessionKey && probe != nil && s.ValidateProjectSessionReviewSource(ctx, turn, "project_session_review_status") == nil {
+			status.PeerDelivery = probe(ctx, turn, row)
+		}
+	}
+	return status, nil
 }
 
 // projectSessionReviewEnvelope frames the return as sourced external material.

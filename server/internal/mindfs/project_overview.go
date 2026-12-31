@@ -48,7 +48,7 @@ func projectOverviewRead(ctx context.Context, turn *ProjectContextTurn, store *T
 	if truncated {
 		tasks = tasks[:20]
 	}
-	plans, planErr := overviewPlans(ctx, store, binding, tasks)
+	plans, planErr := projectPagePlans(ctx, store, binding, tasks, false)
 	items := make([]map[string]any, 0, len(tasks))
 	for _, task := range tasks {
 		name, _ := redactRouterReadContent(task.Name)
@@ -161,7 +161,7 @@ func projectOverviewPendingApprovals(ctx context.Context, store *TaskStore, bind
 
 // Read only this page. A dependency outside the current binding is a blocker
 // without disclosing its ID, title or execution status.
-func overviewPlans(ctx context.Context, store *TaskStore, binding ProjectContext, tasks []Task) (map[string]map[string]any, error) {
+func projectPagePlans(ctx context.Context, store *TaskStore, binding ProjectContext, tasks []Task, withAcceptance bool) (map[string]map[string]any, error) {
 	present, err := projectTaskEditTablePresent(ctx, store.db)
 	if err != nil || !present || len(tasks) == 0 {
 		return nil, err
@@ -175,31 +175,52 @@ func overviewPlans(ctx context.Context, store *TaskStore, binding ProjectContext
 		return nil, err
 	}
 	rows, err := store.db.QueryContext(ctx, visibleTasksCTE+`
- SELECT p.task_id,p.goal,p.priority,p.revision,dep.key IS NOT NULL,COALESCE(d.id,''),COALESCE(d.status,'')
+ SELECT p.task_id,p.goal,CASE WHEN ? THEN p.acceptance_json ELSE '[]' END,p.priority,p.revision,
+ CASE WHEN json_valid(p.depends_on_json) THEN json_type(p.depends_on_json)='array' ELSE 0 END,
+ dep.key IS NOT NULL,COALESCE(dep.type,''),COALESCE(d.id,''),COALESCE(d.status,'')
  FROM project_task_edit_state p JOIN visible_tasks v ON v.id=p.task_id AND v.root_id=p.root_id
- LEFT JOIN json_each(p.depends_on_json) dep
+ LEFT JOIN json_each(CASE WHEN json_valid(p.depends_on_json) THEN p.depends_on_json ELSE '[]' END) dep
  LEFT JOIN visible_tasks d ON d.id=dep.value AND d.root_id=p.root_id
  WHERE p.root_id=? AND p.task_id IN (SELECT value FROM json_each(?)) AND p.revision>0
- ORDER BY p.task_id,dep.key`, scopedTaskArgs(binding, []any{store.root.ID, string(raw)})...)
+ ORDER BY p.task_id,dep.key`, scopedTaskArgs(binding, []any{withAcceptance, store.root.ID, string(raw)})...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	result := map[string]map[string]any{}
 	for rows.Next() {
-		var id, goal, dep, status string
+		var id, goal, acceptance, dep, status string
 		var priority, rev int
-		var has bool
-		if err := rows.Scan(&id, &goal, &priority, &rev, &has, &dep, &status); err != nil {
+		var has, valid bool
+		var kind string
+		if err := rows.Scan(&id, &goal, &acceptance, &priority, &rev, &valid, &has, &kind, &dep, &status); err != nil {
 			return nil, err
+		}
+		if !valid || (has && kind != "text") {
+			result[id] = map[string]any{"state": "unavailable"}
+			continue
 		}
 		row := result[id]
 		if row == nil {
 			goal, _ = redactRouterReadContent(goal)
 			row = map[string]any{"goal": goal, "priority": priority, "revision": rev, "depends_on": []string{}, "blocked": false}
+			if withAcceptance {
+				var items []string
+				if err := json.Unmarshal([]byte(acceptance), &items); err != nil {
+					result[id] = map[string]any{"state": "unavailable"}
+					continue
+				}
+				if items == nil {
+					items = []string{}
+				}
+				for i := range items {
+					items[i], _ = redactRouterReadContent(items[i])
+				}
+				row["acceptance"] = items
+			}
 			result[id] = row
 		}
-		if !has {
+		if !has || row["state"] == "unavailable" {
 			continue
 		}
 		if dep == "" {

@@ -35,6 +35,7 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 			t.Run(adapter+"/"+mode, func(t *testing.T) {
 				dir := t.TempDir()
 				t.Setenv("HOME", dir)
+				t.Setenv(mindfs.TestTaskDBDirEnv, t.TempDir())
 				t.Setenv("CODEX_HOME", dir)
 				t.Setenv("TEST_CODEX_KEY", "fixture")
 				if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("model_provider='fixture'\n[model_providers.fixture]\nwire_api='responses'\nenv_key='TEST_CODEX_KEY'\nbase_url='http://127.0.0.1:1/v1'\n"), 0600); err != nil {
@@ -86,14 +87,6 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 					}
 					svc.SetApprovalCreator(&recordingApprovalCreator{})
 					svc.SetApprovalUserProvider(func() string { return "owner" })
-				}
-				for _, review := range []struct{ id, project, node string }{
-					{"valid", ref.ProjectID, ref.NodeID}, {"other-project", "other", ref.NodeID}, {"other-node", ref.ProjectID, "other"},
-				} {
-					_, _, err := svc.RegisterProjectSessionReview(t.Context(), mindfs.ProjectSessionReviewRequest{RequestID: review.id, AccountID: "account", NodeID: review.node, RootID: root.ID, ProjectID: review.project, SessionKey: "session", Input: "review"})
-					if err != nil {
-						t.Fatal(err)
-					}
 				}
 				if owner {
 					bindOptionalOwnerTools(svc)
@@ -181,6 +174,17 @@ func TestProjectDialogActualBindingsAdmission(t *testing.T) {
 				msg, queued, err := svc.PostProjectDialogMessage(t.Context(), input)
 				if err != nil || !queued {
 					t.Fatalf("post: %v %v", queued, err)
+				}
+				// Registration requires a current main. Seed foreign historical rows
+				// separately so the status filter is exercised on real rows.
+				if _, _, err := svc.RegisterProjectSessionReview(t.Context(), mindfs.ProjectSessionReviewRequest{RequestID: "valid", AccountID: "account", NodeID: ref.NodeID, RootID: root.ID, ProjectID: ref.ProjectID, SessionKey: "session", Input: "review"}); err != nil {
+					t.Fatal(err)
+				}
+				db := isolatedTaskDB(t)
+				for _, r := range []struct{ id, project, node string }{{"other-project", "other", ref.NodeID}, {"other-node", ref.ProjectID, "other"}} {
+					if _, err := db.Exec(`INSERT INTO project_session_reviews(request_id,account_id,node_id,root_id,project_id,session_key,input_hash,registered_at,updated_at) VALUES(?,'account',?,?,?,'session','old','then','then')`, r.id, r.node, root.ID, r.project); err != nil {
+						t.Fatal(err)
+					}
 				}
 				_, err = svc.RunProjectDialogTurn(t.Context(), msg, 10*time.Second)
 				if err != nil {

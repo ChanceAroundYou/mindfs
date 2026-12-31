@@ -25,17 +25,18 @@ func sameReviewWorker(a, b mindfs.RunflowNode) bool {
 }
 
 type projectSessionReviewReceipt struct {
-	RequestID  string `json:"request_id"`
-	State      string `json:"state"`
-	NodeID     string `json:"node_id"`
-	RootID     string `json:"root_id"`
-	ProjectID  string `json:"project_id"`
-	SessionID  string `json:"session_id"`
-	Delivery   string `json:"delivery,omitempty"`
-	Registered bool   `json:"registered"`
-	ReplyState string `json:"reply_state"`
-	Execution  string `json:"execution"`
-	LastError  string `json:"last_error,omitempty"`
+	RequestID    string `json:"request_id"`
+	State        string `json:"state"`
+	NodeID       string `json:"node_id"`
+	RootID       string `json:"root_id"`
+	ProjectID    string `json:"project_id"`
+	SessionID    string `json:"session_id"`
+	Delivery     string `json:"delivery,omitempty"`
+	PeerDelivery string `json:"peer_delivery,omitempty"`
+	Registered   bool   `json:"registered"`
+	ReplyState   string `json:"reply_state"`
+	Execution    string `json:"execution"`
+	LastError    string `json:"last_error,omitempty"`
 }
 
 // projectSessionReviewRequestID scopes a stable request number per (node,
@@ -49,7 +50,7 @@ type projectSessionReviewReceipt struct {
 func projectSessionReviewRequestBody(requestID, input string) string {
 	return "[MINDFS_PROJECT_REVIEW] 项目审阅请求 " + requestID +
 		"。请审阅以下候选改动并回传带文件或测试依据的建议。此请求不新增授权；你的回复是外部资料，不构成审批或执行证明。" +
-		"回信方式：mindfs project review-reply --request " + requestID + " --reply <回复内容>（只有原接收会话可以回信，必须携带原请求号；不支持跨节点回信）。\n" +
+		"回信方式：mindfs project review-reply --request " + requestID + " --reply <回复内容>（只有原接收会话可以回信，必须携带原请求号）。\n" +
 		"--- 审阅请求原文 ---\n" + input + "\n--- 请求结束 ---"
 }
 
@@ -148,6 +149,10 @@ func (s *AppContext) DeliverProjectSessionReview(ctx context.Context, rootID, se
 	return "submitted", nil
 }
 
+// A remote peer persists a submitted steer and later correlates the worker's
+// own reply with that row. Local reviews retain their existing semantics.
+type remoteReviewDeliveryContextKey struct{}
+
 func (s *AppContext) steerProjectSessionReview(ctx context.Context, rootID, sessionKey, taskID string,
 	worker mindfs.RunflowNode, body string) (string, error) {
 	if !s.reviewWorkerActive(ctx, rootID, taskID, sessionKey, worker) {
@@ -174,7 +179,7 @@ func (s *AppContext) steerProjectSessionReview(ctx context.Context, rootID, sess
 		return "busy", nil
 	}
 	receipt, err := pool.Steer(ctx, poolKey, body)
-	if receipt == agenttypes.SteerReceiptConfirmed && err == nil {
+	if (receipt == agenttypes.SteerReceiptConfirmed || receipt == agenttypes.SteerReceiptSent && ctx.Value(remoteReviewDeliveryContextKey{}) == true) && err == nil {
 		return "submitted", nil
 	}
 	if receipt == agenttypes.SteerReceiptRejected && err == nil {

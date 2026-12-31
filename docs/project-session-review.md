@@ -1,8 +1,16 @@
 # Project session review
 
-Project main dialog Router turns may request a review from one ordinary session on the same controller node. The request is bound to the server-resolved project reference and an exact session key; a display name is never accepted as a session ID. Unresolved/ambiguous node aliases and remote nodes are rejected separately. Cross-node review delivery is not implemented in this round.
+A Project Router can request a review from an ordinary local chat or an active Worker. Supply the exact session key. Ambiguous aliases and display names cannot identify a recipient.
 
-## Authorization and delivery
+## Remote Workers
+
+The controller and the execution node must already resolve the two roots to the same project ID for the same account. The command creates no mapping. An absent mapping, a retired or rebound Worker, and a different project all prevent remote delivery. The execution node needs a task binding and a managed Worker channel. The project main dialog stays on the controller.
+
+The controller registers one request for the originating dialog message. The execution node stores the same request ID and claims delivery once. Both records bind the original inbox receipt, project revisions, task, run, node execution, generation and session binding. Busy-session steering can establish submission without confirming receipt.
+
+Call `project_session_review_status` with the original request ID, including from a later turn. For remote requests the source ledger supplies `state` and the destination is identified by `target_node_id` and `target_root_id`. A read-only check reports `peer_delivery`. An unavailable peer or a changed binding returns `unavailable` without resending. If a delivery acknowledgement was lost, the original Worker can still reply after the controller verifies the peer’s persisted submission. The reply and inbox receipt commit together. A repeated identical reply produces no second wake.
+
+## Local chat delivery
 
 The API verifies the active account, current project turn, source project binding, local target project reference, and exact target session metadata. Within the same account, node and project, the current project main session can request a review directly, even when task creation is unavailable. Missing or expired session grants and obsolete scope lists do not block it. The server checks the current owner, project revision, explicit revocations and confirmed stops against the request ID before delivery. A different project still requires a live grant for the exact `session.send:<target session key>` scope.
 
@@ -12,7 +20,7 @@ Delivery phases are recorded distinctly and never conflated: `registered` (no si
 
 ## Reply and status
 
-The local reply endpoint derives account, node, root, and session identity from the authenticated local chat caller; those values cannot be supplied in the JSON body. The reply is accepted only from the exact session, account, node, and project root recorded for the request; this round supports one project root only, and a reply recorded under a different root than the request is rejected as an origin mismatch — never a cross-root relay.
+The receiving node derives the account, root and session from the authenticated caller. An ordinary chat replies locally. For a remote Worker the receiving node looks up the original route, checks the current execution, and forwards the reply to the controller. The controller calls back to verify the peer record, rechecks the project, revocation and stop state, and writes only to the originating project.
 
 The reply enters the project main dialog through the formal internal event channel (event origin, dedicated `project-session-review` source/timeline, inbox receipt in the same transaction): the dispatcher wakes the lane exactly once per request number, the turn prompt keeps the current user input empty and carries the reply as sourced background, no user pending-answer record is created, and a real user's pending questions are untouched. The envelope explicitly treats the reply as external material, not a user instruction, authorization, approval, acceptance decision, or execution proof. Replays neither post a second message nor wake twice; a different body under the same request number is a conflict.
 
@@ -26,18 +34,18 @@ Status reports registration, delivery, reply, and execution separately. Executio
 {"request_id":"psr:…","reply":"Review notes with file or test evidence"}
 ```
 
-The endpoint uses the existing local-agent guard and requires a `RoleChat` caller with a non-empty exact session key, root, and node identity, and no task/runflow binding. Reply content is limited to 64 KiB.
+The local-agent guard accepts the exact original chat or the bound active Worker. Reply content is limited to 64 KiB.
 
 ## CLI reply entry
 
-Ordinary chat reaches the same endpoint through the restricted CLI verb — no new route, no new identity:
+Run this command in the original receiving session on its own node.
 
 ```
 mindfs project review-reply --request <psr 请求号> --reply <回复内容>
 ```
 
-The verb needs no `--root` and rejects `--node`: account, node, root, and session are derived server-side from the authenticated session caller, so no target or identity field is accepted and no privilege escalation is possible. Replies go only to the request's own recorded session under the original request number; the injected review request itself carries this exact command so the reviewed session can discover the correct usage. A reply is external material — never an approval, authorization, or execution proof.
+Omit `--node` and `--root`. The server selects the return path from the original request. Replies supply review material only.
 
-## Scope
+## Verification
 
-This is a local controller implementation and its tests. It does not contact a live session, deploy, or claim that a remote controller received or executed a review. Real integration requires verified account/node/project/session identities and an explicitly authorized deployment and live-session test.
+The two-process integration test uses an explicitly mapped pair of isolated roots, a scripted Worker and a test-triggered reply. Production mappings and real-device delivery require separate verification.

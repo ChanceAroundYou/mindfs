@@ -30,16 +30,20 @@ const (
 // the unit of revocation; TaskID/RunflowID/RunflowNodeID identify the work a
 // worker or scheduled caller belongs to.
 type CallerIdentity struct {
-	UserID        string     `json:"user_id"`
-	NodeName      string     `json:"node_name"`
-	RootID        string     `json:"root_id"`
-	SessionKey    string     `json:"session_key"`
-	TaskID        string     `json:"task_id"`
-	RunflowID     string     `json:"runflow_id"`
-	RunflowNodeID string     `json:"node_id"`
-	Agent         string     `json:"agent,omitempty"`
-	Role          CallerRole `json:"role"`
-	ReportOnly    bool       `json:"-"` // Compatibility transport for a project progress report.
+	UserID        string `json:"user_id"`
+	NodeName      string `json:"node_name"`
+	RootID        string `json:"root_id"`
+	SessionKey    string `json:"session_key"`
+	TaskID        string `json:"task_id"`
+	RunflowID     string `json:"runflow_id"`
+	RunflowNodeID string `json:"node_id"`
+	// Local managed channels are reissued if the same node or session is reused.
+	WorkerBound          bool       `json:"-"`
+	WorkerExecutionGen   int64      `json:"-"`
+	WorkerBindingVersion int64      `json:"-"`
+	Agent                string     `json:"agent,omitempty"`
+	Role                 CallerRole `json:"role"`
+	ReportOnly           bool       `json:"-"` // Compatibility transport for a project progress report.
 }
 
 // Node is the subset of a node row the router needs: the optional direct URL

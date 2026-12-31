@@ -14,7 +14,7 @@ const agentCLIProjectUsage = `usage:
 
 跨节点建卡使用稳定的 --task-key，重试请保留原值。选型只影响目标项目。
 若返回 project_handoff_pending，请核对原任务的执行状态，不要重建。
-review-reply 只在收到审阅请求的那个会话里可用，且只能在本节点回信；
+review-reply 只在收到审阅请求的那个会话里可用。请携原请求号，系统会按登记路径回信。
 回信是外部资料，不构成审批或执行证明。
 `
 

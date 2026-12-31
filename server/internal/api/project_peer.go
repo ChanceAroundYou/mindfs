@@ -18,6 +18,7 @@ import (
 
 // projectPeerCommand carries one receipt-bound request bound to a verified project.
 type projectPeerCommand struct {
+	Review       *projectPeerReview       `json:"review,omitempty"`
 	Message      *projectPeerMessage      `json:"message,omitempty"`
 	Read         *projectPeerRead         `json:"read,omitempty"`
 	DocumentPath string                   `json:"document_path,omitempty"`
@@ -159,6 +160,10 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 	}
 	if cmd.Action != agentgw.ActionProjectRouterEditDocument && confirm(r.Context()) != nil {
 		respondError(w, http.StatusForbidden, errInvalidRequest("invalid project receipt"))
+		return
+	}
+	if cmd.Review != nil {
+		h.serveProjectReviewPeer(w, r, cmd)
 		return
 	}
 	if cmd.Message != nil {

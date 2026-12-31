@@ -59,6 +59,20 @@ func projectSessionReviewEventRequestID(msg ProjectDialogMessage) (string, bool)
 	return requestID, true
 }
 
+func routeReviewOriginID(row ProjectSessionReview) string {
+	if row.RemoteRoute == nil {
+		return ""
+	}
+	return row.RemoteRoute.OriginalDialogMessageID
+}
+
+func routeReviewInboxID(row ProjectSessionReview) string {
+	if row.RemoteRoute == nil {
+		return ""
+	}
+	return row.RemoteRoute.InboxRequestID
+}
+
 func buildProjectSessionReviewEventPayload(binding ProjectContext, requestID, replySession, replyBody string) (string, error) {
 	payload := projectSessionReviewEventPayload{
 		Kind: projectSessionReviewEventKind, RootID: binding.RootID, ProjectID: binding.ProjectID,
@@ -127,6 +141,11 @@ func projectSessionReviewEventReceiptMatches(row projectInboxRow, msg ProjectDia
 // message without a second wake; a different body under the same number is a
 // conflict. No user pending-answer record is created.
 func (s *Service) PostProjectSessionReviewReplyEvent(ctx context.Context, binding ProjectContext, in ProjectSessionReviewReply, body string, expected ProjectSessionReview) (ProjectDialogMessage, bool, error) {
+	return s.postProjectSessionReviewReplyEvent(ctx, binding, in, body, expected, nil)
+}
+
+func (s *Service) postProjectSessionReviewReplyEvent(ctx context.Context, binding ProjectContext, in ProjectSessionReviewReply, body string,
+	expected ProjectSessionReview, verifiedRemote *ProjectSessionReviewDeliveryProof) (ProjectDialogMessage, bool, error) {
 	if s == nil {
 		return ProjectDialogMessage{}, false, errors.New("mindfs service not initialized")
 	}
@@ -170,19 +189,64 @@ func (s *Service) PostProjectSessionReviewReplyEvent(ctx context.Context, bindin
 	}
 	row, err := scanProjectSessionReview(tx.QueryRowContext(ctx,
 		`SELECT `+projectSessionReviewCols+` FROM project_session_reviews WHERE request_id=?`, in.RequestID))
-	if err != nil || !sameProjectSessionReviewOrigin(row, expected, in) || row.DeliveryState == "" || row.DeliveryState == "dispatching" ||
+	if err != nil || !sameProjectSessionReviewOrigin(row, expected, in) || row.DeliveryState == "" ||
 		row.ProjectRootInstance != binding.RootInstance || row.ProjectRevision != binding.Revision ||
 		row.ProjectOwnerID != binding.OwnerID || row.ProjectMainSessionKey != binding.SessionKey {
 		return ProjectDialogMessage{}, false, ErrProjectSessionReviewOriginMismatch
 	}
+	if row.RemoteRoute != nil {
+		if verifiedRemote == nil || !ReviewDeliveryMatches(row, *verifiedRemote) ||
+			(verifiedRemote.DeliveryState != "submitted" && verifiedRemote.DeliveryState != "delivered") ||
+			(row.DeliveryState != "dispatching" && row.DeliveryState != "unknown" && row.DeliveryState != verifiedRemote.DeliveryState) {
+			return ProjectDialogMessage{}, false, ErrProjectSessionReviewOriginMismatch
+		}
+		if err := verifyRemoteReviewOriginTx(ctx, tx, binding, row); err != nil {
+			return ProjectDialogMessage{}, false, err
+		}
+	} else if verifiedRemote != nil {
+		return ProjectDialogMessage{}, false, ErrProjectSessionReviewOriginMismatch
+	}
+	// A dropped ACK leaves local delivery unknown. Only the authenticated
+	// peer receipt can resolve it while recording this reply.
+	if row.DeliveryState == "dispatching" || (row.RemoteRoute != nil && row.DeliveryState == "unknown") {
+		if verifiedRemote == nil {
+			return ProjectDialogMessage{}, false, ErrProjectSessionReviewOriginMismatch
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE project_session_reviews SET delivery_state=?, delivered_at=?, last_error='', updated_at=?
+ WHERE request_id=? AND delivery_state IN ('dispatching','unknown') AND replied_at=''`, verifiedRemote.DeliveryState,
+			verifiedRemote.DeliveredAt, formatProjectTime(time.Now().UTC()), in.RequestID)
+		if err != nil {
+			return ProjectDialogMessage{}, false, err
+		}
+		if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+			if err != nil {
+				return ProjectDialogMessage{}, false, err
+			}
+			return ProjectDialogMessage{}, false, ErrProjectSessionReviewOriginMismatch
+		}
+		row.DeliveryState = verifiedRemote.DeliveryState
+		row.DeliveredAt = verifiedRemote.DeliveredAt
+	}
 	var stopped bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM project_stops
- WHERE project_id=? AND root_id=? AND node_id=? AND state='confirmed' AND action_id IN ('',?))`,
-		row.ProjectID, row.RootID, row.NodeID, row.RequestID).Scan(&stopped); err != nil {
+ WHERE project_id=? AND root_id=? AND node_id=? AND state='confirmed' AND action_id IN ('',?,?,?))`,
+		row.ProjectID, row.RootID, row.NodeID, row.RequestID, routeReviewOriginID(row), routeReviewInboxID(row)).Scan(&stopped); err != nil {
 		return ProjectDialogMessage{}, false, err
 	}
-	if stopped || row.TaskID != "" && !projectReviewWorkerCurrentTx(ctx, tx, row) {
+	if stopped || row.RemoteRoute == nil && row.TaskID != "" && !projectReviewWorkerCurrentTx(ctx, tx, row) {
 		return ProjectDialogMessage{}, false, ErrProjectSessionReviewOriginMismatch
+	}
+	// Replayed remote replies must still point to the committed event.
+	// Never recreate a missing event or receipt after a lost acknowledgement.
+	if row.RemoteRoute != nil && (row.RepliedAt != "" || expected.RepliedAt != "") {
+		if row.RepliedAt == "" || row.ReplySession != in.SessionKey || row.ReplyHash != projectSessionReviewHash(in.Body) {
+			return ProjectDialogMessage{}, false, ErrProjectSessionReviewConflict
+		}
+		stored, err := loadProjectSessionReviewEventReplayMessage(ctx, tx, binding, clientMessageID, in.RequestID, body, payloadJSON)
+		if err != nil || stored.ID != row.WakeMessageID {
+			return ProjectDialogMessage{}, false, ErrProjectSessionReviewConflict
+		}
+		return stored, false, nil
 	}
 	_, created, err := inbox.WithTx(tx).Receive(ctx, ProjectInboxRequest{
 		RequestID: in.RequestID,
@@ -196,9 +260,15 @@ func (s *Service) PostProjectSessionReviewReplyEvent(ctx context.Context, bindin
 		return ProjectDialogMessage{}, false, err
 	}
 	if !created {
-		msg, loadErr := loadProjectSessionReviewEventReplayMessage(ctx, tx, binding, clientMessageID, in.RequestID, body)
+		msg, loadErr := loadProjectSessionReviewEventReplayMessage(ctx, tx, binding, clientMessageID, in.RequestID, body, payloadJSON)
 		if loadErr != nil {
 			return ProjectDialogMessage{}, false, loadErr
+		}
+		if err := markProjectSessionReviewReplyTx(ctx, tx, in, msg.ID); err != nil {
+			return ProjectDialogMessage{}, false, err
+		}
+		if err := tx.Commit(); err != nil {
+			return ProjectDialogMessage{}, false, err
 		}
 		return msg, false, nil
 	}
@@ -239,6 +309,9 @@ ON CONFLICT(root_id, project_id, context_key) DO NOTHING`,
 		binding.RootID, binding.ProjectID, binding.ContextKey, formatProjectTime(now)); err != nil {
 		return ProjectDialogMessage{}, false, fmt.Errorf("project dialog: review event state: %w", err)
 	}
+	if err := markProjectSessionReviewReplyTx(ctx, tx, in, msgID); err != nil {
+		return ProjectDialogMessage{}, false, err
+	}
 	if err := tx.Commit(); err != nil {
 		return ProjectDialogMessage{}, false, fmt.Errorf("project dialog: commit review event: %w", err)
 	}
@@ -254,8 +327,34 @@ ON CONFLICT(root_id, project_id, context_key) DO NOTHING`,
 	return msg, true, nil
 }
 
+func markProjectSessionReviewReplyTx(ctx context.Context, tx *sql.Tx, in ProjectSessionReviewReply, messageID string) error {
+	now := formatProjectTime(time.Now().UTC())
+	res, err := tx.ExecContext(ctx, `UPDATE project_session_reviews
+ SET replied_at=?, reply_hash=?, reply_session=?, wake_message_id=?, updated_at=?
+ WHERE request_id=? AND replied_at='' AND delivery_state IN ('submitted','delivered','unknown')`,
+		now, projectSessionReviewHash(in.Body), in.SessionKey, messageID, now, in.RequestID)
+	if err != nil {
+		return fmt.Errorf("project session review: record reply: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 1 {
+		return nil
+	}
+	var repliedAt, replyHash, replySession, wakeID string
+	err = tx.QueryRowContext(ctx, `SELECT replied_at,reply_hash,reply_session,wake_message_id
+ FROM project_session_reviews WHERE request_id=?`, in.RequestID).Scan(&repliedAt, &replyHash, &replySession, &wakeID)
+	if err != nil {
+		return err
+	}
+	if repliedAt != "" && replyHash == projectSessionReviewHash(in.Body) && replySession == in.SessionKey && wakeID == messageID {
+		return nil
+	}
+	return ErrProjectSessionReviewNotDispatched
+}
+
 func loadProjectSessionReviewEventReplayMessage(ctx context.Context, tx *sql.Tx, binding ProjectContext,
-	clientMessageID, requestID, body string) (ProjectDialogMessage, error) {
+	clientMessageID, requestID, body, payload string) (ProjectDialogMessage, error) {
 	msg, err := scanProjectDialogMessage(tx.QueryRowContext(ctx, projectDialogSelect+`
  WHERE root_id = ? AND project_id = ? AND context_key = ? AND client_message_id = ?`,
 		binding.RootID, binding.ProjectID, binding.ContextKey, clientMessageID))
@@ -281,7 +380,7 @@ func loadProjectSessionReviewEventReplayMessage(ctx context.Context, tx *sql.Tx,
 	if err := projectSessionReviewEventReceiptMatches(row, msg); err != nil {
 		return ProjectDialogMessage{}, err
 	}
-	if row.receipt.RootID != binding.RootID || row.receipt.ProjectID != binding.ProjectID ||
+	if row.payloadJSON != payload || row.receipt.State == ProjectInboxRevoked || row.receipt.RootID != binding.RootID || row.receipt.ProjectID != binding.ProjectID ||
 		row.receipt.SessionKey != binding.SessionKey || row.receipt.TaskID != "" ||
 		row.receipt.BindingVersion != binding.Revision {
 		return ProjectDialogMessage{}, fmt.Errorf("%w: review event replay target differs from binding",
