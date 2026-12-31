@@ -106,6 +106,11 @@ function WorkspaceSessionRow({ session, color, onOpenSession }: {
       {!recent && session.state !== "unread" ? (
         <span aria-label={status} title={status} style={{ width: 8, height: 8, borderRadius: "999px", flexShrink: 0, border: `1.5px solid ${color || "var(--accent-color)"}`, background: session.state === "running" && !parked ? (color || "var(--accent-color)") : "transparent", animation: "mindfs-hollow-pulse 2.2s ease-in-out infinite" }} />
       ) : null}
+      {!recent && session.state === "unread" ? (
+        <span aria-label={status} title={status} style={{ color: color || "var(--accent-color)", display: "inline-flex", flexShrink: 0, alignItems: "center" }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+        </span>
+      ) : null}
       <time dateTime={time} style={{ flexShrink: 0, fontSize: 11, color: "var(--text-secondary)" }}>{formatTime(time, locale, t("time.justNow"))}</time>
     </button>
   );
