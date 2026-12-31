@@ -117,9 +117,63 @@ ok  	mindfs/server/internal/kanban	2.681s
 | `TestProjectReviewDeliveryAuditRepairsOutboxAndRecentMissingEvent`、`TestProjectReviewOutboxKeepsOtherDeliveries` | 复核通知遗漏时补送。坏回执不标为已投，另一条回执只投一次，实际进入项目收件箱 |
 | `TestProjectCancellationHistoryGuards`、`TestForceCloseReverseCancelledControl` | 缺代次、错误行、错序、换会话、投递冲突、失配快照、认领和真实后续事件均拒绝 |
 
+### 候选源码与合入预检
+
+工程改动位于 `33039454c`、`e39a84b41` 和 `afb80f520`。以下在任务树执行，`merge-tree` 输出虚拟合并的树对象，不更新任何分支。主线相对开工时在 kanban 包增加了受管会话转交指令的提示及测试。结果只能说明此次预检没有文本冲突，合入版仍应重新验收。
+
+```text
+$ git rev-parse afb80f520
+afb80f520f5dfe52b7aeec0f0d830a1a7f4fb836
+$ git rev-parse main
+e7017257da073a4eefbb14ae47cfecde1a0f362a
+$ git merge-base main afb80f520
+17a559bc9e946f09a6062f33184dc5a09b8c6210
+$ git diff --name-only 17a559bc9 main -- server/internal/kanban
+server/internal/kanban/project_action_selection.go
+server/internal/kanban/router_project_retirement_test.go
+$ git merge-tree --write-tree --name-only main afb80f520
+e764de21f6d21cd01e3537af8252bdf6fa82ec03
+$ git diff --check 17a559bc9..HEAD && echo 'range diff check passed'
+range diff check passed
+$ make check-upstream
+go run ./scripts/check-upstream
+· baseline = 9ab957221ee275820e7990017d9283f9fff16509（upstream/main）· 685 组
+✓ 全部通过：5310 个 delta 文件被 685 组完整覆盖
+```
+
+### Go 全量和竞态验证
+
+在 `afb80f520` 上运行。全量命令保留测试原有的缓存策略，输出中节选关键包并统计全部包。定向竞态测试覆盖 26 个顶层用例，显式禁用测试结果缓存。复核通知的回归用例还等待实际入箱和异步处理结束，以免断言完成时就关闭数据库。
+
+```text
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Parked.*|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|AcceptanceWakeWithoutPendingSweep|BackgroundDoesNotBlockWorkspace|InterruptedRepairRecovery|ReviewOutboxKeepsOtherDeliveries|Observation)|DeferredBatchDoesNotBlockAnotherTask)$'
+ok  	mindfs/server/internal/kanban	113.739s
+$ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
+go test ./...
+ok  	mindfs/cli/cmd	(cached)
+ok  	mindfs/internal/agentskills	(cached)
+ok  	mindfs/server/app	(cached)
+ok  	mindfs/server/internal/api	(cached)
+ok  	mindfs/server/internal/kanban	262.798s
+packages_ok=56 no_test_files=11
+```
+
+### 工具与提示约定
+
+```text
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+--- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
+ok  	mindfs/cli/cmd	0.017s
+--- PASS: TestProjectRouterPromptContract (0.00s)
+--- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
+ok  	mindfs/server/internal/kanban	0.371s
+--- PASS: TestAllGoFilesStayBelowTheHardLine (0.10s)
+ok  	mindfs/server/internal/api	0.378s
+```
+
 ### Web 门禁的路径差异
 
-复用同一 package.json 和锁文件对应的现成依赖，单独复制到任务树的忽略目录，避免向主树写缓存。默认命令在此路径下有 4 个文件失败。用 Vitest 2.1.9 自带的 micromatch 对配置中的四个 glob 比较绝对路径，含 `.worktree` 时均未匹配，按字符串去掉这一隐藏段后均匹配。仓库的 `web/vitest.config.ts` 指定这四个文件用 forks。显式选用独立进程复跑全部文件，未修改 Web 配置或删减测试。
+复用同一 package.json 和锁文件对应的现成依赖，单独复制到任务树的忽略目录，避免向主树写缓存。默认命令在此路径下有 4 个文件失败。仓库的 `web/vitest.config.ts` 用两条 glob 指定这四个文件用 forks。用 Vitest 2.1.9 自带的 micromatch 比较绝对路径，含 `.worktree` 时均未匹配，仅在路径字符串中去掉隐藏目录名前的点后均匹配。显式选用独立进程复跑全部文件，未修改 Web 配置或删减测试。正式发布仍须在合入版上通过默认命令。
 
 ```text
 $ cd web
@@ -128,6 +182,19 @@ tsc --noEmit -p tsconfig.json exit=0
 $ npm test
  Test Files  4 failed | 442 passed | 5 skipped (451)
       Tests  4 failed | 1804 passed | 6 skipped | 1 todo (1815)
+$ node --input-type=module <<'JS'
+import {e as requireMicromatch} from './node_modules/vitest/dist/chunks/resolveConfig.rBxzbVsl.js'
+const m = requireMicromatch()
+const patterns = ['**/login-entry-split.test.ts','**/{frontend-split,mirror-publish,quick-switch}.test.mjs']
+for (const name of ['login-entry-split.test.ts','frontend-split.test.mjs','mirror-publish.test.mjs','quick-switch.test.mjs']) {
+  const file = process.cwd() + '/tests/' + name
+  console.log(name, m.isMatch(file, patterns), m.isMatch(file.replace('/.worktree/', '/worktree/'), patterns))
+}
+JS
+login-entry-split.test.ts false true
+frontend-split.test.mjs false true
+mirror-publish.test.mjs false true
+quick-switch.test.mjs false true
 $ npm test -- --pool=forks --minWorkers=1 --maxWorkers=2 tests/{frontend-split.test.mjs,mirror-publish.test.mjs,quick-switch.test.mjs,login-entry-split.test.ts}
  Test Files  4 passed (4)
       Tests  19 passed (19)
