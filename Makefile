@@ -137,6 +137,7 @@ test-changed:
 # 先 typecheck 再跑测试 —— vite build 用 esbuild 不做类型检查，import 改错的唯一
 # 自动防线就是 tsc，必须进这道门。
 test-web: web-deps
+	python3 scripts/prepare_web_deps_test.py
 	python3 -m unittest scripts/test_web_scope_test.py
 	python3 scripts/e2e_web_build_cache_test.py
 	cd $(WEB_DIR) && $(NPM) run typecheck
@@ -144,6 +145,7 @@ test-web: web-deps
 
 # 本地前端快反馈：测试文件改动走 Vitest 影响筛选；源码、配置、依赖或未跟踪 Web 文件改动走完整门禁。
 test-web-changed: web-deps
+	python3 scripts/prepare_web_deps_test.py
 	python3 -m unittest scripts/test_web_scope_test.py
 	python3 scripts/e2e_web_build_cache_test.py
 	@python3 scripts/test_web_scope.py "$(BASE)" --run --npm "$(NPM)"
