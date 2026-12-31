@@ -30,6 +30,56 @@
 
 只扩展了原来允许例外核查的逆序 resume / reconcile。普通节点取消生产者只写原因。更早取消必须与前代见证、带 previous_status、previous_output、binding_version 和 previous_session_key 的原地排队、下一代重试、最终取消一致。前代绑定记录须与本行会话一致，最终取消原因须与节点结果一致。两次取消之间若有无法归属的操作、会话改变或重试乱序，仍拒绝。真实后续事件保留 `target_events_after_cancellation`。原动作快照、审批和认领冲突仍走原检查。只支持可证明的两次取消，更多取消须逐项查证。处置前和写事务共用检查，仅显式处置才记录 prior_cancel_seq 与 cancel_seq，不提升任何验收项。
 
+## 第三次独审回归：无 Run 卡的原唤醒结果未确认
+
+在 `043d67512e55` 上，`plan_updated` 或 `dependencies_ready` 已消费但未确认时，三次补扫仍只保留原认领。前置全部成功后，`planning.blocked=false` 正确，单卡却因 `projectWaitHints` 遇到空 Run 直接返回，漏掉了接续停住的原因。
+
+`e78f07247` 复用项目归属、绑定及旧收件核查，在同一读事务重验仍无 Run。原认领属于此卡且先前回合仍未确认时，单卡显示 `wake_consumed_unconfirmed` 和 `inspect_action`，提示核对原唤醒、回合与动作回执。当前回合自身除外。未确认的认领不会产生等待或强制收尾建议。预约等等待依据仅对匹配的 Run 查询。
+
+以下是任务树根执行的原行节选。测试通过隔离 SQLite 和实际 `project_tasks` 读取单卡。重开数据库后，两类通知仍显示未确认。用原回合结果确认后，提示解除，新的就绪事实只处理一次。混合批次之外的卡没有继承阻塞。覆盖换绑、账号变化、状态变化、暂停及主动延迟。测试使用受控模型，不推断生产卡的未知动作结果，也不替旧回合补回执。
+
+```text
+$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProjectWakePlan(Unknown|ReopenUnknown)$' -v
+    project_wake_plan_guard_test.go:215: planning.blocked=false reason="" next=inspect_task wait_sources=0
+--- FAIL: TestProjectWakePlanUnknown (0.30s)
+    project_wake_plan_reopen_test.go:145: planning.blocked=false reason="" next=inspect_task wait_sources=0
+--- FAIL: TestProjectWakePlanReopenUnknown (0.33s)
+FAIL	mindfs/server/internal/kanban	0.850s
+$ GOMAXPROCS=3 go test ./server/internal/kanban -count=1 -run '^TestProject(Wake(Plan(Unknown|ReopenUnknown|Read.*|DeferredInitial|StaleInFlight)|ParkedUnknownAfterCrash)|Followthrough(WaitProof|Paused))$' -v
+    project_wake_plan_guard_test.go:215: planning.blocked=false reason="wake_consumed_unconfirmed" next=inspect_action wait_sources=0
+=== RUN   TestProjectWakePlanReadConfirmation/plan_updated
+    project_wake_plan_read_test.go:135: processed original receipt, cleared unknown, new readiness calls=1, runs=0
+=== RUN   TestProjectWakePlanReadConfirmation/dependencies_ready
+    project_wake_plan_read_test.go:135: processed original receipt, cleared unknown, new readiness calls=1, runs=0
+--- PASS: TestProjectWakePlanReadConfirmation (5.55s)
+--- PASS: TestProjectWakePlanReadScope (7.90s)
+--- PASS: TestProjectWakePlanReadMixedBatch (1.35s)
+    project_wake_plan_reopen_test.go:145: planning.blocked=false reason="wake_consumed_unconfirmed" next=inspect_action wait_sources=0
+--- PASS: TestProjectWakeParkedUnknownAfterCrash (1.51s)
+ok  	mindfs/server/internal/kanban	30.519s
+```
+
+本轮 Go 全量和 54 个顶层竞态用例均通过。只读预检时 main 已包含上一版，本轮未改变发布目标。下列为门禁原行节选。
+
+```text
+$ GOMAXPROCS=2 go test -race -count=1 -timeout=20m ./server/internal/kanban -run '^Test(Project(Wake(Plan.*|Parked.*|PartialBatchBeforeInbox|StopScope|TaskProjectionLag|NoCrossCardStarvation|LateTurnToAction)|CancellationHistory.*|Followthrough.*|OwnerBlockLatestNode|TaskEdit.*|TaskWake.*|OwnerWakeAfterReopen|Observation)|DeferredBatchDoesNotBlockAnotherTask)$'
+ok  	mindfs/server/internal/kanban	668.136s
+$ set -o pipefail; GOMAXPROCS=3 GOFLAGS=-timeout=25m make test 2>&1 | awk '/^go test|^ok[[:space:]]+mindfs\/(server\/internal\/(kanban|api)|cli\/cmd|server\/app|internal\/agentskills)[[:space:]]|FAIL|panic:|^# |^    [^ ]*\.go:[0-9]+:|^make:/ {print;fflush()} /^ok[[:space:]]/{ok++} /^\?[[:space:]]/{skip++} END{print "packages_ok="ok, "no_test_files="skip}'
+ok  	mindfs/server/internal/kanban	493.642s
+packages_ok=56 no_test_files=11
+$ GOMAXPROCS=2 go test -count=1 ./cli/cmd ./server/internal/kanban ./server/internal/api -run '^Test(SurfaceInventoryMatchesGolden|RouterToolSurfaceMatchesGolden|ProjectRouterPromptContract|AllGoFilesStayBelowTheHardLine)$' -v
+--- PASS: TestSurfaceInventoryMatchesGolden (0.00s)
+--- PASS: TestProjectRouterPromptContract (0.00s)
+--- PASS: TestRouterToolSurfaceMatchesGolden (0.00s)
+--- PASS: TestAllGoFilesStayBelowTheHardLine (0.38s)
+$ make check-upstream
+✓ 全部通过：5315 个 delta 文件被 685 组完整覆盖
+$ git merge-base main HEAD
+043d67512e55f1a7d3dda8ed0ac7a6606bcd10a7
+$ MINDFS_CLI_ONLY=1 bash scripts/deploy-all.sh --no-push --skip pc-wsl,hasee-wsl,fn,windows --list-targets
+home
+```
+
 ## 第二次独审回归：前置重开到再次完成之间没有补扫
 
 基线 `17bc964057d2` 的 `TestProjectWakePlanNoOldApprovalAfterReopen` 在阻塞期间扫了两次。只要扫到一次尚未就绪，等待游标就有机会清空。两次扫描之间已经重开并再次完成时，`projectPlanNotice` 仍给出原来的就绪版本。即使过期的收件已经按 `skipped` 结清、模型从未见到它，`project_wake_route_delivery.go` 仍会按已处理回执结清原请求，`observeTaskWake` 随即过滤相同版本。
