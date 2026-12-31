@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/agent/types"
+	"mindfs/server/internal/controlsync/projectref"
 )
 
 const projectDocumentTool = "project_edit_document"
@@ -77,8 +78,12 @@ func (e *routerToolEnv) projectEditDocument(turn *ProjectContextTurn) RouterTool
 }
 
 func (c documentChange) apply(ctx context.Context, t *ProjectContextTurn, target *routerReadTarget, check func() error) (string, error) {
-	store := t.holder.taskStore()
-	svc := t.holder.service
+	return c.applyTarget(ctx, t.holder.taskStore(), t.holder.service, t.Ref, target, target.auth.ActorID, t.TurnID, "", check, check, func(id string, publish func() error) error {
+		return publishProjectDocument(ctx, t.holder.taskStore(), t, id, publish)
+	})
+}
+
+func (c documentChange) applyTarget(ctx context.Context, store *TaskStore, svc *Service, ref projectref.ProjectRef, target *routerReadTarget, actor, turn, requestID string, check, accept func() error, publishTarget func(string, func() error) error) (string, error) {
 	// Share the exclusive gate with execution nodes, including parallel shared writers.
 	lock, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
@@ -87,19 +92,24 @@ func (c documentChange) apply(ctx context.Context, t *ProjectContextTurn, target
 		return "", err
 	}
 	defer release()
-	ref := t.Ref
-	payload, err := jsonMarshal(map[string]string{"actor": target.auth.ActorID, "turn": t.TurnID, "path": c.Path, "before": c.Version, "original": projectPayloadHash(c.Old), "replacement": projectPayloadHash(c.New)})
+	payload, err := jsonMarshal(map[string]string{"actor": actor, "turn": turn, "path": c.Path, "before": c.Version, "original": projectPayloadHash(c.Old), "replacement": projectPayloadHash(c.New)})
 	if err != nil {
 		return "", err
 	}
 	hash := projectPayloadHash(payload)
 	id := "document:" + projectPayloadHash(ref.ProjectID+"\x00"+ref.RootInstance+"\x00"+hash)
+	if requestID != "" {
+		id = "document:" + projectPayloadHash(ref.ProjectID+"\x00"+ref.RootInstance+"\x00"+requestID+"\x00"+c.Path)
+	}
 	if err := check(); err != nil {
 		return "", err
 	}
 	var prior string
 	err = store.db.QueryRowContext(ctx, `SELECT receipt_json FROM project_target_receipts WHERE request_id=? AND project_id=? AND node_id=? AND root_id=? AND root_instance=? AND revision=? AND kind=? AND payload_hash=?`, id, ref.ProjectID, ref.NodeID, ref.RootID, ref.RootInstance, ref.Revision, projectDocumentTool, hash).Scan(&prior)
 	if err == nil {
+		if err := accept(); err != nil {
+			return "", err
+		}
 		return prior, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -150,6 +160,9 @@ func (c documentChange) apply(ctx context.Context, t *ProjectContextTurn, target
 		if err = check(); err != nil {
 			return err
 		}
+		if err = accept(); err != nil {
+			return err
+		}
 		_, err = store.db.ExecContext(ctx, `INSERT INTO project_target_receipts
  (request_id,project_id,node_id,root_id,root_instance,revision,kind,payload_hash,payload_json,receipt_json,applied_at)
  VALUES(?,?,?,?,?,?,?,?,?,?,?)`, id, ref.ProjectID, ref.NodeID, ref.RootID, ref.RootInstance, ref.Revision, projectDocumentTool, hash, payload, unknown, formatProjectTime(store.now()))
@@ -159,7 +172,7 @@ func (c documentChange) apply(ctx context.Context, t *ProjectContextTurn, target
 		if err = check(); err != nil {
 			return ErrProjectActionSubmitUnknown
 		}
-		return publishProjectDocument(ctx, store, t, id, publish)
+		return publishTarget(id, publish)
 	})
 	if err != nil {
 		return "", err

@@ -16,6 +16,7 @@ export type ContextSavingIndicatorProps = {
    */
   pending?: boolean;
   project?: boolean;
+  projectSessionAvailable?: boolean;
   projectCompact?: import("../../services/agent/contextSaving").ProjectCompactView;
 };
 
@@ -25,7 +26,7 @@ export function contextSavingBytes(saving: SessionContextSaving | null): number 
   return Number.isFinite(saved) && saved > 0 ? saved : 0;
 }
 
-export function useContextSaving({ sessionKey, rootId, nodeId, pending = false }: ContextSavingIndicatorProps) {
+export function useContextSaving({ sessionKey, rootId, nodeId, pending = false, project = false, projectSessionAvailable = false }: ContextSavingIndicatorProps) {
   const [saving, setSaving] = useState<SessionContextSaving | null>(null);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -39,7 +40,7 @@ export function useContextSaving({ sessionKey, rootId, nodeId, pending = false }
   const settleTimerRef = useRef<number | null>(null);
 
   const refresh = async () => {
-    if (!sessionKey) return;
+    if (!sessionKey || (project && !projectSessionAvailable)) return;
     const request = ++requestRef.current;
     setLoading(true);
     setError("");
@@ -66,7 +67,7 @@ export function useContextSaving({ sessionKey, rootId, nodeId, pending = false }
       requestRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiReady, sessionKey, rootId, nodeId]);
+  }, [apiReady, sessionKey, rootId, nodeId, project, projectSessionAvailable]);
 
   // 卸载或换会话时取消补偿刷新，别让它们打旧会话。
   useEffect(() => {
@@ -81,11 +82,11 @@ export function useContextSaving({ sessionKey, rootId, nodeId, pending = false }
         settleTimerRef.current = null;
       }
     };
-  }, [sessionKey]);
+  }, [sessionKey, project, projectSessionAvailable]);
 
   useEffect(() => subscribeNativeCompact(changedNode => {
     if (changedNode === (nodeId || getActiveNode()?.id || getSelfNodeId()) && apiReady) void refresh();
-  }), [nodeId, apiReady, sessionKey, rootId]);
+  }), [nodeId, apiReady, sessionKey, rootId, project, projectSessionAvailable]);
 
   // 回合结束刷新一次；这一轮到底折没折叠只有服务端知道。
   //
@@ -105,7 +106,7 @@ export function useContextSaving({ sessionKey, rootId, nodeId, pending = false }
       void refresh();
     }, 2000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending, apiReady, sessionKey]);
+  }, [pending, apiReady, sessionKey, project, projectSessionAvailable]);
 
   const savedBytes = contextSavingBytes(saving);
   // 又久又大 / 又大不久：即使一次都没折叠过，胶囊也要出现 —— 它就是这两个
@@ -135,10 +136,10 @@ export function useContextSaving({ sessionKey, rootId, nodeId, pending = false }
     const timer = window.setInterval(() => void refresh(), 2000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hygiene?.compact_pending, apiReady, sessionKey]);
+  }, [hygiene?.compact_pending, apiReady, sessionKey, project, projectSessionAvailable]);
 
   const compact = async () => {
-    if (!sessionKey || compactBusy) return;
+    if (!sessionKey || compactBusy || (project && !projectSessionAvailable)) return;
     setCompacting(true);
     setError("");
     try {

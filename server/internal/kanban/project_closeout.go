@@ -70,7 +70,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 		if kind == "manage" {
 			properties["management"] = projectManagementSchema()
 			required = append(required, "management")
-			description = "原控制或返修结果未知时，负责人可传 task 和 management={op:reconcile_action,approval_id:原审批号} 仅核对原回执，不重放、不新增审批。多卡只对账用 management={op:reconcile_actions,actions:[{task,approval_id}]}，不传顶层 task，逐项核实。其他操作按 task 提案，management.op 选 verify（check 固定项）、merge/reclaim（工作树）、update（edit 任务计划）、cancel_check/reschedule（event_id，改期带 at）、decision/risk/milestone（项目计划 version 和 entry）。检查结果查 project_inspect operations，授权与执行分开。"
+			description = "原控制或返修结果未知时，负责人可传 task 和 management={op:reconcile_action,approval_id:原审批号} 仅核对原回执，不重放、不新增审批。收到 worker_resource 事件后核对资料目录、用途及读写范围。普通资料用 management={op:allow_resource/deny_resource/revoke_resource,request_id:原请求号,entry:理由}，高风险拒绝并交用户。多卡只对账用 management={op:reconcile_actions,actions:[{task,approval_id}]}，不传顶层 task，逐项核实。其他操作按 task 提案，management.op 选 verify（check 固定项）、merge/reclaim（工作树）、update（edit 任务计划）、cancel_check/reschedule（event_id，改期带 at）、decision/risk/milestone（项目计划 version 和 entry）。检查结果查 project_inspect operations，授权与执行分开。"
 		}
 		if kind == "disposition" {
 			properties["disposition"] = dispositionSchema()
@@ -198,6 +198,9 @@ func executeProjectCloseout(ctx context.Context, turn *ProjectContextTurn, store
 			return "", validationErr
 		}
 		return reconcileProjectAction(ctx, turn, store, pilot, state, args)
+	}
+	if kind == "manage" && args.Management != nil && strings.HasSuffix(args.Management.Op, "_resource") && validationErr == nil {
+		return resourceDecision(ctx, turn, store, args)
 	}
 	seq := *args.ActionSeq
 	id := turn.TurnID + ":closeout:" + strconv.Itoa(seq)

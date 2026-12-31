@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -71,6 +72,9 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target.RootPath, "big.md"), []byte(strings.Repeat("x", 16385)), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(target.RootPath, "plain.md"), []byte("ordinary text"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(target.RootPath, "nested", ".git"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +99,11 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 				if err != nil || !strings.Contains(content, "target note") || !strings.Contains(content, "[REDACTED]") || strings.Contains(content, "samplepassword12345") || strings.Contains(content, `"version"`) {
 					return kanban.RouterAgentResult{}, fmt.Errorf("read %s %v", content, err)
 				}
+				plain, err := tool.Handler(ctx, []byte(`{"node":"home","root":"target","path":"plain.md"}`))
+				wantVersion := fmt.Sprintf(`"version":"%x"`, sha256.Sum256([]byte("ordinary text")))
+				if err != nil || !strings.Contains(plain, wantVersion) {
+					return kanban.RouterAgentResult{}, fmt.Errorf("versioned read %s %v", plain, err)
+				}
 				for _, path := range []string{".env", "../source", "missing.md", "big.md", "nested/notes.md", "link.md"} {
 					raw := []byte(fmt.Sprintf(`{"node":"home","root":"target","path":%q}`, path))
 					if _, err = tool.Handler(ctx, raw); err == nil {
@@ -106,6 +115,24 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 				}
 			}
 			if tool.Name == "project_peer_create_task" {
+				var edit kanban.RouterToolSpec
+				for _, candidate := range req.Tools {
+					if candidate.Name == "project_peer_edit_document" {
+						edit = candidate
+					}
+				}
+				if edit.Handler == nil {
+					return kanban.RouterAgentResult{}, fmt.Errorf("peer document tool missing")
+				}
+				editArgs := []byte(fmt.Sprintf(`{"node":"home","root":"target","path":"plain.md","version":"%x","old_text":"ordinary text","new_text":"changed text"}`, sha256.Sum256([]byte("ordinary text"))))
+				first, err := edit.Handler(ctx, editArgs)
+				if err != nil || !strings.Contains(first, `"state":"verified"`) {
+					return kanban.RouterAgentResult{}, fmt.Errorf("peer edit %s %v", first, err)
+				}
+				second, err := edit.Handler(ctx, editArgs)
+				if err != nil || first != second {
+					return kanban.RouterAgentResult{}, fmt.Errorf("peer edit receipt %s %v", second, err)
+				}
 				raw := []byte(`{"node":"home","root":"target","name":"task","goal":"subset","task_seq":0}`)
 				one, err := tool.Handler(ctx, raw)
 				if err != nil {
@@ -154,6 +181,11 @@ func TestLocalProjectPeerFromLiveOwnerTurn(t *testing.T) {
 			if tool.Name == "project_peer_create_task" {
 				if _, err := tool.Handler(ctx, []byte(`{"node":"home","root":"target","name":"other","task_seq":0}`)); err == nil {
 					return kanban.RouterAgentResult{}, fmt.Errorf("non-owner local write accepted")
+				}
+			}
+			if tool.Name == "project_peer_edit_document" {
+				if _, err := tool.Handler(ctx, []byte(`{"node":"home","root":"target","path":"plain.md","version":"1234567890123456789012345678901234567890123456789012345678901234","old_text":"a","new_text":"b"}`)); err == nil {
+					return kanban.RouterAgentResult{}, fmt.Errorf("non-owner document write accepted")
 				}
 			}
 		}

@@ -19,6 +19,7 @@ export type SessionInfo = {
     queued?: { label: string; cancel: () => void };
   };
   projectNodeId?: string;
+  projectSessionAvailable?: boolean;
   projectCompact?: import("../../services/agent/contextSaving").ProjectCompactView;
   session_key?: string;
   root_id?: string;

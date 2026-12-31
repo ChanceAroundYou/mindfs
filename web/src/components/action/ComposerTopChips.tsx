@@ -139,6 +139,7 @@ export function ComposerTopChips({
           {hasBoundSession && currentSessionKey && mode !== "command" ? (
             <ContextSavingIndicator
               project={!!boundSession?.projectNodeId}
+              projectSessionAvailable={boundSession?.projectSessionAvailable}
               projectCompact={boundSession?.projectCompact}
               sessionKey={currentSessionKey}
               rootId={currentRootId || undefined}

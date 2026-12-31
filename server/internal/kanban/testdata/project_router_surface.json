@@ -10,6 +10,7 @@
   "project_inspect": "read",
   "project_manage": "write",
   "project_peer_create_task": "write",
+  "project_peer_edit_document": "write",
   "project_peer_select": "write",
   "project_peer_status": "read",
   "project_record_acceptance": "write",

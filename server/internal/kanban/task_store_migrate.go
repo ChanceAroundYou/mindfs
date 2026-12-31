@@ -80,7 +80,7 @@ func NewTaskStore(root fs.RootInfo) (*TaskStore, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	store := &TaskStore{root: root, db: db, now: time.Now}
+	store := &TaskStore{root: root, db: db, dbPath: path, now: time.Now}
 	if fresh {
 		err = store.enableWAL()
 	} else {

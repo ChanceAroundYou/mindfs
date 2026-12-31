@@ -316,7 +316,7 @@ func (s *Service) projectDialogToolSpecs(ctx context.Context, turn *ProjectConte
 		tools = append(tools, env.projectPeerStatus(turn, msg))
 	}
 	if s.peerWriter() != nil && (owner || turn.CanCreateProjectTask() && workspaceTaskRequest(msg)) {
-		tools = append(tools, env.projectPeerWrites(turn, msg)...)
+		tools = append(tools, env.projectPeerWrites(turn, msg, owner)...)
 	}
 	if s.projectSessionReviewWriterFn() != nil && turn.ContextKey == ProjectMainContextKey && turn.TaskID == "" {
 		tools = append(tools, env.projectSessionReviewStatus(turn))

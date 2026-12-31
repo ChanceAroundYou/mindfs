@@ -35,12 +35,13 @@ const (
 	ActionSessionArchive Action = "session.archive"
 	ActionSessionRepoint Action = "session.repoint"
 
-	ActionProjectRouterStatus    Action = "project.router.status"
-	ActionProjectRouterSelect    Action = "project.router.select"
-	ActionProjectRouterCreate    Action = "project.router.create_task"
-	ActionProjectRouterRenewRead Action = "project.router.renew_read"
-	ActionProjectRouterRenewTask Action = "project.router.renew_task"
-	ActionProjectRouterTakeover  Action = "project.router.takeover_task"
+	ActionProjectRouterStatus       Action = "project.router.status"
+	ActionProjectRouterSelect       Action = "project.router.select"
+	ActionProjectRouterCreate       Action = "project.router.create_task"
+	ActionProjectRouterEditDocument Action = "project.router.edit_document"
+	ActionProjectRouterRenewRead    Action = "project.router.renew_read"
+	ActionProjectRouterRenewTask    Action = "project.router.renew_task"
+	ActionProjectRouterTakeover     Action = "project.router.takeover_task"
 
 	ActionTaskCreate      Action = "task.create"
 	ActionTaskMessage     Action = "task.message"
@@ -199,6 +200,7 @@ var r02ByAction = map[Action][]R02Boundary{
 }
 
 var projectScopedActions = map[Action]bool{
+	ActionProjectRouterEditDocument: true,
 	ActionTaskTakeover:              true,
 	ActionProjectDirection:          true,
 	ActionExternalPublish:           true,
@@ -236,7 +238,7 @@ var knownActions = map[Action]bool{
 	ActionRead:          true,
 	ActionSessionCreate: true, ActionSessionSend: true,
 	ActionSessionFork: true, ActionSessionCompact: true, ActionSessionArchive: true, ActionSessionRepoint: true,
-	ActionProjectRouterStatus: true, ActionProjectRouterSelect: true, ActionProjectRouterCreate: true, ActionProjectRouterRenewRead: true, ActionProjectRouterRenewTask: true, ActionProjectRouterTakeover: true,
+	ActionProjectRouterStatus: true, ActionProjectRouterSelect: true, ActionProjectRouterCreate: true, ActionProjectRouterEditDocument: true, ActionProjectRouterRenewRead: true, ActionProjectRouterRenewTask: true, ActionProjectRouterTakeover: true,
 	ActionTaskCreate: true, ActionTaskMessage: true, ActionTaskStart: true, ActionTaskMutation: true,
 	ActionTaskArchive: true, ActionTaskComplete: true, ActionTaskCancel: true, ActionTaskReopen: true,
 	ActionWorkflowCreate: true, ActionWorkflowPatch: true, ActionWorkflowPublish: true,

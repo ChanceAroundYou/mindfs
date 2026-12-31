@@ -80,5 +80,9 @@ func (l *WorkerLease) FileTools() ([]ToolSpec, *ToolPolicy) {
 			return l.fileOperation(ctx, op.Path, op.Content)
 		}})
 	}
+	if l.delegation.boundary.ResourceHandler != nil && l.duty == WorkerDutyWrite {
+		tools = append(tools, l.resourceTool())
+		policy.AllowedTools = append(policy.AllowedTools, RouterToolPrefix+"worker_resource")
+	}
 	return tools, policy
 }

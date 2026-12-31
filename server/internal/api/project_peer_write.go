@@ -12,7 +12,7 @@ import (
 )
 
 func peerCommandAllowed(a agentgw.ActionKind) bool {
-	return a == agentgw.ActionProjectRouterStatus || a == agentgw.ActionProjectRouterCreate || a == agentgw.ActionProjectRouterSelect
+	return a == agentgw.ActionProjectRouterStatus || a == agentgw.ActionProjectRouterCreate || a == agentgw.ActionProjectRouterSelect || a == agentgw.ActionProjectRouterEditDocument
 }
 func peerIntakeKey(parts ...string) string {
 	data, _ := json.Marshal(parts)
@@ -21,7 +21,7 @@ func peerIntakeKey(parts ...string) string {
 
 // Use the target's workspace, approval service and durable task receipts.
 // Never initialize an inactive project or renew a grant from a relay.
-func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Request, c *PilotControl, cmd projectPeerCommand, sourceCheck func(context.Context) error) {
+func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Request, c *PilotControl, cmd projectPeerCommand, sourceCheck, accept func(context.Context) error) {
 	ctx := r.Context()
 	denied := func() { respondError(w, 409, errInvalidRequest("peer project unavailable or changed")) }
 	write := cmd.Write
@@ -30,10 +30,17 @@ func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Req
 		return
 	}
 	check := func() error {
+		if cmd.Action == agentgw.ActionProjectRouterEditDocument && !h.activePeerAccount(cmd.Account) {
+			return fmt.Errorf("account no longer active")
+		}
 		if sourceCheck != nil {
 			if err := sourceCheck(ctx); err != nil {
 				return err
 			}
+		}
+		if cmd.Action == agentgw.ActionProjectRouterEditDocument {
+			_, err := h.observeLocalProjectPeer(ctx, c, cmd.Root, cmd.Ref)
+			return err
 		}
 		return h.ProjectPeerStatusRecheck(ctx, cmd.Ref)
 	}
@@ -41,12 +48,32 @@ func (h *HTTPHandler) executeProjectPeerWrite(w http.ResponseWriter, r *http.Req
 		c.mu.Lock()
 		defer c.mu.Unlock()
 	}
-	v, err := c.Workspace(ctx, cmd.Root)
+	workspace := c.Workspace
+	if cmd.Action == agentgw.ActionProjectRouterEditDocument {
+		workspace = c.Observe
+	}
+	if workspace == nil {
+		denied()
+		return
+	}
+	v, err := workspace(ctx, cmd.Root)
 	if err != nil || v.RootID != cmd.Root || v.Main.Ref != cmd.Ref || v.Main.ProjectID != cmd.Ref.ProjectID || !v.Ready || !v.Active || !v.Enabled || check() != nil {
 		denied()
 		return
 	}
 	switch cmd.Action {
+	case agentgw.ActionProjectRouterEditDocument:
+		if accept == nil || write.Document == nil {
+			denied()
+			return
+		}
+		receipt, err := h.AppContext.Kanban.ApplyPeerDocument(ctx, cmd.Ref, write.RequestID, *write.Document, func(context.Context) error { return check() }, accept)
+		if err != nil {
+			denied()
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(receipt))
 	case agentgw.ActionProjectRouterSelect:
 		if h.selectWorkspaceRouter(ctx, c, v, write.Agent, write.Model, write.Effort, nil) != nil {
 			denied()

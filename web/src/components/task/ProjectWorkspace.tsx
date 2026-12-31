@@ -159,7 +159,7 @@ function NodeWorkspace({ root, rootColor: fallbackColor, node, name, mobile, cou
             rootColor={rootColor}
             currentSession={{ key, session_key: view?.session_key, pending: !!w.stopId && w.replyPending && !w.sending && canSend, name, type: "chat",
               agent: nextAgent, model: nextModel, effort: w.queued ? w.queued.effort : view?.effort,
-              projectAgent, root_id: root, projectNodeId: node, projectCompact: w.awaiting ? view?.session_status?.compact : undefined }}
+              projectAgent, root_id: root, projectNodeId: node, projectSessionAvailable: !!view?.session_status, projectCompact: w.awaiting ? view?.session_status?.compact : undefined }}
             status={canSend ? "connected" : "disconnected"}
             editDraftRequest={edit}
             inputHistory={w.history.map(msg => msg.body).filter(body => body.trim())}

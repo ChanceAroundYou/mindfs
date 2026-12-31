@@ -162,8 +162,8 @@ func testOwnerWorkspaceReview(t *testing.T, intake bool) {
 	target, err := manager.Create(ctx, session.CreateInput{Key: "ordinary", Type: session.TypeChat})
 	must(err)
 	deliveries := 0
-	h.ProjectSessionReviewDeliver = func(_ context.Context, rid, key, request, body string) (string, error) {
-		if rid != root.ID || key != target.Key || !strings.HasPrefix(request, "psr:") || !strings.Contains(body, "review request") {
+	h.ProjectSessionReviewDeliver = func(_ context.Context, rid, key, taskID string, worker kanban.RunflowNode, request, body string) (string, error) {
+		if rid != root.ID || key != target.Key || taskID != "" || worker.ID != "" || !strings.HasPrefix(request, "psr:") || !strings.Contains(body, "review request") {
 			t.Fatalf("wrong delivery %s %s %s", rid, key, request)
 		}
 		deliveries++

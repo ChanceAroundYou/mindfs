@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
@@ -46,7 +47,7 @@ type projectSessionReviewWriteFixture struct {
 	probeCalls   int
 	recheckCalls int
 
-	deliver func(context.Context, string, string, string, string) (string, error)
+	deliver func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error)
 	probe   func(context.Context, string, string, string) (string, bool, error)
 }
 
@@ -119,15 +120,17 @@ func newProjectSessionReviewWriteFixture(t *testing.T) *projectSessionReviewWrit
 		f.recheckCalls++
 		return nil
 	}
-	h.ProjectSessionReviewDeliver = func(ctx context.Context, rootID, sessionKey, requestID, body string) (string, error) {
+	h.ProjectSessionReviewDeliver = func(ctx context.Context, rootID, sessionKey, taskID string, worker kanban.RunflowNode, requestID, body string) (string, error) {
 		f.deliverCalls++
-		return f.deliver(ctx, rootID, sessionKey, requestID, body)
+		return f.deliver(ctx, rootID, sessionKey, taskID, worker, requestID, body)
 	}
 	h.ProjectSessionReviewReceiptFunc = func(ctx context.Context, rootID, sessionKey, requestID string) (string, bool, error) {
 		f.probeCalls++
 		return f.probe(ctx, rootID, sessionKey, requestID)
 	}
-	f.deliver = func(context.Context, string, string, string, string) (string, error) { return "submitted", nil }
+	f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+		return "submitted", nil
+	}
 	f.probe = func(context.Context, string, string, string) (string, bool, error) { return "", false, nil }
 	return f
 }
@@ -208,11 +211,80 @@ func TestProjectSessionReviewWriteFirstSuccessAndReplay(t *testing.T) {
 	}
 }
 
+func TestProjectSessionReviewWriterBindsCurrentWorkerTarget(t *testing.T) {
+	for _, mode := range []string{"inferred", "explicit", "files"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newProjectSessionReviewWriteFixture(t)
+			task := ""
+			var params map[string]any
+			if mode != "inferred" {
+				task = "task-review-target"
+			}
+			if mode == "files" {
+				params = map[string]any{"worker_files": []string{"note.md"}}
+			}
+			ctx := context.Background()
+			tasks, err := f.svc.TaskStoreForRoot(f.root.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tasks.CreateTask(ctx, kanban.Task{ID: "task-review-target", RootID: f.root.ID, Status: kanban.StatusRunning},
+				kanban.TaskEvent{ID: "event-review-target", TaskID: "task-review-target", Type: "created"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := tasks.CreateRunflowAndSetEngine(ctx, &kanban.Runflow{ID: "run-review-target", TaskID: "task-review-target", Revision: 1,
+				Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "review", Kind: kanban.NodeKindAgent, Params: params}}}}); err != nil {
+				t.Fatal(err)
+			}
+			node, _, err := tasks.ClaimRunflowNode(ctx, kanban.RunflowNode{
+				ID: "node-review-target", RunID: "run-review-target", NodeID: "review", Status: kanban.RunflowNodePending,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tasks.BeginRunflowNode(ctx, node, time.Now().UTC()); err != nil {
+				t.Fatal(err)
+			}
+			if err := tasks.BindWorkflowNodeSession(ctx, node, "sess-worker-target"); err != nil {
+				t.Fatal(err)
+			}
+			manager, err := f.h.AppContext.GetSessionManager(f.root.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := manager.Create(ctx, session.CreateInput{Key: "sess-worker-target", Type: session.TypeChat, Name: "Worker", TaskID: task}); err != nil {
+				t.Fatal(err)
+			}
+			f.sessionKey = "sess-worker-target"
+			if mode == "files" {
+				_, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, kanban.ProjectSessionReviewWrite{Node: "home", Root: f.root.ID, Session: f.sessionKey, Input: "verify"}, "msg-1", func(context.Context) error { return nil })
+				if err == nil || !strings.Contains(err.Error(), "no managed reply") || f.deliverCalls != 0 {
+					t.Fatalf("restricted session delivery %v calls=%d", err, f.deliverCalls)
+				}
+				return
+			}
+			out := f.write("review the worker change")
+			if row := f.status(out.State); row.TaskID != "task-review-target" {
+				t.Fatalf("review row task=%q, want task-review-target", row.TaskID)
+			}
+			if f.deliverCalls != 1 {
+				t.Fatalf("delivery calls=%d, want 1", f.deliverCalls)
+			}
+			replay := f.write("review the worker change")
+			if replay.RequestID != out.RequestID || replay.State != "submitted" || f.deliverCalls != 1 {
+				t.Fatalf("same request replay=%+v deliveries=%d", replay, f.deliverCalls)
+			}
+		})
+	}
+}
+
 // TestProjectSessionReviewWriteFirstSuccessDelivered pins the second first-state:
 // a synchronous confirmed delivery reports delivered in both receipt and row.
 func TestProjectSessionReviewWriteFirstSuccessDelivered(t *testing.T) {
 	f := newProjectSessionReviewWriteFixture(t)
-	f.deliver = func(context.Context, string, string, string, string) (string, error) { return "delivered", nil }
+	f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+		return "delivered", nil
+	}
 	got := f.write("review the candidate change")
 	if got.Delivery != "delivered" || got.State != "delivered" || f.deliverCalls != 1 {
 		t.Fatalf("delivered receipt=%+v deliver=%d", got, f.deliverCalls)
@@ -229,7 +301,7 @@ func TestProjectSessionReviewWriteFirstSuccessDelivered(t *testing.T) {
 func TestProjectSessionReviewWriteUnknownAndConcurrentReply(t *testing.T) {
 	t.Run("unknown-outcome-no-replay", func(t *testing.T) {
 		f := newProjectSessionReviewWriteFixture(t)
-		f.deliver = func(context.Context, string, string, string, string) (string, error) {
+		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
 			return "", session.ErrDeliveryOutcomeUnknown
 		}
 		got := f.write("review the candidate change")
@@ -303,7 +375,9 @@ func TestProjectSessionReviewWriteUnknownAndConcurrentReply(t *testing.T) {
 // and only the successful attempt counts as a delivery.
 func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 	f := newProjectSessionReviewWriteFixture(t)
-	f.deliver = func(context.Context, string, string, string, string) (string, error) { return "busy", nil }
+	f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+		return "busy", nil
+	}
 	busy := f.write("review the candidate change")
 	if busy.Delivery != "busy" || busy.State != "registered" || !busy.Registered {
 		t.Fatalf("busy receipt=%+v", busy)
@@ -312,7 +386,9 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 		t.Fatalf("busy persisted=%+v", st)
 	}
 	// Retry under the same request number delivers; the second attempt settles.
-	f.deliver = func(context.Context, string, string, string, string) (string, error) { return "submitted", nil }
+	f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+		return "submitted", nil
+	}
 	retry := f.write("review the candidate change")
 	if retry.Delivery != "submitted" || retry.State != "submitted" || f.deliverCalls != 2 {
 		t.Fatalf("retry receipt=%+v deliver=%d", retry, f.deliverCalls)
@@ -320,7 +396,9 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 
 	t.Run("closed", func(t *testing.T) {
 		f := newProjectSessionReviewWriteFixture(t)
-		f.deliver = func(context.Context, string, string, string, string) (string, error) { return "closed", nil }
+		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+			return "closed", nil
+		}
 		got := f.write("review the candidate change")
 		if got.Delivery != "closed" || got.State != "registered" || f.deliverCalls != 1 {
 			t.Fatalf("closed receipt=%+v deliver=%d", got, f.deliverCalls)
@@ -329,7 +407,9 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 
 	t.Run("unexpected-state-is-an-error", func(t *testing.T) {
 		f := newProjectSessionReviewWriteFixture(t)
-		f.deliver = func(context.Context, string, string, string, string) (string, error) { return "weird", nil }
+		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+			return "weird", nil
+		}
 		if _, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, kanban.ProjectSessionReviewWrite{
 			Node: "home", Root: f.root.ID, Session: f.sessionKey, Input: "review",
 		}, "msg-1", func(context.Context) error { return nil }); err == nil {
@@ -342,7 +422,7 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 
 	t.Run("known-error-stays-registered", func(t *testing.T) {
 		f := newProjectSessionReviewWriteFixture(t)
-		f.deliver = func(context.Context, string, string, string, string) (string, error) {
+		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
 			return "", errors.New("injection failed before side effect")
 		}
 		if _, err := f.h.WriteProjectSessionReviewForTurn(f.ctx, f.turn, kanban.ProjectSessionReviewWrite{
@@ -354,7 +434,9 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 			t.Fatalf("known error left row=%+v", st)
 		}
 		// Retry after a known failure reuses the same request number.
-		f.deliver = func(context.Context, string, string, string, string) (string, error) { return "submitted", nil }
+		f.deliver = func(context.Context, string, string, string, kanban.RunflowNode, string, string) (string, error) {
+			return "submitted", nil
+		}
 		if got := f.write("review"); got.State != "submitted" || f.deliverCalls != 2 {
 			t.Fatalf("retry after known error=%+v deliver=%d", got, f.deliverCalls)
 		}
@@ -367,7 +449,7 @@ func TestProjectSessionReviewWriteBusyClosedAndRetry(t *testing.T) {
 func TestProjectSessionReviewWriteRequestBodyCarriesReplyCommand(t *testing.T) {
 	f := newProjectSessionReviewWriteFixture(t)
 	var body string
-	f.deliver = func(_ context.Context, _, _, _, b string) (string, error) {
+	f.deliver = func(_ context.Context, _, _, _ string, _ kanban.RunflowNode, _, b string) (string, error) {
 		body = b
 		return "submitted", nil
 	}

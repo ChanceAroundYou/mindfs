@@ -55,7 +55,7 @@ func managedFile(ctx context.Context, workspaceRoot, name string, content *strin
 	err = unix.Fstatat(dir, file, &st, unix.AT_SYMLINK_NOFOLLOW)
 	mode := uint32(0600)
 	if err == nil {
-		if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 {
+		if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || (existing && st.Mode&0111 != 0) {
 			return "", ErrWorkerWorkspaceOutside
 		}
 		mode = uint32(st.Mode) & 0777
@@ -70,7 +70,7 @@ func managedFile(ctx context.Context, workspaceRoot, name string, content *strin
 		f := os.NewFile(uintptr(fd), file)
 		defer f.Close()
 		var actual unix.Stat_t
-		if unix.Fstat(fd, &actual) != nil || actual.Dev != st.Dev || actual.Ino != st.Ino || actual.Nlink != 1 {
+		if unix.Fstat(fd, &actual) != nil || actual.Dev != st.Dev || actual.Ino != st.Ino || actual.Nlink != 1 || (existing && actual.Mode&0111 != 0) {
 			return "", ErrWorkerWorkspaceOutside
 		}
 		data, err := io.ReadAll(io.LimitReader(f, maxWorkerFile+1))

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"mindfs/server/internal/actionclass"
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/kanban"
 )
 
@@ -59,7 +60,7 @@ func (h *HTTPHandler) readProjectForward(w http.ResponseWriter, r *http.Request,
 	if !decodeProjectCommand(w, r, cmd) {
 		return false
 	}
-	if cmd.Read != nil || !h.activePeerAccount(cmd.Account) || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account || cmd.Receipt == "" || cmd.Target == "" || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || cmd.Ref.NodeID == "" || cmd.Ref.NodeID == cmd.Target || !peerCommandAllowed(cmd.Action) || cmd.Write.Action() != string(cmd.Action) {
+	if cmd.Read != nil || !cmd.validAction() || !h.activePeerAccount(cmd.Account) || len(r.URL.Query()["user"]) != 1 || r.URL.Query().Get("user") != cmd.Account || cmd.Receipt == "" || cmd.Target == "" || cmd.Root == "" || strings.TrimSpace(cmd.Root) != cmd.Root || cmd.Ref.NodeID == "" || cmd.Ref.NodeID == cmd.Target || !peerCommandAllowed(cmd.Action) || cmd.Write.Action() != string(cmd.Action) {
 		http.Error(w, "project operation unavailable", 403)
 		return false
 	}
@@ -135,12 +136,14 @@ func (h *HTTPHandler) handleProjectViaController(w http.ResponseWriter, r *http.
 	cmd.Ref, cmd.Receipt = target, ""
 	if src.Target == h.NodeID {
 		c := h.AppContext.ProjectPilotControl
-		if c == nil || c.Workspace == nil || h.ProjectPeerStatusRecheck == nil || confirm(ctx) != nil || h.ProjectPeerStatusRecheck(ctx, target) != nil {
+		if c == nil || c.Workspace == nil || h.ProjectPeerStatusRecheck == nil || (cmd.Action != agentgw.ActionProjectRouterEditDocument && confirm(ctx) != nil) || h.ProjectPeerStatusRecheck(ctx, target) != nil {
 			deny()
 			return
 		}
 		if cmd.Write != nil {
-			h.executeProjectPeerWrite(w, r, c, cmd, nil)
+			h.executeProjectPeerWrite(w, r, c, cmd, nil, confirm)
+		} else if cmd.DocumentPath != "" {
+			h.servePeerDocument(w, r, cmd)
 		} else {
 			h.projectStatus(w, r, c, cmd.Root)
 		}

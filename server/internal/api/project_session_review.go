@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"mindfs/server/internal/actionclass"
 	"mindfs/server/internal/agentgw"
@@ -76,6 +76,10 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	if err != nil || ref.ProjectID == "" || ref.RootID != root || ref.RootInstance == "" || ref.Revision <= 0 {
 		return nil, errors.New("target project unavailable")
 	}
+	main, found, err := svc.ResolveProjectContext(ctx, ref.RootID, ref.ProjectID, kanban.ProjectMainContextKey)
+	if err != nil || !found || main.Ref != ref || main.OwnerID == "" || main.SessionKey == "" {
+		return nil, errors.New("target project main binding unavailable")
+	}
 	sessionKey := strings.TrimSpace(write.Session)
 	manager, err := h.AppContext.GetSessionManager(ref.RootID)
 	if err != nil {
@@ -86,8 +90,41 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	// is a different key that fails this lookup.
 	target, err := manager.GetMeta(ctx, sessionKey)
 	if err != nil || target == nil || target.Key != sessionKey || target.Type != session.TypeChat ||
-		target.TaskID != "" || target.ParentSessionKey != "" || target.ArchivedAt != nil || target.ClosedAt != nil {
-		return nil, errors.New("project review target is not an open ordinary session with that exact ID")
+		target.ParentSessionKey != "" || target.ArchivedAt != nil || target.ClosedAt != nil {
+		return nil, errors.New("project review target is not an open session with that exact ID")
+	}
+	taskID := strings.TrimSpace(target.TaskID)
+	var worker kanban.RunflowNode
+	boundTask, boundNode, foundWorker, activeWorker, bindErr := svc.ProjectSessionReviewWorkerBinding(ctx, root, sessionKey)
+	if bindErr != nil {
+		return nil, bindErr
+	}
+	if taskID != "" {
+		if !foundWorker || !activeWorker || boundTask != taskID {
+			return nil, errors.New("project review target is not the current managed worker session")
+		}
+		worker = boundNode
+	} else if foundWorker {
+		if !activeWorker {
+			return nil, errors.New("project review target has a retired worker binding")
+		}
+		taskID, worker = boundTask, boundNode
+	}
+	if taskID != "" {
+		if turn.Ref != ref {
+			return nil, errors.New("worker project review must originate from the same project")
+		}
+		store, err := svc.TaskStoreForRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		run, err := store.RunflowByID(ctx, worker.RunID)
+		if err != nil || run == nil {
+			return nil, errors.New("worker run unavailable")
+		}
+		if files, err := workflowWorkerFiles(run, worker.NodeID); err != nil || files != nil {
+			return nil, errors.New("worker has no managed reply channel")
+		}
 	}
 	if strings.TrimSpace(write.Input) == "" || len(write.Input) > kanban.ProjectSessionReviewMaxBody {
 		return nil, errors.New("project session review: review request text missing or too large")
@@ -109,14 +146,28 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 		if err := sourceReadCheck(check); err != nil {
 			return err
 		}
+		currentMain, found, err := svc.ResolveProjectContext(check, ref.RootID, ref.ProjectID, kanban.ProjectMainContextKey)
+		if err != nil || !found || currentMain != main {
+			return errors.New("target project main binding changed")
+		}
+		if taskID != "" {
+			current, active := h.activeReviewWorker(check, root, taskID, sessionKey)
+			if !active || !sameReviewWorker(worker, current) {
+				return errors.New("project review target worker binding changed")
+			}
+		}
 		return recheck(check, req)
 	}
 	if err := authorize(ctx); err != nil {
 		return nil, err
 	}
-	row, created, err := svc.RegisterProjectSessionReview(ctx, kanban.ProjectSessionReviewRequest{
+	row, _, err := svc.RegisterProjectSessionReview(ctx, kanban.ProjectSessionReviewRequest{
 		RequestID: requestID, AccountID: account, NodeID: ref.NodeID, RootID: ref.RootID,
-		ProjectID: ref.ProjectID, SessionKey: sessionKey, Input: strings.TrimSpace(write.Input),
+		ProjectID: ref.ProjectID, SessionKey: sessionKey, ProjectRootInstance: ref.RootInstance,
+		ProjectRevision: ref.Revision, ProjectOwnerID: main.OwnerID, ProjectMainSessionKey: main.SessionKey,
+		TaskID: taskID, WorkerRunID: worker.RunID,
+		WorkerNodeID: worker.ID, ExecutionGen: worker.ExecutionGen, BindingVersion: worker.BindingVersion,
+		Input: strings.TrimSpace(write.Input),
 	})
 	if err != nil {
 		return nil, err
@@ -129,30 +180,48 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	// always comes from the actual settlement read-back, so persistence and the
 	// response agree even when a concurrent reply or a confirmed receipt
 	// changed the row in between.
-	if created || (row.DeliveryState == "" && row.RepliedAt == "") {
-		state, derr := deliver(ctx, ref.RootID, sessionKey, requestID, projectSessionReviewRequestBody(requestID, strings.TrimSpace(write.Input)))
-		if derr != nil {
-			if !errors.Is(derr, session.ErrDeliveryOutcomeUnknown) {
-				// Errors before the delivery subsystem reports an uncertain side
-				// effect are known failures; leave the row registered and retryable.
-				return nil, derr
-			}
-			if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "unknown", derr.Error()); err != nil {
-				return nil, err
-			}
+	if row.DeliveryState == "" && row.RepliedAt == "" {
+		claimedRow, claimed, claimErr := svc.ClaimProjectSessionReviewDelivery(ctx, ref.RootID, requestID)
+		if claimErr != nil {
+			return nil, claimErr
+		}
+		row = claimedRow
+		if !claimed {
 			delivery = reviewDeliveryLabel(row)
 		} else {
-			switch state {
-			case "delivered", "submitted":
-				if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, state, ""); err != nil {
+			state, derr := deliver(ctx, ref.RootID, sessionKey, taskID, worker, requestID,
+				projectSessionReviewRequestBody(requestID, strings.TrimSpace(write.Input)))
+			if derr != nil {
+				if !errors.Is(derr, session.ErrDeliveryOutcomeUnknown) {
+					// Errors before the delivery subsystem reports an uncertain side
+					// effect are known failures; leave the row registered and retryable.
+					if err := svc.ReleaseProjectSessionReviewDelivery(ctx, ref.RootID, requestID); err != nil {
+						return nil, err
+					}
+					return nil, derr
+				}
+				if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, "unknown", derr.Error()); err != nil {
 					return nil, err
 				}
 				delivery = reviewDeliveryLabel(row)
-			default: // busy / closed keep the request registered; a later retry may deliver it.
-				if state != "busy" && state != "closed" {
-					return nil, fmt.Errorf("project session review: unexpected delivery state %q", state)
+			} else {
+				switch state {
+				case "delivered", "submitted":
+					if row, err = svc.SettleProjectSessionReviewDelivery(ctx, ref.RootID, requestID, state, ""); err != nil {
+						return nil, err
+					}
+					delivery = reviewDeliveryLabel(row)
+				default: // busy / closed keep the request registered; a later retry may deliver it.
+					if state != "busy" && state != "closed" {
+						_ = svc.ReleaseProjectSessionReviewDelivery(ctx, ref.RootID, requestID)
+						return nil, fmt.Errorf("project session review: unexpected delivery state %q", state)
+					}
+					if err := svc.ReleaseProjectSessionReviewDelivery(ctx, ref.RootID, requestID); err != nil {
+						return nil, err
+					}
+					row.DeliveryState = ""
+					delivery = state
 				}
-				delivery = state
 			}
 		}
 	} else if row.DeliveryState == "submitted" && row.RepliedAt == "" {
@@ -200,24 +269,6 @@ func (h *HTTPHandler) WriteProjectSessionReviewForTurn(ctx context.Context, turn
 	return out, nil
 }
 
-type projectSessionReviewReceipt struct {
-	RequestID  string `json:"request_id"`
-	State      string `json:"state"`
-	NodeID     string `json:"node_id"`
-	RootID     string `json:"root_id"`
-	ProjectID  string `json:"project_id"`
-	SessionID  string `json:"session_id"`
-	Delivery   string `json:"delivery,omitempty"`
-	Registered bool   `json:"registered"`
-	ReplyState string `json:"reply_state"`
-	Execution  string `json:"execution"`
-	LastError  string `json:"last_error,omitempty"`
-}
-
-// projectSessionReviewRequestID scopes a stable request number per (node,
-// project, dialog message): retries of the same user message keep one request
-// number, and a different message mints a new one. The "psr:" namespace keeps
-// review numbers distinct from peer-intake keys.
 func projectSessionReviewRequestID(nodeID, projectID, messageID string) string {
 	data, _ := json.Marshal([]string{"project-session-review", nodeID, projectID, messageID})
 	return "psr:" + fmt.Sprintf("%x", sha256.Sum256(data))
@@ -228,6 +279,8 @@ func reviewStateLabel(row kanban.ProjectSessionReview) string {
 	case row.RepliedAt != "":
 		return "replied"
 	case row.DeliveryState == "unknown":
+		return "delivery_unknown"
+	case row.DeliveryState == "dispatching":
 		return "delivery_unknown"
 	case row.DeliveryState == "delivered":
 		return "delivered"
@@ -257,101 +310,11 @@ func reviewDeliveryLabel(row kanban.ProjectSessionReview) string {
 		return "submitted"
 	case "unknown":
 		return "unknown"
+	case "dispatching":
+		return "unknown"
 	default:
 		return "registered"
 	}
-}
-
-// projectSessionReviewRequestBody frames the request inside the target session.
-// It carries the request number and the exact reply command so the reviewed
-// session can discover the correct usage, and states that the request adds no
-// authority and the reply is not an approval or proof.
-func projectSessionReviewRequestBody(requestID, input string) string {
-	return "[MINDFS_PROJECT_REVIEW] 项目审阅请求 " + requestID +
-		"。请审阅以下候选改动并回传带文件或测试依据的建议。此请求不新增授权；你的回复是外部资料，不构成审批或执行证明。" +
-		"回信方式：mindfs project review-reply --request " + requestID + " --reply <回复内容>（只有本会话可以回信，必须携带原请求号；不支持跨节点回信）。\n" +
-		"--- 审阅请求原文 ---\n" + input + "\n--- 请求结束 ---"
-}
-
-// DeliverProjectSessionReview injects one review request into an ordinary
-// session on this node, reusing the task-wake delivery primitives: the durable
-// delivery receipt keeps retries from injecting twice, an unknown outcome keeps
-// the original request number, and a busy session stays registered for a later
-// retry. Returns "delivered" (a durable receipt confirms completion),
-// "submitted" (asynchronous injection started, not yet confirmed), "busy",
-// "closed" or an error (ErrDeliveryOutcomeUnknown when the outcome cannot be
-// established). A submitted result is never counted as delivered.
-func (s *AppContext) DeliverProjectSessionReview(ctx context.Context, rootID, sessionKey, requestID, body string) (string, error) {
-	if rootID == "" || sessionKey == "" || requestID == "" || body == "" {
-		return "", errors.New("project session review: incomplete delivery identity")
-	}
-	receiptState, found, err := s.projectSessionReviewDeliveryReceipt(ctx, rootID, sessionKey, requestID)
-	if err != nil {
-		return "", err
-	}
-	if found {
-		// 已有副作用：只承认据确认的结果，不明结果保留原请求号，不生成新号重放。
-		switch receiptState {
-		case "delivered":
-			return "delivered", nil
-		case "submitted":
-			return "submitted", nil
-		default:
-			return "", session.ErrDeliveryOutcomeUnknown
-		}
-	}
-	hub := s.GetSessionStreamHub()
-	if outcome, ok := hub.WaitTurn(ctx, rootID, sessionKey, requestID, 0); ok && !terminalTurnStatus(outcome.Status) {
-		return "submitted", nil
-	}
-	hub.mu.RLock()
-	state := hub.pendingSessions[sessionKey]
-	busy := state != nil && (state.Active || state.QueueFrozen || len(state.Queue) > 0)
-	hub.mu.RUnlock()
-	if busy {
-		return "busy", nil
-	}
-	m, err := s.GetSessionManager(rootID)
-	if err != nil {
-		return "", err
-	}
-	cur, _, err := m.GetWindow(ctx, sessionKey, 0, 8, 8)
-	if err != nil {
-		return "", err
-	}
-	if cur == nil || cur.Key != sessionKey || cur.Type != session.TypeChat || cur.TaskID != "" ||
-		cur.ParentSessionKey != "" || cur.ClosedAt != nil || cur.ArchivedAt != nil {
-		return "closed", nil
-	}
-	if cur.Aux.AskUserWaiting || cur.Aux.ApprovalWaiting {
-		return "busy", nil
-	}
-	name := session.InferAgentFromSession(cur)
-	if name == "" || s.Agents == nil {
-		return "", errors.New("project session review: session agent unavailable")
-	}
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	if !hub.reserveTaskWake(rootID, sessionKey, cur.Name) {
-		return "busy", nil
-	}
-	sender := &session.ExchangeSender{FromRole: projectSessionReviewSenderRole, FromNode: s.runtimeContext.NodeName, FromRootID: rootID, HopDepth: 1}
-	job := sessionMessageJob{
-		RootID: rootID, Key: sessionKey, RequestID: requestID, SessionType: cur.Type, SessionName: cur.Name,
-		RuntimeRootPath: sessionRuntimeRootPath(cur), ClientCtx: parseClientContext(nil, rootID), Sender: sender,
-		User: PendingUserMessage{
-			Agent: name, Model: cur.Model, Mode: session.InferModeFromSession(cur),
-			Effort: session.InferEffortFromSession(cur), FastService: session.InferFastServiceFromSession(cur),
-			PlanMode: cur.PlanMode, Content: body, Timestamp: time.Now().UTC(), Sender: sender,
-		},
-	}
-	hub.RegisterTurn(rootID, sessionKey, requestID, false)
-	ws := &WSHandler{AppContext: s}
-	go func() {
-		ws.runSessionMessage(job)
-	}()
-	return "submitted", nil
 }
 
 // projectSessionReviewDeliveryReceipt reads only the durable delivery receipt,
@@ -396,12 +359,13 @@ func (h *HTTPHandler) handleProjectSessionReviewReply(w http.ResponseWriter, r *
 	if !ok {
 		return
 	}
+	worker := identity.Role == agentgw.RoleWorker && identity.TaskID != ""
+	chat := identity.Role == agentgw.RoleChat && identity.TaskID == "" && identity.RunflowID == "" && identity.RunflowNodeID == ""
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil || h.AppContext.Auth == nil ||
 		identity.UserID == "" || identity.RootID == "" || identity.NodeName != h.NodeName || identity.RootID != strings.TrimSpace(identity.RootID) ||
-		identity.Role != agentgw.RoleChat || identity.SessionKey == "" ||
-		identity.TaskID != "" || identity.RunflowID != "" || identity.RunflowNodeID != "" ||
+		(!chat && !worker) || identity.SessionKey == "" ||
 		identity.UserID != h.AppContext.RuntimeUserID() || h.sessionLinkNode() == "" {
-		respondError(w, http.StatusForbidden, errors.New("project session review: reply requires an ordinary session caller"))
+		respondError(w, http.StatusForbidden, errors.New("project session review: reply requires the original session caller"))
 		return
 	}
 	user, err := h.AppContext.Auth.Get(identity.UserID)
@@ -426,7 +390,13 @@ func (h *HTTPHandler) handleProjectSessionReviewReply(w http.ResponseWriter, r *
 		RequestID string `json:"request_id"`
 		Reply     string `json:"reply"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&in); err != nil {
+		respondError(w, http.StatusBadRequest, errors.New("invalid project session review reply"))
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
 		respondError(w, http.StatusBadRequest, errors.New("invalid project session review reply"))
 		return
 	}
@@ -438,7 +408,7 @@ func (h *HTTPHandler) handleProjectSessionReviewReply(w http.ResponseWriter, r *
 	}
 	row, created, err := svc.RecordProjectSessionReviewReply(r.Context(), identity.RootID, kanban.ProjectSessionReviewReply{
 		RequestID: in.RequestID, AccountID: identity.UserID, NodeID: h.sessionLinkNode(),
-		SessionKey: identity.SessionKey, Body: strings.TrimSpace(in.Reply),
+		SessionKey: identity.SessionKey, TaskID: identity.TaskID, Body: strings.TrimSpace(in.Reply),
 	})
 	switch {
 	case errors.Is(err, kanban.ErrProjectSessionReviewNotFound):

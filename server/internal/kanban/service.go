@@ -60,6 +60,7 @@ type Service struct {
 	WorkerRevoker StopScopeWorkerRevoker
 	// ProjectPeerStatusReader is an app-wired, read-only bridge for active project turns.
 	projectPeerStatusReader ProjectPeerStatusReader
+	workerResourceResolver  WorkerResourceResolver
 	projectPeerWriter       ProjectPeerWriter
 	// projectSessionReviewWriter 是 app 装配的本节点审阅协作桥（api 实现校验与投递）。
 	projectSessionReviewWriter ProjectSessionReviewWriter

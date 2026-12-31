@@ -59,13 +59,14 @@ type WorkerApprovalFunc func(ctx context.Context, req WorkerApprovalRequest) (Wo
 
 // WorkerBoundary declares the managed delegation's duty and workspace.
 type WorkerBoundary struct {
-	Files         []string // exact text file names, supplied by trusted delegation only
-	DelegationID  string
-	Actor         string
-	Duty          WorkerDuty
-	WorkspaceRoot string
-	HomeDir       string
-	Approval      WorkerApprovalFunc
+	Files           []string              // exact text file names, supplied by trusted delegation only
+	ResourceHandler WorkerResourceHandler // trusted, identity-bound resource gateway
+	DelegationID    string
+	Actor           string
+	Duty            WorkerDuty
+	WorkspaceRoot   string
+	HomeDir         string
+	Approval        WorkerApprovalFunc
 }
 
 // WorkerRevocation reports the outcome of revoking a delegation. Isolated is
@@ -194,6 +195,7 @@ func (b WorkerBoundary) Canonical() (WorkerBoundary, error) {
 func (l *WorkerLease) MatchesBoundary(b WorkerBoundary) bool {
 	return l != nil && l.delegation != nil && l.delegationID == b.DelegationID &&
 		l.actor == b.Actor && l.duty == b.Duty && l.workspaceRoot == b.WorkspaceRoot &&
+		(l.delegation.boundary.ResourceHandler == nil) == (b.ResourceHandler == nil) &&
 		l.delegation.boundary.HomeDir == b.HomeDir && slices.Equal(l.delegation.boundary.Files, b.Files)
 }
 
@@ -304,7 +306,7 @@ func (l *WorkerLease) AuthorizeTool(tool string) error {
 	if l.released || l.delegation == nil || l.delegation.revoked {
 		return fmt.Errorf("%w: delegation %s", ErrWorkerBoundaryRevoked, l.delegationID)
 	}
-	if len(l.delegation.boundary.Files) > 0 && name != RouterToolPrefix+"worker_read" && name != RouterToolPrefix+"worker_write" {
+	if len(l.delegation.boundary.Files) > 0 && name != RouterToolPrefix+"worker_read" && name != RouterToolPrefix+"worker_write" && !(name == RouterToolPrefix+"worker_resource" && l.delegation.boundary.ResourceHandler != nil && l.duty == WorkerDutyWrite) {
 		return ErrWorkerBoundaryInvalid
 	}
 	if l.duty == WorkerDutyReadOnly && !IsWorkerReadOnlyTool(name) {

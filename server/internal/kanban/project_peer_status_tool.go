@@ -52,7 +52,7 @@ func (s *Service) RecheckProjectPeerSource(ctx context.Context, turn *ProjectCon
 
 func (e *routerToolEnv) projectPeerStatus(turn *ProjectContextTurn, msg ProjectDialogMessage) RouterToolSpec {
 	return RouterToolSpec{Name: "project_peer_status", Class: RouterToolRead, Mutability: RouterToolReadOnly, Object: RouterToolNode, Action: "project_peer_status",
-		Description: "查询本节点或已连接节点上可读取的项目工作台状态。path 可读取本节点另一项目内不超过 16384 字节的普通文档，超限不支持续读；node 和 root 必须是目标节点及其项目根。",
+		Description: "查询本节点或已连接节点上可读取的项目工作台状态。path 可读取目标项目内不超过 16384 字节的普通文档，超限不支持续读；node 和 root 必须是目标节点及其项目根。",
 		InputSchema: objectSchema(map[string]any{"node": map[string]any{"type": "string", "minLength": 1}, "root": map[string]any{"type": "string", "minLength": 1}, "path": map[string]any{"type": "string", "minLength": 1}}, []string{"node", "root"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			if turn == nil || turn.holder == nil || turn.holder.service == nil || turn.holder.service.projectPeerReader() == nil {

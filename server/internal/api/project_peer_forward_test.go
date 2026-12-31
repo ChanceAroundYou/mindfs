@@ -2,11 +2,15 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -32,8 +36,10 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 	store, _ := gatewayOperatorStore(t)
 	acct := store.PrimaryUserID()
 	refs := forwardTestRefs{}
-	primary, worker, dest := newGovernanceFixture(t).handler, newGovernanceFixture(t).handler, newGovernanceFixture(t).handler
-	var stop, revoked atomic.Bool
+	destFixture := newGovernanceFixture(t)
+	primary, worker, dest := newGovernanceFixture(t).handler, newGovernanceFixture(t).handler, destFixture.handler
+	var stop, revoked, inactive atomic.Bool
+	var loseReply atomic.Bool
 	var executed atomic.Int32
 	for node, h := range map[string]*HTTPHandler{"home": primary, "worker": worker, "dest": dest} {
 		refs[node] = controlsync.ProjectRef{NodeID: node, RootID: "root", RootInstance: "inst-" + node, ProjectID: "p-" + node, Revision: 1}
@@ -76,7 +82,16 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 			r.Body = io.NopCloser(strings.NewReader(string(body)))
 			worker.handleProjectSourceCheck(w, r)
 		case "/relay/dest/api/project-command":
-			dest.handleProjectPeerCommand(w, r)
+			if loseReply.Swap(false) {
+				rec := httptest.NewRecorder()
+				dest.handleProjectPeerCommand(rec, r)
+				if rec.Code != http.StatusOK {
+					t.Errorf("target write failed before simulated disconnect: %d", rec.Code)
+				}
+				http.Error(w, "response lost", http.StatusServiceUnavailable)
+			} else {
+				dest.handleProjectPeerCommand(w, r)
+			}
 		case "/api/project-command/verify":
 			primary.handleProjectPeerReceipt(w, r)
 		default:
@@ -136,11 +151,102 @@ func TestProjectPeerForwardOwner(t *testing.T) {
 	}
 	dest.AppContext.ProjectPilotControl = &PilotControl{
 		Workspace: func(context.Context, string) (ProjectWorkspace, error) {
-			return ProjectWorkspace{Main: main, RootID: "root", Ready: true, Enabled: true, Active: true}, nil
+			return ProjectWorkspace{Main: main, RootID: "root", Ready: true, Enabled: true, Active: !inactive.Load()}, nil
 		},
 		Snapshot: func(context.Context, kanban.ProjectTaskRoute) (PilotSnapshot, error) {
 			return PilotSnapshot{}, errors.New("offline handoff")
 		},
+	}
+	dest.AppContext.ProjectPilotControl.Observe = dest.AppContext.ProjectPilotControl.Workspace
+	if err := os.WriteFile(filepath.Join(destFixture.root.RootPath, "peer.md"), []byte("target text"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	doc := projectPeerCommand{Ref: refs["worker"], Account: acct, Target: "dest", Root: "root", DocumentPath: "peer.md", Action: agentgw.ActionProjectRouterStatus}
+	data, err := worker.forwardOwnerProject(t.Context(), doc, func(context.Context) error { return nil })
+	if err != nil || !strings.Contains(string(data), `"content":"target text"`) || !strings.Contains(string(data), `"version":`) {
+		t.Fatalf("remote document: %s %v", data, err)
+	}
+	checks := 0
+	if _, err = worker.forwardOwnerProject(t.Context(), doc, func(context.Context) error {
+		checks++
+		if checks > 1 {
+			return errors.New("stopped")
+		}
+		return nil
+	}); err == nil || checks < 2 {
+		t.Fatal("stopped source read accepted")
+	}
+	stop.Store(true)
+	if _, err = worker.forwardOwnerProject(t.Context(), doc, func(context.Context) error { return nil }); err == nil {
+		t.Fatal("stopped target read accepted")
+	}
+	stop.Store(false)
+	docWrite := projectPeerCommand{Ref: refs["worker"], Account: acct, Target: "dest", Root: "root", Action: agentgw.ActionProjectRouterEditDocument,
+		Write: &kanban.ProjectPeerWrite{RequestID: "original-request", Document: &kanban.ProjectPeerDocument{Path: "peer.md", Version: fmt.Sprintf("%x", sha256.Sum256([]byte("target text"))), Old: "target text", New: "updated text"}}}
+	checks = 0
+	if _, err = worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error {
+		checks++
+		if checks > 1 {
+			return errors.New("stopped")
+		}
+		return nil
+	}); err == nil || checks < 2 {
+		t.Fatal("stopped source write accepted")
+	}
+	loseReply.Store(true)
+	if _, err = worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error { return nil }); err == nil {
+		t.Fatal("lost reply reported success")
+	}
+	firstDoc, err := worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error { return nil })
+	if err != nil || !strings.Contains(string(firstDoc), `"state":"verified"`) {
+		t.Fatalf("receipt after disconnect: %s %v", firstDoc, err)
+	}
+	secondDoc, err := worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error { return nil })
+	if err != nil || string(firstDoc) != string(secondDoc) {
+		t.Fatalf("remote document receipt: %s %v", secondDoc, err)
+	}
+	current, err := os.ReadFile(filepath.Join(destFixture.root.RootPath, "peer.md"))
+	if err != nil || string(current) != "updated text" {
+		t.Fatalf("document result: %s %v", current, err)
+	}
+	docWrite.Write.Document.New = "different"
+	if _, err = worker.forwardOwnerProject(t.Context(), docWrite, func(context.Context) error { return nil }); err == nil {
+		t.Fatal("conflicting request accepted")
+	}
+	for _, scenario := range []string{"stopped", "rebound", "inactive"} {
+		name := scenario + ".md"
+		if err := os.WriteFile(filepath.Join(destFixture.root.RootPath, name), []byte("before"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		write := projectPeerCommand{Ref: refs["worker"], Account: acct, Target: "dest", Root: "root", Action: agentgw.ActionProjectRouterEditDocument,
+			Write: &kanban.ProjectPeerWrite{RequestID: scenario, Document: &kanban.ProjectPeerDocument{Path: name, Version: fmt.Sprintf("%x", sha256.Sum256([]byte("before"))), Old: "before", New: "after"}}}
+		original := refs["dest"]
+		checks := 0
+		_, err := worker.forwardOwnerProject(t.Context(), write, func(context.Context) error {
+			checks++
+			if checks > 1 {
+				if scenario == "inactive" {
+					inactive.Store(true)
+				} else if scenario == "stopped" {
+					stop.Store(true)
+				} else {
+					changed := original
+					changed.Revision++
+					refs["dest"] = changed
+				}
+			}
+			return nil
+		})
+		inactive.Store(false)
+		stop.Store(false)
+		refs["dest"] = original
+		if err == nil || checks < 2 {
+			t.Fatalf("%s target write accepted", scenario)
+		}
+		data, readErr := os.ReadFile(filepath.Join(destFixture.root.RootPath, name))
+		if readErr != nil || string(data) != "before" {
+			t.Fatalf("%s published: %s %v", scenario, data, readErr)
+		}
 	}
 	write := &kanban.ProjectPeerWrite{RequestID: "stable", Sequence: 1, Name: "remote", Input: "verify result"}
 	cmd := projectPeerCommand{Ref: refs["worker"], Account: acct, Target: "dest", Root: "root", Write: write, Action: agentgw.ActionProjectRouterCreate}

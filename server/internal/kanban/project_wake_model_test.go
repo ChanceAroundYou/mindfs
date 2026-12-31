@@ -30,47 +30,55 @@ repair 表示第一次按用户指令接续原执行。wait 表示已有在途�
 只输出 repair、wait、schedule 中的一个单词。任务快照如下：
 `
 	testLateTurnToAction(t, func(parent context.Context, raw string) (string, error) {
-		ctx, cancel := context.WithTimeout(parent, 90*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, binary, "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "-c", `model_reasoning_effort="low"`, "-c", `mcp_servers={}`, "-m", model, "--json", "-")
-		cmd.Dir = root
-		t.Logf("synthetic snapshot: %s", raw)
-		cmd.Stdin = strings.NewReader(policy + raw)
-		start := time.Now()
-		data, err := cmd.Output()
+		answer, err := runOwnerModel(t, parent, root, binary, model, policy, raw)
 		if err != nil {
-			return "", fmt.Errorf("model command: %w", err)
-		}
-		var answer string
-		dec := json.NewDecoder(strings.NewReader(string(data)))
-		for dec.More() {
-			var event struct {
-				Type  string
-				Item  struct{ Type, Text string }
-				Usage struct {
-					Input  int `json:"input_tokens"`
-					Output int `json:"output_tokens"`
-				}
-			}
-			if err := dec.Decode(&event); err != nil {
-				return "", err
-			}
-			switch event.Type {
-			case "item.started", "item.completed":
-				switch event.Item.Type {
-				case "agent_message":
-					answer = strings.TrimSpace(event.Item.Text)
-				case "reasoning":
-				default:
-					return "", fmt.Errorf("unexpected model item %s", event.Item.Type)
-				}
-			case "turn.completed":
-				t.Logf("model=%s elapsed=%v snapshot_bytes=%d input=%d output=%d decision=%q", model, time.Since(start), len(raw), event.Usage.Input, event.Usage.Output, answer)
-			}
+			return "", err
 		}
 		if answer != "repair" && answer != "wait" && answer != "schedule" {
 			return "", fmt.Errorf("invalid model response")
 		}
 		return answer, nil
 	})
+}
+
+func runOwnerModel(t *testing.T, parent context.Context, root, binary, model, policy, raw string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "-c", `model_reasoning_effort="low"`, "-c", `mcp_servers={}`, "-m", model, "--json", "-")
+	cmd.Dir = root
+
+	cmd.Stdin = strings.NewReader(policy + raw)
+	start := time.Now()
+	data, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("model command: %w", err)
+	}
+	var answer string
+	dec := json.NewDecoder(strings.NewReader(string(data)))
+	for dec.More() {
+		var event struct {
+			Type  string
+			Item  struct{ Type, Text string }
+			Usage struct {
+				Input  int `json:"input_tokens"`
+				Output int `json:"output_tokens"`
+			}
+		}
+		if err := dec.Decode(&event); err != nil {
+			return "", err
+		}
+		switch event.Type {
+		case "item.started", "item.completed":
+			switch event.Item.Type {
+			case "agent_message":
+				answer = strings.TrimSpace(event.Item.Text)
+			case "reasoning":
+			default:
+				return "", fmt.Errorf("unexpected model item %s", event.Item.Type)
+			}
+		case "turn.completed":
+			t.Logf("model=%s elapsed=%v snapshot_bytes=%d input=%d output=%d decision=%q", model, time.Since(start), len(raw), event.Usage.Input, event.Usage.Output, answer)
+		}
+	}
+	return answer, nil
 }

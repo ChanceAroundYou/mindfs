@@ -27,7 +27,8 @@ func registerReviewRequest(t *testing.T, svc *Service, ctx context.Context, root
 	t.Helper()
 	request := ProjectSessionReviewRequest{
 		RequestID: requestID, AccountID: "account-1", NodeID: ref.NodeID, RootID: rootID,
-		ProjectID: ref.ProjectID, SessionKey: "session-1", Input: "Please review the changed files.",
+		ProjectID: ref.ProjectID, SessionKey: "session-1", ProjectRootInstance: ref.RootInstance,
+		ProjectRevision: ref.Revision, Input: "Please review the changed files.",
 	}
 	row, created, err := svc.RegisterProjectSessionReview(ctx, request)
 	if err != nil || !created {
@@ -41,7 +42,8 @@ func TestProjectSessionReviewRegisterIsIdempotent(t *testing.T) {
 	svc, rootID, ref, _ := newProjectSessionReviewTestService(t)
 	request := ProjectSessionReviewRequest{
 		RequestID: "psr:test-1", AccountID: "account-1", NodeID: ref.NodeID, RootID: rootID,
-		ProjectID: ref.ProjectID, SessionKey: "session-1", Input: "Please review the changed files.",
+		ProjectID: ref.ProjectID, SessionKey: "session-1", ProjectRootInstance: ref.RootInstance,
+		ProjectRevision: ref.Revision, Input: "Please review the changed files.",
 	}
 	first, created, err := svc.RegisterProjectSessionReview(ctx, request)
 	if err != nil || !created || first.RequestID != request.RequestID {
@@ -238,6 +240,34 @@ func TestProjectSessionReviewDeliveryStatesAndConflicts(t *testing.T) {
 	status, _ = svc.ProjectSessionReviewStatus(ctx, rootID, "psr:test-replied-guard")
 	if status.State != "replied" {
 		t.Fatalf("replied row mutated: %q", status.State)
+	}
+}
+
+func TestProjectSessionReviewDeliveryClaimSerializesInjection(t *testing.T) {
+	ctx := context.Background()
+	svc, rootID, ref, _ := newProjectSessionReviewTestService(t)
+	registerReviewRequest(t, svc, ctx, rootID, ref, "psr:claim")
+	first, claimed, err := svc.ClaimProjectSessionReviewDelivery(ctx, rootID, "psr:claim")
+	if err != nil || !claimed || first.DeliveryState != "dispatching" {
+		t.Fatalf("first claim row=%+v claimed=%v err=%v", first, claimed, err)
+	}
+	second, claimed, err := svc.ClaimProjectSessionReviewDelivery(ctx, rootID, "psr:claim")
+	if err != nil || claimed || second.DeliveryState != "dispatching" {
+		t.Fatalf("replay claim row=%+v claimed=%v err=%v", second, claimed, err)
+	}
+	reply := ProjectSessionReviewReply{RequestID: "psr:claim", AccountID: "account-1", NodeID: ref.NodeID,
+		SessionKey: "session-1", Body: "response"}
+	if _, _, err := svc.RecordProjectSessionReviewReply(ctx, rootID, reply); !errors.Is(err, ErrProjectSessionReviewNotDispatched) {
+		t.Fatalf("reply during unconfirmed dispatch = %v, want not-dispatched", err)
+	}
+	if status, err := svc.ProjectSessionReviewStatus(ctx, rootID, "psr:claim"); err != nil || status.State != "delivery_unknown" {
+		t.Fatalf("dispatching state %+v %v", status, err)
+	}
+	if err := svc.ReleaseProjectSessionReviewDelivery(ctx, rootID, "psr:claim"); err != nil {
+		t.Fatal(err)
+	}
+	if _, claimed, err := svc.ClaimProjectSessionReviewDelivery(ctx, rootID, "psr:claim"); err != nil || !claimed {
+		t.Fatalf("retry after known busy claim=%v err=%v", claimed, err)
 	}
 }
 

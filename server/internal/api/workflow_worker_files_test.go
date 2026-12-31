@@ -80,6 +80,9 @@ func TestWorkflowWorkerApprovalAndRevocation(t *testing.T) {
 	if result.err != nil || result.b == nil {
 		t.Fatalf("authorization: %v", result.err)
 	}
+	if result.b.ResourceHandler == nil {
+		t.Fatal("missing worker resource gateway")
+	}
 	req := at.WorkerApprovalRequest{DelegationID: result.b.DelegationID, Actor: "sdk", Path: "output.txt"}
 	if got, err := result.b.Approval(ctx, req); err != nil || got != at.WorkerApprovalAllow {
 		t.Fatal("lost approval")
@@ -92,5 +95,8 @@ func TestWorkflowWorkerApprovalAndRevocation(t *testing.T) {
 	}
 	if got, _ := result.b.Approval(ctx, req); got != at.WorkerApprovalDeny {
 		t.Fatal("approval remained live")
+	}
+	if _, err := result.b.ResourceHandler(ctx, at.WorkerResourceOperation{Action: "status", RequestID: "missing"}); err == nil {
+		t.Fatal("retired worker reached resource gateway")
 	}
 }

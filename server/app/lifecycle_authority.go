@@ -466,6 +466,7 @@ func wireLifecycleAuthority(handler *api.HTTPHandler, shared sharedServices, svc
 	}
 	if svc != nil && shared.projectMap != nil && shared.projectOwnerIndex != nil {
 		svc.SetProjectPeerStatusReader(handler.ReadProjectPeerForTurn)
+		svc.SetWorkerResourceResolver(resolver.workerResourceResolver(handler))
 		svc.SetProjectPeerWriter(handler.WriteProjectPeerForTurn)
 	}
 	wireLifecycleTargetGate(handler, shared, svc, link)
@@ -493,5 +494,5 @@ func (r *lifecycleAuthorityResolver) checkPrimaryGrant(ctx context.Context, req 
 }
 
 func peerWorkspaceCommand(a actionclass.Action) bool {
-	return a == actionclass.ActionProjectRouterStatus || a == actionclass.ActionProjectRouterCreate || a == actionclass.ActionProjectRouterSelect
+	return a == actionclass.ActionProjectRouterStatus || a == actionclass.ActionProjectRouterCreate || a == actionclass.ActionProjectRouterSelect || a == actionclass.ActionProjectRouterEditDocument
 }

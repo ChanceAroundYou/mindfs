@@ -13,20 +13,35 @@ import (
 // Only the gateway or a verified user turn supplies the request identity and
 // original text. No destination-side grant or approval fields are accepted.
 type ProjectPeerWrite struct {
-	Agent     string  `json:"agent,omitempty"`
-	Model     string  `json:"model,omitempty"`
-	Effort    *string `json:"effort,omitempty"`
-	Input     string  `json:"input,omitempty"`
-	Name      string  `json:"name,omitempty"`
-	Goal      string  `json:"goal,omitempty"`
-	Sequence  int     `json:"task_seq,omitempty"`
-	Worktree  bool    `json:"create_worktree,omitempty"`
-	RequestID string  `json:"request_id,omitempty"`
+	Document  *ProjectPeerDocument `json:"document,omitempty"`
+	Agent     string               `json:"agent,omitempty"`
+	Model     string               `json:"model,omitempty"`
+	Effort    *string              `json:"effort,omitempty"`
+	Input     string               `json:"input,omitempty"`
+	Name      string               `json:"name,omitempty"`
+	Goal      string               `json:"goal,omitempty"`
+	Sequence  int                  `json:"task_seq,omitempty"`
+	Worktree  bool                 `json:"create_worktree,omitempty"`
+	RequestID string               `json:"request_id,omitempty"`
+}
+
+type ProjectPeerDocument struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Old     string `json:"old_text"`
+	New     string `json:"new_text"`
 }
 
 func (w *ProjectPeerWrite) Action() string {
 	if w == nil {
 		return string(classify.ActionProjectRouterStatus)
+	}
+	if w.Document != nil {
+		d := w.Document
+		if w.Agent != "" || w.Model != "" || w.Effort != nil || w.Input != "" || w.Name != "" || w.Goal != "" || w.Sequence != 0 || w.Worktree || strings.TrimSpace(w.RequestID) == "" || strings.TrimSpace(w.RequestID) != w.RequestID || len(w.RequestID) > 128 || !editableDocument(d.Path) || len(d.Version) != 64 || strings.TrimSpace(d.Old) == "" || strings.TrimSpace(d.New) == "" || d.Old == d.New || len(d.Old)+len(d.New) > 256<<10 || strings.ContainsRune(d.New, 0) {
+			return ""
+		}
+		return string(classify.ActionProjectRouterEditDocument)
 	}
 	if w.Agent != "" || w.Model != "" || w.Effort != nil {
 		if (w.Agent != "codex" && w.Agent != "claude") || strings.TrimSpace(w.Model) == "" || w.Input != "" || w.Name != "" || w.Goal != "" || w.RequestID != "" || w.Sequence != 0 || w.Worktree {
@@ -53,7 +68,7 @@ func (s *Service) peerWriter() ProjectPeerWriter {
 	return s.projectPeerWriter
 }
 
-func (e *routerToolEnv) projectPeerWrites(turn *ProjectContextTurn, msg ProjectDialogMessage) []RouterToolSpec {
+func (e *routerToolEnv) projectPeerWrites(turn *ProjectContextTurn, msg ProjectDialogMessage, owner bool) []RouterToolSpec {
 	var tools []RouterToolSpec
 	for _, create := range []bool{true, false} {
 		name, desc := "project_peer_select", "用户要求时，修改本节点或已连接节点目标项目的下轮 Agent 和模型。"
@@ -131,5 +146,47 @@ func (e *routerToolEnv) projectPeerWrites(turn *ProjectContextTurn, msg ProjectD
 			return string(out), err
 		}})
 	}
+	if !owner || !workspaceTaskRequest(msg) {
+		return tools
+	}
+	text := map[string]any{"type": "string", "minLength": 1}
+	tools = append(tools, RouterToolSpec{Name: "project_peer_edit_document", Action: "project_peer_edit_document", Class: RouterToolWrite, Object: RouterToolNode, Mutability: RouterToolMutable,
+		Description: "使用目标项目读取的版本替换普通文档中的唯一原文。保留相同参数重查原收据；未知结果不得重新执行。",
+		InputSchema: objectSchema(map[string]any{"node": text, "root": text, "path": text, "version": text, "old_text": text, "new_text": text}, []string{"node", "root", "path", "version", "old_text", "new_text"}),
+		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var in struct {
+				Node string `json:"node"`
+				Root string `json:"root"`
+				ProjectPeerDocument
+			}
+			if decodeRouterReadArgs(raw, &in) != nil || in.Node == "" || strings.TrimSpace(in.Node) != in.Node || in.Root == "" || strings.TrimSpace(in.Root) != in.Root || !workspaceTaskRequest(msg) || !turn.LiveProjectOwner(ctx) || turn.TurnID != "dialog:"+msg.ID {
+				return "", ErrProjectActionSubmitInvalid
+			}
+			write := ProjectPeerWrite{Document: &in.ProjectPeerDocument, RequestID: msg.ID}
+			if write.Action() == "" {
+				return "", ErrProjectActionSubmitInvalid
+			}
+			turn.actionMu.Lock()
+			defer turn.actionMu.Unlock()
+			check := func(call context.Context) error {
+				if !turn.LiveProjectOwner(call) {
+					return ErrProjectContextTurnInactive
+				}
+				if err := turn.ValidateToolCall(call, "project_peer_edit_document"); err != nil {
+					return err
+				}
+				_, err := e.routerReadTargetForTurn()
+				return err
+			}
+			if err := check(ctx); err != nil {
+				return "", err
+			}
+			fn := turn.holder.service.peerWriter()
+			if fn == nil {
+				return "", errors.New("project peer unavailable")
+			}
+			out, err := fn(ctx, turn, in.Node, in.Root, write, check)
+			return string(out), err
+		}})
 	return tools
 }

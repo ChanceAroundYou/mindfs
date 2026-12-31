@@ -31132,6 +31132,53 @@ groups:
       - web/src/services/task/runView.ts
       - web/tests/fixtures/task-executor-prefetch.tsx
       - web/tests/task-executor-prefetch-browser.py
+      - e2e/test_browser_offline_workbench.py
+      - internal/agentskills/skills/mindfs-worker.md
+      - server/app/project_session_review_authority_test.go
+      - server/app/worker_resources.go
+      - server/app/worker_resources_test.go
+      - server/internal/actionclass/action.go
+      - server/internal/actionclass/authority.go
+      - server/internal/actionclass/classify/classify.go
+      - server/internal/agent/types/worker_boundary.go
+      - server/internal/agent/types/worker_files.go
+      - server/internal/agent/types/worker_resource.go
+      - server/internal/agent/worker_resource_linux_test.go
+      - server/internal/agentgw/policy.go
+      - server/internal/api/http.go
+      - server/internal/api/project_peer_document.go
+      - server/internal/api/project_peer_forward_test.go
+      - server/internal/api/project_peer_message.go
+      - server/internal/api/project_peer_receipt.go
+      - server/internal/api/project_session_review.go
+      - server/internal/api/project_session_review_handler_test.go
+      - server/internal/api/project_session_review_worker.go
+      - server/internal/api/project_session_review_write_test.go
+      - server/internal/api/workflow_worker_files.go
+      - server/internal/api/workflow_worker_files_test.go
+      - server/internal/api/ws_session_message.go
+      - server/internal/api/ws_session_message_job.go
+      - server/internal/kanban/project_owner_delivery_model_test.go
+      - server/internal/kanban/project_peer_document_test.go
+      - server/internal/kanban/project_session_review.go
+      - server/internal/kanban/project_session_review_event.go
+      - server/internal/kanban/project_session_review_migration_test.go
+      - server/internal/kanban/project_session_review_status.go
+      - server/internal/kanban/project_session_review_test.go
+      - server/internal/kanban/project_session_review_tool.go
+      - server/internal/kanban/project_session_review_worker_binding.go
+      - server/internal/kanban/project_worker_resource_files.go
+      - server/internal/kanban/project_worker_resource_files_test.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/task_store.go
+      - server/internal/kanban/task_store_migrate.go
+      - server/internal/kanban/worker_resource_decision.go
+      - server/internal/kanban/worker_resource_ledger.go
+      - server/internal/kanban/worker_resource_ledger_test.go
+      - web/src/components/action/ComposerTopChips.tsx
+      - web/src/components/action/actionTypes.ts
+      - web/src/components/agent/useContextSaving.ts
+      - web/tests/native-compact-refresh.test.ts
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31159,6 +31206,21 @@ groups:
       - web/tests/task-run-immediately.test.mjs
       - server/internal/api/http_workflow_node_runs_test.go
       - web/tests/task-executor-prefetch-browser.py
+      - e2e/test_browser_offline_workbench.py
+      - server/app/project_session_review_authority_test.go
+      - server/app/worker_resources_test.go
+      - server/internal/agent/worker_resource_linux_test.go
+      - server/internal/api/project_peer_forward_test.go
+      - server/internal/api/project_session_review_handler_test.go
+      - server/internal/api/project_session_review_write_test.go
+      - server/internal/api/workflow_worker_files_test.go
+      - server/internal/kanban/project_owner_delivery_model_test.go
+      - server/internal/kanban/project_peer_document_test.go
+      - server/internal/kanban/project_session_review_migration_test.go
+      - server/internal/kanban/project_session_review_test.go
+      - server/internal/kanban/project_worker_resource_files_test.go
+      - server/internal/kanban/worker_resource_ledger_test.go
+      - web/tests/native-compact-refresh.test.ts
     anchors:
       - 'server/internal/kanban/project_document.go:func publishProjectDocument('
       - 'server/internal/kanban/project_document_test.go:func TestProjectDocumentStopAtPublish('
@@ -31178,6 +31240,14 @@ groups:
       - 'internal/agentskills/skills/mindfs-project-router.md:launch=ordinary'
       - 'server/internal/api/http_workflow_node_runs.go:current_run_id'
       - 'web/tests/task-executor-prefetch-browser.py:current_only'
+      - 'server/internal/kanban/project_session_review_worker_binding.go:func (s *Service) ProjectSessionReviewWorkerBinding('
+      - 'server/internal/kanban/worker_resource_ledger.go:func (s *Service) PublishWorkerResource('
+      - 'server/internal/kanban/project_owner_delivery_model_test.go:func TestProjectOwnerDeliveryModel('
+      - 'server/app/worker_resources_test.go:func TestWorkerResourceResolverRechecksBothProjectsAndAccount('
+      - 'server/internal/kanban/project_peer_document.go:func (s *Service) ApplyPeerDocument('
+      - 'e2e/test_browser_offline_workbench.py:def test_offline_workbench('
+      - 'web/src/components/agent/useContextSaving.ts:projectSessionAvailable'
+      - 'internal/agentskills/skills/mindfs-worker.md:worker_resource'
 
   - id: G-WVT
     title: "项目主控状态与工作台完成态"

@@ -126,7 +126,7 @@ func projectSessionReviewEventReceiptMatches(row projectInboxRow, msg ProjectDia
 // dispatcher once. Re-posting the same request number replays the stored
 // message without a second wake; a different body under the same number is a
 // conflict. No user pending-answer record is created.
-func (s *Service) PostProjectSessionReviewReplyEvent(ctx context.Context, binding ProjectContext, in ProjectSessionReviewReply, body string) (ProjectDialogMessage, bool, error) {
+func (s *Service) PostProjectSessionReviewReplyEvent(ctx context.Context, binding ProjectContext, in ProjectSessionReviewReply, body string, expected ProjectSessionReview) (ProjectDialogMessage, bool, error) {
 	if s == nil {
 		return ProjectDialogMessage{}, false, errors.New("kanban service not initialized")
 	}
@@ -141,6 +141,9 @@ func (s *Service) PostProjectSessionReviewReplyEvent(ctx context.Context, bindin
 		return ProjectDialogMessage{}, false, err
 	}
 	if err := ensureProjectContextSchema(ctx, store.db); err != nil {
+		return ProjectDialogMessage{}, false, err
+	}
+	if err := projectSessionReviewSchema(ctx, store); err != nil {
 		return ProjectDialogMessage{}, false, err
 	}
 	inbox := store.ProjectInbox()
@@ -164,6 +167,22 @@ func (s *Service) PostProjectSessionReviewReplyEvent(ctx context.Context, bindin
 	}
 	if !ok || current != binding {
 		return ProjectDialogMessage{}, false, ErrProjectInboxTargetMismatch
+	}
+	row, err := scanProjectSessionReview(tx.QueryRowContext(ctx,
+		`SELECT `+projectSessionReviewCols+` FROM project_session_reviews WHERE request_id=?`, in.RequestID))
+	if err != nil || !sameProjectSessionReviewOrigin(row, expected, in) || row.DeliveryState == "" || row.DeliveryState == "dispatching" ||
+		row.ProjectRootInstance != binding.RootInstance || row.ProjectRevision != binding.Revision ||
+		row.ProjectOwnerID != binding.OwnerID || row.ProjectMainSessionKey != binding.SessionKey {
+		return ProjectDialogMessage{}, false, ErrProjectSessionReviewOriginMismatch
+	}
+	var stopped bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM project_stops
+ WHERE project_id=? AND root_id=? AND node_id=? AND state='confirmed' AND action_id IN ('',?))`,
+		row.ProjectID, row.RootID, row.NodeID, row.RequestID).Scan(&stopped); err != nil {
+		return ProjectDialogMessage{}, false, err
+	}
+	if stopped || row.TaskID != "" && !projectReviewWorkerCurrentTx(ctx, tx, row) {
+		return ProjectDialogMessage{}, false, ErrProjectSessionReviewOriginMismatch
 	}
 	_, created, err := inbox.WithTx(tx).Receive(ctx, ProjectInboxRequest{
 		RequestID: in.RequestID,

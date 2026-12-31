@@ -18,15 +18,16 @@ import (
 
 // projectPeerCommand carries one receipt-bound request bound to a verified project.
 type projectPeerCommand struct {
-	Message *projectPeerMessage      `json:"message,omitempty"`
-	Read    *projectPeerRead         `json:"read,omitempty"`
-	Target  string                   `json:"target"`
-	Account string                   `json:"account"`
-	Root    string                   `json:"root"`
-	Action  agentgw.ActionKind       `json:"action"`
-	Receipt string                   `json:"receipt,omitempty"`
-	Write   *kanban.ProjectPeerWrite `json:"write,omitempty"`
-	Ref     controlsync.ProjectRef   `json:"project_ref"`
+	Message      *projectPeerMessage      `json:"message,omitempty"`
+	Read         *projectPeerRead         `json:"read,omitempty"`
+	DocumentPath string                   `json:"document_path,omitempty"`
+	Target       string                   `json:"target"`
+	Account      string                   `json:"account"`
+	Root         string                   `json:"root"`
+	Action       agentgw.ActionKind       `json:"action"`
+	Receipt      string                   `json:"receipt,omitempty"`
+	Write        *kanban.ProjectPeerWrite `json:"write,omitempty"`
+	Ref          controlsync.ProjectRef   `json:"project_ref"`
 }
 
 func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Request, id agentgw.CallerIdentity, action agentgw.ActionKind, q url.Values) {
@@ -37,7 +38,7 @@ func (h *HTTPHandler) forwardProjectCommand(w http.ResponseWriter, r *http.Reque
 		respondError(w, 400, errInvalidRequest("invalid project command target"))
 		return
 	}
-	if !peerCommandAllowed(action) {
+	if !peerCommandAllowed(action) || action == agentgw.ActionProjectRouterEditDocument {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("remote project write unavailable"))
 		return
 	}
@@ -149,13 +150,23 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 		respondError(w, http.StatusForbidden, errInvalidRequest("invalid receipt"))
 		return
 	}
-	result, err := h.AgentRouter.CheckProjectReceipt(r.Context(), cmd.Account, body, map[string]string{dispatchNodeTokenHeader: h.DispatchNodeToken})
-	if err != nil || result.StatusCode != http.StatusNoContent {
+	confirm := func(ctx context.Context) error {
+		result, err := h.AgentRouter.CheckProjectReceipt(ctx, cmd.Account, body, map[string]string{dispatchNodeTokenHeader: h.DispatchNodeToken})
+		if err != nil || result.StatusCode != http.StatusNoContent {
+			return errors.New("invalid project receipt")
+		}
+		return nil
+	}
+	if cmd.Action != agentgw.ActionProjectRouterEditDocument && confirm(r.Context()) != nil {
 		respondError(w, http.StatusForbidden, errInvalidRequest("invalid project receipt"))
 		return
 	}
 	if cmd.Message != nil {
 		h.serveChatProjectMessage(w, r, cmd)
+		return
+	}
+	if cmd.DocumentPath != "" {
+		h.servePeerDocument(w, r, cmd)
 		return
 	}
 	if cmd.Read != nil {
@@ -172,7 +183,7 @@ func (h *HTTPHandler) handleProjectPeerCommand(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if cmd.Write != nil {
-		h.executeProjectPeerWrite(w, r, c, cmd, nil)
+		h.executeProjectPeerWrite(w, r, c, cmd, nil, confirm)
 		return
 	}
 	h.projectStatus(w, r, c, cmd.Root)
@@ -186,7 +197,7 @@ func (h *HTTPHandler) ReadProjectPeerForTurn(ctx context.Context, turn *kanban.P
 }
 
 func (h *HTTPHandler) WriteProjectPeerForTurn(ctx context.Context, turn *kanban.ProjectContextTurn, node, root string, write kanban.ProjectPeerWrite, check func(context.Context) error) ([]byte, error) {
-	if turn == nil || (!turn.LiveProjectOwner(ctx) && !turn.CanCreateProjectTask()) || write.Action() == "" {
+	if turn == nil || (!turn.LiveProjectOwner(ctx) && (write.Document != nil || !turn.CanCreateProjectTask())) || write.Action() == "" {
 		return nil, errors.New("project peer write unavailable for this identity")
 	}
 	if write.RequestID != "" {
@@ -218,7 +229,7 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.Pr
 		return nil, errors.New("source project binding changed")
 	}
 	path := kanban.ProjectPeerReadPathFromContext(ctx)
-	if path != "" && (write != nil || node != from) {
+	if path != "" && write != nil {
 		return nil, errors.New("project file read unavailable")
 	}
 	if node == from {
@@ -271,7 +282,7 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.Pr
 		return nil, errors.New("unknown project peer")
 	}
 	if !h.NodeRole.IsController() {
-		return h.forwardOwnerProject(ctx, projectPeerCommand{Target: peer.ID, Ref: turn.Ref, Root: root, Account: account, Action: agentgw.ActionKind(write.Action()), Write: write}, func(call context.Context) error {
+		return h.forwardOwnerProject(ctx, projectPeerCommand{Target: peer.ID, Ref: turn.Ref, Root: root, Account: account, Action: agentgw.ActionKind(write.Action()), Write: write, DocumentPath: path}, func(call context.Context) error {
 			if !turn.LiveProjectOwner(call) || svc.RecheckProjectPeerSource(call, turn) != nil || h.ProjectPeerStatusRecheck == nil || h.ProjectPeerStatusRecheck(call, turn.Ref) != nil {
 				return errors.New("project source changed")
 			}
@@ -299,7 +310,7 @@ func (h *HTTPHandler) runProjectPeerForTurn(ctx context.Context, turn *kanban.Pr
 	if err := authorize(ctx); err != nil {
 		return nil, err
 	}
-	cmd := projectPeerCommand{Target: peer.ID, Account: account, Root: root, Action: agentgw.ActionKind(write.Action()), Ref: ref, Write: write}
+	cmd := projectPeerCommand{Target: peer.ID, Account: account, Root: root, Action: agentgw.ActionKind(write.Action()), Ref: ref, Write: write, DocumentPath: path}
 	receipt, err := projectPeerIssue(h, cmd, req, authorize)
 	if err != nil {
 		return nil, err
@@ -342,7 +353,7 @@ func (h *HTTPHandler) executeLocalProjectPeer(ctx context.Context, c *PilotContr
 		if c.Workspace == nil {
 			return nil, errors.New("target workspace unavailable")
 		}
-		h.executeProjectPeerWrite(w, r, c, cmd, check)
+		h.executeProjectPeerWrite(w, r, c, cmd, check, check)
 	}
 	if w.Code != http.StatusOK {
 		return nil, fmt.Errorf("project peer command failed: HTTP %d", w.Code)

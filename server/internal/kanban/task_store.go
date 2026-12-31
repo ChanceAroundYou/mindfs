@@ -26,6 +26,7 @@ type TaskStore struct {
 	dispatchSchemaOK  bool
 	root              fs.RootInfo
 	db                *sql.DB
+	dbPath            string // All production roots on this device share a single SQLite file.
 	now               func() time.Time
 	// keepLegacyOutbox 只由 legacy drill 打开：drill 要把旧行分类成报告，
 	// 不做破坏性删除。生产路径永远是 false。

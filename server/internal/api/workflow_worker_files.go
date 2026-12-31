@@ -68,7 +68,7 @@ func (s *AppContext) WorkflowBoundary(ctx context.Context, id agentgw.CallerIden
 		UserID: id.UserID, OriginRootID: id.RootID, OriginTaskID: id.TaskID, OriginNode: id.NodeName, OriginSession: id.SessionKey,
 		CallerAgent: id.Agent, CallerRole: string(id.Role), ActionKind: "worker_files", DecisionID: delegation,
 		Summary: fmt.Sprintf("本次执行允许 Worker 读取并覆盖 %s 中的 %s", workspace, strings.Join(files, "、")),
-		Reason:  "仅本次执行的指定文本文件。无 Shell、删除或额外工具权限。", Payload: scope, Precondition: scope})
+		Reason:  "本次执行可改指定文本文件，另可向项目负责人申请其他已登记项目内普通资料的读写权限。无 Shell 或删除权限。", Payload: scope, Precondition: scope})
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,25 @@ func (s *AppContext) WorkflowBoundary(ctx context.Context, id agentgw.CallerIden
 	if !active() {
 		return nil, at.ErrWorkerBoundaryRevoked
 	}
+	source := kanban.WorkerResourceSource{Workspace: workspace, RootID: id.RootID, TaskID: id.TaskID, SessionKey: id.SessionKey, NodeRunID: node.ID, UserID: id.UserID, DelegationID: delegation, ApprovalID: ask.ID}
+	resourceActive := func() bool {
+		if s.Auth == nil || s.RuntimeUserID() != id.UserID {
+			return false
+		}
+		user, err := s.Auth.Get(id.UserID)
+		if err != nil || user.Disabled {
+			return false
+		}
+		if !active() {
+			return false
+		}
+		latest, e := life.GetTaskApproval(ctx, ask.ID)
+		return e == nil && latest.Status == kanban.PendingAskStatusApproved && latest.DecidedBy == kanban.PendingAskActorUser && latest.DecisionID == delegation && latest.UserID == id.UserID
+	}
 	return &at.WorkerBoundary{Duty: at.WorkerDutyWrite, Actor: id.SessionKey, WorkspaceRoot: workspace, Files: files, DelegationID: delegation,
+		ResourceHandler: func(c context.Context, op at.WorkerResourceOperation) (string, error) {
+			return s.Kanban.ExecuteWorkerResource(c, source, op, resourceActive)
+		},
 		Approval: func(c context.Context, req at.WorkerApprovalRequest) (at.WorkerApprovalDecision, error) {
 			if !active() || req.DelegationID != delegation || req.Actor != id.SessionKey || c.Err() != nil {
 				return at.WorkerApprovalDeny, at.ErrWorkerBoundaryRevoked

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mindfs/server/internal/actionclass"
+	"mindfs/server/internal/agentgw"
 )
 
 type projectReceiptEntry struct {
@@ -74,6 +75,14 @@ func (h *HTTPHandler) handleProjectPeerReceipt(w http.ResponseWriter, r *http.Re
 		}
 	} else if entry.authority.Actor.Role == actionclass.RoleOperator || entry.authority.Actor.Role == actionclass.RoleRouter {
 		respondError(w, http.StatusForbidden, errInvalidRequest("account identity unavailable"))
+		return
+	}
+	if cmd.DocumentPath != "" && (!cmd.validAction() || entry.authority.Actor.Role != actionclass.RoleRouter || entry.turnCheck == nil) {
+		respondError(w, http.StatusForbidden, errInvalidRequest("invalid document authorization"))
+		return
+	}
+	if cmd.Action == agentgw.ActionProjectRouterEditDocument && (entry.authority.Actor.Role != actionclass.RoleRouter || entry.turnCheck == nil) {
+		respondError(w, http.StatusForbidden, errInvalidRequest("invalid document authorization"))
 		return
 	}
 	if m := cmd.Message; m != nil {
