@@ -16,6 +16,7 @@ export type FileMeta = {
 export type RootSessionIndicator = {
   bound?: boolean;
   pending?: boolean;
+  waiting?: boolean;
 };
 
 export type ProjectTreeTab = "files" | "git" | "worktrees" | "related";

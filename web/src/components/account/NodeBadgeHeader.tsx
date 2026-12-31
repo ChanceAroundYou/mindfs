@@ -1,6 +1,7 @@
 import { ChevronIcon } from "../common/ChevronIcon";
 import React from "react";
 import { rootBadgeButtonStyle, rootBadgeStyle } from "../../shared/rootBadgeStyle";
+import { ModeIcon } from "../agent/ModeIcon";
 
 function badgeBg(_color: string): string {
   return "var(--node-badge-bg)";
@@ -12,6 +13,9 @@ export function NodeBadgeHeader({
   collapsed = false,
   onClick,
   notice,
+  projectRouter,
+  completed,
+  onOpenProjectRouter,
 }: {
   color: string;
   label: string;
@@ -23,6 +27,9 @@ export function NodeBadgeHeader({
    * 而「有没有问题」一眼扫得到就够了。
    */
   notice?: string;
+  projectRouter?: { running?: boolean; awaiting?: boolean; waiting?: boolean };
+  completed?: boolean;
+  onOpenProjectRouter?: () => void;
 }) {
   const c = String(color || "#6d5bcf").trim() || "#6d5bcf";
   // 提示气泡只在展开时存在，用 ref + 全局 pointerdown 收口：点在别处就消失。
@@ -81,6 +88,24 @@ export function NodeBadgeHeader({
         >
           <ChevronIcon open={!collapsed} color={c} />
           <span style={{ color: c, fontWeight: 600 }}>{label}</span>
+          {completed ? (
+            <span aria-label="已完成，未查看" title="已完成，未查看" style={{ color: c, display: "inline-flex", alignItems: "center" }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+            </span>
+          ) : null}
+          {onOpenProjectRouter ? (
+            <span
+              role="button"
+              tabIndex={0}
+              aria-label="打开项目主控会话"
+              title="打开项目主控会话"
+              onClick={(event) => { event.stopPropagation(); onOpenProjectRouter(); }}
+              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onOpenProjectRouter(); } }}
+              style={{ border: 0, padding: 0, background: "transparent", color: c, display: "inline-flex", alignItems: "center", cursor: "pointer" }}
+            >
+              <ModeIcon type="chat" size={14} color={c} />
+            </span>
+          ) : null}
         </button>
       ) : (
         <span
@@ -97,6 +122,19 @@ export function NodeBadgeHeader({
           <span style={{ color: c, fontWeight: 600 }}>{label}</span>
         </span>
       )}
+      {projectRouter?.running || projectRouter?.awaiting || projectRouter?.waiting ? (
+        <span
+          aria-label={projectRouter.awaiting || projectRouter.waiting ? "等待处理" : "正在执行"}
+          title={projectRouter.awaiting || projectRouter.waiting ? "等待处理" : "正在执行"}
+          style={{
+            width: "8px", height: "8px", borderRadius: "999px", flexShrink: 0, boxSizing: "border-box",
+            border: `1.5px solid ${c}`,
+            background: projectRouter.running && !projectRouter.waiting && !projectRouter.awaiting ? c : "transparent",
+            animation: "mindfs-hollow-pulse 2.2s ease-in-out infinite",
+            position: "absolute", right: "26px", top: "50%", transform: "translateY(-50%)",
+          }}
+        />
+      ) : null}
       {notice ? (
         <span ref={noticeRef} style={{ position: "relative", flexShrink: 0, display: "inline-flex" }}>
           <button

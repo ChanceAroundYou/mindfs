@@ -44,7 +44,7 @@ export type WorkspaceSessionSummary = {
   sessionKey: string;
   sessionTitle: string;
   session: SessionItem;
-  state: "running" | "awaiting";
+  state: "running" | "awaiting" | "unread";
 };
 
 export const WORKSPACE_RECENT_VISITS_STORAGE_KEY = "mindfs-workspace-recent-visits";

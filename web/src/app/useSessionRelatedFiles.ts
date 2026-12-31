@@ -14,6 +14,7 @@ import { useSessionMetadata } from "./useSessionMetadata";
 import { useSessionPending } from "./useSessionPending";
 import { useRelatedFileDiff } from "./useRelatedFileDiff";
 import { scopeSessionKey } from "../shared/scope";
+import { getSessionActivity } from "../shared/sessionActivity";
 import { sessionService, setCachedSessionRelatedFiles, type RelatedFile, type Session } from "../services/session";
 
 export interface UseSessionRelatedFilesParams {
@@ -85,7 +86,7 @@ export function useSessionRelatedFiles(params: UseSessionRelatedFilesParams) {
   );
 
   const rootSessionIndicators = useMemo(() => {
-    const next: Record<string, { bound?: boolean; pending?: boolean }> = {};
+    const next: Record<string, { bound?: boolean; pending?: boolean; waiting?: boolean }> = {};
     for (const [scopedRid, dir] of Object.entries(
       managedRootByKeyRef.current as Record<string, any>,
     )) {
@@ -100,6 +101,13 @@ export function useSessionRelatedFiles(params: UseSessionRelatedFilesParams) {
       const hasPendingSession = Object.entries(multiProjectPendingByKey).some(
         ([key, pending]) => pending && key.startsWith(pendingPrefix),
       );
+      const pendingKeys = Object.entries(multiProjectPendingByKey)
+        .filter(([key, pending]) => pending && key.startsWith(pendingPrefix))
+        .map(([key]) => key);
+      const waiting = pendingKeys.length > 0 && pendingKeys.every((key) => {
+        const kind = getSessionActivity(key)?.kind;
+        return kind === "scheduled_wait" || kind === "waiting";
+      });
       if (!hasBound && !hasPendingSession) {
         continue;
       }
@@ -117,7 +125,7 @@ export function useSessionRelatedFiles(params: UseSessionRelatedFilesParams) {
         hasPendingSession ||
         (drawer?.key === boundKey && !!drawer?.pending) ||
         !!selected?.pending;
-      next[scopedRid] = { bound: hasBound || hasPendingSession, pending };
+      next[scopedRid] = { bound: hasBound || hasPendingSession, pending, waiting };
     }
     return next;
   }, [

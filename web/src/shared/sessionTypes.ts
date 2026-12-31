@@ -375,6 +375,7 @@ export type MultiRootSessionGroup = {
   pinnedItems: Session[];
   pinnedKeys: string[];
   totalCount: number;
+  projectRouter?: { sessionKey: string; running?: boolean; awaiting?: boolean; waiting?: boolean };
 };
 
 export type FetchExternalSessionsOptions = {
