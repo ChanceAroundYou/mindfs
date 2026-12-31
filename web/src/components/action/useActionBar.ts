@@ -425,6 +425,7 @@ export function useActionBar(props: ActionBarProps) {
     clearCandidates,
     pendingAttachments,
     appendPendingAttachments,
+    draftKey,
     removePendingAttachment,
     clearPendingAttachments,
     createWorktree, setCreateWorktree,

@@ -10,6 +10,7 @@ import { matchesSendShortcut } from "../../services/prefs/sendShortcut";
 import { resolveEnterIntent } from "../../shared/sendShortcut";
 import type { PendingAttachment, SessionMode, TokenEditorHandle } from "../../shared/actionBarTypes";
 import { getAgentDefaults, has1MSuffix, with1MSuffix } from "./modelUtils";
+import { isInputHistoryBoundary } from "./inputHistoryBoundary";
 import { replaceActiveTokenText } from "./inputTransforms";
 import { agentSendText } from "../editor/tokenEditorUtils";
 import { getClipboardImageFiles } from "../editor/pasteSupport";
@@ -301,8 +302,11 @@ export function useActionBarHandlers(params: UseActionBarHandlersParams) {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setCandidates([]); setActiveCandidateIndex(0); return; }
     }
     if (!activeToken && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-      if (e.key === "ArrowUp" && navigateInputHistory("previous")) { e.preventDefault(); e.stopPropagation(); return; }
-      if (e.key === "ArrowDown" && navigateInputHistory("next")) { e.preventDefault(); e.stopPropagation(); }
+      const direction = e.key === "ArrowUp" ? "previous" : e.key === "ArrowDown" ? "next" : null;
+      if (direction && !e.defaultPrevented && isInputHistoryBoundary(e.currentTarget, direction) && navigateInputHistory(direction)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
     }
   }, [activeCandidateIndex, activeToken, applyCandidate, candidates, handleSend, isCompositionActive, navigateInputHistory, normalizedSendShortcut, setActiveCandidateIndex, setCandidates]);
 

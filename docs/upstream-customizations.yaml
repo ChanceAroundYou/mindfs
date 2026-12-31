@@ -30966,3 +30966,36 @@ groups:
       - 'server/internal/kanban/project_wake_recovery_test.go:func TestProjectWakeParkedUnknownAfterCrash('
       - 'server/internal/kanban/project_wake_recovery_test.go:func TestProjectWakeTaskProjectionLag('
       - 'server/internal/kanban/project_task_followthrough_test.go:func TestProjectOwnerBlockLatestNode('
+
+  - id: G-WVR
+    title: "桌面端输入历史边界与文件拖放"
+    kind: fix
+    symptom: "长文本输入时上下键无论光标在哪都会切换历史消息，桌面端拖入文件也没有统一的附件反馈。"
+    why: "按渲染行边界判断历史切换，保留编辑器行移动。普通聊天和 Project Router 共用桌面拖放目标，复用待发送附件流程，避免两套行为继续分叉。"
+    files:
+      - web/src/components/action/ActionBar.tsx
+      - web/src/components/action/AttachmentDropTarget.tsx
+      - web/src/components/action/attachmentDropTarget.css
+      - web/src/components/action/inputHistoryBoundary.ts
+      - web/src/components/action/useActionBar.ts
+      - web/src/components/action/useActionBarHandlers.ts
+      - web/src/components/app/SessionPane.tsx
+      - web/src/components/task/ProjectWorkspace.tsx
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/layout/AppShell.tsx
+      - web/tests/composer_desktop_browser.py
+      - web/tests/fixtures/composer-desktop.tsx
+    tests:
+      - web/tests/composer_desktop_browser.py
+      - web/tests/composer-ime.test.ts
+      - web/tests/composer-draft.test.ts
+      - web/tests/project-workspace-layout.test.mjs
+      - web/tests/session-pane-split.test.mjs
+      - web/tests/naming-convention.test.mjs
+    anchors:
+      - 'web/src/components/action/inputHistoryBoundary.ts:export function isInputHistoryBoundary'
+      - 'web/src/components/action/useActionBarHandlers.ts:isInputHistoryBoundary(e.currentTarget, direction)'
+      - 'web/src/components/action/AttachmentDropTarget.tsx:export function AttachmentDropTarget'
+      - 'web/src/components/action/ActionBar.tsx:<AttachmentDropTarget'
+      - 'web/tests/composer_desktop_browser.py:Desktop composer history and attachments passed'

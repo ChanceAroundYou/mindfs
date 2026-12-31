@@ -14,6 +14,7 @@ export function SessionPane({ sessionView, showSessionPane, ...props }: SessionP
     <>
     {
               <div
+                data-chat-drop-target={props.mainView === "chat" ? "" : undefined}
                 style={{
                   width: "100%",
                   flex: 1,

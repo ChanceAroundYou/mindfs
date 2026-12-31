@@ -317,7 +317,7 @@ export function AppShell({
 
   return (
     <MobileSidebarToggleContext.Provider value={mobileSidebarToggle}>
-    <div style={shellStyle}>
+    <div style={shellStyle} data-chat-drop-scope>
       {isMobile && <div style={overlayStyle} onClick={() => { onCloseLeft?.(); onCloseRight?.(); }} />}
 
       {(!isMobile || physicalLeftOpen) && physicalLeftContent ? (

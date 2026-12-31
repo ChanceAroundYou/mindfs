@@ -355,6 +355,7 @@ export const zhCNWorkspace = {
   "action.deletePrompt": "删除快捷输入 {name}",
   "action.deletePromptFailed": "删除快捷输入失败",
   "action.addAttachment": "添加附件",
+  "action.dropAttachments": "松开以添加附件",
   "action.removeFileContext": "移除文件上下文 {name}",
   "action.removeItem": "移除 {name}",
   "action.removeAttachment": "移除附件 {name}",

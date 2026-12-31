@@ -1,6 +1,7 @@
 import { ComposerAccent } from "../../layout/ComposerAccent";
 import { projectAccentStyle } from "../../shared/styles";
-import React from "react";
+import React, { useRef } from "react";
+import { AttachmentDropTarget } from "./AttachmentDropTarget";
 import { ModeSelector, type SessionMode } from "../agent/ModeSelector";
 import { AgentSelector } from "../agent/AgentSelector";
 import type { AgentStatus } from "../../shared/agentTypes";
@@ -39,6 +40,7 @@ export type {
 
 export function ActionBar(props: ActionBarProps) {
   const { t } = useI18n();
+  const attachmentDropRef = useRef<HTMLDivElement>(null);
   const {
     status = "disconnected",
     agentsVersion = 0,
@@ -100,6 +102,7 @@ export function ActionBar(props: ActionBarProps) {
     bumpPromptCandidateRefresh,
     pendingAttachments,
     appendPendingAttachments,
+    draftKey,
     removePendingAttachment,
     clearPendingAttachments,
     createWorktree, setCreateWorktree,
@@ -232,6 +235,8 @@ export function ActionBar(props: ActionBarProps) {
             <div
               data-mindfs-command-input-width="1"
               data-composer-input
+              data-chat-drop-target
+              ref={attachmentDropRef}
               style={{
                 background: "var(--panel-bg)",
                 border: isFocused
@@ -383,6 +388,8 @@ export function ActionBar(props: ActionBarProps) {
             </div>
           </div>
         </div>
+        <AttachmentDropTarget composerRef={attachmentDropRef} desktop={!isMobile} enabled={!!currentRootId && !sending}
+          append={appendPendingAttachments} draftKey={draftKey} accent={rootColor} />
         <AttachmentsArea
           attachedFileContext={attachedFileContext}
           pendingAttachments={pendingAttachments}

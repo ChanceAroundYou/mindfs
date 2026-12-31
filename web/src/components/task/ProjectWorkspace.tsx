@@ -117,7 +117,7 @@ function NodeWorkspace({ root, rootColor: fallbackColor, node, name, mobile, cou
     <div className="pr-workspace" style={projectAccentStyle(rootColor)}>
       {header ? createPortal(controls, header) : header === undefined && controls}
       <div className="pr-panes">
-        {selected && <aside hidden={!visible} className="pr-panel" style={{ flexBasis: showBoard ? w.width + "%" : "100%" }}>
+        {selected && <aside hidden={!visible} className="pr-panel" data-chat-drop-scope data-chat-drop-target style={{ position: "relative", flexBasis: showBoard ? w.width + "%" : "100%" }}>
           {view && (
             <div className="pr-head">
               <ProjectPlanRow root={root} plan={view} counts={counts} />

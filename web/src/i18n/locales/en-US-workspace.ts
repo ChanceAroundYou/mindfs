@@ -355,6 +355,7 @@ export const enUSWorkspace = {
   "action.deletePrompt": "Delete quick input {name}",
   "action.deletePromptFailed": "Failed to delete quick input",
   "action.addAttachment": "Add attachment",
+  "action.dropAttachments": "Drop to attach files",
   "action.removeFileContext": "Remove file context {name}",
   "action.removeItem": "Remove {name}",
   "action.removeAttachment": "Remove attachment {name}",
