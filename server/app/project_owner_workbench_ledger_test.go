@@ -16,7 +16,7 @@ import (
 
 // Compare the user's request, node receipt, review, completion and delivery
 // using persisted records. This opens only the test's isolated database.
-func assertOwnerWorkbenchLedger(t *testing.T, ctx context.Context, store *mindfs.TaskStore, svc *mindfs.Service, main mindfs.ProjectContext, rootPath, taskID, nodeID string, gen int64, runID, sessionKey, commit, requestID, feedbackID string) {
+func assertOwnerWorkbenchLedger(t *testing.T, ctx context.Context, store *mindfs.TaskStore, svc *mindfs.Service, main mindfs.ProjectContext, rootPath, taskID, nodeID string, gen int64, runID, sessionKey, commit, requestID, feedbackID, firstCommit, finalPrompt string) {
 	t.Helper()
 	node, err := store.RunflowNodeByID(ctx, nodeID)
 	if err != nil || node.RunID != runID || node.ExecutionGen != gen || node.Status != mindfs.RunflowNodeSuccess || node.Output["commit"] != commit || node.SessionKey == "" || node.SessionKey != sessionKey {
@@ -89,6 +89,40 @@ func assertOwnerWorkbenchLedger(t *testing.T, ctx context.Context, store *mindfs
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if firstCommit != commit {
+		var rejected, earlyPass, finalPass int
+		err = db.QueryRowContext(ctx, `SELECT
+		 COUNT(*) FILTER(WHERE json_extract(baseline_json,'$.commit')=? AND status='failed'),
+		 COUNT(*) FILTER(WHERE json_extract(baseline_json,'$.commit')=? AND status='passed'),
+		 COUNT(*) FILTER(WHERE json_extract(baseline_json,'$.commit')=? AND status='passed')
+		 FROM project_delivery_reviews WHERE task_id=? AND run_id=?`, firstCommit, firstCommit, commit, taskID, runID).Scan(&rejected, &earlyPass, &finalPass)
+		if err != nil || rejected < 1 || earlyPass != 0 || finalPass != 1 {
+			t.Fatalf("expected rejected first delivery and approved supplement: rejected=%d early_pass=%d final_pass=%d error=%v", rejected, earlyPass, finalPass, err)
+		}
+		// Tie the second execution to the rejected version and the exact
+		// missing-evidence decision. A generic retry cannot satisfy this check.
+		var source, action, instruction string
+		var repairs int
+		err = db.QueryRowContext(ctx, `SELECT COUNT(*),r.action_id,json_extract(e.payload_json,'$.action_id'),json_extract(d.payload_json,'$.Args.instruction')
+ FROM runflow_events e
+ JOIN project_delivery_reviews r ON r.action_id=json_extract(e.payload_json,'$.source_id') AND r.run_id=e.run_id
+ JOIN project_review_evidence_missing m ON m.action_id=r.action_id AND m.run_id=e.run_id AND m.task_id=r.task_id
+ JOIN task_events a ON a.task_id=r.task_id AND a.type='project_effect' AND json_extract(a.payload_json,'$.kind')='request_repair'
+ AND json_extract(a.payload_json,'$.action_id')=json_extract(e.payload_json,'$.action_id')
+ JOIN project_decisions d ON d.project_id=? AND d.kind='project_request_repair'
+ AND json_extract(d.payload_json,'$.Args.repair_source.kind')='review_missing'
+ AND json_extract(d.payload_json,'$.Args.repair_source.id')=r.action_id
+ AND json_extract(d.payload_json,'$.Args.task_id')=r.task_id AND json_extract(d.payload_json,'$.Args.run_id')=e.run_id
+ WHERE e.run_id=? AND e.node_run_id=? AND e.type='project_correction_fact'
+ AND json_extract(e.payload_json,'$.execution_gen')=? AND json_extract(e.payload_json,'$.source_kind')='review_missing'
+ AND r.task_id=? AND r.status='failed' AND json_extract(r.baseline_json,'$.commit')=? AND json_array_length(m.missing_json)>0`,
+			main.ProjectID, runID, nodeID, gen, taskID, firstCommit).Scan(&repairs, &source, &action, &instruction)
+		if err != nil || repairs != 1 || instruction == "" || !strings.Contains(finalPrompt, instruction) {
+			t.Fatalf("missing linked supplement: count=%d instruction delivered=%t error=%v", repairs, instruction != "" && strings.Contains(finalPrompt, instruction), err)
+		}
+		t.Logf("supplement source=%s action=%s generation=%d", source, action, gen)
+		t.Logf("first delivery rejected=%d premature acceptances=%d supplement passed=%d", rejected, earlyPass, finalPass)
+	}
 	var payload string
 	err = db.QueryRowContext(ctx, `SELECT payload_json FROM project_decisions WHERE project_id=? AND decision_id=? AND kind='project_complete_task'`, main.ProjectID, completion.DecisionID).Scan(&payload)
 	if err != nil {

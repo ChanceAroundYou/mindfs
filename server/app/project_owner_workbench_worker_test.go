@@ -20,6 +20,9 @@ import (
 // fixture. It writes only in the explicitly provisioned synthetic Git root.
 type ownerWorkbenchWorker struct {
 	root       string
+	supplement bool
+	started    time.Time
+	delivered  []time.Duration
 	afterReply *mindfs.ProjectContext
 	app        *api.AppContext
 	mu         sync.Mutex
@@ -48,10 +51,16 @@ func (w *ownerWorkbenchWorker) RunWorkflowNode(ctx context.Context, e mindfs.Wor
 	if err != nil || actual != root {
 		return mindfs.WorkflowNodeResult{}, fmt.Errorf("worker outside isolated root: %q (%v)", e.RuntimeRootPath, err)
 	}
-	if len(w.executions) != 0 {
+	second := w.supplement && len(w.executions) == 1
+	if second {
+		first := w.executions[0]
+		if first.Task.ID != e.Task.ID || first.RunflowNode.RunID != e.RunflowNode.RunID || first.RunflowNode.NodeID != e.RunflowNode.NodeID || e.RunflowNode.ExecutionGen != first.RunflowNode.ExecutionGen+1 {
+			return mindfs.WorkflowNodeResult{}, fmt.Errorf("supplement not on original task and next generation")
+		}
+	} else if len(w.executions) != 0 {
 		return mindfs.WorkflowNodeResult{}, fmt.Errorf("unexpected duplicate worker execution")
 	}
-	if !strings.Contains(e.Prompt, "17") || !strings.Contains(e.Prompt, "23") {
+	if !second && (!strings.Contains(e.Prompt, "17") || !strings.Contains(e.Prompt, "23")) {
 		return mindfs.WorkflowNodeResult{}, fmt.Errorf("worker did not receive original task")
 	}
 	// An immediate worker may finish inside the original user turn. To
@@ -97,13 +106,25 @@ func (w *ownerWorkbenchWorker) RunWorkflowNode(ctx context.Context, e mindfs.Wor
 		return mindfs.WorkflowNodeResult{}, err
 	}
 	prior, err := git("ls-tree", "--name-only", "HEAD", "--", "notes.md")
-	if err != nil || prior != "" {
+	if second {
+		if err != nil || baseline != w.commits[0] || prior != "notes.md" {
+			return mindfs.WorkflowNodeResult{}, fmt.Errorf("supplement baseline changed")
+		}
+		info, statErr := os.Lstat(filepath.Join(root, "notes.md"))
+		if statErr != nil || !info.Mode().IsRegular() {
+			return mindfs.WorkflowNodeResult{}, fmt.Errorf("invalid first delivery")
+		}
+	} else if err != nil || prior != "" {
 		return mindfs.WorkflowNodeResult{}, fmt.Errorf("notes.md already tracked at baseline: %q %v", prior, err)
 	}
-	if _, err := os.Lstat(filepath.Join(root, "notes.md")); !os.IsNotExist(err) {
+	if _, err := os.Lstat(filepath.Join(root, "notes.md")); !second && !os.IsNotExist(err) {
 		return mindfs.WorkflowNodeResult{}, fmt.Errorf("notes.md already exists at baseline: %v", err)
 	}
-	if err = os.WriteFile(filepath.Join(root, "notes.md"), []byte("17 × 23 = 391\n验算：17 × (20 + 3) = 340 + 51 = 391\n"), 0600); err != nil {
+	body := "17 × 23 = 391\n"
+	if !w.supplement || second {
+		body += "验算：17 × (20 + 3) = 340 + 51 = 391\n"
+	}
+	if err = os.WriteFile(filepath.Join(root, "notes.md"), []byte(body), 0600); err != nil {
 		return mindfs.WorkflowNodeResult{}, err
 	}
 	if _, err = git("add", "--", "notes.md"); err != nil {
@@ -125,10 +146,13 @@ func (w *ownerWorkbenchWorker) RunWorkflowNode(ctx context.Context, e mindfs.Wor
 		return mindfs.WorkflowNodeResult{}, err
 	}
 	status, err := git("status", "--porcelain", "--untracked-files=no")
-	if err != nil || status != "" || !strings.Contains(show, commit) || !strings.Contains(artifact, "391") {
+	if err != nil || status != "" || !strings.Contains(show, commit) || artifact != strings.TrimSpace(body) {
 		return mindfs.WorkflowNodeResult{}, fmt.Errorf("commit verification failed: show=%q artifact=%q status=%q err=%v", show, artifact, status, err)
 	}
 	report := fmt.Sprintf("工作根：%s\n提交前 $ git rev-parse HEAD\n%s\n提交前 $ git ls-tree --name-only HEAD -- notes.md\n%s\n提交前文件系统检查：notes.md 不存在\n$ git rev-parse HEAD\n%s\n$ git show --format='commit %%H%%nsubject %%s' --stat HEAD\n%s\n$ git show HEAD:notes.md\n%s\n$ git status --porcelain --untracked-files=no\n%s", root, baseline, prior, commit, show, artifact, status)
+	if second {
+		report = strings.Replace(report, "提交前文件系统检查：notes.md 不存在", "提交前文件系统检查：notes.md 为首版交付", 1)
+	}
 	key := e.RunflowNode.SessionKey
 	if w.app != nil {
 		manager, err := w.app.GetSessionManager(e.RootID)
@@ -152,6 +176,7 @@ func (w *ownerWorkbenchWorker) RunWorkflowNode(ctx context.Context, e mindfs.Wor
 	}
 	w.executions = append(w.executions, e)
 	w.commits = append(w.commits, commit)
+	w.delivered = append(w.delivered, time.Since(w.started))
 	return mindfs.WorkflowNodeResult{Outcome: mindfs.WorkflowNodeDone, SessionKey: key, Output: map[string]any{"summary": "notes.md 已提交 " + commit, "artifact": "notes.md", "commit": commit, "verification_report": report}}, nil
 }
 

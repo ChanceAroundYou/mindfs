@@ -40,6 +40,14 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 	complete := os.Getenv("MINDFS_TEST_WORKBENCH_COMPLETE") == "1"
 	delivery := complete || os.Getenv("MINDFS_TEST_WORKBENCH_DELIVERY") == "1"
 	realModel := delivery && os.Getenv("MINDFS_TEST_PROJECT_CODEX_REAL") == "1"
+	supplement := os.Getenv("MINDFS_TEST_WORKBENCH_SUPPLEMENT") == "1"
+	wantExecutions := 1
+	if supplement {
+		if !realModel || !complete {
+			t.Fatal("supplement requires the real background workbench fixture")
+		}
+		wantExecutions = 2
+	}
 	script := &ownerWorkbenchResponses{}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
@@ -126,7 +134,7 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker := &ownerWorkbenchWorker{root: root.RootPath, app: ws}
+	worker := &ownerWorkbenchWorker{root: root.RootPath, app: ws, supplement: supplement}
 	script.app, script.root = ws, root.ID
 	if delivery {
 		for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-m", "synthetic baseline"}} {
@@ -204,7 +212,11 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 		prefix := deploy.Prefix
 		deploy.Prefix = "/mindfs"
 		defer func() { deploy.Prefix = prefix }()
-		static, err := filepath.Abs("../../web/dist")
+		staticPath := os.Getenv("MINDFS_TEST_WORKBENCH_DIST")
+		if staticPath == "" {
+			staticPath = "../../web/dist"
+		}
+		static, err := filepath.Abs(staticPath)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -241,6 +253,7 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 			} else {
 				phase.Store(1)
 			}
+			worker.started = time.Now()
 			ws.Kanban.StartProjectDialogSupervisor(ctx)
 			if realModel {
 				args = append(args, "real")
@@ -275,7 +288,7 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 			deadline := time.Now().Add(30 * time.Second)
 			for {
 				worker.mu.Lock()
-				done := len(worker.executions) == 1
+				done := len(worker.executions) == wantExecutions
 				worker.mu.Unlock()
 				if done || time.Now().After(deadline) {
 					break
@@ -283,12 +296,13 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 				time.Sleep(100 * time.Millisecond)
 			}
 			worker.mu.Lock()
-			if (!realModel && !complete && phase.Load() != 3) || len(worker.executions) != 1 || len(worker.commits) != 1 {
+			if (!realModel && !complete && phase.Load() != 3) || len(worker.executions) != wantExecutions || len(worker.commits) != wantExecutions {
 				worker.mu.Unlock()
 				t.Fatalf("dispatch evidence phase=%d executions=%d commits=%d", phase.Load(), len(worker.executions), len(worker.commits))
 			}
-			execution := worker.executions[0]
-			commit := worker.commits[0]
+			execution := worker.executions[wantExecutions-1]
+			commit := worker.commits[wantExecutions-1]
+			t.Logf("browser start to worker commits=%v to verified browser history=%s commits=%v", worker.delivered, time.Since(worker.started), worker.commits)
 			worker.mu.Unlock()
 			idle, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
@@ -327,7 +341,7 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 				if err != nil || feedback != 1 || page.ReplyPending || requestID == "" {
 					t.Fatalf("final feedback count=%d page=%+v err=%v", feedback, page, err)
 				}
-				assertOwnerWorkbenchLedger(t, ctx, store, ws.Kanban, view.Main, root.RootPath, execution.Task.ID, execution.RunflowNode.ID, execution.RunflowNode.ExecutionGen, execution.RunflowNode.RunID, execution.RunflowNode.SessionKey, commit, requestID, feedbackID)
+				assertOwnerWorkbenchLedger(t, ctx, store, ws.Kanban, view.Main, root.RootPath, execution.Task.ID, execution.RunflowNode.ID, execution.RunflowNode.ExecutionGen, execution.RunflowNode.RunID, execution.RunflowNode.SessionKey, commit, requestID, feedbackID, worker.commits[0], execution.Prompt)
 				if complete && !realModel {
 					script.mu.Lock()
 					ownerPhase, reviewPhase := script.phase, script.reviewPhase

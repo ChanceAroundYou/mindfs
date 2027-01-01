@@ -1,4 +1,5 @@
 """Chromium checks against the Go test's isolated real workspace."""
+import os
 import shutil
 import sys
 from urllib.parse import urlencode, urlsplit
@@ -10,6 +11,9 @@ mode = sys.argv[4] if len(sys.argv) > 4 else "history"
 full = mode in {"real", "complete"}
 dispatch = mode in {"dispatch", "real", "complete"}
 request_text = "请新建一张普通任务，派一位执行者在本项目 Git 根计算 17 乘 23，把结论与验算式写入 notes.md 并提交；随后独立复核、完成并归档。"
+supplement = mode == "real" and os.getenv("MINDFS_TEST_WORKBENCH_SUPPLEMENT") == "1"
+if supplement:
+    request_text += "首版与补证版均须独立复核。若结论正确但缺少验算式，属于仅缺凭据，请在原任务补证，新版复核通过后才能完成和归档。"
 origin = urlsplit(base)
 query = urlencode({"view": "board", "root": root, "node": node, "router": "chat"})
 
@@ -80,7 +84,7 @@ with sync_playwright() as playwright:
             answer_seq = user_seq + 1
             delivery = page.locator(f'[data-session-seq]:not([data-session-seq="{answer_seq}"])').filter(has_text="已完成并归档").filter(has_text="391")
             try:
-                expect(delivery).to_have_count(1, timeout=360000 if mode == "real" else 120000)
+                expect(delivery).to_have_count(1, timeout=600000 if supplement else 360000 if mode == "real" else 120000)
             except Exception:
                 print("last visible project chat:", page.locator(".pr-panel").inner_text())
                 raise
