@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/mindfs"
@@ -19,6 +20,7 @@ import (
 // fixture. It writes only in the explicitly provisioned synthetic Git root.
 type ownerWorkbenchWorker struct {
 	root       string
+	afterReply *mindfs.ProjectContext
 	app        *api.AppContext
 	mu         sync.Mutex
 	executions []mindfs.WorkflowNodeExecution
@@ -51,6 +53,36 @@ func (w *ownerWorkbenchWorker) RunWorkflowNode(ctx context.Context, e mindfs.Wor
 	}
 	if !strings.Contains(e.Prompt, "17") || !strings.Contains(e.Prompt, "23") {
 		return mindfs.WorkflowNodeResult{}, fmt.Errorf("worker did not receive original task")
+	}
+	// An immediate worker may finish inside the original user turn. To
+	// exercise background delivery specifically, wait for the persisted
+	// first answer, without sending a second message or driving the router.
+	if w.afterReply != nil {
+		wait, cancel := context.WithTimeout(ctx, 165*time.Second)
+		defer cancel()
+		tick := time.NewTicker(250 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			page, err := w.app.Kanban.WorkspaceChatPage(wait, *w.afterReply, 0)
+			if err != nil {
+				return mindfs.WorkflowNodeResult{}, err
+			}
+			answered := false
+			for _, msg := range page.Messages {
+				if strings.Contains(msg.Body, "请新建一张普通任务") && msg.State == "processed" && strings.TrimSpace(msg.Answer) != "" {
+					answered = true
+					break
+				}
+			}
+			if answered {
+				break
+			}
+			select {
+			case <-wait.Done():
+				return mindfs.WorkflowNodeResult{}, fmt.Errorf("waiting for first workspace reply: %w", wait.Err())
+			case <-tick.C:
+			}
+		}
 	}
 	git := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)

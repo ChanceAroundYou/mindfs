@@ -162,6 +162,10 @@ func TestOwnerWorkbenchSDKWorkspaceAdmission(t *testing.T) {
 	if err != nil || !view.Active || !view.Enabled {
 		t.Fatalf("workspace admission: %+v %v", view, err)
 	}
+	if complete {
+		worker.afterReply = &view.Main
+		t.Log("background delivery fixture: release worker after persisted user reply")
+	}
 	ws.Kanban.StopProjectDialogSupervisor()
 	count := 1
 	if os.Getenv("MINDFS_TEST_WORKBENCH_HISTORY") == "1" || os.Getenv("MINDFS_TEST_WORKBENCH_BROWSER") == "1" || delivery {
