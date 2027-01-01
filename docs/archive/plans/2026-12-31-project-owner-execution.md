@@ -6,6 +6,39 @@
 
 以 [生命周期路线](../../plans/2026-12-23-task-lifecycle.md) 为准。源自本地 4926f8005，集成 #321 的 6ddb34593 与已在主线的 #323。只在隔离环境对照，保留旧入口和用户的明确选择。合入仅限本地。
 
+## 2027-01-01 独立总验收与返修
+
+独立 Astra 按原始退出条件复核本地 `3a902316c`，首次未通过。下列反例来自隔离任务。生产任务和设备未参与测试。
+
+- **P1 项目全景与单卡**。原先缺少计划表时返回没有计划，缺少复核表时同卡进度和摘要互相矛盾。现在分开表示尚未建表、表内无行和读取故障。部分复核表丢失时暴露错误。Web 与负责人共用普通验收判断。全景续页核对两个编号是否在可见范围内，归档不使旧游标失效。
+- **P3 批读与批写**。原生绑定归档会撤下写入入口，历史测试替身仍能返回该入口，掩盖了原号查回执被拒的问题。归档后单独复核当前项目、账户、绑定和停止状态，只允许按原号查收据。同批同卡的未决完成动作阻止换号完成及归档。任务 ID、编号和带空白的选择器遵守同一规则。明确失败可纠正，其他卡可继续。跨批次恢复沿用原号。
+- **列表成本**。原生任务列表按页查询当前执行绑定和项目路由，跳过看板重试提示所需的历史读取。精确查询和写入仍实时核对。全景首页汇总未归档任务的容量、并发和工作树冲突，明细与历史用量从 `project_inspect(view="resources")` 查阅。
+- **P0、P5 工作台**。在既有隔离工作台上增加首版故意漏交验算式的场景。浏览器只发一次用户要求。负责人和独立复核使用真实 Luna High，脚本 Worker 负责在合成仓库提交。首次样本 `pmsg_4d7886941a0d21c0` 从启动浏览器到核实历史用时 136.56 秒。工具日志显示负责人依据首次独审的 `review_missing` 执行原卡补证。第二代提交 `d8dff3cf` 复核通过，归档反馈一次。42 次工具调用中 4 次被拒。后续加严断言，要求缺证回执、补证决定、执行代次和实际收到的指令互相对应。
+
+加严后的真实模型样本 `pmsg_4544e34e3e798719` 记录了以下过程。计时从隔离浏览器启动开始，包含登录、加载历史和刷新。执行期间另有回归测试，耗时只用于定位各阶段。
+
+| 经过时间 | 可核对结果 |
+|---|---|
+| 42.82 秒 | 首版 `6a1cc5f7` 只有正确结论。独审 `pact-8c69fb15f79682ae7a2392fca124d5ac` 未通过 |
+| 100.02 秒 | 补证动作 `pact-82b8847912369857376a9eff3d630f72` 引用首版缺证回执。原任务同一 Run 的第 1 代收到相同补证指令并提交 `add9b052` |
+| 188.45 秒 | 新版独审 `pact-d21ca12039ba4aa9d3380002f1fb8775` 通过。归档后仅有一条 `delivery:pact-494cc64e6e7c2fa75b433011b38f9c9f`。桌面和移动视口回看通过 |
+
+两次样本共 89 次工具调用，9 次被拒后自行纠正。首版提前通过 0/2，未完成交付 0/2。此处仅统计本轮两次相同输入的隔离试验，早先限流和低档失败另见下文。真实模型可按下列命令重跑，需先构建同一版 Web，默认读 `web/dist`，也可用 `MINDFS_TEST_WORKBENCH_DIST` 指定独立构建的绝对路径。
+
+```sh
+MINDFS_TEST_ISOLATED_CHECKS=1 MINDFS_TEST_WORKBENCH_COMPLETE=1 MINDFS_TEST_WORKBENCH_SUPPLEMENT=1 MINDFS_TEST_PROJECT_CODEX_REAL=1 go test ./server/app -run '^TestOwnerWorkbench(SDKWorkspaceAdmission|WorkerIsolation)$' -timeout 18m -count=1 -v
+```
+
+另以同一组 9 个本地测试各跑 3 次，27 次全部通过。缺失或未读必交报告的 6 个反例中，错误通过 0 次。中断后重启的 3 个样本中，未知动作重放 0 次，独立任务都完成了接续。相同 20 张卡核对计划、状态和 Run 时，一次批读返回 9,658 字节，20 次单查共返回 20,096 字节。列表与详情返回的其他字段有差别。复现命令如下。
+
+```sh
+MINDFS_TEST_ISOLATED_CHECKS=1 GOMAXPROCS=2 go test ./server/internal/mindfs -run '^Test(ProjectTasksPageUsesOneOwnerCheck|ProjectTasksPageBindingAndReviewState|ProjectResourceSummaryUsesAuthorizedTasksAndReportsCoverage|ProjectInspectOverviewStableBatchAndResources|ProjectOwnerLoop|ProjectOwnerLoopBatchArchivedReceipt|ProjectReviewWorkerSummaryDoesNotReplaceRequiredReport|ProjectBatchBlocksArchiveAfterUnknownCompletion|ProjectWakeUnknownDoesNotBlockIndependentCard)$' -count=3 -timeout 10m -v
+```
+
+**最终结论**。独立 Astra 对本地 `9e2b8d8d9` 的 P0–P5 隔离验收通过。独立 Terra 复核了最终的读取、资源与批量操作。错绑其他卡 Run 的任务在全景和资源明细中均记为并发未知，不重复统计其他卡的执行者。最终版复跑上述 27 项全部通过。全量 Go 门禁覆盖 66 个常规包和 2,472 个工作流顶层用例，2,469 项通过，3 项可选模型试验跳过。Web 构建、95 项前端专项和桌面与移动视口回归通过。P4 的跨进程收发仅在隔离映射中测试。受限文件执行器仅核对 Linux Claude 的固定检查命令。真实设备和长期运行仍待现场验收。
+
+首轮门禁的飞书模拟点击测试在 20 次单测中重现 2 次失败。测试现在等模拟消息号落库后放行点击，并在处理器入口检查回执已发出。连续 50 次和整包复验通过。复跑历史工作树时曾漏传空分支的预期参数。最终门禁使用持久测试仓库，设置 `MINDFS_TEST_PROJECT_REPO` 为仓库绝对路径、`MINDFS_TEST_PROJECT_TREE=.worktree/sample`、`MINDFS_TEST_PROJECT_TREES="sample empty"` 和 `MINDFS_TEST_NO_DELIVERY=empty`，分别验证有独立提交和没有独立交付范围的分支。
+
 ## 从原验收条件收尾（2027-01-01，基线 c9775ac04）
 
 本轮逐项对照[原路线的退出条件](../../plans/2026-12-23-task-lifecycle.md#p0–p5-目标路线与退出条件)。第四批的工作台样本证明普通单卡能走到归档。多卡、重启、受管执行和混合操作分别用下表核对。执行位置是本地集成树，使用合成项目和隔离实例。每项记录实际执行入口、结果、已知局限。生产节点、真实任务、推送与重启不在本次操作范围内。
