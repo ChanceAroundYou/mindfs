@@ -56,6 +56,12 @@ func (s *Service) TaskAcceptanceRecovery(ctx context.Context, root, id string) *
 }
 
 func (s *Service) acceptanceRecovery(ctx context.Context, store *TaskStore, task Task, run *Runflow, review ProjectDeliveryReview) (ProjectAcceptanceRecovery, error) {
+	// A fresh project has no review ledger yet. Keep this distinct in the
+	// read views, but use the same ordinary acceptance checks on Web and
+	// Router. A partially missing ledger failed before reaching this point.
+	if review.Status == "not_initialized" {
+		review.Status = "not_requested"
+	}
 	v := ProjectAcceptanceRecovery{TaskID: task.ID, RunID: runIDOf(run)}
 	switch {
 	case task.ArchivedAt != "":

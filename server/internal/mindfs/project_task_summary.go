@@ -11,8 +11,21 @@ import (
 func projectTaskReview(ctx context.Context, store *TaskStore, task Task, run *Runflow) (ProjectDeliveryReview, error) {
 	review := ProjectDeliveryReview{Status: "not_requested"}
 	exists, err := projectExecTablePresent(ctx, store.db, "project_delivery_reviews")
-	if err != nil || !exists {
+	if err != nil {
 		return review, err
+	}
+	if !exists {
+		for _, table := range []string{"project_review_evidence_missing", "project_review_defects", "project_review_verdicts"} {
+			present, checkErr := projectExecTablePresent(ctx, store.db, table)
+			if checkErr != nil {
+				return review, checkErr
+			}
+			if present {
+				return review, errors.New("project review schema incomplete")
+			}
+		}
+		review.Status = "not_initialized"
+		return review, nil
 	}
 	r, err := scanProjectReview(store.db.QueryRowContext(ctx, `SELECT `+projectReviewCols+` FROM project_delivery_reviews WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1`, task.ID, runIDOf(run)))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -217,7 +230,9 @@ func projectTaskSummary(ctx context.Context, svc *Service, store *TaskStore, tas
 		return out
 	}
 	state := "no_record"
-	if review.Status != "not_requested" {
+	if review.Status == "not_initialized" {
+		state = "unknown"
+	} else if review.Status != "not_requested" {
 		state = reviewDisplayState(task.RootID, review)
 		if run != nil && (review.RunRevision != run.Revision || review.GraphHash != run.GraphHash) && review.Status != "running" {
 			state = "review_stale"

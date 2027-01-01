@@ -293,3 +293,114 @@ func TestProjectIntakeSplitIsScopedToMessage(t *testing.T) {
 		t.Fatalf("splits=%+v bodies=%q", splits, bodies)
 	}
 }
+
+type pageOwnerProbe struct {
+	ownerTurnSource
+	checks int
+}
+
+func (p *pageOwnerProbe) ProjectOwnerAccess(_ context.Context, _ ProjectContext, actor string) bool {
+	p.checks++
+	return p.allowed && actor == "owner"
+}
+
+func TestProjectTasksPageUsesOneOwnerCheck(t *testing.T) {
+	ctx := t.Context()
+	f := newLCConsumeFixture(t, "page-owner", false)
+	f.svc.SetApprovalUserProvider(func() string { return "owner" })
+	f.post(t, ProjectDialogMessageInput{Body: "read tasks", ClientMessageID: "page-1", ReplyID: "page-reply", Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main"})
+	store := f.store(t)
+	if store.scopeSource != nil {
+		t.Fatal("test requires native project routes")
+	}
+	for _, id := range []string{"page-a", "page-b", "page-stop", "page-bad", "page-free"} {
+		_, err := store.CreateTask(ctx, Task{ID: id, RootID: f.root, Status: StatusPending, Name: id}, TaskEvent{ID: "ev-" + id, TaskID: id, Type: "created"})
+		must(t, err, "create task")
+		if id != "page-free" {
+			_, err = f.rs.EnsureProjectContext(ctx, EnsureProjectContextInput{Ref: f.ref, ContextKey: ProjectTaskContextKey(id), TaskID: id})
+			must(t, err, "bind")
+		}
+	}
+	_, err := store.db.ExecContext(ctx, `INSERT INTO project_route_history SELECT root_id,task_id,project_id,root_instance,revision,2,revision,'',0,1 FROM project_contexts WHERE task_id='page-stop';
+	UPDATE project_contexts SET session_key='mismatch' WHERE task_id='page-bad'`)
+	must(t, err, "seed stopped and malformed routes")
+	b := lcResolveBinding(t, f, ctx, f.ref.ProjectID, ProjectMainContextKey)
+	turn := &ProjectContextTurn{ProjectID: b.ProjectID, ContextKey: b.ContextKey, OwnerID: b.OwnerID, RootID: b.RootID, Ref: b.Ref, holder: f.rs}
+	probe := &pageOwnerProbe{}
+	f.svc.SetProjectDialogReadGrantSource(probe)
+	tool := (&routerToolEnv{projectReadTarget: func() (*routerReadTarget, error) { return &routerReadTarget{}, nil }}).projectTasks(turn)
+	for _, allowed := range []bool{true, false} {
+		probe.allowed, probe.checks = allowed, 0
+		reply, err := tool.Handler(ctx, []byte(`{"progress":true}`))
+		must(t, err, "page")
+		var page struct{ Items []map[string]any }
+		must(t, json.Unmarshal([]byte(reply), &page), "decode")
+		if len(page.Items) != 5 || probe.checks != 1 {
+			t.Fatalf("tasks=%d owner checks=%d", len(page.Items), probe.checks)
+		}
+		for _, item := range page.Items {
+			id := item["task_id"].(string)
+			want := allowed && (id == "page-a" || id == "page-b")
+			if (item["eligible"] == true) != want || want && item["generation"] != float64(1) {
+				t.Fatalf("allowed=%v task=%s eligibility=%v generation=%v", allowed, id, item["eligible"], item["generation"])
+			}
+		}
+	}
+}
+
+func TestProjectTasksPageBindingAndReviewState(t *testing.T) {
+	ctx := t.Context()
+	f := newLCConsumeFixture(t, "task-page-review", false)
+	f.post(t, ProjectDialogMessageInput{Body: "read tasks", ClientMessageID: "page-1", ReplyID: "page-reply", Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main"})
+	store := f.store(t)
+	for _, id := range []string{"one", "two", "three"} {
+		_, err := store.CreateTask(ctx, Task{ID: id, RootID: f.root, Status: StatusPending, Name: id}, TaskEvent{ID: "ev-" + id, TaskID: id, Type: "created"})
+		must(t, err, "create")
+	}
+	b := lcResolveBinding(t, f, ctx, f.ref.ProjectID, ProjectMainContextKey)
+	must(t, setTaskEngine(ctx, store.db, "two", EngineWorkflow, "run-two"), "workflow")
+	must(t, setTaskEngine(ctx, store.db, "three", "legacy", ""), "legacy")
+	page, err := store.ListTasks(ctx, ListTasksOptions{projectMain: &b})
+	must(t, err, "page")
+	if len(page) != 3 {
+		t.Fatal(len(page))
+	}
+	for _, task := range page {
+		engine, err := store.TaskEngine(ctx, task.ID)
+		if err != nil || engine.Engine != task.ExecutionEngine || engine.RunflowID != task.RunflowID {
+			t.Fatalf("binding differs for %s: %+v %v", task.ID, engine, err)
+		}
+	}
+	turn := &ProjectContextTurn{ProjectID: b.ProjectID, ContextKey: b.ContextKey, OwnerID: b.OwnerID, RootID: b.RootID, Ref: b.Ref, holder: f.rs}
+	tool := (&routerToolEnv{projectReadTarget: func() (*routerReadTarget, error) { return &routerReadTarget{}, nil }}).projectTasks(turn)
+	for _, state := range []string{"unknown", "no_record", "unavailable"} {
+		switch state {
+		case "no_record":
+			must(t, projectReviewSchema(ctx, store), "initialize reviews")
+		case "unavailable":
+			_, err := store.db.ExecContext(ctx, "ALTER TABLE project_delivery_reviews RENAME TO hidden_reviews")
+			must(t, err, "hide reviews")
+		}
+		reply, err := tool.Handler(ctx, []byte(`{"task":"one"}`))
+		must(t, err, "exact")
+		type view struct {
+			State  string
+			Review struct{ State string }
+		}
+		var result struct {
+			Items []struct{ Progress, Summary view }
+		}
+		must(t, json.Unmarshal([]byte(reply), &result), "decode")
+		if len(result.Items) != 1 {
+			t.Fatal(reply)
+		}
+		item := result.Items[0]
+		if state == "unavailable" {
+			if item.Summary.State != "unavailable" || item.Progress.Review.State != "unknown" {
+				t.Fatal(reply)
+			}
+		} else if item.Progress.Review.State != state || item.Summary.Review.State != state {
+			t.Fatal(reply)
+		}
+	}
+}

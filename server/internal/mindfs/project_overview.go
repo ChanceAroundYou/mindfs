@@ -14,6 +14,13 @@ func projectOverviewRead(ctx context.Context, turn *ProjectContextTurn, store *T
 		return "", errors.New("INVALID_CURSOR")
 	}
 	binding := projectDialogMainBinding(turn)
+	var highWater, hasAfter, hasSnapshot int
+	if err := store.db.QueryRowContext(ctx, visibleTasksCTE+`SELECT COALESCE(MAX(task_number),0), COALESCE(MAX(task_number=?),0), COALESCE(MAX(task_number=?),0) FROM visible_tasks WHERE root_id=?`, scopedTaskArgs(binding, []any{after, snapshot, store.root.ID})...).Scan(&highWater, &hasAfter, &hasSnapshot); err != nil {
+		return "", errors.New("PROJECT_TASKS_UNAVAILABLE")
+	}
+	if after > 0 && hasAfter == 0 || snapshot > 0 && hasSnapshot == 0 {
+		return "", errors.New("INVALID_CURSOR")
+	}
 	plan, err := store.ProjectPlan(ctx, binding)
 	if err != nil {
 		return "", errors.New("PROJECT_PLAN_UNAVAILABLE")
@@ -30,11 +37,7 @@ func projectOverviewRead(ctx context.Context, turn *ProjectContextTurn, store *T
 		plan.Stages[i].Title, _ = redactRouterReadContent(plan.Stages[i].Title)
 	}
 	if snapshot == 0 {
-		var err error
-		err = store.db.QueryRowContext(ctx, visibleTasksCTE+`SELECT COALESCE(MAX(task_number),0) FROM visible_tasks WHERE root_id=? AND archived_at=''`, scopedTaskArgs(binding, []any{store.root.ID})...).Scan(&snapshot)
-		if err != nil {
-			return "", errors.New("PROJECT_TASKS_UNAVAILABLE")
-		}
+		snapshot = highWater
 	}
 	tasks, err := projectOverviewTaskPage(ctx, store, binding, after, snapshot)
 	if err != nil {
@@ -83,7 +86,7 @@ func projectOverviewRead(ctx context.Context, turn *ProjectContextTurn, store *T
 		if approvalErr != nil {
 			approvals = map[string]any{"state": "unavailable"}
 		}
-		resources, err := projectResourceSummary(ctx, turn.holder.service, store, turn, "", 0)
+		resources, err := projectResourceOverview(ctx, store, binding)
 		if err != nil {
 			resources = map[string]any{"state": "unavailable"}
 		}
@@ -123,8 +126,7 @@ func projectOverviewTaskPage(ctx context.Context, store *TaskStore, binding Proj
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	store.attachTaskExecutionEngines(ctx, items)
-	return items, nil
+	return items, store.attachProjectPageEngines(ctx, items)
 }
 
 func projectOverviewPendingApprovals(ctx context.Context, store *TaskStore, binding ProjectContext, user string) (map[string]any, error) {
@@ -163,8 +165,18 @@ func projectOverviewPendingApprovals(ctx context.Context, store *TaskStore, bind
 // without disclosing its ID, title or execution status.
 func projectPagePlans(ctx context.Context, store *TaskStore, binding ProjectContext, tasks []Task, withAcceptance bool) (map[string]map[string]any, error) {
 	present, err := projectTaskEditTablePresent(ctx, store.db)
-	if err != nil || !present || len(tasks) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if !present {
+		result := make(map[string]map[string]any, len(tasks))
+		for _, task := range tasks {
+			result[task.ID] = map[string]any{"state": "not_initialized"}
+		}
+		return result, nil
+	}
+	if len(tasks) == 0 {
+		return map[string]map[string]any{}, nil
 	}
 	ids := make([]string, 0, len(tasks))
 	for _, t := range tasks {

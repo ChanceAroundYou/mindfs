@@ -31301,6 +31301,10 @@ groups:
       - server/internal/mindfs/project_tool_targets_test.go
       - server/internal/mindfs/project_extra.go
       - server/internal/mindfs/project_read_scope.go
+      - server/internal/mindfs/project_acceptance_recovery.go
+      - server/internal/mindfs/project_resource_summary.go
+      - server/internal/mindfs/project_resource_summary_test.go
+      - server/internal/mindfs/task_execution_engine_projection.go
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31389,7 +31393,11 @@ groups:
       - server/internal/mindfs/project_review_worker_integration_test.go
       - server/internal/mindfs/project_review_worker_test.go
       - server/internal/mindfs/project_tool_targets_test.go
+      - server/internal/mindfs/project_resource_summary_test.go
     anchors:
+      - 'server/internal/mindfs/project_dialog_tasks_test.go:func TestProjectTasksPageUsesOneOwnerCheck('
+      - 'server/internal/mindfs/project_owner_loop_test.go:func TestProjectOwnerLoopBatchArchivedReceipt('
+      - 'server/internal/mindfs/project_task_summary_test.go:func TestProjectTaskReviewDistinguishesUninitializedFromNoRecord('
       - 'server/internal/mindfs/project_document.go:func publishProjectDocument('
       - 'server/internal/mindfs/project_document_test.go:func TestProjectDocumentStopAtPublish('
       - 'server/internal/mindfs/project_history.go:func projectHistoryRead('

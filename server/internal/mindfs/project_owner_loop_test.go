@@ -33,7 +33,7 @@ type ownerLoopFacts struct {
 }
 
 func TestProjectOwnerLoop(t *testing.T) {
-	runProjectOwnerLoop(t, "", deterministicOwnerLoopChoice)
+	runProjectOwnerLoop(t, "", deterministicOwnerLoopChoice, false)
 }
 
 // This is comparison evidence only: the optional model chooses a text action,
@@ -58,7 +58,7 @@ stop 有实质阻塞、仍在运行或已归档。
 		raw, _ := json.Marshal(facts)
 		return runOwnerModel(t, ctx, root, binary, "gpt-6-luna", policy, string(raw))
 	}
-	runProjectOwnerLoop(t, binary, choose)
+	runProjectOwnerLoop(t, binary, choose, false)
 }
 
 func deterministicOwnerLoopChoice(_ context.Context, f ownerLoopFacts) (string, error) {
@@ -103,7 +103,11 @@ func deterministicOwnerLoopChoice(_ context.Context, f ownerLoopFacts) (string, 
 	return "", fmt.Errorf("no action supported by task facts: %s", f.TaskSnapshot)
 }
 
-func runProjectOwnerLoop(t *testing.T, modelBinary string, choose func(context.Context, ownerLoopFacts) (string, error)) {
+func TestProjectOwnerLoopBatchArchivedReceipt(t *testing.T) {
+	runProjectOwnerLoop(t, "", deterministicOwnerLoopChoice, true)
+}
+
+func runProjectOwnerLoop(t *testing.T, modelBinary string, choose func(context.Context, ownerLoopFacts) (string, error), batchArchive bool) {
 	t.Helper()
 	timeout := 20 * time.Second
 	if modelBinary != "" {
@@ -193,7 +197,53 @@ func runProjectOwnerLoop(t *testing.T, modelBinary string, choose func(context.C
 			if err != nil {
 				return result, err
 			}
-			out, err := tools[ownerLoopToolName(action)].Handler(c, args)
+			var out string
+			if action == "archive" && batchArchive {
+				batch, _ := json.Marshal(projectCloseoutArgs{Management: &projectManagement{Op: "batch_write", Writes: []projectBatchWrite{{RequestID: "archive-native", Task: taskID, Op: "archive_task"}}}})
+				out, err = tools["project_manage"].Handler(c, batch)
+				if err != nil {
+					return result, err
+				}
+				var first struct {
+					Items []struct {
+						State  string `json:"state"`
+						Result struct {
+							State string `json:"state"`
+						} `json:"result"`
+					} `json:"items"`
+				}
+				if json.Unmarshal([]byte(out), &first) != nil || len(first.Items) != 1 || first.Items[0].Result.State != "processed" {
+					return result, fmt.Errorf("archive batch: %s", out)
+				}
+				replayed, e := tools["project_manage"].Handler(c, batch)
+				if e != nil {
+					return result, e
+				}
+				var receipt struct {
+					Items []struct {
+						State  string `json:"state"`
+						Result struct {
+							State string `json:"state"`
+						} `json:"result"`
+					} `json:"items"`
+				}
+				if json.Unmarshal([]byte(replayed), &receipt) != nil || len(receipt.Items) != 1 || receipt.Items[0].State != "receipt" || receipt.Items[0].Result.State != "processed" {
+					return result, fmt.Errorf("archived receipt: %s", replayed)
+				}
+				changed, _ := json.Marshal(projectCloseoutArgs{Management: &projectManagement{Op: "batch_write", Writes: []projectBatchWrite{{RequestID: "archive-native", Task: taskID, Op: "archive_task", RunID: "different"}}}})
+				conflict, e := tools["project_manage"].Handler(c, changed)
+				if e != nil || json.Unmarshal([]byte(conflict), &receipt) != nil || len(receipt.Items) != 1 || receipt.Items[0].State != "conflict" {
+					return result, fmt.Errorf("archived conflict: %s %v", conflict, e)
+				}
+				f.svc.SetApprovalUserProvider(func() string { return "other-account" })
+				denied, e := tools["project_manage"].Handler(c, batch)
+				f.svc.SetApprovalUserProvider(func() string { return "account" })
+				if e != nil || json.Unmarshal([]byte(denied), &receipt) != nil || len(receipt.Items) != 1 || receipt.Items[0].State != "denied" {
+					return result, fmt.Errorf("archived account authorization: %s %v", denied, e)
+				}
+			} else {
+				out, err = tools[ownerLoopToolName(action)].Handler(c, args)
+			}
 			if err != nil {
 				return result, fmt.Errorf("%s: %w", action, err)
 			}

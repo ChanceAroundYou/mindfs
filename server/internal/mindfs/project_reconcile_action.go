@@ -124,8 +124,13 @@ func executeProjectBatchWrites(ctx context.Context, turn *ProjectContextTurn, st
 		return "", ErrProjectActionNotAuthorized
 	}
 	out := make([]map[string]any, 0, len(items))
-	completeState := map[string]bool{}
-	var previousTask string
+	type completion struct {
+		request    string
+		processed  bool
+		unresolved bool
+	}
+	completeState := map[string]completion{}
+	var previousTask, previousRequest string
 	for _, item := range items {
 		if previousTask != "" {
 			previous := out[len(out)-1]
@@ -135,13 +140,21 @@ func executeProjectBatchWrites(ctx context.Context, turn *ProjectContextTurn, st
 			if raw, ok := previous["result"].(json.RawMessage); ok {
 				_ = json.Unmarshal(raw, &result)
 			}
-			completeState[previousTask] = previous["state"] == "receipt" && result.State == "processed"
+			prior := completeState[previousTask]
+			if previous["state"] == "receipt" && (result.State == "processed" || result.State == "failed") {
+				completeState[previousTask] = completion{request: previousRequest, processed: result.State == "processed"}
+			} else if !prior.unresolved {
+				state := previous["state"]
+				completeState[previousTask] = completion{request: previousRequest, unresolved: state != "invalid" && state != "denied"}
+			}
 			previousTask = ""
 		}
 		if item.Op == "complete_task" {
-			if id, err := resolveProjectSelector(ctx, store, turn, item.Task); err == nil {
-				previousTask = id
-				completeState[id] = false
+			if id, err := resolveProjectSelector(ctx, store, turn, strings.TrimSpace(item.Task)); err == nil {
+				prior := completeState[id]
+				if !prior.unresolved || prior.request == item.RequestID {
+					previousTask, previousRequest = id, item.RequestID
+				}
 			}
 		}
 		row := map[string]any{"request_id": item.RequestID, "task": item.Task, "op": item.Op, "started": false}
@@ -165,8 +178,15 @@ func executeProjectBatchWrites(ctx context.Context, turn *ProjectContextTurn, st
 			}
 			continue
 		}
+		if item.Op == "complete_task" {
+			if prior := completeState[taskID]; prior.unresolved && prior.request != item.RequestID {
+				row["state"] = "blocked"
+				row["next_step"] = "Inspect the unresolved completion using its original request_id."
+				continue
+			}
+		}
 		if item.Op == "archive_task" {
-			if processed, seen := completeState[taskID]; seen && !processed {
+			if prior, seen := completeState[taskID]; seen && !prior.processed {
 				row["state"] = "blocked"
 				row["next_step"] = "The preceding completion is not processed; inspect its original receipt before archiving."
 				continue
@@ -337,13 +357,30 @@ func archivedBatchReceipt(ctx context.Context, turn *ProjectContextTurn, store *
 	if err != nil || task.RootID != ref.RootID || task.ArchivedAt == "" {
 		return "", ""
 	}
-	pilot := turn.holder.service.taskPilot(turn.RootID, saved.Item.Task)
-	if pilot == nil || pilot.ActorID != saved.Actor || !turn.hasApprovalFor(ctx, pilot) || verifyStoredProjectBinding(ctx, store, ref, turn.OwnerID, saved.Item.Task) != nil {
+	if verifyStoredProjectBinding(ctx, store, ref, turn.OwnerID, saved.Item.Task) != nil {
 		return "", ""
 	}
 	state, err := store.ProjectCutover().ResolveTask(ctx, ref.RootID, saved.Item.Task)
-	if err != nil || !state.Recorded || state.Owner != ProjectCutoverSideProject || state.Phase != ProjectCutoverPhaseActive || state.Generation != pilot.CutoverGeneration || state.Binding.Ref != ref || state.Binding.OwnerID != turn.OwnerID {
+	if err != nil || !state.Recorded || state.Owner != ProjectCutoverSideProject || state.Phase != ProjectCutoverPhaseActive || state.Binding.Ref != ref || state.Binding.OwnerID != turn.OwnerID {
 		return "", ""
+	}
+	svc := turn.holder.service
+	pilot := svc.taskPilot(turn.RootID, saved.Item.Task)
+	if pilot != nil {
+		if pilot.ActorID != saved.Actor || !turn.hasApprovalFor(ctx, pilot) || state.Generation != pilot.CutoverGeneration {
+			return "", ""
+		}
+	} else {
+		if store.scopeSource != nil {
+			return "", ""
+		}
+		// Native bindings intentionally stop exposing a write pilot after archive.
+		// Revalidate the persistent route and current owner for receipt access only.
+		var revision int64
+		err := store.db.QueryRowContext(ctx, `SELECT receipt_revision FROM project_task_routes WHERE root_id=? AND task_id=? AND project_id=? AND root_instance=? AND binding_revision=? AND generation=? AND phase='active'`, ref.RootID, saved.Item.Task, ref.ProjectID, ref.RootInstance, ref.Revision, state.Generation).Scan(&revision)
+		if err != nil || revision <= 0 || saved.Actor == "" || saved.Actor != svc.ApprovalUser() || !svc.currentProjectOwner(ctx, projectDialogMainBinding(turn), &ProjectDialogActionPilot{ActorID: saved.Actor}) {
+			return "", ""
+		}
 	}
 	item.Task = saved.Item.Task
 	if !reflect.DeepEqual(item, saved.Item) {

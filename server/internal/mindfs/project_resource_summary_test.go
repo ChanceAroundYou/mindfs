@@ -70,4 +70,45 @@ func TestProjectResourceSummaryUsesAuthorizedTasksAndReportsCoverage(t *testing.
 	if missing, err := projectResourceSummary(ctx, f.svc, f.store, turn, "not-in-project", 0); err != nil || missing["state"] != "not_found" {
 		t.Fatalf("out-of-scope task = %#v err=%v", missing, err)
 	}
+	scope := projectDialogMainBinding(turn)
+	compact, err := projectResourceOverview(ctx, f.store, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compactSummary := compact["summary"].(map[string]any)
+	compactConcurrency := compactSummary["concurrency"].(map[string]int)
+	compactConflicts := compactSummary["conflicts"].(map[string]int)
+	if compactConcurrency["running_tasks"] != 1 || compactConcurrency["running_workers"] != 1 || compactConcurrency["unknown_tasks"] != 0 || compactConflicts["worktrees_needing_user"] != 1 {
+		t.Fatalf("compact overview lost current worker/worktree state: %#v", compactSummary)
+	}
+	if compact["project_capacity"] == nil || compactSummary["worker_usage"] != nil || compact["items"] != nil {
+		t.Fatalf("overview returned full resource details or omitted capacity: %#v", compact)
+	}
+	if _, err := f.store.db.ExecContext(ctx, `UPDATE tasks SET status=? WHERE id=?`, StatusRunning, depID); err != nil {
+		t.Fatal(err)
+	}
+	if err := setTaskEngine(ctx, f.store.db, depID, EngineWorkflow, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: depID, WorktreeID: "wt-conflict-other-root", RootID: "remote-root", State: WorktreeStateNeedsUser, ConflictOutput: "CONFLICT"}); err != nil {
+		t.Fatal(err)
+	}
+	compact, err = projectResourceOverview(ctx, f.store, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compactSummary = compact["summary"].(map[string]any)
+	compactConcurrency = compactSummary["concurrency"].(map[string]int)
+	compactConflicts = compactSummary["conflicts"].(map[string]int)
+	if compactConcurrency["running_tasks"] != 2 || compactConcurrency["running_workers"] != 1 || compactConcurrency["unknown_tasks"] != 1 || compactConflicts["worktrees_needing_user"] != 2 {
+		t.Fatalf("dangling/cross-task run or alternate worktree root was misreported: %#v", compactSummary)
+	}
+	boundTasks, err := projectResourceTasks(ctx, f.store, scope, depID)
+	if err != nil || len(boundTasks) != 1 {
+		t.Fatalf("bound task read: tasks=%v err=%v", boundTasks, err)
+	}
+	detailed, err := projectResourceTaskSummary(ctx, f.svc, f.store, boundTasks[0])
+	if err != nil || detailed.RunningWorkers != 0 || detailed.ConcurrencyState != "unknown" {
+		t.Fatalf("detailed resources trusted a cross-task run: detail=%+v err=%v", detailed, err)
+	}
 }

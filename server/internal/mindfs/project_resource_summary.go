@@ -123,6 +123,18 @@ func projectResourceSummary(ctx context.Context, svc *Service, store *TaskStore,
 		},
 		"as_of": time.Now().UTC(),
 	}
+	capacity, err := projectResourceCapacity(ctx, store, scope)
+	if err != nil {
+		return nil, err
+	}
+	result["project_capacity"] = capacity
+	if end < len(all) {
+		result["next_offset"] = end
+	}
+	return result, nil
+}
+
+func projectResourceCapacity(ctx context.Context, store *TaskStore, scope ProjectContext) (map[string]int, error) {
 	if err := store.ensureDispatchSchema(ctx); err != nil {
 		return nil, err
 	}
@@ -139,11 +151,60 @@ func projectResourceSummary(ctx context.Context, svc *Service, store *TaskStore,
 	if err != nil {
 		return nil, err
 	}
-	result["project_capacity"] = map[string]int{"limit": limit, "occupied": used, "available": max(0, limit-used), "queued": queued}
-	if end < len(all) {
-		result["next_offset"] = end
+	return map[string]int{"limit": limit, "occupied": used, "available": max(0, limit-used), "queued": queued}, nil
+}
+
+// projectResourceOverview reads only capacity and current execution
+// conflicts. Full history, token usage and per-task worktree detail stay on the
+// explicit project_inspect(resources) path.
+func projectResourceOverview(ctx context.Context, store *TaskStore, scope ProjectContext) (map[string]any, error) {
+	capacity, err := projectResourceCapacity(ctx, store, scope)
+	if err != nil {
+		return nil, err
 	}
-	return result, nil
+	var runningTasks, runningWorkers, conflicts int
+	err = store.db.QueryRowContext(ctx, visibleTasksCTE+`SELECT COUNT(*) FROM visible_tasks WHERE root_id=? AND archived_at='' AND status=?`, scopedTaskArgs(scope, []any{store.root.ID, StatusRunning})...).Scan(&runningTasks)
+	if err != nil {
+		return nil, err
+	}
+	err = store.db.QueryRowContext(ctx, visibleTasksCTE+`
+SELECT COUNT(*) FROM visible_tasks t
+JOIN task_execution_engines e ON e.task_id=t.id AND e.engine=?
+JOIN runflows r ON r.id=e.runflow_id AND r.task_id=t.id
+JOIN runflow_nodes n ON n.run_id=r.id AND n.status=?
+WHERE t.root_id=? AND t.archived_at=''`, scopedTaskArgs(scope, []any{EngineWorkflow, RunflowNodeRunning, store.root.ID})...).Scan(&runningWorkers)
+	if err != nil {
+		return nil, err
+	}
+	var unknownTasks int
+	err = store.db.QueryRowContext(ctx, visibleTasksCTE+`
+SELECT COUNT(*) FROM visible_tasks t
+WHERE t.root_id=? AND t.archived_at='' AND t.status=?
+AND NOT EXISTS (
+ SELECT 1 FROM task_execution_engines e
+ JOIN runflows r ON r.id=e.runflow_id AND r.task_id=t.id
+ WHERE e.task_id=t.id AND e.engine=?
+)`, scopedTaskArgs(scope, []any{store.root.ID, StatusRunning, EngineWorkflow})...).Scan(&unknownTasks)
+	if err != nil {
+		return nil, err
+	}
+	err = store.db.QueryRowContext(ctx, visibleTasksCTE+`
+SELECT COUNT(*) FROM visible_tasks t
+JOIN task_worktrees w ON w.task_id=t.id
+WHERE t.root_id=? AND t.archived_at='' AND w.state=?
+AND (w.conflict_output<>'' OR json_valid(w.conflict_files_json) AND json_array_length(w.conflict_files_json)>0)`, scopedTaskArgs(scope, []any{store.root.ID, WorktreeStateNeedsUser})...).Scan(&conflicts)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"state": "ok", "project_capacity": capacity,
+		"summary": map[string]any{
+			"scope":       "project_visible_active_tasks",
+			"concurrency": map[string]int{"running_tasks": runningTasks, "running_workers": runningWorkers, "unknown_tasks": unknownTasks},
+			"conflicts":   map[string]int{"worktrees_needing_user": conflicts},
+		},
+		"detail": "project_inspect(view=resources) reads full usage and worktree detail",
+	}, nil
 }
 
 func projectResourceTasks(ctx context.Context, store *TaskStore, scope ProjectContext, taskID string) ([]Task, error) {
@@ -187,14 +248,29 @@ func projectResourceTaskSummary(ctx context.Context, svc *Service, store *TaskSt
 			item.WorktreeState = "unknown"
 		}
 	}
+	runs, err := store.ListRunflowsForTask(ctx, task.ID)
+	if err != nil {
+		return item, fmt.Errorf("project resources: list runs for %s: %w", task.ID, err)
+	}
 	if task.ExecutionEngine == EngineWorkflow && task.RunflowID != "" {
-		nodes, err := store.ListRunflowNodes(ctx, task.RunflowID)
-		if err != nil {
+		bound := false
+		for _, run := range runs {
+			if run.ID == task.RunflowID && run.TaskID == task.ID {
+				bound = true
+				break
+			}
+		}
+		if !bound {
 			item.ConcurrencyState = "unknown"
 		} else {
-			for _, node := range nodes {
-				if node.Status == RunflowNodeRunning {
-					item.RunningWorkers++
+			nodes, err := store.ListRunflowNodes(ctx, task.RunflowID)
+			if err != nil {
+				item.ConcurrencyState = "unknown"
+			} else {
+				for _, node := range nodes {
+					if node.Status == RunflowNodeRunning {
+						item.RunningWorkers++
+					}
 				}
 			}
 		}
@@ -202,10 +278,6 @@ func projectResourceTaskSummary(ctx context.Context, svc *Service, store *TaskSt
 		// The task head confirms work is active, but there is no worker ledger row
 		// to distinguish a direct session from an unbound worker.
 		item.ConcurrencyState = "unknown"
-	}
-	runs, err := store.ListRunflowsForTask(ctx, task.ID)
-	if err != nil {
-		return item, fmt.Errorf("project resources: list runs for %s: %w", task.ID, err)
 	}
 	if len(runs) == 0 {
 		if item.Running {

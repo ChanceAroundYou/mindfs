@@ -135,6 +135,9 @@ func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Tas
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
+	if opts.projectMain != nil {
+		return items, s.attachProjectPageEngines(ctx, items)
+	}
 	s.attachRouterAlerts(ctx, items)
 	s.attachCardPrompts(ctx, items)
 	s.attachCurrentSessionKeys(ctx, items)

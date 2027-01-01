@@ -258,7 +258,7 @@ func TestProjectBatchCompleteThenArchiveSameTurn(t *testing.T) {
 	f.next = func(ctx context.Context, req RouterAgentRequest) error {
 		for _, tool := range req.Tools {
 			if tool.Name == "project_manage" {
-				items := []projectBatchWrite{{RequestID: "wrong-run", Task: f.tasks["task-a"], Op: "complete_task", RunID: "old", Summary: "verified"}, {RequestID: "complete", Task: f.tasks["task-a"], Op: "complete_task", RunID: f.runID, Summary: "verified"}, {RequestID: "archive", Task: f.tasks["task-a"], Op: "archive_task", RunID: f.runID}}
+				items := []projectBatchWrite{{RequestID: "invalid", Task: f.tasks["task-a"], Op: "complete_task"}, {RequestID: "wrong-run", Task: f.tasks["task-a"], Op: "complete_task", RunID: "old", Summary: "verified"}, {RequestID: "complete", Task: f.tasks["task-a"], Op: "complete_task", RunID: f.runID, Summary: "verified"}, {RequestID: "archive", Task: f.tasks["task-a"], Op: "archive_task", RunID: f.runID}}
 				raw, _ := json.Marshal(projectCloseoutArgs{Management: &projectManagement{Op: "batch_write", Writes: items}})
 				reply, err := tool.Handler(ctx, raw)
 				if err != nil {
@@ -275,7 +275,7 @@ func TestProjectBatchCompleteThenArchiveSameTurn(t *testing.T) {
 				if err := json.Unmarshal([]byte(reply), &got); err != nil {
 					return err
 				}
-				if len(got.Items) != 3 || got.Items[0].Result.State != "failed" || got.Items[1].Result.State != "processed" || got.Items[2].Result.State != "processed" {
+				if len(got.Items) != 4 || got.Items[0].State != "invalid" || got.Items[1].Result.State != "failed" || got.Items[2].Result.State != "processed" || got.Items[3].Result.State != "processed" {
 					return fmt.Errorf("same turn: %s", reply)
 				}
 				return nil
@@ -299,7 +299,7 @@ func TestProjectBatchBlocksArchiveAfterUnknownCompletion(t *testing.T) {
 	f.next = func(ctx context.Context, req RouterAgentRequest) error {
 		for _, tool := range req.Tools {
 			if tool.Name == "project_manage" {
-				complete := projectBatchWrite{RequestID: "unknown-complete", Task: task.ID, Op: "complete_task", RunID: "wrong-run", Summary: "verified"}
+				complete := projectBatchWrite{RequestID: "unknown-complete", Task: "  " + task.ID + "  ", Op: "complete_task", RunID: "wrong-run", Summary: "verified"}
 				call := func(items []projectBatchWrite) (string, error) {
 					raw, _ := json.Marshal(projectCloseoutArgs{Management: &projectManagement{Op: "batch_write", Writes: items}})
 					return tool.Handler(ctx, raw)
@@ -312,10 +312,41 @@ func TestProjectBatchBlocksArchiveAfterUnknownCompletion(t *testing.T) {
 					return err
 				}
 				archive := projectBatchWrite{RequestID: "archive-blocked", Task: fmt.Sprintf("#%d", task.TaskNumber), Op: "archive_task", RunID: f.runID}
-				for _, changed := range []bool{false, true} {
+				for _, state := range []string{"execution_unknown", "approval_requested"} {
+					if _, err := f.store.db.ExecContext(ctx, `UPDATE project_target_receipts SET receipt_json=? WHERE request_id=?`, `{"state":"`+state+`","started":false}`, id); err != nil {
+						return err
+					}
+					replacement := complete
+					replacement.RequestID = "replacement-" + state
+					replacement.Task = task.ID
+					replacement.RunID = f.runID
+					invalid := complete
+					invalid.Summary = ""
+					reply, err := call([]projectBatchWrite{complete, invalid, replacement, archive, complete})
+					if err != nil {
+						return err
+					}
+					var got struct {
+						Items []struct {
+							State  string `json:"state"`
+							Result struct {
+								State string `json:"state"`
+							} `json:"result"`
+						} `json:"items"`
+					}
+					if json.Unmarshal([]byte(reply), &got) != nil || len(got.Items) != 5 || got.Items[0].Result.State != state || got.Items[1].State != "invalid" || got.Items[2].State != "blocked" || got.Items[3].State != "blocked" || got.Items[4].Result.State != state {
+						return fmt.Errorf("unresolved replacement: %s", reply)
+					}
+				}
+				if _, err := f.store.db.ExecContext(ctx, `UPDATE project_target_receipts SET receipt_json=? WHERE request_id=?`, `{"state":"execution_unknown","started":false}`, id); err != nil {
+					return err
+				}
+				for _, change := range []string{"none", "summary", "selector"} {
 					current := complete
-					if changed {
+					if change == "summary" {
 						current.Summary = "different"
+					} else if change == "selector" {
+						current.Task = task.ID
 					}
 					reply, err := call([]projectBatchWrite{current, archive})
 					if err != nil {
@@ -332,7 +363,7 @@ func TestProjectBatchBlocksArchiveAfterUnknownCompletion(t *testing.T) {
 					if err := json.Unmarshal([]byte(reply), &got); err != nil {
 						return err
 					}
-					if len(got.Items) != 2 || got.Items[1].State != "blocked" || (!changed && got.Items[0].Result.State != "execution_unknown") || (changed && got.Items[0].State != "conflict") {
+					if len(got.Items) != 2 || got.Items[1].State != "blocked" || (change == "none" && got.Items[0].Result.State != "execution_unknown") || (change != "none" && got.Items[0].State != "conflict") {
 						return fmt.Errorf("unresolved completion: %s", reply)
 					}
 				}

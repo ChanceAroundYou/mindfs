@@ -223,6 +223,14 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 				executionSummaries = projectTaskExecutionSummaries(ctx, store, visible, turn.holder.service.ApprovalUser())
 			}
 			plans, planErr := projectPagePlans(ctx, store, mainScope, visible, true)
+			svc := turn.holder.service
+			// The native list is advisory. Exact reads and writes still validate
+			// the full live binding, including any legacy or injected target.
+			batch := !exact && store.scopeSource == nil && svc.injectedPilot(turn.RootID, "") == nil
+			var routes map[string]ProjectDialogActionPilotStatus
+			if batch {
+				routes = projectPageRoutes(ctx, svc, store, mainScope, visible)
+			}
 			for _, task := range visible {
 				if task.RootID != turn.RootID || !projectHintID(task.ID) || !projectHintTaskStatus(task.Status) {
 					continue
@@ -302,8 +310,14 @@ func (e *routerToolEnv) projectTasks(turn *ProjectContextTurn) RouterToolSpec {
 						execution["next_action"], execution["next_step"] = projectBatchAdvice(execution, review)
 					}
 				}
-				if p := turn.holder.service.taskPilot(turn.RootID, task.ID); p != nil {
-					status := turn.holder.service.taskPilotStatus(ctx, projectDialogMainBinding(turn), task.ID)
+				if batch {
+					if status, ok := routes[task.ID]; ok {
+						row["eligible"], row["generation"] = status.Eligible, status.CutoverGeneration
+					} else if routes == nil {
+						row["routing_state"] = "unavailable"
+					}
+				} else if p := svc.taskPilot(turn.RootID, task.ID); p != nil {
+					status := svc.taskPilotStatus(ctx, mainScope, task.ID)
 					row["eligible"], row["generation"] = status.Eligible, p.CutoverGeneration
 				}
 				items = append(items, row)
@@ -342,4 +356,51 @@ func projectTaskFilter(value string) (ListTasksOptions, error) {
 		return opts, nil
 	}
 	return opts, errors.New("INVALID_TASK_SELECTOR: expected task ID or #number")
+}
+
+// project_task_routes already joins the current owner and both contexts and
+// excludes ambiguous assignments. Never use this page snapshot as a grant.
+func projectPageRoutes(ctx context.Context, svc *Service, store *TaskStore, main ProjectContext, tasks []Task) map[string]ProjectDialogActionPilotStatus {
+	out := make(map[string]ProjectDialogActionPilotStatus, len(tasks))
+	ids := make([]string, 0, len(tasks))
+	for _, task := range tasks {
+		if task.ArchivedAt == "" {
+			ids = append(ids, task.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return out
+	}
+	actor := svc.ApprovalUser()
+	if actor == "" || !authoritativeMainContext(main, store.root.ID) {
+		return nil
+	}
+	owner := svc.currentProjectOwner(ctx, main, &ProjectDialogActionPilot{ActorID: actor})
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil
+	}
+	rows, err := store.db.QueryContext(ctx, `SELECT r.task_id,r.generation,r.session_key
+ FROM project_task_routes r JOIN tasks t ON t.root_id=r.root_id AND t.id=r.task_id
+ JOIN project_contexts m USING(project_id,owner_id,node_id,root_id,root_instance)
+ WHERE m.context_key='project-main' AND m.task_id='' AND m.session_key=? AND m.revision=r.binding_revision
+ AND r.project_id=? AND r.owner_id=? AND r.node_id=? AND r.root_id=? AND r.root_instance=? AND r.binding_revision=?
+ AND t.archived_at='' AND r.owner_side='project' AND r.phase='active'
+ AND r.task_id IN (SELECT value FROM json_each(?))`, main.SessionKey, main.ProjectID, main.OwnerID, main.NodeID, main.RootID, main.RootInstance, main.Revision, string(raw))
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, session string
+		var generation int64
+		if rows.Scan(&id, &generation, &session) != nil {
+			return nil
+		}
+		out[id] = ProjectDialogActionPilotStatus{CutoverGeneration: generation, Eligible: owner && generation > 0 && session == RouterSessionKeyForProjectContext(main.ProjectID, ProjectTaskContextKey(id))}
+	}
+	if rows.Err() != nil {
+		return nil
+	}
+	return out
 }

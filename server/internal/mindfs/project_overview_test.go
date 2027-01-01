@@ -193,3 +193,64 @@ func TestProjectInspectOverviewStableBatchAndResources(t *testing.T) {
 		t.Fatal("query failure reported as no plan")
 	}
 }
+
+func TestProjectOverviewPageSkipsArchivedAndAppendedTasks(t *testing.T) {
+	f := newLCConsumeFixture(t, "overview-archive-page", false)
+	ctx := context.Background()
+	f.post(t, ProjectDialogMessageInput{Body: "archive fixture", ClientMessageID: "archive-main", ReplyID: "archive-main-reply", Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main"})
+	store := f.store(t)
+	for _, id := range []string{"page-one", "page-two"} {
+		if _, err := store.CreateTask(ctx, Task{ID: id, RootID: f.root, Status: StatusPending, Name: id}, TaskEvent{ID: "event-" + id, TaskID: id, Type: "created"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := lcResolveBinding(t, f, ctx, f.ref.ProjectID, ProjectMainContextKey)
+	if _, err := store.db.ExecContext(ctx, `UPDATE tasks SET archived_at=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339Nano), "page-two"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateTask(ctx, Task{ID: "page-three", RootID: f.root, Status: StatusPending, Name: "page-three"}, TaskEvent{ID: "event-page-three", TaskID: "page-three", Type: "created"}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := projectOverviewTaskPage(ctx, store, b, 1, 2)
+	if err != nil || len(page) != 0 {
+		t.Fatalf("old snapshot included archived/appended task: page=%v err=%v", page, err)
+	}
+}
+
+func TestProjectOverviewRejectsOutOfRangeCursor(t *testing.T) {
+	f := newLCConsumeFixture(t, "overview-cursor", false)
+	ctx := context.Background()
+	f.post(t, ProjectDialogMessageInput{Body: "cursor fixture", ClientMessageID: "cursor-main", ReplyID: "cursor-main-reply", Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main"})
+	store := f.store(t)
+	if _, err := store.CreateTask(ctx, Task{ID: "cursor-task", RootID: f.root, Status: StatusPending, Name: "cursor"}, TaskEvent{ID: "cursor-event", TaskID: "cursor-task", Type: "created"}); err != nil {
+		t.Fatal(err)
+	}
+	b := lcResolveBinding(t, f, ctx, f.ref.ProjectID, ProjectMainContextKey)
+	turn := &ProjectContextTurn{ProjectID: b.ProjectID, ContextKey: b.ContextKey, OwnerID: b.OwnerID, RootID: b.RootID, Ref: b.Ref, holder: f.rs}
+	for _, tc := range []struct{ after, snapshot int }{{2, 1}, {1, 1 << 30}} {
+		_, err := projectOverviewRead(ctx, turn, store, tc.after, tc.snapshot, map[string]any{})
+		if err == nil || err.Error() != "INVALID_CURSOR" {
+			t.Fatalf("cursor after=%d snapshot=%d: got %v", tc.after, tc.snapshot, err)
+		}
+	}
+}
+
+func TestProjectPagePlansDistinguishesUninitializedFromEmpty(t *testing.T) {
+	f := newLCConsumeFixture(t, "overview-plan-state", false)
+	ctx := context.Background()
+	f.post(t, ProjectDialogMessageInput{Body: "plan fixture", ClientMessageID: "plan-main", ReplyID: "plan-main-reply", Origin: ProjectDialogOriginUser, Source: "workspace", Timeline: "project-main"})
+	store := f.store(t)
+	b := lcResolveBinding(t, f, ctx, f.ref.ProjectID, ProjectMainContextKey)
+	tasks := []Task{{ID: "no-plan", RootID: f.root}}
+	plans, err := projectPagePlans(ctx, store, b, tasks, false)
+	if err != nil || plans["no-plan"]["state"] != "not_initialized" {
+		t.Fatalf("missing plan table was collapsed into empty: plans=%v err=%v", plans, err)
+	}
+	if _, err := store.db.ExecContext(ctx, projectTaskEditDDL); err != nil {
+		t.Fatal(err)
+	}
+	plans, err = projectPagePlans(ctx, store, b, tasks, false)
+	if err != nil || len(plans) != 0 {
+		t.Fatalf("initialized table with no row should mean no plan: plans=%v err=%v", plans, err)
+	}
+}
