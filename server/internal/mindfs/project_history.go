@@ -23,7 +23,12 @@ type projectHistoryArgs struct {
 }
 
 func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *TaskStore, a projectHistoryArgs) (string, error) {
-	if strings.TrimSpace(a.MessageID) != "" && (a.Task != "" || a.Query != "" || a.AfterTime != "" || a.BeforeTime != "" || a.BeforeSeq != 0 || a.Around < 0 || a.Around > 4) || a.Task != "" && (a.Query != "" || a.AfterTime != "" || a.BeforeTime != "" || a.BeforeSeq != 0 || a.Around != 0 || a.BodyOffset != 0 || a.AnswerOffset != 0) || a.Around > 0 && a.MessageID == "" || a.BeforeSeq < 0 || a.SnapshotSeq < 0 || a.BodyOffset < 0 || a.AnswerOffset < 0 || (a.BodyOffset > 0 || a.AnswerOffset > 0) && a.MessageID == "" {
+	message := strings.TrimSpace(a.MessageID) != ""
+	hasTarget := message || a.Task != ""
+	if a.Around < 0 || a.Around > 4 || a.Around > 0 && !hasTarget ||
+		a.BeforeSeq < 0 || a.SnapshotSeq < 0 || a.BodyOffset < 0 || a.AnswerOffset < 0 ||
+		(a.BodyOffset > 0 || a.AnswerOffset > 0) && !message ||
+		message && a.Task != "" || hasTarget && (a.Query != "" || a.AfterTime != "" || a.BeforeTime != "" || a.BeforeSeq != 0) {
 		return "", ErrProjectDialogResultInvalid
 	}
 	var after, beforeTime time.Time
@@ -68,7 +73,9 @@ func projectHistoryRead(ctx context.Context, turn *ProjectContextTurn, store *Ta
 			return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")
 		}
 		a.MessageID = original.ID
-		a.Around = 2
+		if a.Around == 0 {
+			a.Around = 2
+		}
 	}
 	if err := routerReplyLedgerForDB(store.db).ensureSchema(ctx); err != nil {
 		return "", errors.New("PROJECT_HISTORY_UNAVAILABLE")

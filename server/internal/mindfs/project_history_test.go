@@ -164,6 +164,18 @@ func TestProjectHistoryByTaskAndTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	explicit, err := projectHistoryRead(ctx, turn, store, projectHistoryArgs{Task: d.Task.ID, Around: 2})
+	if err != nil || explicit != raw {
+		t.Fatalf("explicit default task context: %v %s", err, explicit)
+	}
+	for _, args := range []projectHistoryArgs{
+		{Task: d.Task.ID, Around: 5}, {Task: d.Task.ID, Around: -1}, {Around: 1},
+		{Task: d.Task.ID, Around: 2, MessageID: first.ID}, {Task: d.Task.ID, Around: 2, AnswerOffset: 5},
+	} {
+		if _, err := projectHistoryRead(ctx, turn, store, args); err != ErrProjectDialogResultInvalid {
+			t.Fatalf("invalid history context %+v: %v", args, err)
+		}
+	}
 	var byTask map[string]any
 	if err := json.Unmarshal([]byte(raw), &byTask); err != nil {
 		t.Fatal(err)

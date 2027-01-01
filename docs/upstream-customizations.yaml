@@ -31299,6 +31299,8 @@ groups:
       - server/internal/mindfs/project_review_worker_integration_test.go
       - server/internal/mindfs/project_review_worker_test.go
       - server/internal/mindfs/project_tool_targets_test.go
+      - server/internal/mindfs/project_extra.go
+      - server/internal/mindfs/project_read_scope.go
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go

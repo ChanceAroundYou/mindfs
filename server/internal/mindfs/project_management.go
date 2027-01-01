@@ -120,7 +120,7 @@ func managementStamp(ctx context.Context, svc *Service, s *TaskStore, t Task, ru
 		if m.Op == "reschedule" {
 			at, _ := time.Parse(time.RFC3339, m.At)
 			if at.Unix() <= time.Now().Unix() {
-				return "", errors.New("scheduled check must be in the future")
+				return "", projectFutureCheckError()
 			}
 		}
 		var body string

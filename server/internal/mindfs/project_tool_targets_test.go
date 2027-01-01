@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestProjectWorkflowByNumberReplaysOneRun(t *testing.T) {
@@ -126,7 +127,9 @@ func TestProjectOrdinaryWorkspaceReadHint(t *testing.T) {
 	check(false)
 	task.CreateWorktree, task.WorktreeBuilt = false, true
 	check(false)
-	task.WorktreeBuilt, task.WorktreePath = false, "other"
+	task.WorktreeBuilt, task.WorktreeBranch = false, "reserved"
+	check(false)
+	task.WorktreeBranch, task.WorktreePath = "", "other"
 	check(false)
 	f.next = func(ctx context.Context, req RouterAgentRequest) error {
 		for _, tool := range req.Tools {
@@ -137,4 +140,17 @@ func TestProjectOrdinaryWorkspaceReadHint(t *testing.T) {
 		return errors.New("missing conditional acceptance snapshot instructions")
 	}
 	f.postAndServe(t, "conditional-owner", "inspect acceptance")
+}
+
+func TestProjectScheduleRejectsPastTimeWithClock(t *testing.T) {
+	_, err := projectExtraStamp(t.Context(), nil, nil, "schedule_check", Task{}, nil, projectCloseoutArgs{At: "2020-01-01T01:47:00+08:00"})
+	if err == nil || !strings.Contains(err.Error(), "server time ") {
+		t.Fatalf("missing clock in past-time error: %v", err)
+	}
+	_, stamp, _ := strings.Cut(err.Error(), "server time ")
+	stamp, _, _ = strings.Cut(stamp, ")")
+	now, err := time.Parse(time.RFC3339, stamp)
+	if err != nil || !strings.HasSuffix(stamp, "Z") || time.Since(now) > time.Minute {
+		t.Fatalf("invalid UTC clock %q: %v", stamp, err)
+	}
 }

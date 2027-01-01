@@ -203,7 +203,7 @@ func projectTaskSummary(ctx context.Context, svc *Service, store *TaskStore, tas
 		}
 	}
 	if run != nil {
-		if IsBuiltInWorkflowID(run.WorkflowID) && !task.CreateWorktree && !task.WorktreeBuilt && task.WorktreePath == "" && task.WorktreeRootID == "" {
+		if IsBuiltInWorkflowID(run.WorkflowID) && projectTaskUsesRoot(task) {
 			out["task_workspace"] = "project_root: omit task_id and worktree_id for project Git and file reads"
 		}
 		out["current_run"] = map[string]any{"run_id": run.ID, "revision": run.Revision, "graph_hash": run.GraphHash}

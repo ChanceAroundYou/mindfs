@@ -27,6 +27,10 @@ func scopeProjectMedia(env *routerToolEnv, turn *ProjectContextTurn, msg Project
 	build := func(scoped *routerToolEnv) RouterToolSpec { return scoped.projectMediaTool(turn, msg, name) }
 	return scopeReadTarget(build(env), turn, env, build)
 }
+func projectTaskUsesRoot(t Task) bool {
+	return !t.CreateWorktree && !t.WorktreeBuilt && t.WorktreePath == "" && t.WorktreeRootID == "" && t.WorktreeBranch == ""
+}
+
 func scopeReadTarget(spec RouterToolSpec, turn *ProjectContextTurn, base *routerToolEnv, build func(*routerToolEnv) RouterToolSpec) RouterToolSpec {
 	props := spec.InputSchema["properties"].(map[string]any)
 	props["task_id"] = map[string]any{"type": "string", "description": "仅检查某张任务卡的工作树时传完整 ID。省略时读项目根。"}
@@ -77,6 +81,10 @@ func scopeReadTarget(spec RouterToolSpec, turn *ProjectContextTurn, base *router
 			tasks, err := turn.holder.taskStore().ListTasks(ctx, ListTasksOptions{TaskID: task, Limit: 1, projectMain: &scope})
 			if err != nil || len(tasks) != 1 {
 				return nil, ErrRouterReadCrossProject
+			}
+			t := tasks[0]
+			if id == "" && t.ID == task && projectTaskUsesRoot(t) {
+				return nil, errors.New("WORKTREE_NOT_BOUND: this task has no separate worktree. For project root reads omit task_id and worktree_id")
 			}
 			return projectWorktreeTarget(ctx, turn.holder.taskStore(), main, task, id)
 		}

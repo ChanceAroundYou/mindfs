@@ -28,11 +28,15 @@ func validateProjectExtra(kind string, a *projectCloseoutArgs) error {
 	return nil
 }
 
+func projectFutureCheckError() error {
+	return fmt.Errorf("scheduled check must be in the future (server time %s). Use the correct RFC3339 offset. For a running review wait for its event", time.Now().UTC().Format(time.RFC3339))
+}
+
 func projectExtraStamp(ctx context.Context, svc *Service, store *TaskStore, kind string, task Task, run *Runflow, a projectCloseoutArgs) (string, error) {
 	if kind == "schedule_check" {
 		due, err := time.Parse(time.RFC3339, a.At)
 		if err != nil || due.Unix() <= time.Now().Unix() {
-			return "", errors.New("scheduled check must be in the future")
+			return "", projectFutureCheckError()
 		}
 		return run.ID, nil
 	}
