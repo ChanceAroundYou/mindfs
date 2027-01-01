@@ -56,6 +56,10 @@ func TestClickFromEventStreamReachesAnswerHandler(t *testing.T) {
 
 	applied := make(chan Answer, 1)
 	svc.SetAnswerHandler(func(_ context.Context, a Answer) error {
+		calls, err := os.ReadFile(logPath)
+		if err != nil || !strings.Contains(string(calls), "messages patch") {
+			t.Errorf("处理点击前未发送卡片回执: %v", err)
+		}
 		applied <- a
 		return nil
 	})
@@ -74,7 +78,10 @@ func TestClickFromEventStreamReachesAnswerHandler(t *testing.T) {
 
 	waitFor(t, 10*time.Second, func() bool {
 		calls, err := os.ReadFile(logPath)
-		return err == nil && strings.Contains(string(calls), idempotencyKey("gate-nr-1"))
+		// The CLI logs before returning. Wait until patchCard can address
+		// the delivered card, even when reading the CLI output is delayed.
+		card, ok := st.Get("gate-nr-1")
+		return ok && card.MessageID == "om_1" && err == nil && strings.Contains(string(calls), idempotencyKey("gate-nr-1"))
 	})
 	// 真实顺序是「卡片先发出去，用户才可能点」。放行假事件流，让它按真实时序到达。
 	if err := os.WriteFile(readyPath, nil, 0o644); err != nil {
