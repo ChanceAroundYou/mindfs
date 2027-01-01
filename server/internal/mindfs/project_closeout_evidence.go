@@ -174,6 +174,10 @@ func projectDeliveryFork(ctx context.Context, path, integration, commit string) 
 var errNoDistinctDelivery = errors.New("project delivery: task tip already on mainline without a provable merge range")
 
 func projectDeliveryForkForRead(ctx context.Context, path, integration, commit string, inspectMerged bool) (string, error) {
+	return projectDeliveryForkForReadMode(ctx, path, integration, commit, inspectMerged, false)
+}
+
+func projectDeliveryForkForReadMode(ctx context.Context, path, integration, commit string, inspectMerged, directRoot bool) (string, error) {
 	branch, err := projectBaselineGit(ctx, path, "symbolic-ref", "--short", "HEAD")
 	if err != nil || len(branch) == 0 {
 		return "", nil
@@ -187,6 +191,9 @@ func projectDeliveryForkForRead(ctx context.Context, path, integration, commit s
 		target = strings.TrimPrefix(string(refs), "refs/heads/")
 	}
 	if target == string(branch) {
+		if directRoot && (target == "main" || target == "master") {
+			return "", errNoDistinctDelivery
+		}
 		return "", nil
 	}
 	out, err := projectBaselineGit(ctx, path, "merge-base", "--all", "refs/heads/"+target, commit)
@@ -219,6 +226,17 @@ func projectDeliveryForkForRead(ctx context.Context, path, integration, commit s
 		return "", nil
 	}
 	return bases[0], nil
+}
+
+func ownerNoDistinctDeliveryGuidance(directRoot, nodeTrees bool) (string, string) {
+	reason := "任务提交已在集成历史中，无法独立还原交付范围。"
+	if directRoot {
+		reason = "项目根的当前分支就是集成分支，无法独立还原任务交付范围。"
+		if !nodeTrees {
+			return "用 router_git_inspect 查项目根原提交，省略 task_id 和 worktree_id。核对节点结果和已有独审。已通过且无既往负责人裁决时，按验收条件判断能否直接 project_complete_task。需新独审且范围明确时列齐 delivery_files 和依赖。无 snapshot 不得构造 owner_decision。", reason
+		}
+	}
+	return "逐项核对 node_worktrees 的当前 Run 节点与工作树登记、分支 HEAD 及合并或冲突记录。不能用登记线索代替交付快照。先核查原提交或文件证据。", reason
 }
 
 func projectRoutineDeliveryDocsOnly(ctx context.Context, path, integration, commit string) (bool, error) {

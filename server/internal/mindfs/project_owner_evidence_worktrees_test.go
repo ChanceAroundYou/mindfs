@@ -5,11 +5,54 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestOwnerEvidenceDirectRootNoDistinctDeliveryRequiresSoleMainline(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	cmd := exec.Command("git", "init", "-b", "master", dir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	git("config", "user.name", "owner-evidence-test")
+	git("config", "user.email", "owner-evidence@example.invalid")
+	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte("delivery\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "notes.md")
+	git("commit", "-m", "direct root delivery")
+
+	base, err := CaptureProjectDeliveryBaseline(t.Context(), dir)
+	if err != nil || !base.Git || base.Dirty {
+		t.Fatalf("baseline: %+v, %v", base, err)
+	}
+	fork, err := projectDeliveryForkForReadMode(t.Context(), dir, "master", base.Commit, false, true)
+	if !errors.Is(err, errNoDistinctDelivery) || fork != "" {
+		t.Fatalf("direct root unexpectedly has a task fork: %q, %v", fork, err)
+	}
+
+	git("branch", "main")
+	fork, err = projectDeliveryForkForReadMode(t.Context(), dir, "master", base.Commit, false, true)
+	if err != nil || fork != "" {
+		t.Fatalf("ambiguous main/master refs were treated as a no-distinct result: %q, %v", fork, err)
+	}
+	git("checkout", "-q", "-b", "task-branch")
+	fork, err = projectDeliveryForkForReadMode(t.Context(), dir, "task-branch", base.Commit, false, true)
+	if err != nil || fork != "" {
+		t.Fatalf("task branch was treated as a no-distinct root delivery: %q, %v", fork, err)
+	}
+}
 
 func TestOwnerEvidenceReportsUntrackedTaskRootWithoutReadingThroughIt(t *testing.T) {
 	f := ownerFixture(t, "")
@@ -157,5 +200,37 @@ func TestOwnerEvidencePatchPreservesDeletionAndLiteralNames(t *testing.T) {
 		len(ev.omittedDocuments) != 1 || ev.omittedDocuments[0] != "[ab].md" ||
 		!slices.Contains(ev.policy, "deleted_file") || !slices.Contains(ev.policy, "long_document_requires_targeted_read") {
 		t.Fatalf("unexpected patch %.500s, omitted %v, policy %v", diff, ev.omittedDocuments, ev.policy)
+	}
+}
+
+func TestOwnerEvidenceRootDeliveryHasNoDecisionSnapshot(t *testing.T) {
+	f := ownerFixture(t, "")
+	ctx := t.Context()
+	dir := f.store.root.RootPath
+	for _, args := range [][]string{{"checkout", "-q", "main"}, {"merge", "--ff-only", "task-delivery"}} {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s %v", args, out, err)
+		}
+	}
+	pages := &ownerEvidencePages{}
+	read := func(offset int) (string, error) {
+		return pages.inspect(ctx, f.svc, f.store, f.tasks["task-a"], f.runID, offset, 1000)
+	}
+	raw, err := read(0)
+	must(t, err, "direct root")
+	var result map[string]any
+	must(t, json.Unmarshal([]byte(raw), &result), "decode")
+	if result["state"] != "no_distinct_delivery" || result["snapshot"] != nil || result["next_offset"] != nil || !strings.Contains(raw, "project_complete_task") {
+		t.Fatalf("unexpected delivery guidance: %s", raw)
+	}
+	if raw, err := read(1); err == nil || raw != "" {
+		t.Fatalf("accepted continuation without a snapshot: %s %v", raw, err)
+	}
+	for _, root := range []bool{true, false} {
+		advice, _ := ownerNoDistinctDeliveryGuidance(root, true)
+		if !strings.Contains(advice, "node_worktrees") || strings.Contains(advice, "省略 task_id") {
+			t.Fatalf("ignored node worktrees: %s", advice)
+		}
 	}
 }

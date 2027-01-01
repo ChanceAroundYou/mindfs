@@ -31298,6 +31298,7 @@ groups:
       - server/internal/mindfs/project_review_worker.go
       - server/internal/mindfs/project_review_worker_integration_test.go
       - server/internal/mindfs/project_review_worker_test.go
+      - server/internal/mindfs/project_tool_targets_test.go
     tests:
       - server/internal/api/http_local_agent_task_message_worker_test.go
       - server/internal/api/http_project_native_intake_test.go
@@ -31385,6 +31386,7 @@ groups:
       - server/internal/mindfs/project_owner_evidence_worktrees_test.go
       - server/internal/mindfs/project_review_worker_integration_test.go
       - server/internal/mindfs/project_review_worker_test.go
+      - server/internal/mindfs/project_tool_targets_test.go
     anchors:
       - 'server/internal/mindfs/project_document.go:func publishProjectDocument('
       - 'server/internal/mindfs/project_document_test.go:func TestProjectDocumentStopAtPublish('

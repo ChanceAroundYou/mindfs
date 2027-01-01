@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -102,4 +103,38 @@ func TestProjectSummaryIsReadOnlyAndVersioned(t *testing.T) {
 	_, err := f.store.db.Exec("UPDATE project_delivery_reviews SET status='passed',run_revision=99 WHERE action_id='orphan'")
 	must(t, err, "old receipt")
 	check("review_stale")
+}
+
+func TestProjectOrdinaryWorkspaceReadHint(t *testing.T) {
+	f := newLCCloseout(t)
+	ctx, id := t.Context(), f.tasks["task-a"]
+	task, err := f.store.GetTask(ctx, id)
+	must(t, err, "task")
+	_, err = f.store.db.ExecContext(ctx, "UPDATE runflows SET workflow_id=? WHERE id=?", WorkflowBuiltInID, f.runID)
+	must(t, err, "ordinary workflow")
+	progress := projectTaskExecutionSummaries(ctx, f.store, []Task{task}, f.svc.ApprovalUser())[id]
+	check := func(want bool) {
+		t.Helper()
+		summary := projectTaskSummary(ctx, f.svc, f.store, task, progress, map[string]any{})
+		_, shown := summary["task_workspace"]
+		if shown != want {
+			t.Fatalf("unexpected workspace guidance: %+v", summary)
+		}
+	}
+	check(true)
+	task.CreateWorktree = true
+	check(false)
+	task.CreateWorktree, task.WorktreeBuilt = false, true
+	check(false)
+	task.WorktreeBuilt, task.WorktreePath = false, "other"
+	check(false)
+	f.next = func(ctx context.Context, req RouterAgentRequest) error {
+		for _, tool := range req.Tools {
+			if tool.Name == "project_record_acceptance" && strings.Contains(tool.Description, "仅提交 owner_decision 时") && strings.Contains(tool.Description, "无 snapshot 不得自行构造") {
+				return nil
+			}
+		}
+		return errors.New("missing conditional acceptance snapshot instructions")
+	}
+	f.postAndServe(t, "conditional-owner", "inspect acceptance")
 }

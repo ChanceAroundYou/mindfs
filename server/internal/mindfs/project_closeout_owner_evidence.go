@@ -65,12 +65,12 @@ func (p *ownerEvidencePages) inspect(ctx context.Context, svc *Service, store *T
 		if nodeErr != nil {
 			return "", nodeErr
 		}
+		nextStep, reason := ownerNoDistinctDeliveryGuidance(task.WorktreePath == "", len(worktrees) > 0)
 		return marshalRouterToolJSON(map[string]any{
 			"state": "no_distinct_delivery", "task_id": id, "run_id": runID, "revision": run.Revision,
 			"commit": ev.baseline.Commit, "task_status": task.Status,
 			"node_worktrees": worktrees,
-			"next_step":      "逐项核对 node_worktrees 中的当前 Run 节点行与 worktree 登记、分支 HEAD 及合并/冲突记录；这些登记线索不构成任务交付快照。无法证明范围时，补充可独立核查的提交或文件证据后再登记验收。",
-			"reason":         "任务提交已在集成历史中，无法独立还原交付范围。",
+			"next_step":      nextStep, "reason": reason,
 		})
 	}
 	if err != nil {
@@ -133,7 +133,7 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	if err != nil {
 		return e, err
 	}
-	e.fork, err = projectDeliveryForkForRead(ctx, path, run.IntegrationBranch, e.baseline.Commit, task.WorktreePath != "")
+	e.fork, err = projectDeliveryForkForReadMode(ctx, path, run.IntegrationBranch, e.baseline.Commit, task.WorktreePath != "", task.WorktreePath == "")
 	if errors.Is(err, errNoDistinctDelivery) {
 		return e, err
 	}

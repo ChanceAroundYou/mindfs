@@ -82,7 +82,7 @@ func attachProjectCloseoutTools(in *ProjectContextRunInput, turn *ProjectContext
 			description += "原执行已明确返回 blocked 且没有待答、审批或其他执行时，依赖解除后可携带核实依据请求原节点继续。"
 		}
 		if kind == "record_acceptance" {
-			description += "逐卡先读 project_inspect(view=owner_evidence)。owner_decision 填 outcome、snapshot、basis。complete 登记产物，缺少有效独审时附已提交报告 report 和命令、结果原行 command/result，再调 project_complete_task。repair 须在 checks.requirements 填 status=defect 和具体 basis。supplement 补证、repair 返修、block 保留阻塞使用空 items，实际返修另走 project_request_repair。非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
+			description += "仅提交 owner_decision 时先读 project_inspect(view=owner_evidence)，填 outcome、原样返回的 snapshot、basis。无 snapshot 不得自行构造。无既往负责人裁决且已通过有效独审时，按验收条件先判断能否直接 project_complete_task。complete 登记产物，缺少有效独审时附已提交报告 report 和命令、结果原行 command/result，再调 project_complete_task。repair 须在 checks.requirements 填 status=defect 和具体 basis。supplement 补证、repair 返修、block 保留阻塞使用空 items，实际返修另走 project_request_repair。非文件成果先经 project_review，再使用 nonfile_evidence 的 node_id 和 evidence_ref 登记 independent_verification。"
 		}
 		if kind == "complete_task" || kind == "record_acceptance" {
 			description += "核对实物及用户指定的凭据，缺项勿完成。符合要求的普通文档或已审交付可直接申请完成。普通代码可用 owner_decision 核实；高风险或明确要求独审时须有有效独审。工具错误不算缺陷或通过。"
