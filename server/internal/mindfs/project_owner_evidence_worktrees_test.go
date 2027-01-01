@@ -1,12 +1,50 @@
 package mindfs
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestOwnerEvidenceReportsUntrackedTaskRootWithoutReadingThroughIt(t *testing.T) {
+	f := ownerFixture(t, "")
+	path := filepath.Join(f.store.root.RootPath, "helper.go")
+	if err := os.WriteFile(path, []byte("uncommitted proof"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := CaptureProjectDeliveryBaseline(t.Context(), f.store.root.RootPath)
+	if err != nil || !baseline.Git || !baseline.Dirty {
+		t.Fatalf("fixture did not produce a dirty Git root: %+v %v", baseline, err)
+	}
+	var got string
+	var gotErr error
+	f.seq++
+	f.next = func(ctx context.Context, req RouterAgentRequest) error {
+		for _, tool := range req.Tools {
+			if tool.Name != "project_inspect" {
+				continue
+			}
+			args, _ := json.Marshal(map[string]any{"view": "owner_evidence", "task": f.tasks["task-a"], "run_id": f.runID})
+			got, gotErr = tool.Handler(ctx, args)
+			return nil
+		}
+		return errors.New("missing project_inspect")
+	}
+	f.postAndServe(t, "dirty-owner-evidence", "inspect dirty task root")
+	if got != "" || gotErr == nil || !strings.Contains(gotErr.Error(), "uncommitted or untracked changes") || !strings.Contains(gotErr.Error(), "project_review(delivery_files=...)") || !strings.Contains(gotErr.Error(), "do not replay an existing review") {
+		t.Fatalf("dirty root inspection: output=%q err=%v", got, gotErr)
+	}
+	for _, private := range []string{f.store.root.RootPath, "helper.go", "git status"} {
+		if strings.Contains(gotErr.Error(), private) {
+			t.Fatalf("error disclosed %q: %v", private, gotErr)
+		}
+	}
+}
 
 func TestOwnerRunNodeWorktreeCluesAreRegistrationLeads(t *testing.T) {
 	f := newCompletionFixture(t, nil)

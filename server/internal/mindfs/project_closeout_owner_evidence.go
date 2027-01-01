@@ -129,9 +129,9 @@ func readOwnerEvidence(ctx context.Context, svc *Service, store *TaskStore, task
 	if filepath.Clean(path) != target.root {
 		return e, ErrRouterReadCrossProject
 	}
-	e.baseline, err = CaptureProjectDeliveryBaseline(ctx, path)
-	if err != nil || !e.baseline.Git || e.baseline.Dirty || filepath.Clean(path) != filepath.Clean(e.baseline.Root) {
-		return e, errors.New("project delivery: owner inspection requires clean task Git root")
+	e.baseline, err = captureOwnerEvidenceGitBaseline(ctx, path)
+	if err != nil {
+		return e, err
 	}
 	e.fork, err = projectDeliveryForkForRead(ctx, path, run.IntegrationBranch, e.baseline.Commit, task.WorktreePath != "")
 	if errors.Is(err, errNoDistinctDelivery) {

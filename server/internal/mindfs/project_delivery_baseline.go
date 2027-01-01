@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -44,6 +45,23 @@ func projectBaselineGit(ctx context.Context, dir string, args ...string) ([]byte
 // the actual workspace. A Git error is not silently treated as a non-Git root.
 func CaptureProjectDeliveryBaseline(ctx context.Context, path string) (ProjectDeliveryBaseline, error) {
 	return captureProjectGitIdentity(ctx, path, true)
+}
+
+func captureOwnerEvidenceGitBaseline(ctx context.Context, path string) (ProjectDeliveryBaseline, error) {
+	baseline, err := CaptureProjectDeliveryBaseline(ctx, path)
+	if err != nil {
+		return baseline, errors.New("project delivery: owner inspection Git baseline unavailable")
+	}
+	if !baseline.Git {
+		return baseline, errors.New("project delivery: owner inspection requires a task Git root")
+	}
+	if filepath.Clean(path) != filepath.Clean(baseline.Root) {
+		return baseline, errors.New("project delivery: owner inspection task Git root mismatch")
+	}
+	if baseline.Dirty {
+		return baseline, errors.New("project delivery: task Git root has uncommitted or untracked changes; for a new scoped check of explicitly listed files, use project_review(delivery_files=...) when its scope is eligible; do not replay an existing review")
+	}
+	return baseline, nil
 }
 
 func captureProjectGitIdentity(ctx context.Context, path string, wholeTree bool) (ProjectDeliveryBaseline, error) {
