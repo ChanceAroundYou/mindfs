@@ -47,9 +47,9 @@ repair 表示第一次按用户指令接续原执行。wait 表示已有在途�
 func runOwnerModel(t *testing.T, parent context.Context, root, binary, model, policy, raw string) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
-	// This adapter only accepts model text. Remove command tools before the
+	// This adapter only accepts model text. Remove command and delegation tools before the
 	// request as well as rejecting non-message items in the response.
-	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "unified_exec", "-c", `mcp_servers={}`, "-m", model, "--json"}
+	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "multi_agent", "-c", `mcp_servers={}`, "-m", model, "--json"}
 	// Keep the Low baseline available for comparisons. Do not change the
 	// independently selected review effort or any production model profile.
 	effort := os.Getenv("MINDFS_TEST_OWNER_EFFORT")
