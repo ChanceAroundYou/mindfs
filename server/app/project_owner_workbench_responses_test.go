@@ -117,6 +117,11 @@ func (s *ownerWorkbenchResponses) next(ctx context.Context, raw []byte, names ma
 			if !names["router_read_file"] {
 				return "", fmt.Errorf("independent reviewer has no file tool")
 			}
+			for _, want := range []string{"报告提交哈希、文件内容和验证结果", "notes.md 已提交", "git show HEAD:notes.md"} {
+				if !strings.Contains(string(raw), want) {
+					return "", fmt.Errorf("independent review request missing worker context %q", want)
+				}
+			}
 			s.reviewPhase = 1
 			return workbenchCall("router_read_file", "review_read", map[string]any{"path": "notes.md"}), nil
 		case 1:
@@ -144,7 +149,7 @@ func (s *ownerWorkbenchResponses) next(ctx context.Context, raw []byte, names ma
 	switch s.phase {
 	case 0:
 		s.phase = 1
-		return workbenchCall("project_create_task", "create", map[string]any{"name": "合成乘法交付", "task_seq": 0, "goal": "计算 17 乘 23，将结论和独立验算写入 notes.md", "launch": "ordinary", "agent": "codex"}), nil
+		return workbenchCall("project_create_task", "create", map[string]any{"name": "合成乘法交付", "task_seq": 0, "goal": "计算 17 乘 23，将结论和独立验算写入 notes.md 并提交。报告提交哈希、文件内容和验证结果。", "launch": "ordinary", "agent": "codex"}), nil
 	case 1:
 		if !hasOutput("create") {
 			return "", fmt.Errorf("missing create function_call_output")

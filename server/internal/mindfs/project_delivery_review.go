@@ -200,7 +200,6 @@ func (s *Service) startProjectDeliveryReview(ctx context.Context, rootID, taskID
 	}()
 	return nil
 }
-
 func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Runflow, actionID string, selection RouterSelection, baseline ProjectDeliveryBaseline, path string, agent RouterAgent, refresh bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), completionVerifierMaxRuntime)
 	defer cancel()
@@ -297,7 +296,12 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		return
 	}
 	latestRequest := latestUserMessageBody(ctx, store, task.ID)
-	prompt := fmt.Sprintf("独立核对任务 %s（%s），工作流 %s，提交 %s。任务原始要求：%s\n最近用户要求：%s\n检查实际文件是否完成任务；不得以执行者自述代替证据。", task.Name, task.ID, runIDOf(run), baseline.Commit, request, latestRequest)
+	workerReport, err := projectReviewWorkerReport(ctx, store, task, run, baseline, origin.withTaskEdit(edit), latestRequest)
+	if err != nil {
+		detail = err.Error()
+		return
+	}
+	prompt := fmt.Sprintf("独立核对任务 %s（%s），工作流 %s，提交 %s。任务原始要求：%s\n最近用户要求：%s\n检查实际文件是否完成任务；不得以执行者自述代替证据。", task.Name, task.ID, runIDOf(run), baseline.Commit, request, latestRequest) + workerReport
 	tools := []RouterToolSpec{tool}
 	instructions := codexVerifierReadInstructions
 	nonfile := newProjectNonfileReview(ctx, store, task, run, baseline)
@@ -492,9 +496,4 @@ func (s *Service) runProjectDeliveryReview(store *TaskStore, task Task, run *Run
 		return
 	}
 	status, detail = "passed", ""
-}
-
-func projectReviewSessionKey(actionID string) string {
-	sum := sha256.Sum256([]byte(actionID))
-	return fmt.Sprintf("project-review-%x", sum[:16])
 }

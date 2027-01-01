@@ -12,6 +12,7 @@
 |---|---|
 | 读项目进度 | `project_inspect(view="overview")` 按编号列出每页 20 张未归档卡及依赖。续页带回 `after_task_number` 和 `snapshot_task_number`。编号上界固定，状态随读取时刻变化，已归档项退出。全局资源、待批与 Worker 问题仅首屏读取。某一项不可用时单独复查。 |
 | 回看主对话 | `project_inspect(view="history",query="范围")` 按当前绑定查工作台用户原文与有收据的答复。续页用 `snapshot_seq` 和 `before_seq`。按 `task` 找原始拆卡消息与邻文，精确单卡的 `original_request` 提供引用。也可用 RFC3339 的 `after_time`（含）与 `before_time`（不含）筛选。失效快照或错误偏移需重读。按原文定位时传 `message_id`，`around` 取 0 到 4。长消息的正文与答复分别按返回的字符偏移传 `body_offset` 和 `answer_offset`，与按字节读取证据的接口分开。 |
+| 普通任务独审 | 已知完整范围时首轮传 `delivery_files` 和 `dependency_files`。复核器可读本代唯一成功执行者的脱敏摘要和可选验证记录。摘要不替代文件、正式报告或送达回执。整树 `owner_evidence` 还要求完整工作区干净且交付范围可证。项目根直接用 `router_git_inspect`，仅查独立工作树时传 `task_id`。 |
 | 复核缺证 | 实物满足目标、仅缺验收凭据时，独审只在 `evidence_missing` 填缺口，返回 `uncertain`、`findings=[]`、`missing=[]`、`defect=null`。旧双列回执仍要求两列一致。负责人从 `project_inspect(view="review")` 读取实际的 `review_missing` 来源，核对原卡与版本后再补证。混合问题不能作为纯缺证自动补派。 |
 | 查后台交付 | 从工作台用户消息拆出的任务，经 `project_complete_task` 正常完成、后台提出的 `project_archive_task` 实际归档后，原主对话可见一条独立回复。历史中 `source=task_delivery`、`role=router`，工作台中 `kind=delivery`、正文在 `answer`。以完成动作去重，无须新增收件或唤醒。例外收口和无可核对原始请求的任务不发此回复。 |
 | 直接派发 | 负责人在工作台用户回合可用 `project_create_task(name="核实交付",task_seq=0,launch="ordinary")`。支持 agent、model、effort 和 create_worktree。请求重试保留序号及全部参数，核查实际执行记录。省略 launch 保持原有建卡语义。 |

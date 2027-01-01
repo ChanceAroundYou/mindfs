@@ -250,7 +250,7 @@ type projectReviewOrigin struct {
 	Split  ProjectTaskSplit `json:"project_split"`
 }
 
-const projectSplitGuidance = "原始要求提供上下文。按本卡独立交付范围验收，保留用户约束和针对本卡的补充要求。其他子任务的责任不计入本卡缺口。本次复核通过后才由负责人办理的验收、完成和归档，不能作为本次复核的前置条件。用户明确要求随成果提交的报告、核验凭据仍须逐项核对。"
+const projectSplitGuidance = "原始要求提供上下文。按本卡独立交付范围验收，保留用户约束和针对本卡的补充要求。其他子任务的责任不计入本卡缺口。拆分目标中负责人追加的口头工作汇报不自动构成额外报告文件要求。本次复核通过后才由负责人办理的验收、完成和归档，不能作为本次复核的前置条件。用户明确要求随成果提交的报告、核验凭据仍须逐项核对。"
 
 func parseProjectReviewOrigin(raw string) projectReviewOrigin {
 	var origin projectReviewOrigin
