@@ -31093,7 +31093,7 @@ groups:
     why: "按来源、回合和执行版本复查后处理，同一请求保留原收据。受管文档、跨项目和 Worker 通信沿用账户与停止检查，页面只展示实际执行信息。"
     files:
       - docs/analysis/2026-12-27-project-router-tools.md
-      - docs/plans/2026-12-31-project-owner-execution.md
+      - docs/archive/plans/2026-12-31-project-owner-execution.md
       - docs/project-router.md
       - docs/upstream-customizations.yaml
       - internal/agentskills/skills/mindfs-project-router.md
